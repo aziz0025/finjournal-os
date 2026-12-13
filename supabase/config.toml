@@ -1,0 +1,40 @@
+# FinJournal OS — Supabase project configuration (for the Supabase CLI).
+# If you set everything up in the Supabase Dashboard instead, this file is
+# only documentation of the same settings. Keep the two in sync.
+
+project_id = "finjournal-os"
+
+[auth]
+# Replace with your real GitHub Pages URL, for example:
+# site_url = "https://yourname.github.io/finjournal-os/"
+site_url = "http://localhost:5173"
+# Extra allowed redirect URLs after email confirmation / password reset.
+# Uncomment and adjust for your GitHub Pages address:
+# additional_redirect_urls = [
+#   "https://yourname.github.io/finjournal-os/",
+#   "https://yourname.github.io/finjournal-os/**",
+#   "http://localhost:5173/**",
+# ]
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+# Require users to confirm their email with the 6-digit code.
+enable_confirmations = true
+otp_length = 6
+# Code validity in seconds (3600 = 1 hour).
+otp_expiry = 3600
+
+# Edge Functions: always verify the caller's login token.
+# (Each function ALSO checks the caller's role/status itself.)
+[functions.admin-actions]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.send-email]
+verify_jwt = true
+
+[functions.ai-assistant]
+verify_jwt = true
