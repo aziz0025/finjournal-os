@@ -9,7 +9,7 @@
    Legacy rows shaped {currency, rate, date} (rate = quote per 1 base of the
    profile) are also understood when a profile base is supplied. */
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '11.1.0';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -322,6 +322,7 @@ export function actualForRecord(rec, { transactions = [], trades = [], types = [
   let total = 0; const missing = [];
   for (const tx of transactions) {
     const isLinked = linked.has(tx.id);
+    if (linked.size && !isLinked) continue; // v11.1: links determine actual
     if (!isLinked) {
       if (!inRange(tx.occurred_on, start, end)) continue;
       if (rec.type_id && tx.type_id !== rec.type_id) continue;
@@ -397,6 +398,10 @@ export function tradeAnalytics(trades, base, rates) {
   return {
     closedCount: closed.length,
     openCount: (trades || []).filter((t) => t.status === 'open').length,
+    pendingCount: (trades || []).filter((t) => t.status === 'pending').length,
+    cancelledCount: (trades || []).filter((t) => t.status === 'cancelled').length,
+    breakEvenCount: pnls.filter((p) => p === 0).length,
+    manualCloseCount: closed.filter((t) => t.close_reason === 'manual_close').length,
     wins: wins.length, losses: losses.length,
     winRate: closed.length ? (wins.length / closed.length) * 100 : 0,
     grossProfit, grossLoss, netPnl,
@@ -450,3 +455,43 @@ export function downloadText(filename, text, type = 'text/csv;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 export const downloadCsv = (filename, rows) => downloadText(filename, toCsv(rows));
+
+/* ---------------- spending heatmap ---------------- */
+/** Daily expense magnitudes (base) for a month: [{date, day, amount, missing}] */
+export function dailySpending(transactions, types, base, rates, month) {
+  const typeById = new Map((types || []).map((t) => [t.id, t]));
+  const byDay = new Map();
+  for (const tx of transactions || []) {
+    if (monthOf(tx.occurred_on) !== month) continue;
+    if (typeKeyOf(typeById.get(tx.type_id)) !== 'expenses') continue;
+    const day = Number(String(tx.occurred_on).slice(8, 10));
+    const v = convertToBase(Math.abs(num(tx.amount)), tx.currency || base, base, rates, tx.occurred_on);
+    const row = byDay.get(day) || { date: tx.occurred_on, day, amount: 0, missing: [] };
+    if (v === null) { if (tx.currency && !row.missing.includes(tx.currency)) row.missing.push(tx.currency); }
+    else row.amount += v;
+    byDay.set(day, row);
+  }
+  return byDay;
+}
+/** Exact seeded Type/Subtype structure (v11.1 parity). */
+export const SEEDED_STRUCTURE = [
+  ['Income', ['Fixed', 'Variable']],
+  ['Expenses', ['Needed', 'Wanted']],
+  ['Saving', ['Fixed', 'Variable']],
+  ['Debt', ['Debt I Owe', 'Debt Owed To Me']],
+  ['Transfer', ['Internal Transfer']],
+];
+
+export const normalizeZero = (value, decimals = 2) => {
+  const n = Number(value);
+  return Number.isFinite(n) && Math.round(n * 10 ** decimals) === 0 ? 0 : n;
+};
+export const clampPercent = (value) => Math.min(100, Math.max(0, Number(value) || 0));
+export function chartTickInterval(count, maxTicks = 6) {
+  return count > maxTicks ? Math.ceil(count / maxTicks) - 1 : 0;
+}
+export function chartDateLabel(value) {
+  const s = String(value || '');
+  if (/^\d{4}-\d{2}$/.test(s)) return monthLabel(s);
+  return fmtDate(s);
+}
