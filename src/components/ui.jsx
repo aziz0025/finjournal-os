@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CURRENCIES } from '../lib/money.js';
-import { friendlyError as describeError } from '../lib/db.js';
-import { parseNumber, sanitizeNumericInput, toggleSign } from '../lib/numeric.js';
+import { CURRENCIES, clampPercent, currentMonth, monthLabelLong } from '../utils.js';
+import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
+import { describeError } from '../api.js';
+import { groupCategories } from '../financeTypes.js';
 
 const PATHS = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -41,11 +42,28 @@ const PATHS = {
   chevronLeft: 'M15 5l-7 7 7 7',
   chevronRight: 'M9 5l7 7-7 7',
   chevronDown: 'M5 9l7 7 7-7',
+  chevronUp: 'M5 15l7-7 7 7',
+  arrowUp: 'M12 19V5M5 12l7-7 7 7',
+  arrowDown: 'M12 5v14M19 12l-7 7-7-7',
+  check: 'M4 12.5l5 5L20 6.5',
+  alert: 'M12 3l10 18H2zM12 10v5M12 18.5h.01',
+  info: 'M12 21a9 9 0 110-18 9 9 0 010 18zM12 11v5M12 7.5h.01',
+  upload: 'M12 15V3M6 9l6-6 6 6M4 21h16',
+  search: 'M11 5a6 6 0 106 6 6 6 0 00-6-6zM20 20l-3.8-3.8',
+  eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
+  eyeOff: 'M4 4l16 16M9.9 5.9A9.5 9.5 0 0112 5.5c6.5 0 10 6.5 10 6.5a17.6 17.6 0 01-3.2 3.7M6 8.2A16.9 16.9 0 002 12s3.5 6.5 10 6.5c1.2 0 2.3-.2 3.3-.6',
+  copy: 'M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  spark: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',
 };
-export function Icon({ name, size = 20 }) {
+/**
+ * The single icon set for the whole app: inline SVG, 24x24 viewBox,
+ * one stroke width, round caps/joins, currentColor. Decorative by
+ * default — the control around it carries the accessible name.
+ */
+export function Icon({ name, size = 20, className }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={className}>
       <path d={PATHS[name] || PATHS.dashboard} />
     </svg>
   );
@@ -127,6 +145,7 @@ export function useDialogLayer() {
 export function Modal({ title, onClose, children, wide, dismissible = true }) {
   useBodyScrollLock();
   const isTop = useDialogLayer();
+  const titleId = useId();
   const backdropRef = useRef(null);
   const dialogRef = useRef(null);
   const closeRef = useRef(onClose);
@@ -150,7 +169,14 @@ export function Modal({ title, onClose, children, wide, dismissible = true }) {
         if (!focusables.length) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        const inside = dialogRef.current.contains(document.activeElement)
+          && document.activeElement !== dialogRef.current;
+        if (!inside) {
+          // Focus sits on the dialog shell (or escaped it): pull it
+          // back to the first/last control instead of letting Tab
+          // reach the page behind the backdrop.
+          e.preventDefault(); (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
           e.preventDefault(); last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {
           e.preventDefault(); first.focus();
@@ -212,9 +238,9 @@ export function Modal({ title, onClose, children, wide, dismissible = true }) {
         if (dismissible && e.target === e.currentTarget) onClose();
       }}>
       <div className={`modal ${wide ? 'modal-wide' : ''}`} ref={dialogRef} tabIndex={-1}
-        role="dialog" aria-modal="true" aria-label={title}>
+        role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="modal-head">
-          <h3>{title}</h3>
+          <h3 id={titleId}>{title}</h3>
           <button type="button" className="icon-btn" onClick={onClose} disabled={!dismissible}
             aria-label="Close"><Icon name="x" size={18} /></button>
         </div>
@@ -225,74 +251,21 @@ export function Modal({ title, onClose, children, wide, dismissible = true }) {
   );
 }
 
-export function Field({ label, children, span }) {
-  return <label className={`field ${span ? 'field-span' : ''}`}><span>{label}</span>{children}</label>;
-}
-export function CurrencySelect({ value, onChange }) {
-  return <select value={value} onChange={(e) => onChange(e.target.value)}>{CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}</select>;
-}
-export function Empty({ title, hint }) {
-  return <div className="empty"><p className="empty-title">{title}</p>{hint && <p className="muted">{hint}</p>}</div>;
-}
-export function Loading({ label = 'Loading…' }) { return <div className="empty"><div className="spinner" /><p className="muted">{label}</p></div>; }
-export function ErrorBox({ message, onRetry }) {
-  if (!message) return null;
-  return <div className="alert alert-error" role="alert"><span>{message}</span>{onRetry && <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>Retry</button>}</div>;
-}
-export function Stat({ label, value, sub, tone }) {
-  const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
+export function Field({ label, children, span, hint, error }) {
   return (
-    <div className="card stat">
-      <p className="stat-label" title={text(label)}>{label}</p>
-      <p className={`stat-value ${tone || ''}`} title={text(value)}>{value}</p>
-      {sub && <p className="muted small stat-sub" title={text(sub)}>{sub}</p>}
-    </div>
+    <label className={`field ${span ? 'field-span' : ''}`}>
+      <span>{label}</span>
+      {children}
+      {hint && !error && <span className="muted small">{hint}</span>}
+      {error && <span className="danger-text small" role="alert">{error}</span>}
+    </label>
   );
 }
-export function SectionHead({ title, sub, action }) {
-  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted">{sub}</p>}</div>{action}</div>;
-}
-export const toneOf = (n) => (Number(n) > 0 ? 'pos' : Number(n) < 0 ? 'neg' : '');
-export function Progress({ value, max, tone }) {
-  const pct = max > 0 ? Math.min(100, (Number(value) / Number(max)) * 100) : 0;
-  const over = Number(value) > Number(max) && Number(max) > 0;
-  const cls = tone || (over ? 'over' : pct > 90 ? 'danger' : pct > 75 ? 'warn' : '');
-  return <div className="progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><div className={`progress-fill ${cls}`} style={{ width: `${pct}%` }} /></div>;
-}
-/**
- * Delete confirmation. Owns its busy/error state: if onConfirm throws
- * (or rejects), the dialog stays open with the friendly error inside
- * it instead of closing silently or leaving an unhandled rejection.
- * While deleting, Cancel/backdrop/Escape are disabled so the request
- * always settles visibly — it can never look hung.
- */
-export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = false }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const deleting = busy || busyProp;
-  async function confirm() {
-    if (deleting) return;
-    setBusy(true); setError('');
-    try {
-      await onConfirm();
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal title="Delete item" onClose={onCancel} dismissible={!deleting}>
-      <p>Delete <strong>{name}</strong>? This cannot be undone.</p>
-      <ErrorBox message={error} />
-      <div className="form-actions">
-        <button type="button" className="btn btn-ghost" disabled={deleting} onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn btn-danger" disabled={deleting} onClick={confirm}>
-          {deleting ? 'Deleting…' : 'Delete'}
-        </button>
-      </div>
-    </Modal>
-  );
+export function CurrencySelect({ value, onChange, label = 'Currency' }) {
+  // A symbol's quote currency (e.g. JPY from USDJPY) may sit outside the
+  // finance currency list — keep it selectable instead of blanking it.
+  const options = value && !CURRENCIES.includes(value) ? [value, ...CURRENCIES] : CURRENCIES;
+  return <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>{options.map((c) => <option key={c} value={c}>{c}</option>)}</select>;
 }
 
 /**
@@ -372,5 +345,384 @@ export function NumericInput({
         onClick={() => onChange?.(toggleSign(text))}
       >±</button>
     </span>
+  );
+}
+export function Empty({ title, hint, action, icon }) {
+  return (
+    <div className="empty">
+      {icon
+        ? <div className="empty-art" aria-hidden="true"><Icon name={icon} size={28} /></div>
+        : <div className="empty-art" aria-hidden="true"><span /><span /><span /><span /></div>}
+      <p className="empty-title">{title}</p>
+      {hint && <p className="muted">{hint}</p>}
+      {action && <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>{action}</div>}
+    </div>
+  );
+}
+export function Loading({ label = 'Loading…' }) {
+  return (
+    <div role="status" aria-label={label} aria-busy="true">
+      <div className="skeleton" aria-hidden="true">
+        {[0, 1, 2, 3].map((i) => (
+          <div className="skeleton-block" key={i}>
+            <div className="skeleton-line mid" /><div className="skeleton-line big" /><div className="skeleton-line" />
+          </div>
+        ))}
+      </div>
+      <p className="muted small" style={{ textAlign: 'center', marginTop: 8 }}>{label}</p>
+    </div>
+  );
+}
+/** Skeleton placeholder blocks for a known layout (rows of text). */
+export function Skeleton({ rows = 3, label = 'Loading…' }) {
+  return (
+    <div role="status" aria-label={label} aria-busy="true">
+      <div className="skeleton" aria-hidden="true">
+        {Array.from({ length: rows }, (_, i) => (
+          <div className="skeleton-block" key={i}>
+            <div className="skeleton-line mid" /><div className="skeleton-line" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** v7 quick-add: the phone centre button stores an action and navigates;
+ *  the target view opens its "new" form on mount (or immediately, via the
+ *  window event, when the user is already on that view). */
+export function useQuickAdd(action, open) {
+  const openRef = useRef(open);
+  openRef.current = open;
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem('fj-quick-add') === action) {
+        sessionStorage.removeItem('fj-quick-add');
+        openRef.current();
+      }
+    } catch { /* storage unavailable */ }
+    const fn = (e) => { if (e.detail === action) openRef.current(); };
+    window.addEventListener('fj:quick-add', fn);
+    return () => window.removeEventListener('fj:quick-add', fn);
+  }, [action]);
+}
+export function ErrorBox({ message, onRetry }) {
+  if (!message) return null;
+  return (
+    <div className="alert alert-error" role="alert">
+      <span className="row"><Icon name="alert" size={16} /><span>{message}</span></span>
+      {onRetry && <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>Retry</button>}
+    </div>
+  );
+}
+export function Stat({ label, value, sub, tone, accent }) {
+  const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
+  return (
+    <div className={`card stat ${accent ? `stat-accent-${accent}` : ''}`}>
+      <p className="stat-label" title={text(label)}>{label}</p>
+      <p className={`stat-value ${tone || ''}`} title={text(value)}>{value}</p>
+      {sub && <p className="muted small stat-sub" title={text(sub)}>{sub}</p>}
+    </div>
+  );
+}
+export function SectionHead({ title, sub, action }) {
+  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted">{sub}</p>}</div>{action}</div>;
+}
+export const toneOf = (n) => (Number(n) > 0 ? 'pos' : Number(n) < 0 ? 'neg' : '');
+export function Progress({ value, max, tone, label }) {
+  // Clamped 0–100 (v10.3): a negative actual (e.g. debt/trading) must
+  // never render as a positive-width bar, and over-plan caps at 100%.
+  const pct = clampPercent(max > 0 ? (Number(value) / Number(max)) * 100 : 0);
+  const over = Number(value) > Number(max) && Number(max) > 0;
+  const cls = tone || (over ? 'over' : pct > 90 ? 'danger' : pct > 75 ? 'warn' : '');
+  return <div className="progress" role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin="0" aria-valuemax="100"><div className={`progress-fill ${cls}`} style={{ width: `${pct}%` }} /></div>;
+}
+/**
+ * Delete confirmation. Owns its busy/error state: if onConfirm throws
+ * (or rejects), the dialog stays open with the friendly error inside
+ * it instead of closing silently or leaving an unhandled rejection.
+ * While deleting, Cancel/backdrop/Escape are disabled so the request
+ * always settles visibly — it can never look hung.
+ */
+export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = false, note = '' }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const deleting = busy || busyProp;
+  async function confirm() {
+    if (deleting) return;
+    setBusy(true); setError('');
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title="Delete item" onClose={onCancel} dismissible={!deleting}>
+      <p>Delete <strong>{name}</strong>? This cannot be undone.</p>
+      {note && <p className="muted" style={{ lineHeight: 1.6 }}>{note}</p>}
+      <ErrorBox message={error} />
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" disabled={deleting} onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-danger" disabled={deleting} onClick={confirm}>
+          {deleting ? 'Deleting…' : 'Delete'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * MonthPicker (v10.1) — a native <input type="month"> whose visible
+ * label is always real text ("December 2026"), never the empty box
+ * iOS Safari shows for an unset month. The native input sits on top
+ * (transparent text, visible calendar indicator) so tapping opens the
+ * platform picker; the label underneath is what you read.
+ * `placeholderMonth` is shown muted when no month is selected (e.g.
+ * Finance "All time" still names the current month it would pick).
+ */
+export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', required, className = '', style }) {
+  const shown = value || currentMonth();
+  return (
+    <span className={`month-picker ${value ? 'has-value' : 'is-placeholder'} ${className}`} style={style}>
+      <span className="month-picker-label" aria-hidden="true">
+        <Icon name="calendar" size={16} />
+        <span>{monthLabelLong(shown)}</span>
+      </span>
+      <input type="month" value={value || ''} required={required}
+        aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}` : `${ariaLabel} (all time — tap to pick ${monthLabelLong(shown)} or another month)`}
+        onChange={(e) => onChange(e.target.value)} />
+    </span>
+  );
+}
+
+/**
+ * Scrollable — wraps a horizontally scrolling region (tab bar, wide
+ * table) and shows a narrow overlay fade + chevron hint on whichever
+ * side has more content. NO mask-image (v10.2): iOS Safari painted
+ * the masked region solid black. The overlay is pointer-events:none
+ * and cannot hide content. Inner keeps its classes (.tabs, .table-wrap).
+ */
+export function Scrollable({ className = '', innerClassName = '', children, label, style, role }) {
+  const ref = useRef(null);
+  const [edges, setEdges] = useState({ left: false, right: false });
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setEdges({ left: el.scrollLeft > 4, right: max > 4 && el.scrollLeft < max - 4 });
+  }, []);
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el) return undefined;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', update);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', update); };
+  }, [update, children]);
+  // Keep the active tab visible when it *changes* (deep link / back),
+  // without fighting a user who scrolled the bar themselves.
+  const lastActiveRef = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    const active = el?.querySelector('[aria-selected="true"], .section-nav-chip.active');
+    const key = active ? active.textContent : null;
+    // Re-check when the bar widens after data arrives (tab counts),
+    // not only when the active tab itself changes.
+    const widthKey = el ? el.scrollWidth : 0;
+    if (key === lastActiveRef.current?.key && widthKey === lastActiveRef.current?.width) return;
+    lastActiveRef.current = { key, width: widthKey };
+    if (el && active && el.scrollWidth > el.clientWidth) {
+      const scroll = () => {
+        const left = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2;
+        el.scrollTo({ left: Math.max(0, left), behavior: 'auto' });
+      };
+      scroll();
+      // Layout may still be settling (lazy chunk, fonts): once more.
+      const t = window.setTimeout(scroll, 350);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [children]);
+  return (
+    <div className={`scroll-region ${className}`} style={style}
+      data-can-left={edges.left || undefined} data-can-right={edges.right || undefined}>
+      <div ref={ref} className={`scroll-region-inner ${innerClassName}`}
+        onScroll={update} role={role || (label ? 'region' : undefined)} aria-label={label}>
+        {children}
+      </div>
+      <span className="scroll-hint scroll-hint-left" aria-hidden="true"><Icon name="chevronLeft" size={15} /></span>
+      <span className="scroll-hint scroll-hint-right" aria-hidden="true"><Icon name="chevronRight" size={15} /></span>
+    </div>
+  );
+}
+
+/**
+ * In-page section navigation (v10.1, Settings/Admin): a sticky,
+ * sideways-scrollable chip bar. Tapping a chip opens that collapsible
+ * group and scrolls to it — it never touches location.hash (the hash
+ * belongs to the router), so back/refresh keep working.
+ */
+export function SectionNav({ sections, activeId, onSelect, search, onSearch, searchLabel = 'Search sections' }) {
+  return (
+    <div className="section-nav-wrap no-print">
+      <Scrollable innerClassName="section-nav" label="Sections on this page">
+        {sections.map((s) => (
+          <button key={s.id} type="button"
+            className={`section-nav-chip ${activeId === s.id ? 'active' : ''}`}
+            aria-current={activeId === s.id ? 'true' : undefined}
+            onClick={() => onSelect(s.id)}>
+            {s.label}
+          </button>
+        ))}
+      </Scrollable>
+      {onSearch && (
+        <label className="section-search">
+          <Icon name="search" size={16} />
+          <input type="search" value={search} placeholder={searchLabel}
+            aria-label={searchLabel} onChange={(e) => onSearch(e.target.value)} />
+          {search && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onSearch('')}>Clear</button>
+          )}
+        </label>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Collapsible page group (v10.1). Content stays mounted while closed
+ * (hidden with CSS) so forms keep their state and data is not
+ * refetched on every open/close.
+ */
+export function CollapsibleSection({ id, title, sub, open, onToggle, hidden, children, action }) {
+  if (hidden) return null;
+  return (
+    <section className={`page-section ${open ? 'is-open' : 'is-closed'}`} id={`section-${id}`}
+      aria-labelledby={`section-${id}-title`}>
+      <div className="page-section-head">
+        <button type="button" className="page-section-toggle" aria-expanded={open}
+          aria-controls={`section-${id}-body`} onClick={() => onToggle(id)}>
+          <span className="page-section-titles">
+            <span className="page-section-title" id={`section-${id}-title`}>{title}</span>
+            {sub && <span className="page-section-sub">{sub}</span>}
+          </span>
+          <span className="page-section-chevron" aria-hidden="true">
+            <Icon name={open ? 'chevronUp' : 'chevronDown'} size={18} />
+          </span>
+        </button>
+        {action}
+      </div>
+      <div className="page-section-body" id={`section-${id}-body`} hidden={!open}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+/** Shared open/search state for Settings/Admin section pages. */
+export function useSections(sections, { defaultOpen = [], activeId = '', onActiveChange } = {}) {
+  const [openIds, setOpenIds] = useState(() => new Set(defaultOpen));
+  const [search, setSearch] = useState('');
+  const [active, setActive] = useState(activeId || sections[0]?.id || '');
+  // Deep link (#/settings/types): open + scroll to that group.
+  useEffect(() => {
+    if (!activeId) return;
+    setActive(activeId);
+    setOpenIds((prev) => new Set(prev).add(activeId));
+    // The section may mount after the lazy chunk + data load (Admin
+    // gates on users, Settings on profile), and App scrolls to top on
+    // view change — so keep retrying until it exists (up to ~15s on a
+    // slow phone), then scroll once the open state has rendered.
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(`section-${activeId}`);
+      tries += 1;
+      if (el) {
+        window.clearInterval(timer);
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+          el.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }));
+      } else if (tries > 150) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [activeId]);
+  const toggle = useCallback((id) => {
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+    setActive(id);
+  }, []);
+  const select = useCallback((id) => {
+    setActive(id);
+    setOpenIds((prev) => new Set(prev).add(id));
+    onActiveChange?.(id);
+    window.setTimeout(() => {
+      document.getElementById(`section-${id}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  }, [onActiveChange]);
+  const q = search.trim().toLowerCase();
+  const matches = useCallback((section) => !q
+    || `${section.label} ${section.keywords || ''}`.toLowerCase().includes(q), [q]);
+  const visibleSections = sections.filter(matches);
+  return {
+    openIds, toggle, select, active, search, setSearch,
+    isOpen: (id) => openIds.has(id) || Boolean(q),
+    isHidden: (id) => !visibleSections.some((s) => s.id === id),
+    visibleSections,
+  };
+}
+
+/**
+ * Success notice ("toast") that cannot go stale: auto-clears after a
+ * few seconds and immediately on any hash-route change, so a message
+ * from one tab/section never lingers over another.
+ */
+export function useNotice(timeoutMs = 6000) {
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(() => setNotice(''), timeoutMs);
+    const onRoute = () => setNotice('');
+    window.addEventListener('hashchange', onRoute);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('hashchange', onRoute);
+    };
+  }, [notice, timeoutMs]);
+  return [notice, setNotice];
+}
+
+/**
+ * Category dropdown grouped by Type · Subtype with <optgroup>, deduped
+ * by id — same-named categories under different types stay distinct.
+ */
+export function CategorySelect({
+  value, onChange, categories = [], types = [], subtypes = [],
+  placeholder = 'Any category', required = false, ariaLabel = 'Category',
+}) {
+  const visible = (categories || [])
+    .filter((c) => !c.archived || String(c.id) === String(value));
+  const groups = groupCategories(visible, { types, subtypes });
+  return (
+    <select value={value ?? ''} required={required} aria-label={ariaLabel}
+      onChange={(e) => onChange(e.target.value)}>
+      <option value="">{placeholder}</option>
+      {groups.map((g) => (
+        <optgroup key={g.label} label={g.label}>
+          {g.options.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.icon ? `${c.icon} ` : ''}{c.name}{c.archived ? ' (archived)' : ''}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
   );
 }

@@ -1,0 +1,328 @@
+import React, { useMemo } from 'react';
+import {
+  clampPercent, countLabel, equityChartRows, fmtDate, fmtMoney, fmtPct,
+  fxExcludedNote, fxMissingOf, normalizeBreakdown, payloadNetPnlBase,
+  streakDisplay, streakLabel, tradeFxMissing, tradePnlBase,
+} from '../utils.js';
+import { Stat, toneOf } from './ui.jsx';
+import { CLOSE_REASONS, closeReasonCountsOf, resultOf, tradeStatusOf } from '../tradingMeta.js';
+import {
+  CH, tick, tooltipStyle, axisMoney, ChartCard, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars, areaGradient,
+  AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
+} from './charts.jsx';
+
+/**
+ * Trading -> Analytics. Split out of Trading.jsx (v9) so the chart
+ * library only loads when this tab is actually opened — the journal
+ * and Tools tabs stay light and instant.
+ */
+
+/* Base PnL only — FX-missing trades return null and are excluded from
+   every derived base-currency stat (never counted 1:1). */
+const pnlOf = (t, base, missing) => tradePnlBase(t, base, missing);
+const isClosed = (t) => tradeStatusOf(t) === 'closed';
+
+/** Signed CSS bars (no chart library) for hour / weekday breakdowns. */
+function MiniBars({ title, sub, rows, base, emptyHint }) {
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
+  return (
+    <div className="card">
+      <h3>{title}</h3>
+      <p className="card-sub">{sub}</p>
+      {rows.length ? (
+        <div className="mini-bars">
+          {rows.map((r) => (
+            <div className="mini-bar-row" key={r.label}>
+              <span className="mini-bar-label">{r.label}</span>
+              <span className="mini-bar-track">
+                <span className={`mini-bar-fill ${r.value < 0 ? 'neg-fill' : ''}`}
+                  style={{ width: `${r.value === 0 ? 0 : Math.max(2, clampPercent(Math.abs(r.value) / max * 100))}%` }} />
+              </span>
+              <span className={`mini-bar-value ${toneOf(r.value)}`}>
+                {fmtMoney(r.value, base)}
+                {r.count != null && <small className="muted"> · {countLabel(r.count, 'trade')}</small>}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : <p className="muted small">{emptyHint}</p>}
+    </div>
+  );
+}
+
+export default function TradingAnalytics({ analytics, trades, base }) {
+  const equity = equityChartRows(analytics?.equity_curve || []);
+  const drawdown = (analytics?.drawdown_curve || []).map((p) => ({
+    label: fmtDate(p.date), value: -Math.abs(Number(p.drawdown ?? p.value ?? 0)),
+  }));
+  const monthlyPnl = analytics?.monthly_pnl || analytics?.monthly || [];
+  const winLoss = analytics?.win_loss || {
+    wins: analytics?.wins ?? 0, losses: analytics?.losses ?? 0, breakeven: analytics?.breakeven ?? 0,
+  };
+  const winLossRows = [
+    { name: 'Wins', amount: Number(winLoss.wins || 0), color: CH.green },
+    { name: 'Losses', amount: Number(winLoss.losses || 0), color: CH.red },
+    { name: 'Breakeven', amount: Number(winLoss.breakeven || 0), color: CH.blue },
+  ].filter((r) => r.amount > 0);
+  const pnlSummary = payloadNetPnlBase(analytics);
+  const netPnl = pnlSummary.value;
+  const fxMissing = fxMissingOf(analytics);
+  const fxExcludedTrades = (trades || []).filter(
+    (t) => isClosed(t) && tradeFxMissing(t, base, fxMissing)).length;
+  const fxExcluded = Math.max(pnlSummary.excluded, fxExcludedTrades);
+
+  /* Extra stats: prefer backend fields when present, otherwise derive
+     from the journal trades already loaded (no extra requests). */
+  const extra = useMemo(() => {
+    const closed = (trades || []).filter(isClosed)
+      .filter((t) => pnlOf(t, base, fxMissing) != null)
+      .sort((a, b) => String(a.closed_at || a.opened_at || '')
+        .localeCompare(String(b.closed_at || b.opened_at || '')));
+    const pnls = closed.map((t) => pnlOf(t, base, fxMissing));
+    const wins = pnls.filter((p) => p > 0);
+    const losses = pnls.filter((p) => p < 0);
+
+    let streak = 0; let longestWin = 0; let longestLoss = 0; let run = 0;
+    for (const p of pnls) {
+      if (p > 0) { run = run > 0 ? run + 1 : 1; longestWin = Math.max(longestWin, run); }
+      else if (p < 0) { run = run < 0 ? run - 1 : -1; longestLoss = Math.max(longestLoss, -run); }
+      else run = 0;
+    }
+    streak = run;
+
+    const a = analytics || {};
+    const pick = (...vals) => vals.find((v) => v !== undefined && v !== null);
+    const best = pick(
+      a.best_trade && !tradeFxMissing(a.best_trade, base, fxMissing)
+        ? tradePnlBase(a.best_trade, base, fxMissing) : null,
+      a.best_trade_pnl, pnls.length ? Math.max(...pnls) : null);
+    const worst = pick(
+      a.worst_trade && !tradeFxMissing(a.worst_trade, base, fxMissing)
+        ? tradePnlBase(a.worst_trade, base, fxMissing) : null,
+      a.worst_trade_pnl, pnls.length ? Math.min(...pnls) : null);
+    const expectancyValue = pick(a.expectancy_per_trade, a.expectancy,
+      pnls.length ? pnls.reduce((s, p) => s + p, 0) / pnls.length : null);
+
+    // R distribution: backend buckets first, else derive from RR / risk.
+    let rrRows = (a.rr_distribution || a.r_distribution || []).map((r) => ({
+      bucket: String(r.bucket ?? r.label ?? '—'), count: Number(r.count ?? r.trades ?? 0),
+    }));
+    if (!rrRows.length && closed.length) {
+      const buckets = [
+        { bucket: '< −1R', test: (r) => r < -1 },
+        { bucket: '−1–0R', test: (r) => r >= -1 && r < 0 },
+        { bucket: '0–1R', test: (r) => r >= 0 && r < 1 },
+        { bucket: '1–2R', test: (r) => r >= 1 && r < 2 },
+        { bucket: '2–3R', test: (r) => r >= 2 && r < 3 },
+        { bucket: '3R+', test: (r) => r >= 3 },
+      ].map((b) => ({ ...b, count: 0 }));
+      let counted = 0;
+      for (const t of closed) {
+        let r = t.risk_reward != null ? Number(t.risk_reward)
+          : (Number(t.risk_amount) > 0 ? pnlOf(t, base, fxMissing) / Number(t.risk_amount) : NaN);
+        if (!Number.isFinite(r)) continue;
+        const bucket = buckets.find((b) => b.test(r));
+        if (bucket) { bucket.count += 1; counted += 1; }
+      }
+      if (counted) rrRows = buckets.map(({ bucket, count }) => ({ bucket, count }));
+    }
+
+    const group = (backendRows, keyOf, order) => {
+      if (Array.isArray(backendRows) && backendRows.length) {
+        return backendRows.map((r) => ({
+          label: String(r.label ?? r.hour ?? r.weekday ?? r.day ?? r.name ?? '—'),
+          value: Number(r.value ?? r.net_pnl ?? r.pnl ?? r.profit_loss ?? 0),
+          count: r.count ?? r.trades ?? null,
+        }));
+      }
+      const map = new Map();
+      for (const t of closed) {
+        const key = keyOf(t);
+        if (key == null) continue;
+        const row = map.get(key) || { label: key, value: 0, count: 0 };
+        row.value += pnlOf(t, base, fxMissing); row.count += 1;
+        map.set(key, row);
+      }
+      return [...map.values()]
+        .sort((x, y) => (order ? order.indexOf(x.label) - order.indexOf(y.label)
+          : String(x.label).localeCompare(String(y.label), undefined, { numeric: true })));
+    };
+    const byHour = group(a.by_hour, (t) => {
+      const d = new Date(t.opened_at || t.closed_at || '');
+      return Number.isNaN(d.getTime()) ? null : `${String(d.getHours()).padStart(2, '0')}:00`;
+    });
+    const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const byWeekday = group(a.by_weekday, (t) => {
+      const d = new Date(t.opened_at || t.closed_at || '');
+      return Number.isNaN(d.getTime()) ? null : weekdays[(d.getDay() + 6) % 7];
+    }, weekdays);
+
+    return {
+      closedCount: closed.length, wins: wins.length, losses: losses.length,
+      avgWin: wins.length ? wins.reduce((s, p) => s + p, 0) / wins.length : null,
+      avgLoss: losses.length ? losses.reduce((s, p) => s + p, 0) / losses.length : null,
+      best, worst, expectancyValue, rrRows, byHour, byWeekday,
+      // Backend streaks: {current, best_win, worst_loss} (v10.3).
+      ...(() => {
+        const sd = streakDisplay(a, {
+          current: closed.length ? streak : 0,
+          longestWin: closed.length ? longestWin : 0,
+          longestLoss: closed.length ? longestLoss : 0,
+        });
+        return {
+          currentStreak: sd.current,
+          longestWinStreak: sd.longestWin,
+          longestLossStreak: sd.longestLoss,
+        };
+      })(),
+    };
+  }, [analytics, trades, base, fxMissing.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const countStatus = (status) => (trades || []).filter((t) => tradeStatusOf(t) === status).length;
+  const pendingCount = analytics?.pending_trades ?? analytics?.planned_trades ?? countStatus('pending');
+  const openCount = analytics?.open_trades ?? countStatus('open');
+  const cancelledCount = analytics?.cancelled_trades ?? analytics?.cancelled
+    ?? analytics?.cancels ?? analytics?.result_counts?.cancel ?? countStatus('cancelled');
+  // How closed trades closed (separate from Win/Loss): backend
+  // close_reason_counts first, else derived from the loaded trades.
+  const closeReasonCounts = closeReasonCountsOf(analytics, trades);
+  const closeReasonTotal = CLOSE_REASONS
+    .reduce((sum, [v]) => sum + (closeReasonCounts[v] || 0), 0);
+  const resultCounts = {
+    win: analytics?.result_counts?.win ?? analytics?.wins
+      ?? (trades || []).filter((t) => resultOf(t) === 'win').length,
+    loss: analytics?.result_counts?.loss ?? analytics?.losses
+      ?? (trades || []).filter((t) => resultOf(t) === 'loss').length,
+    breakEven: analytics?.result_counts?.break_even ?? analytics?.breakeven
+      ?? (trades || []).filter((t) => resultOf(t) === 'break_even').length,
+    cancel: analytics?.result_counts?.cancel ?? cancelledCount,
+  };
+
+  return (
+    <>
+      {fxMissing.length > 0 && (
+        <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
+          <span><strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
+            {fxExcluded ? `${countLabel(fxExcluded, 'closed trade')} in those currencies ${fxExcluded === 1 ? 'is' : 'are'} excluded from the ${base} figures below (shown in its own currency in the journal) — never converted 1:1.`
+              : `PnL in those currencies is excluded from the ${base} figures below — never converted 1:1.`}{' '}
+            Add a dated rate in Settings → Exchange rates.</span>
+        </div>
+      )}
+      {analytics && (
+        <div className="grid grid-4 analytics-kpis">
+          <Stat accent="trading" label="Total trades" value={analytics.total_trades ?? trades.length}
+            sub={`${countLabel(analytics.closed_trades ?? extra.closedCount, 'closed trade')} · ${openCount} open · ${pendingCount} pending · ${cancelledCount} cancelled`} />
+          <Stat accent="saving" label="Win rate (excl. cancelled)" value={fmtPct(analytics.win_rate)}
+            sub={`${countLabel(resultCounts.win, 'win')} · ${countLabel(resultCounts.loss, 'loss', 'losses')} · ${resultCounts.breakEven} break-even · ${countLabel(resultCounts.cancel, 'cancel')}`} />
+          <Stat accent="income" label="Profit factor" value={analytics.profit_factor == null ? '—' : Number(analytics.profit_factor).toFixed(2)} />
+          <Stat accent="trading" label={`Net PnL · ${base}`}
+            value={netPnl === null ? '—' : fmtMoney(netPnl, base)} tone={toneOf(netPnl)}
+            sub={fxExcludedNote(fxMissing, fxExcluded, base) || 'Converted to base currency'} />
+          <Stat accent="expense" label="Max drawdown"
+            value={analytics.max_drawdown == null ? '—' : fmtMoney(-Math.abs(Number(analytics.max_drawdown) || 0), base)}
+            tone={Number(analytics.max_drawdown) > 0 ? 'neg' : ''} />
+          <Stat accent="trading" label="Average RR" value={analytics.average_rr == null ? '—' : `${Number(analytics.average_rr).toFixed(2)}R`} />
+          <Stat accent="income" label="Wins" value={resultCounts.win} tone="pos"
+            sub={`${resultCounts.breakEven} break-even`} />
+          <Stat accent="expense" label="Losses" value={resultCounts.loss} tone="neg"
+            sub={`${countLabel(resultCounts.cancel, 'cancel')} (excluded from win rate)`} />
+        </div>
+      )}
+
+      <div className="grid grid-3 close-reason-stats analytics-kpis" style={{ marginTop: 16 }}>
+        {CLOSE_REASONS.map(([value, label]) => (
+          <Stat key={value}
+            accent={value === 'take_profit' ? 'income' : value === 'stop_loss' ? 'expense' : 'trading'}
+            label={value === 'manual_close' ? 'Manual Close' : `Closed by ${label}`}
+            value={closeReasonCounts[value] || 0}
+            sub={closeReasonTotal > 0
+              ? `${fmtPct((closeReasonCounts[value] || 0) / closeReasonTotal)} of closed trades with a recorded close reason`
+              : 'No close reason recorded yet — choose Take Profit, Stop Loss or Manual Close when closing a trade'} />
+        ))}
+      </div>
+
+      {analytics && (
+        <div className="grid grid-4 analytics-kpis" style={{ marginTop: 16 }}>
+          <Stat accent="trading" label="Expectancy / trade"
+            value={extra.expectancyValue == null ? '—' : fmtMoney(extra.expectancyValue, base)}
+            tone={toneOf(extra.expectancyValue)} sub="Average closed-trade result" />
+          <Stat accent="income" label="Best trade"
+            value={extra.best == null ? '—' : fmtMoney(extra.best, base)} tone="pos"
+            sub={extra.avgWin == null ? undefined : `avg win ${fmtMoney(extra.avgWin, base)}`} />
+          <Stat accent="expense" label="Worst trade"
+            value={extra.worst == null ? '—' : fmtMoney(extra.worst, base)} tone="neg"
+            sub={extra.avgLoss == null ? undefined : `avg loss ${fmtMoney(extra.avgLoss, base)}`} />
+          <Stat accent="saving" label="Current streak" value={streakLabel(extra.currentStreak)}
+            tone={Number(extra.currentStreak) > 0 ? 'pos' : Number(extra.currentStreak) < 0 ? 'neg' : ''}
+            sub={`best run ${extra.longestWinStreak ?? 0} wins · worst run ${extra.longestLossStreak ?? 0} losses`} />
+        </div>
+      )}
+
+      <div style={{ marginTop: 16 }}>
+        <NetAreaChart
+          rows={equity}
+          base={base} title="Equity curve"
+          sub={`Cumulative profit and loss from closed trades, in ${base}.`} />
+      </div>
+
+      <div className="grid grid-2" style={{ marginTop: 16 }}>
+        <ChartCard title="Drawdown" sub="How far below the equity peak you were, trade by trade."
+          empty={!drawdown.length ? 'No drawdown data yet' : null}
+          emptyHint="Drawdown appears once you have closed trades with a peak to fall from.">
+          <AreaChart data={drawdown} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
+            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={40} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={axisMoney(base)} width={76} />
+            <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmtMoney(Math.abs(v), base), 'Drawdown']} />
+            <ReferenceLine y={0} stroke={CH.axis} />
+            <Area type="monotone" dataKey="value" name="Drawdown" stroke={CH.red} strokeWidth={2.2} fill="rgba(239,97,124,.14)" dot={false} activeDot={{ r: 5 }} />
+          </AreaChart>
+        </ChartCard>
+        <MonthlyBars rows={monthlyPnl} base={base} title="Monthly PnL"
+          sub="Net profit or loss per month, with trade counts." />
+      </div>
+
+      <div className="grid grid-2" style={{ marginTop: 16 }}>
+        <div>
+          <DonutChart rows={winLossRows} base="" title="Wins, losses & breakeven"
+            sub="Share of closed trades by outcome — cancelled trades are excluded from win rate."
+            emptyTitle="No closed trades yet" emptyHint="Close trades to see your win/loss balance." />
+          {winLossRows.length > 0 && (
+            <p className="muted small" style={{ marginTop: 10 }}>
+              {Number(winLoss.wins || 0)} wins · {Number(winLoss.losses || 0)} losses · {Number(winLoss.breakeven || 0)} breakeven
+              {analytics?.win_rate != null ? ` · ${fmtPct(analytics.win_rate)} win rate` : ''}
+            </p>
+          )}
+        </div>
+        <ChartCard title="R distribution" sub="How many closed trades landed in each risk-multiple bucket."
+          empty={!extra.rrRows.length ? 'No R data yet' : null}
+          emptyHint="Log trades with stop loss, risk amount or RR so R can be calculated.">
+          <BarChart data={extra.rrRows} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
+            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
+            <XAxis dataKey="bucket" tick={tick} axisLine={false} tickLine={false} interval={0} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={44} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,99,235,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
+            <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]} maxBarSize={44}>
+              {extra.rrRows.map((r, i) => <Cell key={i} fill={String(r.bucket).trim().startsWith('-') || String(r.bucket).includes('−') || String(r.bucket).includes('<') ? CH.red : CH.green} />)}
+            </Bar>
+          </BarChart>
+        </ChartCard>
+      </div>
+
+      <div className="grid grid-3" style={{ marginTop: 16 }}>
+        <BreakdownChart title="PnL by instrument" rows={normalizeBreakdown(analytics?.by_instrument)} base={base} />
+        <BreakdownChart title="PnL by strategy" rows={normalizeBreakdown(analytics?.by_strategy)} base={base} />
+        <BreakdownChart title="PnL by session" rows={normalizeBreakdown(analytics?.by_session)} base={base} />
+      </div>
+
+      <div className="grid grid-2" style={{ marginTop: 16 }}>
+        <MiniBars title="PnL by hour" sub="When you open trades — spot your best and worst hours."
+          rows={extra.byHour} base={base}
+          emptyHint="Close trades to see performance by hour of day." />
+        <MiniBars title="PnL by weekday" sub="Which days actually pay you."
+          rows={extra.byWeekday} base={base}
+          emptyHint="Close trades to see performance by weekday." />
+      </div>
+    </>
+  );
+}

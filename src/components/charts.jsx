@@ -6,7 +6,7 @@ import {
 import {
   chartDateLabel, chartTickInterval, clampPercent, countLabel, fmtDate, fmtMoney,
   fmtPct, monthLabel, normalizeZero,
-} from '../lib/money.js';
+} from '../utils.js';
 import { Icon } from './ui.jsx';
 
 /* ------------------------------------------------------------------ *
