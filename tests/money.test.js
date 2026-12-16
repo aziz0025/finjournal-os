@@ -90,9 +90,10 @@ test('budget actuals: kind matching, filters, linked transactions', () => {
   const rec = { kind: 'expense', period_start: '2026-12-01', period_end: '2026-12-31' };
   assert.equal(actualForRecord(rec, { transactions: txs, types, base: 'EUR', rates }).actual, 200);
   assert.equal(actualForRecord({ ...rec, category_id: 'c1' }, { transactions: txs, types, base: 'EUR', rates }).actual, 120);
-  // linked tx outside period is included for plans
+  // v11.1: linked transactions determine the actual; automatic/category
+  // matching applies only when a plan has no links.
   assert.equal(actualForRecord({ ...rec, category_id: 'c1' },
-    { transactions: txs, types, base: 'EUR', rates, linkedTxIds: ['x3'] }).actual, 120 + 999);
+    { transactions: txs, types, base: 'EUR', rates, linkedTxIds: ['x3'] }).actual, 999);
   assert.deepEqual(budgetStatus(95, 100, 90), { pct: 95, status: 'near' });
   assert.equal(budgetStatus(101, 100).status, 'exceeded');
 });
