@@ -1841,21 +1841,3 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .ai-text p+p,.ai-text p+ul,.ai-text ul+p{margin-top:8px}
 .ai-text ul{margin:0;padding-left:18px}
 .ai-text li+li{margin-top:3px}
-
-/* ---- Supabase Edition additions (v11.1 parity) ---- */
-.fx-warning-box{background:var(--amber-soft);border:1px solid rgba(229,179,78,.45);color:var(--text);border-radius:var(--radius-sm);padding:12px 14px;font-size:.9rem}
-.setup-code{background:var(--inset);border:1px solid var(--border);border-radius:var(--radius-sm);padding:12px;overflow-x:auto;font-size:.82rem;white-space:pre-wrap;word-break:break-all}
-.demo-banner{background:var(--blue-soft);border-bottom:1px solid var(--blue-line);color:var(--text);padding:8px 16px;font-size:.85rem;text-align:center}
-.heatmap{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.heatmap-cell{aspect-ratio:1;border-radius:5px;border:1px solid var(--border);background:var(--inset);display:grid;place-items:center;font-size:.72rem;color:var(--muted);min-height:34px}
-.heatmap-cell.has-spend{color:var(--text)}
-.filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px}
-.filter-bar .field{min-width:150px}
-.check-chip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--border);border-radius:99px;padding:5px 11px;font-size:.85rem;cursor:pointer;background:var(--surface-2)}
-.check-chip input{width:auto}
-.check-chip.on{border-color:var(--blue-line);background:var(--blue-soft)}
-.session-progress{height:6px;border-radius:99px;background:var(--inset);overflow:hidden;margin-top:10px}
-.session-progress>div{height:100%;background:var(--blue)}
-.table-wrap{overflow-x:auto}
-.table-wrap table{min-width:640px}
-.table-wrap td,.table-wrap th{white-space:nowrap}

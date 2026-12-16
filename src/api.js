@@ -1,0 +1,5514 @@
+/* =====================================================================
+ * FinJournal OS — Supabase data adapter.
+ *
+ * The server frontend (ported verbatim) calls api(path, {method,
+ * body}), apiBlob, apiUpload, getToken/setToken, asList,
+ * describeError and sendHeartbeat with the FastAPI REST paths. This
+ * module routes those paths to Supabase: Auth (email OTP), Postgres
+ * tables behind owner-only RLS, Storage buckets `trade-attachments`
+ * and `personal-backups`, and the Edge Functions `admin-actions`,
+ * `delete-account`, `send-email` and `ai-assistant`.
+ *
+ * Computed numbers come from src/lib/compute.js, ported from the
+ * backend so both editions agree. FX: rate on or before the date
+ * only, conversion through the base currency only, missing-rate
+ * amounts excluded from base totals and flagged — never 1:1.
+ *
+ * Honest platform gaps (no fake success): whole-server backup /
+ * restore, host CPU/RAM/disk metrics, local Ollama and reading Edge
+ * Function email secrets from the browser are not available on
+ * Supabase; those routes return explanatory errors/status instead.
+ * ===================================================================== */
+
+import { supabase, isConfigured } from './lib/supabase.js';
+import {
+  APP_VERSION, SUPPORTED_CURRENCIES, TYPE_STRUCTURE, LEGACY_TO_TYPE_KEY,
+  TYPE_KEY_TO_LEGACY, DEFAULT_CATEGORIES, DEFAULT_SYMBOLS, BUDGET_KINDS,
+  PLAN_KINDS, WORK_ENTRY_TYPES, SESSION_LABELS,
+  num, numOrNull, r2, r8, sameId, isValidDateStr, parseMonth, monthBounds,
+  monthKeyOf, monthLabel, monthRange, shiftMonth, addDays, daysBetween,
+  isValidTimeZone, todayInTz, currentMonthInTz, parseDateTimeInput,
+  isoInTz, tzAbbreviation, zonedParts, normalizeLegacyType,
+  defaultSubtypeKey, FxContext, financeTotals, financeBreakdowns,
+  categoryBreakdown, spendingByCategory, monthlyFinanceEntries,
+  serializeAccount, serializeGoal, serializeDebt, goalContribution,
+  debtContribution, periodBounds, overlapsPeriod, categoryDescendantIds,
+  serializeBudget, serializePlan, itemKindTotals, totalsByKind,
+  adherenceSummary, normalizeWorkEntryType, effectivePaid,
+  workDurationMinutes, serializeWorkEntry, serializeWorkSettings,
+  workSummary, workReport, normalizeSymbolName, displaySymbolName,
+  riskAmountFromSymbol, tradeStatus, tradeResult, tradeEffectiveDate,
+  tradeRiskReward, sessionLabelAt, marketClock, tradingAccountPayload,
+  tradeAnalytics, resolveReportPeriod, buildAiSummary,
+  buildOfflineAiReply, formatMoney,
+} from './lib/compute.js';
+import { buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText } from './lib/adapter-backup.js';
+import { buildReportPdfBlob } from './lib/adapter-pdf.js';
+
+/* ---------------- token / session presence ---------------- */
+
+const TOKEN_KEY = 'finjournal_os_token';
+const storage = () => {
+  try { return globalThis.localStorage || null; } catch { return null; }
+};
+
+export function getToken() {
+  const store = storage();
+  const token = store?.getItem(TOKEN_KEY);
+  if (token) return token;
+  // A persisted Supabase session also counts as signed in (the app
+  // checks getToken() synchronously at startup, then /auth/me).
+  if (store) {
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key && /^sb-.*-auth-token$/.test(key)) {
+        try {
+          const parsed = JSON.parse(store.getItem(key));
+          const accessToken = parsed?.access_token || parsed?.currentSession?.access_token;
+          if (accessToken) return accessToken;
+        } catch { /* ignore malformed entry */ }
+      }
+    }
+  }
+  return null;
+}
+
+let suppressSignOut = false;
+export function setToken(token) {
+  const store = storage();
+  if (token) {
+    store?.setItem(TOKEN_KEY, token);
+  } else {
+    store?.removeItem(TOKEN_KEY);
+    if (supabase && !suppressSignOut) {
+      supabase.auth.signOut().catch(() => {});
+    }
+  }
+}
+function storeSessionToken(session) {
+  if (session?.access_token) storage()?.setItem(TOKEN_KEY, session.access_token);
+}
+async function clearSession() {
+  storage()?.removeItem(TOKEN_KEY);
+  if (supabase) {
+    suppressSignOut = true;
+    try { await supabase.auth.signOut(); } catch { /* already gone */ }
+    suppressSignOut = false;
+  }
+}
+
+/* ---------------- errors ---------------- */
+
+export class ApiError extends Error {
+  constructor(status, message, code = null, data = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.error_code = code;
+    this.data = data;
+  }
+}
+const fail = (status, message, code = null, data = null) => {
+  throw new ApiError(status, message, code, data);
+};
+const validationError = (message) => fail(422, message, 'validation');
+const notFound = (message = 'Not found.') => fail(404, message, 'not_found');
+
+export function stripHtml(text) {
+  return String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+export function friendlyValidationItem(item) {
+  if (!item || typeof item !== 'object') return String(item || 'Invalid value.');
+  const field = Array.isArray(item.loc) ? item.loc.filter((p) => p !== 'body').join('.') : '';
+  const message = item.msg || item.message || 'Invalid value.';
+  return field ? `${field}: ${message}` : message;
+}
+const STATUS_MESSAGES = {
+  400: 'The request could not be completed.',
+  401: 'Your session has expired. Please sign in again.',
+  403: 'You do not have permission to do that.',
+  404: 'Not found.',
+  409: 'That conflicts with existing data.',
+  413: 'That file is too large.',
+  415: 'That file type is not supported.',
+  422: 'Please check the values you entered.',
+  429: 'Too many requests. Please wait a moment and try again.',
+  500: 'Something went wrong. Please try again, or contact the administrator if it keeps happening.',
+  502: 'The email service could not be reached. Please try again later.',
+  503: 'The service is temporarily unavailable. Please try again later.',
+  504: 'The request timed out. Please try again.',
+};
+export function parseApiError(status, payload) {
+  let message = null;
+  let code = null;
+  if (payload && typeof payload === 'object') {
+    const detail = payload.detail;
+    if (typeof detail === 'string') message = detail;
+    else if (Array.isArray(detail)) message = detail.map(friendlyValidationItem).join(' ');
+    else if (detail && typeof detail === 'object') {
+      message = detail.message || detail.detail || null;
+      code = detail.error_code || detail.code || null;
+    }
+    if (!message) message = payload.message || payload.error_description || null;
+    if (!code) code = payload.error_code || payload.code || null;
+    if (typeof payload.error === 'string' && !message) message = payload.error;
+  } else if (typeof payload === 'string' && payload.trim()) {
+    message = stripHtml(payload);
+  }
+  if (status === 413) {
+    return new ApiError(413, 'That file is too large.', 'file_too_large', payload);
+  }
+  return new ApiError(
+    status,
+    message || STATUS_MESSAGES[status] || 'Something went wrong. Please try again.',
+    code,
+    payload,
+  );
+}
+
+export const EMAIL_ERROR_HINTS = {
+  not_configured: 'Email is not configured yet. The administrator needs to set the '
+    + 'send-email Edge Function secrets in the Supabase Dashboard (Edge Functions → '
+    + 'Secrets): either SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS and SMTP_FROM, '
+    + 'or RESEND_API_KEY together with EMAIL_FROM. Sign-in codes also need the '
+    + 'Supabase Auth email templates/SMTP configured under Authentication → Emails.',
+  connection_failed: 'The email service could not be reached. Check the SMTP_HOST '
+    + 'and SMTP_PORT Edge Function secrets in the Supabase Dashboard, then try again.',
+  auth_failed: 'The email service rejected the sign-in. Check SMTP_USER and '
+    + 'SMTP_PASS (or RESEND_API_KEY) in the Supabase Edge Function secrets.',
+  recipient_rejected: 'The email service rejected the recipient address. '
+    + 'Check that the account email address is correct.',
+  send_failed: 'The email could not be sent. Check the send-email Edge Function '
+    + 'secrets and logs in the Supabase Dashboard, then try again.',
+};
+EMAIL_ERROR_HINTS.email_not_configured = EMAIL_ERROR_HINTS.not_configured;
+
+export function describeError(err) {
+  if (!err) return 'Something went wrong. Please try again.';
+  let text = err.message || String(err);
+  const code = err.error_code || err.code;
+  const hiddenCodes = ['network', 'offline', 'timeout'];
+  if (code && !hiddenCodes.includes(code) && !String(code).startsWith('validation')
+    && err.status !== 422 && !text.includes(code)) {
+    text += ` (${code})`;
+  }
+  const hint = code ? EMAIL_ERROR_HINTS[code] : null;
+  if (hint && !text.includes(hint)) text += ` ${hint}`;
+  return text;
+}
+
+export const DEFAULT_TIMEOUT_MS = 30000;
+
+export function asList(data) {
+  if (Array.isArray(data)) return data;
+  if (!data || typeof data !== 'object') return [];
+  for (const key of ['items', 'results', 'data', 'types', 'subtypes', 'categories',
+    'users', 'backups', 'attachments', 'accounts', 'trading_accounts',
+    'movements', 'trades', 'symbols', 'rates', 'plans', 'budgets', 'entries',
+    'goals', 'debts', 'transactions', 'transfers']) {
+    if (Array.isArray(data[key])) return data[key];
+  }
+  return [];
+}
+
+export function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename || 'download';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/* ---------------- Supabase helpers ---------------- */
+
+function requireConfigured() {
+  if (!isConfigured || !supabase) {
+    fail(503, 'FinJournal OS is not connected to Supabase yet. '
+      + 'The administrator needs to set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.', 'not_configured');
+  }
+}
+function mapDbError(error, fallbackStatus = 500) {
+  if (!error) return new ApiError(fallbackStatus, STATUS_MESSAGES[fallbackStatus]);
+  if (error instanceof ApiError) return error;
+  const message = error.message || '';
+  const code = error.code || '';
+  if (code === '23505' || /duplicate key|already exists/i.test(message)) {
+    return new ApiError(409, 'That already exists.', 'conflict', error);
+  }
+  if (code === '23503' || /foreign key/i.test(message)) {
+    return new ApiError(422, 'A linked record could not be found.', 'invalid_reference', error);
+  }
+  if (code === '23514' || /check constraint/i.test(message)) {
+    return new ApiError(422, 'Please check the values you entered.', 'validation', error);
+  }
+  if (code === '42501' || /row-level security|permission denied/i.test(message)) {
+    return new ApiError(403, 'You do not have permission to do that.', 'forbidden', error);
+  }
+  if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
+  if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
+    return new ApiError(401, STATUS_MESSAGES[401], 'unauthorized', error);
+  }
+  if (/fetch|network|failed to fetch/i.test(message)) {
+    return new ApiError(0, 'Could not reach the server. Check your connection and try again.', 'network', error);
+  }
+  return new ApiError(fallbackStatus, STATUS_MESSAGES[fallbackStatus] || message, code || null, error);
+}
+async function unwrap(promise, fallbackStatus = 500) {
+  const { data, error } = await promise;
+  if (error) throw mapDbError(error, fallbackStatus);
+  return data;
+}
+async function selectAll(table, build) {
+  const rows = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    let query = supabase.from(table).select('*');
+    if (build) query = build(query);
+    const data = await unwrap(query.range(from, from + pageSize - 1));
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
+}
+const ownRows = (ctx, table, build) => selectAll(table, (query) => {
+  let q = query.eq('user_id', ctx.user.id);
+  if (build) q = build(q);
+  return q;
+});
+async function getOwned(ctx, table, id, message = 'Not found.') {
+  if (id === null || id === undefined || id === '') notFound(message);
+  const { data, error } = await supabase.from(table).select('*')
+    .eq('id', id).eq('user_id', ctx.user.id).maybeSingle();
+  if (error) throw mapDbError(error);
+  if (!data) notFound(message);
+  return data;
+}
+async function insertRow(table, values) {
+  return unwrap(supabase.from(table).insert(values).select('*').single());
+}
+async function insertRows(table, valuesList) {
+  if (!valuesList.length) return [];
+  const inserted = [];
+  for (let i = 0; i < valuesList.length; i += 500) {
+    inserted.push(...await unwrap(supabase.from(table).insert(valuesList.slice(i, i + 500)).select('*')));
+  }
+  return inserted;
+}
+async function updateRow(table, id, values) {
+  return unwrap(supabase.from(table).update(values).eq('id', id).select('*').single());
+}
+async function deleteRows(table, build) {
+  let query = supabase.from(table).delete();
+  if (build) query = build(query);
+  await unwrap(query);
+}
+async function invokeEdge(name, body) {
+  requireConfigured();
+  const { data, error } = await supabase.functions.invoke(name, { body });
+  if (error) {
+    let payload = null;
+    const status = error.context?.status || 502;
+    try { payload = await error.context?.json(); } catch { /* non-JSON body */ }
+    if (payload) throw parseApiError(status, payload);
+    throw new ApiError(status, error.message || STATUS_MESSAGES[502], 'edge_function_error');
+  }
+  return data;
+}
+async function audit(action, details = {}) {
+  try { await supabase.rpc('log_audit', { action, details }); } catch { /* best-effort */ }
+}
+
+/* ---------------- validation helpers ---------------- */
+
+const isBlank = (v) => v === null || v === undefined || (typeof v === 'string' && v.trim() === '');
+function cleanText(value, { max = 10000, label = 'Value', required = false } = {}) {
+  if (isBlank(value)) {
+    if (required) validationError(`${label} is required.`);
+    return '';
+  }
+  const text = String(value).trim();
+  if (text.length > max) validationError(`${label} is too long (maximum ${max} characters).`);
+  return text;
+}
+function cleanNullableText(value, options = {}) {
+  if (isBlank(value)) return null;
+  return cleanText(value, options);
+}
+function cleanNumber(value, {
+  label = 'Amount', min = null, max = 1e15, required = false, allowZero = true,
+} = {}) {
+  if (isBlank(value)) {
+    if (required) validationError(`${label} is required.`);
+    return null;
+  }
+  const n = Number(value);
+  if (!Number.isFinite(n)) validationError(`${label} must be a number.`);
+  if (Math.abs(n) > max) validationError(`${label} is too large.`);
+  if (min !== null && n < min) validationError(`${label} must be at least ${min}.`);
+  if (!allowZero && n === 0) validationError(`${label} must not be zero.`);
+  return n;
+}
+const positiveAmount = (value, label = 'Amount') => {
+  const n = cleanNumber(value, { label, required: true });
+  if (n <= 0) validationError(`${label} must be greater than zero.`);
+  return n;
+};
+function cleanCurrency(value, { label = 'Currency', fallback = null } = {}) {
+  if (isBlank(value)) return fallback;
+  const currency = String(value).trim().toUpperCase();
+  if (!SUPPORTED_CURRENCIES.includes(currency)) {
+    validationError(`${label} must be one of ${SUPPORTED_CURRENCIES.join(', ')}.`);
+  }
+  return currency;
+}
+function cleanDate(value, { label = 'Date', fallback = null } = {}) {
+  if (isBlank(value)) return fallback;
+  const date = String(value).slice(0, 10);
+  if (!isValidDateStr(date)) validationError(`${label} must be a valid date (YYYY-MM-DD).`);
+  return date;
+}
+function cleanMonth(value, { required = false } = {}) {
+  if (isBlank(value)) {
+    if (required) validationError('Month must be in YYYY-MM format (year 1900-2200).');
+    return null;
+  }
+  const parsed = parseMonth(String(value));
+  if (!parsed) validationError('Month must be in YYYY-MM format (year 1900-2200).');
+  return parsed.key;
+}
+function cleanEnum(value, allowed, { label = 'Value', fallback = null } = {}) {
+  if (isBlank(value)) return fallback;
+  const text = String(value).trim();
+  if (!allowed.includes(text)) validationError(`${label} must be one of: ${allowed.join(', ')}.`);
+  return text;
+}
+const cleanId = (value) => (isBlank(value) ? null : String(value));
+function parseIdList(value) {
+  if (isBlank(value)) return [];
+  const ids = [...new Set(String(value).split(',').map((s) => s.trim()).filter(Boolean))];
+  if (ids.length > 200) validationError('Too many ids in the filter (maximum 200).');
+  return ids;
+}
+function parseLimitOffset(query, defaultLimit = 500, maxLimit = 2000) {
+  const limit = query.get('limit') === null ? defaultLimit : Number(query.get('limit'));
+  const offset = query.get('offset') === null ? 0 : Number(query.get('offset'));
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
+    validationError(`Limit must be between 1 and ${maxLimit}.`);
+  }
+  if (!Number.isInteger(offset) || offset < 0 || offset > 1000000) {
+    validationError('Offset must be a non-negative number.');
+  }
+  return { limit, offset };
+}
+const truthy = (value) => value === true || value === 'true' || value === '1' || value === 1;
+const has = (body, key) => Boolean(body) && Object.prototype.hasOwnProperty.call(body, key);
+const byCreated = (a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))
+  || String(a.id).localeCompare(String(b.id));
+
+/* ---------------- profile / request context ---------------- */
+
+const MODULE_KEYS = ['finance', 'trading', 'ai', 'reports', 'budget', 'planning', 'work'];
+function normalizeModules(modules) {
+  const source = modules && typeof modules === 'object' ? modules : {};
+  const normalized = {};
+  for (const key of MODULE_KEYS) {
+    // Supabase default uses `budgets`; server key is `budget`. Sync both.
+    const value = key === 'budget' ? (source.budget ?? source.budgets) : source[key];
+    normalized[key] = value !== false;
+  }
+  normalized.budgets = normalized.budget;
+  return normalized;
+}
+function serializeUser(profile, authUser = null) {
+  const lastSeen = profile.last_seen_at || null;
+  const online = lastSeen ? (Date.now() - Date.parse(lastSeen)) < 5 * 60 * 1000 : false;
+  let emailVerified;
+  if (authUser) emailVerified = Boolean(authUser.email_confirmed_at);
+  else if (profile.status === 'unverified') emailVerified = false;
+  else emailVerified = true; // pending/approved imply verified; blocked/rejected unknown
+  return {
+    id: profile.id,
+    email: profile.email,
+    full_name: profile.name || '',
+    name: profile.name || '',
+    role: profile.role || 'user',
+    status: profile.status || 'pending',
+    email_verified: emailVerified,
+    base_currency: profile.base_currency || 'EUR',
+    timezone: profile.timezone || 'Europe/Berlin',
+    modules: normalizeModules(profile.modules),
+    created_at: profile.created_at || null,
+    last_seen_at: lastSeen,
+    last_page: profile.current_page || null,
+    online,
+  };
+}
+const STATUS_MESSAGES_AUTH = {
+  unverified: 'Please verify your email address first. Enter the 6-digit verification '
+    + 'code that was emailed to you, then wait for administrator approval.',
+  pending: 'Your account is pending administrator approval. You will be able to log in '
+    + 'once it has been approved.',
+  blocked: 'Your account has been blocked. Please contact the administrator.',
+  rejected: 'Your account has been blocked. Please contact the administrator.',
+};
+async function fetchProfile(userId) {
+  const { data, error } = await supabase.from('profiles').select('*')
+    .eq('id', userId).maybeSingle();
+  if (error) throw mapDbError(error);
+  return data;
+}
+async function currentSession() {
+  requireConfigured();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw mapDbError(error, 401);
+  return data?.session || null;
+}
+/** Authenticated context; enforces approved status like the server. */
+async function requireContext({ module = null, admin = false } = {}) {
+  const session = await currentSession();
+  if (!session?.user) fail(401, STATUS_MESSAGES[401], 'unauthorized');
+  storeSessionToken(session);
+  const profile = await fetchProfile(session.user.id);
+  if (!profile) fail(401, STATUS_MESSAGES[401], 'unauthorized');
+  if (profile.status !== 'approved') {
+    const message = profile.status === 'pending'
+      ? 'Your account is pending administrator approval.'
+      : STATUS_MESSAGES_AUTH[profile.status] || STATUS_MESSAGES[403];
+    fail(403, message, profile.status, { status: profile.status });
+  }
+  const ctx = {
+    user: session.user,
+    profile,
+    baseCurrency: profile.base_currency || 'EUR',
+    timezone: isValidTimeZone(profile.timezone) ? profile.timezone : 'Europe/Berlin',
+    modules: normalizeModules(profile.modules),
+    isAdmin: profile.role === 'admin',
+  };
+  ctx.today = todayInTz(ctx.timezone);
+  ctx.currentMonth = ctx.today.slice(0, 7);
+  if (admin && !ctx.isAdmin) fail(403, 'Administrator access is required.', 'admin_required');
+  if (module && !ctx.isAdmin && ctx.modules[module] === false) {
+    fail(403, `The ${module} module is not enabled for your account. `
+      + 'Please contact the administrator.', 'module_disabled');
+  }
+  return ctx;
+}
+const moduleEnabled = (ctx, module) => ctx.isAdmin || ctx.modules[module] !== false;
+
+/* ---------------- row mappers (Supabase -> normalized) ---------------- */
+
+const mapAccount = (row) => ({
+  id: row.id, name: row.name, type: row.kind || 'bank', currency: row.currency,
+  opening_balance: num(row.opening_balance), archived: row.archived,
+  color: row.color, icon: row.icon, notes: row.notes, sort_order: row.sort_order,
+  is_default: row.is_default, created_at: row.created_at,
+});
+const mapType = (row) => ({
+  id: row.id, name: row.name, key: row.system_key || null, color: row.color,
+  icon: row.icon, archived: row.archived, sort_order: row.sort_order,
+  is_system: row.is_system, created_at: row.created_at,
+});
+const mapSubtype = (row) => ({
+  id: row.id, type_id: row.type_id, name: row.name, key: row.system_key || null,
+  color: row.color, icon: row.icon, archived: row.archived,
+  sort_order: row.sort_order, is_system: row.is_system,
+  default_direction: row.default_direction || 'payment', created_at: row.created_at,
+});
+const mapCategory = (row) => ({
+  id: row.id, name: row.name, type: normalizeLegacyType(row.type_key) || 'expense',
+  subtype_id: row.subtype_id, parent_id: row.parent_id, color: row.color,
+  icon: row.icon, archived: row.archived, sort_order: row.sort_order,
+  created_at: row.created_at,
+});
+const mapTransaction = (row) => ({
+  id: row.id, account_id: row.account_id, category_id: row.category_id,
+  type_id: row.type_id, subtype_id: row.subtype_id,
+  type: normalizeLegacyType(row.type_key) || 'expense',
+  direction: row.direction || 'payment', goal_id: row.goal_id, debt_id: row.debt_id,
+  debt_event: row.debt_event || '', amount: num(row.amount), currency: row.currency,
+  date: row.occurred_on, description: row.description || '',
+  notes: row.notes ?? row.note ?? '', created_at: row.created_at,
+});
+const mapTransfer = (row) => ({
+  id: row.id, from_account_id: row.from_account_id, to_account_id: row.to_account_id,
+  category_id: row.category_id, amount: num(row.from_amount),
+  to_amount: numOrNull(row.to_amount), exchange_rate: numOrNull(row.rate),
+  fee: num(row.fee), date: row.occurred_on, description: row.description || '',
+  created_at: row.created_at,
+});
+const mapGoal = (row) => ({
+  id: row.id, name: row.name, target_amount: num(row.target_amount),
+  current_amount: num(row.current_amount), currency: row.currency,
+  target_date: row.deadline || null, status: row.status, notes: row.notes,
+  color: row.color, icon: row.icon, archived: row.archived, created_at: row.created_at,
+});
+const mapDebt = (row) => ({
+  id: row.id, name: row.name, counterparty: row.counterparty || '',
+  direction: row.direction || (row.kind === 'owed' ? 'owed_to_me' : 'owed_by_me'),
+  amount: num(row.amount), paid_amount: num(row.paid_amount), currency: row.currency,
+  due_date: row.due_date, notes: row.notes || '', account_id: row.account_id,
+  start_date: row.start_date, record_only: row.record_only,
+  opening_transaction_id: row.opening_transaction_id, status: row.status,
+  created_at: row.created_at,
+});
+const mapBudget = (row) => ({
+  id: row.id, kind: row.kind, name: row.name || '', period_type: row.period_type,
+  month: row.month, year: row.year, start_date: row.period_start, end_date: row.period_end,
+  planned_amount: num(row.amount), currency: row.currency, type_id: row.type_id,
+  subtype_id: row.subtype_id, category_id: row.category_id, account_id: row.account_id,
+  goal_id: row.goal_id, debt_id: row.debt_id, alert_threshold: row.alert_threshold,
+  capital_amount: numOrNull(row.capital_amount),
+  max_risk_percent: numOrNull(row.max_risk_percent),
+  daily_loss_limit: numOrNull(row.daily_loss_limit),
+  weekly_loss_limit: numOrNull(row.weekly_loss_limit),
+  notes: row.notes || '', archived: row.archived, created_at: row.created_at,
+});
+const mapPlan = (row) => ({
+  id: row.id, kind: row.kind, title: row.name || '', name: row.name || '',
+  period_type: row.period_type, month: row.month, year: row.year,
+  start_date: row.period_start, end_date: row.period_end,
+  planned_amount: num(row.planned_amount), currency: row.currency,
+  type_id: row.type_id, subtype_id: row.subtype_id, category_id: row.category_id,
+  account_id: row.account_id, notes: row.notes || '', archived: row.archived,
+  created_at: row.created_at,
+});
+const mapRate = (row) => ({
+  id: row.id, currency: row.quote_currency, base_currency: row.base_currency,
+  rate: num(row.rate), date: row.rate_date, note: row.note || '',
+  created_at: row.created_at,
+});
+const mapWorkSettings = (row, baseCurrency) => ({
+  contract_hours_per_week: num(row?.contract_hours_week, 40),
+  contract_hours_per_month: num(row?.contract_hours_month, 173.33),
+  daily_overtime_threshold_hours: num(row?.daily_overtime_threshold_hours, 8),
+  hourly_wage: numOrNull(row?.hourly_wage),
+  wage_currency: row?.currency || baseCurrency,
+});
+const mapWorkEntry = (row) => ({
+  id: row.id, date: row.work_date,
+  start_time: row.start_time ? String(row.start_time).slice(0, 5) : null,
+  end_time: row.end_time ? String(row.end_time).slice(0, 5) : null,
+  break_minutes: num(row.break_minutes),
+  entry_type: normalizeWorkEntryType(row.kind),
+  shift_name: row.shift_name || '', workplace: row.workplace || '',
+  notes: row.note || '', paid: row.paid !== false, created_at: row.created_at,
+});
+const mapTradingAccount = (row) => ({
+  id: row.id, broker_name: row.broker_name || '',
+  account_number: row.account_number ?? '', account_type: row.account_type || 'real',
+  platform: row.platform || '', server_name: row.server_name || '',
+  currency: row.currency || 'USD', leverage: num(row.leverage, 100),
+  initial_balance: num(row.initial_balance), notes: row.notes || '',
+  is_default: row.is_default, archived: row.archived, created_at: row.created_at,
+});
+const mapMovement = (row) => ({
+  id: row.id, trading_account_id: row.trading_account_id, kind: row.kind,
+  amount: num(row.amount), date: row.occurred_on, note: row.note || '',
+  created_at: row.created_at,
+});
+const mapSymbol = (row) => ({
+  id: row.id, name: row.name, contract_size: num(row.contract_size),
+  pip_size: num(row.pip_size), pip_value_per_lot: numOrNull(row.pip_value_per_lot),
+  digits: num(row.digits), currency: row.currency, archived: row.archived,
+  sort_order: num(row.sort_order), created_at: row.created_at,
+});
+const mapTrade = (row) => ({
+  id: row.id, trading_account_id: row.trading_account_id, symbol_id: row.symbol_id,
+  instrument: row.instrument, direction: row.direction, order_type: row.order_type,
+  status: row.status, result: row.result, close_reason: row.close_reason,
+  entry_price: numOrNull(row.entry_price), exit_price: numOrNull(row.exit_price),
+  stop_loss: numOrNull(row.stop_loss), take_profit: numOrNull(row.take_profit),
+  lot_size: numOrNull(row.lot_size), risk_amount: numOrNull(row.risk_amount),
+  risk_percent: numOrNull(row.risk_percent),
+  profit_loss: numOrNull(row.pnl), open_profit_loss: numOrNull(row.open_pnl),
+  mae: numOrNull(row.mae), mfe: numOrNull(row.mfe),
+  commission: numOrNull(row.commission), swap: numOrNull(row.swap),
+  currency: row.currency || 'USD', strategy: row.strategy || '',
+  session: row.session || 'Other', close_session: row.close_session,
+  risk_auto: row.risk_auto !== false, session_auto: row.session_auto !== false,
+  opened_at: row.opened_at, closed_at: row.closed_at, notes: row.notes || '',
+  emotions: row.emotions || '', source: row.source || 'manual',
+  created_at: row.created_at,
+});
+const mapAttachment = (row) => ({
+  id: row.id, trade_id: row.trade_id, storage_path: row.storage_path,
+  filename: row.file_name, content_type: row.content_type,
+  size_bytes: num(row.size_bytes), caption: row.caption, label: row.label,
+  created_at: row.created_at,
+});
+
+/* ---------------- context data loaders ---------------- */
+
+async function loadRates(ctx) {
+  if (!ctx._rates) ctx._rates = (await ownRows(ctx, 'exchange_rates')).map(mapRate);
+  return ctx._rates;
+}
+async function fxFor(ctx) {
+  if (!ctx._fx) ctx._fx = new FxContext(ctx.baseCurrency, await loadRates(ctx));
+  return ctx._fx;
+}
+const freshFx = async (ctx) => new FxContext(ctx.baseCurrency, await loadRates(ctx));
+
+async function loadHierarchy(ctx) {
+  if (ctx._hierarchy) return ctx._hierarchy;
+  let [typeRows, subtypeRows] = await Promise.all([
+    ownRows(ctx, 'transaction_types'), ownRows(ctx, 'subtypes'),
+  ]);
+  const presentKeys = new Set(typeRows.map((r) => r.system_key).filter(Boolean));
+  if (TYPE_STRUCTURE.some((t) => !presentKeys.has(t.key))) {
+    try { await supabase.rpc('seed_user_types', { uid: ctx.user.id }); } catch { /* RLS/old schema */ }
+    [typeRows, subtypeRows] = await Promise.all([
+      ownRows(ctx, 'transaction_types'), ownRows(ctx, 'subtypes'),
+    ]);
+  }
+  const types = typeRows.map(mapType).sort((a, b) => (a.archived - b.archived)
+    || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
+  const subtypes = subtypeRows.map(mapSubtype).sort((a, b) => (a.archived - b.archived)
+    || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
+  ctx._hierarchy = {
+    types, subtypes,
+    typesById: new Map(types.map((t) => [String(t.id), t])),
+    subtypesById: new Map(subtypes.map((s) => [String(s.id), s])),
+    typeByKey: new Map(types.filter((t) => t.key).map((t) => [t.key, t])),
+  };
+  return ctx._hierarchy;
+}
+async function loadCategories(ctx, { seedDefaults = false } = {}) {
+  if (ctx._categories && !seedDefaults) return ctx._categories;
+  let rows = await ownRows(ctx, 'categories');
+  const hierarchy = await loadHierarchy(ctx);
+  const subtypeFor = (legacy, name) => {
+    const type = hierarchy.typeByKey.get(LEGACY_TO_TYPE_KEY[legacy]);
+    if (!type) return null;
+    const key = defaultSubtypeKey(legacy, name);
+    return hierarchy.subtypes.find((s) => sameId(s.type_id, type.id) && s.key === key)
+      || hierarchy.subtypes.find((s) => sameId(s.type_id, type.id)) || null;
+  };
+  if (rows.length === 0 && seedDefaults) {
+    const inserts = DEFAULT_CATEGORIES.map((category, index) => ({
+      user_id: ctx.user.id,
+      name: category.name,
+      type_key: category.type,
+      subtype_id: subtypeFor(category.type, category.name)?.id || null,
+      color: category.color, icon: category.icon, sort_order: index,
+    }));
+    rows = await insertRows('categories', inserts);
+  } else {
+    // Backfill subtype links for legacy categories, like the backend.
+    const missing = rows.filter((row) => !row.subtype_id);
+    for (const row of missing) {
+      const legacy = normalizeLegacyType(row.type_key) || 'expense';
+      const subtype = subtypeFor(legacy, row.name);
+      if (subtype) {
+        await unwrap(supabase.from('categories').update({ subtype_id: subtype.id })
+          .eq('id', row.id).eq('user_id', ctx.user.id));
+        row.subtype_id = subtype.id;
+      }
+    }
+  }
+  const categories = rows.map(mapCategory)
+    .sort((a, b) => (a.archived - b.archived) || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
+  ctx._categories = {
+    categories,
+    categoriesById: new Map(categories.map((c) => [String(c.id), c])),
+  };
+  return ctx._categories;
+}
+async function financeContext(ctx) {
+  const [hierarchy, categoryData, fx] = await Promise.all([
+    loadHierarchy(ctx), loadCategories(ctx), fxFor(ctx),
+  ]);
+  return { ...hierarchy, ...categoryData, fx };
+}
+const loadTransactions = async (ctx) => (await ownRows(ctx, 'transactions')).map(mapTransaction);
+const loadTransfers = async (ctx) => (await ownRows(ctx, 'transfers')).map(mapTransfer);
+const loadAccounts = async (ctx) => (await ownRows(ctx, 'accounts')).map(mapAccount)
+  .sort((a, b) => (a.archived - b.archived) || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
+const loadTrades = async (ctx) => (await ownRows(ctx, 'trades')).map(mapTrade);
+
+/* ---------------- finance serializers ---------------- */
+
+function systemDisplay(key, color, icon, structure) {
+  // Schema seeding may leave default color/icon; server parity expects
+  // the structure colours/icons until the user customises them.
+  const spec = structure?.find((entry) => entry.key === key);
+  if (!spec) return { color: color || '#6366f1', icon: icon || '' };
+  return {
+    color: !color || color === '#6366f1' ? spec.color : color,
+    icon: icon || spec.icon,
+  };
+}
+function serializeSubtype(subtype) {
+  const parentSpec = TYPE_STRUCTURE.find((t) => t.subtypes.some((s) => s.key === subtype.key
+    && (subtype.key !== 'fixed' && subtype.key !== 'variable' || true)));
+  const spec = TYPE_STRUCTURE.flatMap((t) => t.subtypes).find((s) => s.key === subtype.key);
+  const display = systemDisplay(subtype.key, subtype.color, subtype.icon, spec ? [spec] : []);
+  void parentSpec;
+  return {
+    id: subtype.id, type_id: subtype.type_id, name: subtype.name, key: subtype.key,
+    color: display.color, colour: display.color, icon: display.icon,
+    archived: Boolean(subtype.archived), sort_order: num(subtype.sort_order),
+    is_system: Boolean(subtype.is_system),
+    default_direction: subtype.default_direction,
+    direction: subtype.default_direction,
+  };
+}
+function serializeType(type, subtypes = null) {
+  const display = systemDisplay(type.key, type.color, type.icon, TYPE_STRUCTURE);
+  const payload = {
+    id: type.id, name: type.name, key: type.key,
+    color: display.color, colour: display.color, icon: display.icon,
+    archived: Boolean(type.archived), sort_order: num(type.sort_order),
+    is_system: Boolean(type.is_system),
+  };
+  if (subtypes) {
+    payload.subtypes = subtypes.filter((s) => sameId(s.type_id, type.id)).map(serializeSubtype);
+  }
+  return payload;
+}
+function serializeCategory(category, hierarchy) {
+  const subtype = category.subtype_id != null
+    ? hierarchy.subtypesById.get(String(category.subtype_id)) : null;
+  const type = subtype ? hierarchy.typesById.get(String(subtype.type_id)) : null;
+  const legacy = type?.key ? (TYPE_KEY_TO_LEGACY[type.key] || category.type) : category.type;
+  const labelParts = [type?.name, subtype?.name, category.name].filter(Boolean);
+  return {
+    id: category.id, name: category.name, type: legacy,
+    subtype_id: category.subtype_id ?? null,
+    type_id: type?.id ?? null, type_name: type?.name || null,
+    type_key: type?.key || LEGACY_TO_TYPE_KEY[legacy] || null,
+    subtype_name: subtype?.name || null, subtype_key: subtype?.key || null,
+    label: labelParts.join(' · '),
+    parent_id: category.parent_id ?? null,
+    color: category.color || '#6366f1', colour: category.color || '#6366f1',
+    icon: category.icon || '', archived: Boolean(category.archived),
+    sort_order: num(category.sort_order),
+  };
+}
+function serializeTransaction(tx, hierarchy) {
+  const subtype = tx.subtype_id != null ? hierarchy.subtypesById.get(String(tx.subtype_id)) : null;
+  const type = subtype ? hierarchy.typesById.get(String(subtype.type_id))
+    : tx.type_id != null ? hierarchy.typesById.get(String(tx.type_id)) : null;
+  return {
+    id: tx.id, account_id: tx.account_id, category_id: tx.category_id ?? null,
+    type_id: tx.type_id ?? null, subtype_id: tx.subtype_id ?? null,
+    type_name: type?.name || null, subtype_name: subtype?.name || null,
+    type: tx.type, direction: tx.direction,
+    goal_id: tx.goal_id ?? null, debt_id: tx.debt_id ?? null,
+    debt_event: tx.debt_event || '',
+    amount: r8(tx.amount),
+    signed_amount: r8(tx.direction === 'receive' ? tx.amount : -tx.amount),
+    currency: tx.currency, date: tx.date,
+    description: tx.description || '', notes: tx.notes || '',
+    created_at: tx.created_at || null,
+  };
+}
+function serializeTransfer(transfer, accountsById) {
+  return {
+    id: transfer.id,
+    from_account_id: transfer.from_account_id,
+    to_account_id: transfer.to_account_id,
+    category_id: transfer.category_id ?? null,
+    amount: r8(transfer.amount),
+    to_amount: transfer.to_amount === null ? null : r8(transfer.to_amount),
+    exchange_rate: transfer.exchange_rate,
+    from_currency: accountsById.get(String(transfer.from_account_id))?.currency || null,
+    to_currency: accountsById.get(String(transfer.to_account_id))?.currency || null,
+    fee: r8(transfer.fee), date: transfer.date,
+    description: transfer.description || '',
+    created_at: transfer.created_at || null,
+  };
+}
+
+/* ---------------- auth routes ---------------- */
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function cleanEmail(value) {
+  const email = cleanText(value, { label: 'Email', max: 320, required: true }).toLowerCase();
+  if (!EMAIL_RE.test(email)) validationError('Please enter a valid email address.');
+  return email;
+}
+function cleanPassword(value, { label = 'Password', min = 0 } = {}) {
+  if (typeof value !== 'string' || value.length === 0) validationError(`${label} is required.`);
+  if (value.length < min) validationError(`${label} must be at least ${min} characters.`);
+  if (value.length > 1024) validationError(`${label} is too long.`);
+  return value;
+}
+function mapAuthError(error, fallbackMessage) {
+  const message = error?.message || '';
+  if (/invalid login credentials/i.test(message)) {
+    return new ApiError(401, 'Invalid email or password.', 'invalid_credentials');
+  }
+  if (/email not confirmed/i.test(message)) {
+    return new ApiError(403, STATUS_MESSAGES_AUTH.unverified, 'unverified',
+      { status: 'unverified', verification_required: true });
+  }
+  if (/already registered|already exists|user already/i.test(message)) {
+    return new ApiError(409, 'An account with this email address already exists.', 'email_exists');
+  }
+  if (/rate limit|too many requests|over_email_send_rate_limit/i.test(message)) {
+    return new ApiError(429, 'Too many requests. Please wait a moment and try again.', 'rate_limited');
+  }
+  if (/password.*(weak|short|at least)/i.test(message)) {
+    return new ApiError(422, 'Password must be at least 8 characters.', 'validation');
+  }
+  if (/smtp|email.*(send|delivery)|error sending/i.test(message)) {
+    return new ApiError(503, 'The verification email could not be sent. '
+      + 'Please contact the administrator.', 'not_configured');
+  }
+  if (/fetch|network/i.test(message)) {
+    return new ApiError(0, 'Could not reach the server. Check your connection and try again.', 'network');
+  }
+  return new ApiError(400, fallbackMessage || message || STATUS_MESSAGES[400], 'auth_error');
+}
+async function reauthenticate(ctx, password) {
+  const { error } = await supabase.auth.signInWithPassword({
+    email: ctx.profile.email, password,
+  });
+  if (error) return false;
+  const session = await currentSession();
+  storeSessionToken(session);
+  return true;
+}
+
+async function authLogin(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const password = cleanPassword(body?.password);
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw mapAuthError(error);
+  const profile = await fetchProfile(data.user.id);
+  if (!profile || profile.status !== 'approved') {
+    const status = profile?.status || 'pending';
+    await clearSession();
+    fail(403, STATUS_MESSAGES_AUTH[status] || STATUS_MESSAGES_AUTH.pending, status,
+      { status, verification_required: status === 'unverified' });
+  }
+  storeSessionToken(data.session);
+  return {
+    access_token: data.session.access_token,
+    token_type: 'bearer',
+    user: serializeUser(profile, data.user),
+  };
+}
+
+async function authRegister(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const password = cleanPassword(body?.password, { min: 8 });
+  const fullName = cleanText(body?.full_name ?? body?.name, { label: 'Full name', max: 255, required: true });
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    // handle_new_user() reads `name`; send both spellings.
+    options: { data: { name: fullName, full_name: fullName } },
+  });
+  if (error) throw mapAuthError(error);
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    fail(409, 'An account with this email address already exists.', 'email_exists');
+  }
+  if (data.session) await clearSession(); // never enter the app before approval
+  return {
+    message: 'Account created. Please enter the 6-digit verification code '
+      + 'that was emailed to you, then wait for administrator approval.',
+    email,
+    email_sent: true,
+    email_configured: true,
+    verification_required: true,
+    status: 'unverified',
+  };
+}
+
+async function authVerifyEmail(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const code = cleanText(body?.code, { label: 'Verification code', max: 12, required: true });
+  const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'signup' });
+  if (error) {
+    fail(400, 'The verification code is invalid or has expired. Please request a new code.',
+      'invalid_code');
+  }
+  let adminsNotified = 0;
+  try {
+    const result = await invokeEdge('send-email', { kind: 'admin_new_request' });
+    adminsNotified = num(result?.recipients ?? result?.sent ?? (result?.ok ? 1 : 0));
+  } catch { /* notification is best-effort; approval still works in Admin */ }
+  const profile = data.user ? await fetchProfile(data.user.id).catch(() => null) : null;
+  await clearSession();
+  return {
+    message: 'Email verified. Your account is now pending administrator approval. '
+      + 'You will be able to log in once it has been approved.',
+    email,
+    status: profile?.status || 'pending',
+    admins_notified: adminsNotified,
+    user: profile ? serializeUser(profile, data.user) : null,
+  };
+}
+
+async function authResendVerification(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const generic = {
+    message: 'If an unverified account exists for this email address, '
+      + 'a new verification code has been sent.',
+    email_sent: true,
+  };
+  const { error } = await supabase.auth.resend({ type: 'signup', email });
+  if (error && /rate limit|too many/i.test(error.message || '')) {
+    return { ...generic, email_sent: false, retry_after: 60 };
+  }
+  return generic;
+}
+
+async function authForgotPassword(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const { error } = await supabase.auth.resetPasswordForEmail(email);
+  if (error && /smtp|email.*(send|delivery)|error sending/i.test(error.message || '')) {
+    fail(503, 'Password reset email is not configured. Please contact the administrator.',
+      'not_configured');
+  }
+  return {
+    message: 'If an approved account exists for this email address, '
+      + 'a 6-digit password reset code has been sent.',
+  };
+}
+
+async function authResetPassword(body) {
+  requireConfigured();
+  const email = cleanEmail(body?.email);
+  const code = cleanText(body?.code, { label: 'Reset code', max: 12, required: true });
+  const newPassword = cleanPassword(body?.new_password ?? body?.password,
+    { label: 'New password', min: 8 });
+  const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: 'recovery' });
+  if (error || !data.user) {
+    fail(400, 'The password reset code is invalid or has expired. Please request a new code.',
+      'invalid_code');
+  }
+  const profile = await fetchProfile(data.user.id).catch(() => null);
+  if (!profile || profile.status !== 'approved') {
+    await clearSession();
+    fail(400, 'The password reset code is invalid or has expired. Please request a new code.',
+      'invalid_code');
+  }
+  const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+  await clearSession();
+  if (updateError) throw mapAuthError(updateError);
+  return { message: 'Your password has been reset. Please sign in with your new password.' };
+}
+
+async function authMe() {
+  const ctx = await requireContext();
+  return serializeUser(ctx.profile, ctx.user);
+}
+async function authSettings(body) {
+  const ctx = await requireContext();
+  const updates = {};
+  if (has(body, 'full_name') || has(body, 'name')) {
+    updates.name = cleanText(body.full_name ?? body.name, { label: 'Full name', max: 255 });
+  }
+  if (has(body, 'base_currency') && !isBlank(body.base_currency)) {
+    updates.base_currency = cleanCurrency(body.base_currency, { label: 'Base currency' });
+  }
+  if (has(body, 'timezone') && !isBlank(body.timezone)) {
+    const timezone = cleanText(body.timezone, { label: 'Timezone', max: 64 });
+    if (!isValidTimeZone(timezone)) validationError('Please choose a valid timezone.');
+    updates.timezone = timezone;
+  }
+  if (Object.keys(updates).length) {
+    ctx.profile = await updateRow('profiles', ctx.user.id, updates);
+  }
+  return serializeUser(ctx.profile, ctx.user);
+}
+async function authChangePassword(body) {
+  const ctx = await requireContext();
+  const current = cleanPassword(body?.current_password, { label: 'Current password' });
+  const next = cleanPassword(body?.new_password, { label: 'New password', min: 8 });
+  if (!(await reauthenticate(ctx, current))) {
+    fail(401, 'Your current password is incorrect.', 'invalid_credentials');
+  }
+  const { error } = await supabase.auth.updateUser({ password: next });
+  if (error) throw mapAuthError(error);
+  const session = await currentSession();
+  storeSessionToken(session);
+  return {
+    message: 'Your password has been changed.',
+    access_token: session?.access_token || getToken(),
+    token_type: 'bearer',
+  };
+}
+async function authDeleteMe(body) {
+  const ctx = await requireContext();
+  if (body?.confirmation !== 'DELETE') {
+    validationError('Please type DELETE exactly to confirm deleting your account.');
+  }
+  const password = cleanPassword(body?.password);
+  if (!(await reauthenticate(ctx, password))) {
+    fail(401, 'Your password is incorrect.', 'invalid_credentials');
+  }
+  await invokeEdge('delete-account', { confirm: 'DELETE' });
+  await clearSession();
+  return { message: 'Your account and all of your data have been permanently deleted.' };
+}
+async function authHeartbeat(body) {
+  const ctx = await requireContext();
+  const page = cleanNullableText(body?.page ?? body?.current_page, { label: 'Page', max: 255 });
+  const now = new Date().toISOString();
+  await unwrap(supabase.from('profiles')
+    .update({ last_seen_at: now, current_page: page }).eq('id', ctx.user.id));
+  return { ok: true, online: true, last_seen_at: now, last_page: page };
+}
+
+/* ---------------- finance: accounts / types / categories ---------------- */
+
+const ACCOUNT_TYPES = ['bank', 'wallet', 'cash', 'crypto', 'other'];
+async function accountsList(ctx) {
+  const [accounts, transactions, transfers, fx] = await Promise.all([
+    loadAccounts(ctx), loadTransactions(ctx), loadTransfers(ctx), freshFx(ctx),
+  ]);
+  return accounts.map((a) => serializeAccount(a, transactions, transfers, fx, ctx.today));
+}
+async function accountCreate(ctx, body) {
+  const values = {
+    user_id: ctx.user.id,
+    name: cleanText(body?.name, { label: 'Account name', max: 255, required: true }),
+    kind: cleanEnum(body?.type ?? body?.kind, ACCOUNT_TYPES, { label: 'Account type', fallback: 'bank' }),
+    currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
+    opening_balance: cleanNumber(body?.opening_balance, { label: 'Opening balance' }) ?? 0,
+    archived: truthy(body?.archived),
+    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    icon: cleanText(body?.icon, { max: 64 }),
+    notes: cleanText(body?.notes, { max: 10000 }),
+    is_default: truthy(body?.is_default),
+  };
+  const row = await insertRow('accounts', values);
+  if (values.is_default) {
+    await unwrap(supabase.from('accounts').update({ is_default: false })
+      .eq('user_id', ctx.user.id).neq('id', row.id));
+  }
+  const fx = await freshFx(ctx);
+  return serializeAccount(mapAccount(row), [], [], fx, ctx.today);
+}
+async function accountUpdate(ctx, id, body) {
+  const existing = await getOwned(ctx, 'accounts', id);
+  const updates = {};
+  if (has(body, 'name')) updates.name = cleanText(body.name, { label: 'Account name', max: 255, required: true });
+  if (has(body, 'type') || has(body, 'kind')) {
+    updates.kind = cleanEnum(body.type ?? body.kind, ACCOUNT_TYPES, { label: 'Account type', fallback: existing.kind });
+  }
+  if (has(body, 'currency') && !isBlank(body.currency)) updates.currency = cleanCurrency(body.currency);
+  if (has(body, 'opening_balance')) {
+    updates.opening_balance = cleanNumber(body.opening_balance, { label: 'Opening balance' }) ?? 0;
+  }
+  if (has(body, 'archived')) updates.archived = truthy(body.archived);
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
+  if (has(body, 'notes')) updates.notes = cleanText(body.notes, { max: 10000 });
+  if (has(body, 'is_default')) updates.is_default = truthy(body.is_default);
+  if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
+  const row = Object.keys(updates).length ? await updateRow('accounts', id, updates) : existing;
+  if (updates.is_default) {
+    await unwrap(supabase.from('accounts').update({ is_default: false })
+      .eq('user_id', ctx.user.id).neq('id', id));
+  }
+  const [transactions, transfers, fx] = await Promise.all([
+    loadTransactions(ctx), loadTransfers(ctx), freshFx(ctx),
+  ]);
+  return serializeAccount(mapAccount(row), transactions, transfers, fx, ctx.today);
+}
+async function adjustGoalDebtForTx(ctx, tx, sign) {
+  // Reverse (sign=-1) or apply (sign=+1) a transaction's effect on
+  // the stored goal current_amount / debt paid_amount.
+  const fx = await fxFor(ctx);
+  if (tx.goal_id) {
+    const goalRow = await supabase.from('goals').select('*')
+      .eq('id', tx.goal_id).eq('user_id', ctx.user.id).maybeSingle();
+    if (goalRow.data) {
+      const goal = mapGoal(goalRow.data);
+      const delta = goalContribution(tx, goal, fx) * sign;
+      if (delta !== 0) {
+        await updateRow('goals', goal.id, { current_amount: r8(goal.current_amount + delta) });
+      }
+    }
+  }
+  if (tx.debt_id && tx.debt_event !== 'opening') {
+    const debtRow = await supabase.from('debts').select('*')
+      .eq('id', tx.debt_id).eq('user_id', ctx.user.id).maybeSingle();
+    if (debtRow.data) {
+      const debt = mapDebt(debtRow.data);
+      const delta = debtContribution(tx, debt, fx) * sign;
+      if (delta !== 0) {
+        await updateRow('debts', debt.id, { paid_amount: r8(debt.paid_amount + delta) });
+      }
+    }
+  }
+}
+async function deleteTransactionRow(ctx, tx) {
+  await adjustGoalDebtForTx(ctx, tx, -1);
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id));
+  await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
+}
+async function accountDelete(ctx, id) {
+  await getOwned(ctx, 'accounts', id);
+  const transactions = (await loadTransactions(ctx)).filter((tx) => sameId(tx.account_id, id));
+  for (const tx of transactions) await deleteTransactionRow(ctx, tx);
+  await deleteRows('transfers', (q) => q.eq('user_id', ctx.user.id)
+    .or(`from_account_id.eq.${id},to_account_id.eq.${id}`));
+  await unwrap(supabase.from('debts').update({ account_id: null, opening_transaction_id: null })
+    .eq('user_id', ctx.user.id).eq('account_id', id));
+  await unwrap(supabase.from('budgets').update({ account_id: null })
+    .eq('user_id', ctx.user.id).eq('account_id', id));
+  await unwrap(supabase.from('plans').update({ account_id: null })
+    .eq('user_id', ctx.user.id).eq('account_id', id));
+  await deleteRows('accounts', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Account deleted.', id };
+}
+
+async function typesList(ctx, query) {
+  const hierarchy = await loadHierarchy(ctx);
+  const includeArchived = truthy(query.get('include_archived'));
+  return hierarchy.types
+    .filter((t) => includeArchived || !t.archived)
+    .map((t) => serializeType(t, hierarchy.subtypes
+      .filter((s) => includeArchived || !s.archived)));
+}
+async function typeCreate(ctx, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const name = cleanText(body?.name, { label: 'Type name', max: 255, required: true });
+  if (hierarchy.types.some((t) => t.name.trim().toLowerCase() === name.toLowerCase())) {
+    validationError(`A type named '${name}' already exists.`);
+  }
+  const row = await insertRow('transaction_types', {
+    user_id: ctx.user.id, name, system_key: null,
+    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    icon: cleanText(body?.icon, { max: 64 }),
+    archived: truthy(body?.archived),
+    sort_order: has(body, 'sort_order') ? num(body.sort_order)
+      : Math.max(0, ...hierarchy.types.map((t) => num(t.sort_order) + 1)),
+    is_system: false,
+  });
+  return serializeType(mapType(row), []);
+}
+async function typeUpdate(ctx, id, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const existing = hierarchy.typesById.get(String(id));
+  if (!existing) notFound();
+  const updates = {};
+  if (has(body, 'name')) {
+    const name = cleanText(body.name, { label: 'Type name', max: 255, required: true });
+    if (hierarchy.types.some((t) => !sameId(t.id, id)
+      && t.name.trim().toLowerCase() === name.toLowerCase())) {
+      validationError(`A type named '${name}' already exists.`);
+    }
+    updates.name = name;
+  }
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
+  if (has(body, 'archived')) updates.archived = truthy(body.archived);
+  if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
+  const row = Object.keys(updates).length
+    ? await updateRow('transaction_types', id, updates)
+    : await getOwned(ctx, 'transaction_types', id);
+  ctx._hierarchy = null;
+  const refreshed = await loadHierarchy(ctx);
+  return serializeType(mapType(row), refreshed.subtypes);
+}
+async function typeDelete(ctx, id) {
+  const hierarchy = await loadHierarchy(ctx);
+  const existing = hierarchy.typesById.get(String(id));
+  if (!existing) notFound();
+  if (existing.is_system) validationError('System types cannot be deleted. You can archive them instead.');
+  const transactions = await loadTransactions(ctx);
+  if (transactions.some((tx) => sameId(tx.type_id, id))) {
+    validationError('This type is used by transactions and cannot be deleted.');
+  }
+  if (hierarchy.subtypes.some((s) => sameId(s.type_id, id))) {
+    validationError('Delete the subtypes of this type first.');
+  }
+  await deleteRows('transaction_types', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Type deleted.', id };
+}
+async function subtypesList(ctx, query) {
+  const hierarchy = await loadHierarchy(ctx);
+  const includeArchived = truthy(query.get('include_archived'));
+  const typeId = query.get('type_id');
+  return hierarchy.subtypes
+    .filter((s) => (includeArchived || !s.archived) && (!typeId || sameId(s.type_id, typeId)))
+    .map(serializeSubtype);
+}
+async function subtypeCreate(ctx, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const typeId = cleanId(body?.type_id);
+  const type = typeId ? hierarchy.typesById.get(String(typeId)) : null;
+  if (!type) validationError('Please choose a transaction type for this subtype.');
+  const name = cleanText(body?.name, { label: 'Subtype name', max: 255, required: true });
+  if (hierarchy.subtypes.some((s) => sameId(s.type_id, type.id)
+    && s.name.trim().toLowerCase() === name.toLowerCase())) {
+    validationError(`A subtype named '${name}' already exists for this type.`);
+  }
+  const row = await insertRow('subtypes', {
+    user_id: ctx.user.id, type_id: type.id, name, system_key: null,
+    color: cleanText(body?.color, { max: 32 }) || type.color || '#6366f1',
+    icon: cleanText(body?.icon, { max: 64 }),
+    archived: truthy(body?.archived),
+    sort_order: has(body, 'sort_order') ? num(body.sort_order)
+      : Math.max(0, ...hierarchy.subtypes.filter((s) => sameId(s.type_id, type.id))
+        .map((s) => num(s.sort_order) + 1)),
+    is_system: false,
+    default_direction: cleanEnum(body?.default_direction ?? body?.direction,
+      ['receive', 'payment'], { label: 'Default direction', fallback: 'payment' }),
+  });
+  return serializeSubtype(mapSubtype(row));
+}
+async function subtypeUpdate(ctx, id, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const existing = hierarchy.subtypesById.get(String(id));
+  if (!existing) notFound();
+  const updates = {};
+  if (has(body, 'name')) {
+    const name = cleanText(body.name, { label: 'Subtype name', max: 255, required: true });
+    if (hierarchy.subtypes.some((s) => !sameId(s.id, id) && sameId(s.type_id, existing.type_id)
+      && s.name.trim().toLowerCase() === name.toLowerCase())) {
+      validationError(`A subtype named '${name}' already exists for this type.`);
+    }
+    updates.name = name;
+  }
+  if (has(body, 'type_id') && !isBlank(body.type_id) && !sameId(body.type_id, existing.type_id)) {
+    const [transactions, categories] = await Promise.all([loadTransactions(ctx), loadCategories(ctx)]);
+    if (transactions.some((tx) => sameId(tx.subtype_id, id))
+      || categories.categories.some((c) => sameId(c.subtype_id, id))) {
+      validationError('This subtype is in use and cannot be moved to another type.');
+    }
+    const type = hierarchy.typesById.get(String(body.type_id));
+    if (!type) notFound();
+    updates.type_id = type.id;
+  }
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
+  if (has(body, 'archived')) updates.archived = truthy(body.archived);
+  if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
+  if (has(body, 'default_direction') || has(body, 'direction')) {
+    updates.default_direction = cleanEnum(body.default_direction ?? body.direction,
+      ['receive', 'payment'], { label: 'Default direction', fallback: existing.default_direction });
+  }
+  const row = Object.keys(updates).length
+    ? await updateRow('subtypes', id, updates)
+    : await getOwned(ctx, 'subtypes', id);
+  return serializeSubtype(mapSubtype(row));
+}
+async function subtypeDelete(ctx, id) {
+  const hierarchy = await loadHierarchy(ctx);
+  const existing = hierarchy.subtypesById.get(String(id));
+  if (!existing) notFound();
+  if (existing.is_system) validationError('System subtypes cannot be deleted. You can archive them instead.');
+  const [transactions, categories] = await Promise.all([loadTransactions(ctx), loadCategories(ctx)]);
+  if (transactions.some((tx) => sameId(tx.subtype_id, id))
+    || categories.categories.some((c) => sameId(c.subtype_id, id))) {
+    validationError('This subtype is in use and cannot be deleted.');
+  }
+  await deleteRows('subtypes', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Subtype deleted.', id };
+}
+
+async function categoriesList(ctx, query) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { categories } = await loadCategories(ctx, { seedDefaults: true });
+  const includeArchived = truthy(query.get('include_archived'));
+  return categories.filter((c) => includeArchived || !c.archived)
+    .map((c) => serializeCategory(c, hierarchy));
+}
+function validateCategoryParent(categoryId, parentId, legacy, categories) {
+  if (!parentId) return;
+  if (categoryId && sameId(categoryId, parentId)) {
+    validationError('A category cannot be its own parent.');
+  }
+  const parent = categories.find((c) => sameId(c.id, parentId));
+  if (!parent) notFound();
+  if (parent.type !== legacy) {
+    validationError('A parent category must have the same type as its child.');
+  }
+  if (categoryId && categoryDescendantIds(categoryId, categories).has(String(parentId))) {
+    validationError('A category cannot be moved under one of its own subcategories.');
+  }
+}
+async function categoryCreate(ctx, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { categories } = await loadCategories(ctx);
+  const name = cleanText(body?.name, { label: 'Category name', max: 255, required: true });
+  let subtype = null;
+  if (!isBlank(body?.subtype_id)) {
+    subtype = hierarchy.subtypesById.get(String(body.subtype_id));
+    if (!subtype) notFound();
+  }
+  let legacy = normalizeLegacyType(body?.type);
+  if (subtype) {
+    const type = hierarchy.typesById.get(String(subtype.type_id));
+    const subtypeLegacy = type?.key ? TYPE_KEY_TO_LEGACY[type.key] : null;
+    if (legacy && subtypeLegacy && legacy !== subtypeLegacy) {
+      validationError('The category type does not match the selected subtype.');
+    }
+    legacy = subtypeLegacy || legacy || 'expense';
+  }
+  legacy = legacy || 'expense';
+  if (!subtype) {
+    const type = hierarchy.typeByKey.get(LEGACY_TO_TYPE_KEY[legacy]);
+    const key = defaultSubtypeKey(legacy, name);
+    subtype = hierarchy.subtypes.find((s) => type && sameId(s.type_id, type.id) && s.key === key)
+      || hierarchy.subtypes.find((s) => type && sameId(s.type_id, type.id)) || null;
+  }
+  const parentId = cleanId(body?.parent_id);
+  validateCategoryParent(null, parentId, legacy, categories);
+  const row = await insertRow('categories', {
+    user_id: ctx.user.id, name, type_key: legacy,
+    subtype_id: subtype?.id || null, parent_id: parentId,
+    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    icon: cleanText(body?.icon, { max: 64 }),
+    archived: truthy(body?.archived),
+    sort_order: has(body, 'sort_order') ? num(body.sort_order) : categories.length,
+  });
+  ctx._categories = null;
+  return serializeCategory(mapCategory(row), hierarchy);
+}
+async function categoryUpdate(ctx, id, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { categories } = await loadCategories(ctx);
+  const existing = categories.find((c) => sameId(c.id, id));
+  if (!existing) notFound();
+  const updates = {};
+  let legacy = existing.type;
+  let subtypeId = existing.subtype_id;
+  if (has(body, 'subtype_id')) {
+    if (isBlank(body.subtype_id)) subtypeId = null;
+    else {
+      const subtype = hierarchy.subtypesById.get(String(body.subtype_id));
+      if (!subtype) notFound();
+      subtypeId = subtype.id;
+      const type = hierarchy.typesById.get(String(subtype.type_id));
+      if (type?.key && TYPE_KEY_TO_LEGACY[type.key]) legacy = TYPE_KEY_TO_LEGACY[type.key];
+    }
+  }
+  if (has(body, 'type') && !isBlank(body.type)) {
+    const requested = normalizeLegacyType(body.type);
+    if (!requested) validationError('Category type must be income, expense, saving, debt or transfer.');
+    if (requested !== legacy) {
+      const [transactions, transfers, budgets] = await Promise.all([
+        loadTransactions(ctx), loadTransfers(ctx), ownRows(ctx, 'budgets'),
+      ]);
+      const inUse = categories.some((c) => sameId(c.parent_id, id))
+        || transactions.some((tx) => sameId(tx.category_id, id))
+        || transfers.some((t) => sameId(t.category_id, id))
+        || budgets.some((b) => sameId(b.category_id, id));
+      if (inUse) validationError('This category is in use and its type cannot be changed.');
+      legacy = requested;
+      if (!has(body, 'subtype_id')) {
+        const type = hierarchy.typeByKey.get(LEGACY_TO_TYPE_KEY[legacy]);
+        const key = defaultSubtypeKey(legacy, body.name || existing.name);
+        subtypeId = hierarchy.subtypes.find((s) => type && sameId(s.type_id, type.id) && s.key === key)?.id || null;
+      }
+    }
+  }
+  updates.type_key = legacy;
+  updates.subtype_id = subtypeId;
+  if (has(body, 'name')) updates.name = cleanText(body.name, { label: 'Category name', max: 255, required: true });
+  if (has(body, 'parent_id')) {
+    const parentId = cleanId(body.parent_id);
+    validateCategoryParent(id, parentId, legacy, categories);
+    updates.parent_id = parentId;
+  }
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
+  if (has(body, 'archived')) updates.archived = truthy(body.archived);
+  if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
+  const row = await updateRow('categories', id, updates);
+  ctx._categories = null;
+  return serializeCategory(mapCategory(row), hierarchy);
+}
+async function categoryDelete(ctx, id) {
+  await getOwned(ctx, 'categories', id);
+  for (const table of ['transactions', 'transfers', 'budgets', 'plans']) {
+    await unwrap(supabase.from(table).update({ category_id: null })
+      .eq('user_id', ctx.user.id).eq('category_id', id));
+  }
+  await unwrap(supabase.from('categories').update({ parent_id: null })
+    .eq('user_id', ctx.user.id).eq('parent_id', id));
+  await deleteRows('categories', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  ctx._categories = null;
+  return { message: 'Category deleted.', id };
+}
+
+/* ---------------- finance: transactions / transfers ---------------- */
+
+const LEGACY_CATEGORY_COMBOS = {
+  income: ['income', 'debt'],
+  expense: ['expenses', 'saving', 'debt'],
+  saving: ['saving'],
+  debt: ['debt'],
+  transfer: ['transfer'],
+};
+/**
+ * Resolve type/subtype/direction/legacy for a transaction the way the
+ * backend does: subtype parent wins, category fills gaps, legacy slug
+ * selects the system type, direction defaults from the subtype.
+ */
+function resolveHierarchy(input, hierarchy, categoriesById) {
+  let type = null;
+  let subtype = null;
+  const category = input.category_id != null
+    ? categoriesById.get(String(input.category_id)) : null;
+  if (input.category_id != null && !category) notFound();
+  if (!isBlank(input.subtype_id)) {
+    subtype = hierarchy.subtypesById.get(String(input.subtype_id));
+    if (!subtype) notFound();
+    type = hierarchy.typesById.get(String(subtype.type_id)) || null;
+  }
+  if (!isBlank(input.type_id)) {
+    const explicitType = hierarchy.typesById.get(String(input.type_id));
+    if (!explicitType) notFound();
+    if (type && !sameId(type.id, explicitType.id)) {
+      validationError('The selected subtype does not belong to the selected type.');
+    }
+    type = explicitType;
+  }
+  const legacy = normalizeLegacyType(input.type);
+  if (category?.subtype_id != null) {
+    const categorySubtype = hierarchy.subtypesById.get(String(category.subtype_id));
+    const categoryType = categorySubtype
+      ? hierarchy.typesById.get(String(categorySubtype.type_id)) : null;
+    if (subtype && categorySubtype && !sameId(subtype.id, categorySubtype.id)
+      && input.categoryOnly !== true && !isBlank(input.subtype_id)) {
+      validationError('The selected category does not match the selected subtype.');
+    }
+    if (!subtype && categorySubtype) {
+      subtype = categorySubtype;
+      type = type || categoryType;
+    }
+    if (type && categoryType && !sameId(type.id, categoryType.id) && !isBlank(input.type_id)) {
+      validationError('The selected category does not match the selected type.');
+    }
+    if (legacy && categoryType?.key && TYPE_KEY_TO_LEGACY[categoryType.key]
+      && legacy !== TYPE_KEY_TO_LEGACY[categoryType.key] && !isBlank(input.type)
+      && input.legacyExplicit) {
+      validationError('The selected category does not match the transaction type.');
+    }
+  } else if (category && !type) {
+    const allowed = LEGACY_CATEGORY_COMBOS[category.type] || [];
+    if (legacy && !allowed.includes(LEGACY_TO_TYPE_KEY[legacy])) {
+      validationError('The selected category does not match the transaction type.');
+    }
+  }
+  if (!type && legacy) type = hierarchy.typeByKey.get(LEGACY_TO_TYPE_KEY[legacy]) || null;
+  if (!type) {
+    validationError('Please select a transaction type (for example Income or Expenses).');
+  }
+  if (!subtype) {
+    subtype = hierarchy.subtypes
+      .filter((s) => sameId(s.type_id, type.id))
+      .sort((a, b) => (a.archived - b.archived) || num(a.sort_order) - num(b.sort_order)
+        || byCreated(a, b))[0] || null;
+  }
+  let direction = cleanEnum(input.direction, ['receive', 'payment'],
+    { label: 'Direction', fallback: null });
+  if (!direction) {
+    direction = subtype?.default_direction
+      || (type.key === 'income' ? 'receive' : 'payment');
+  }
+  const legacyOut = type.key ? (TYPE_KEY_TO_LEGACY[type.key]
+    || (direction === 'receive' ? 'income' : 'expense'))
+    : (direction === 'receive' ? 'income' : 'expense');
+  return { type, subtype, direction, legacy: legacyOut, category };
+}
+
+async function validateTxLinks(ctx, body, existing = null) {
+  const accountId = cleanId(body?.account_id) ?? existing?.account_id;
+  if (!accountId) validationError('Please choose an account.');
+  const account = await getOwned(ctx, 'accounts', accountId);
+  let goalId = has(body, 'goal_id') ? cleanId(body.goal_id) : existing?.goal_id ?? null;
+  let debtId = has(body, 'debt_id') ? cleanId(body.debt_id) : existing?.debt_id ?? null;
+  if (goalId) await getOwned(ctx, 'goals', goalId);
+  if (debtId) await getOwned(ctx, 'debts', debtId);
+  return { account, accountId, goalId, debtId };
+}
+
+async function transactionCreate(ctx, body, overrides = {}) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { categoriesById } = await loadCategories(ctx);
+  const { account, accountId, goalId, debtId } = await validateTxLinks(ctx, body);
+  const resolved = resolveHierarchy({
+    type_id: body?.type_id, subtype_id: body?.subtype_id,
+    category_id: cleanId(body?.category_id), type: body?.type,
+    direction: overrides.direction ?? body?.direction,
+    legacyExplicit: has(body, 'type'),
+  }, hierarchy, categoriesById);
+  const values = {
+    user_id: ctx.user.id,
+    account_id: accountId,
+    category_id: cleanId(body?.category_id),
+    type_id: resolved.type.id,
+    subtype_id: resolved.subtype?.id || null,
+    type_key: resolved.legacy,
+    direction: resolved.direction,
+    goal_id: goalId,
+    debt_id: debtId,
+    debt_event: overrides.debt_event ?? cleanEnum(body?.debt_event, ['', 'opening', 'settlement'],
+      { label: 'Debt event', fallback: '' }),
+    amount: positiveAmount(body?.amount),
+    currency: cleanCurrency(body?.currency, { fallback: account.currency }),
+    occurred_on: cleanDate(body?.date ?? body?.occurred_on, { fallback: ctx.today }),
+    description: cleanText(body?.description, { max: 500 }),
+    notes: cleanText(body?.notes ?? body?.note, { max: 10000 }),
+    note: cleanText(body?.notes ?? body?.note, { max: 10000 }),
+  };
+  const row = await insertRow('transactions', values);
+  const tx = mapTransaction(row);
+  try {
+    await adjustGoalDebtForTx(ctx, tx, +1);
+  } catch (error) {
+    await deleteRows('transactions', (q) => q.eq('id', tx.id)).catch(() => {});
+    throw error;
+  }
+  return serializeTransaction(tx, hierarchy);
+}
+
+async function transactionsList(ctx, query) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { limit, offset } = parseLimitOffset(query);
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const typeIds = parseIdList(query.get('type_ids'));
+  const subtypeIds = parseIdList(query.get('subtype_ids'));
+  if (query.get('type_id')) typeIds.push(query.get('type_id'));
+  if (query.get('subtype_id')) subtypeIds.push(query.get('subtype_id'));
+  const categoryId = query.get('category_id');
+  const accountId = query.get('account_id');
+  let rows = await loadTransactions(ctx);
+  if (month) rows = rows.filter((tx) => monthKeyOf(tx.date) === month);
+  if (typeIds.length) {
+    rows = rows.filter((tx) => {
+      const subtype = tx.subtype_id != null ? hierarchy.subtypesById.get(String(tx.subtype_id)) : null;
+      const effective = subtype?.type_id ?? tx.type_id;
+      return typeIds.some((id) => sameId(effective, id));
+    });
+  }
+  if (subtypeIds.length) rows = rows.filter((tx) => subtypeIds.some((id) => sameId(tx.subtype_id, id)));
+  if (categoryId) rows = rows.filter((tx) => sameId(tx.category_id, categoryId));
+  if (accountId) rows = rows.filter((tx) => sameId(tx.account_id, accountId));
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
+  return rows.slice(offset, offset + limit).map((tx) => serializeTransaction(tx, hierarchy));
+}
+
+async function transactionUpdate(ctx, id, body) {
+  const hierarchy = await loadHierarchy(ctx);
+  const { categoriesById } = await loadCategories(ctx);
+  const existingRow = await getOwned(ctx, 'transactions', id);
+  const existing = mapTransaction(existingRow);
+  const hierarchyTouched = has(body, 'type_id') || has(body, 'subtype_id')
+    || has(body, 'category_id') || has(body, 'type');
+  let resolved;
+  if (!hierarchyTouched) {
+    resolved = {
+      type: hierarchy.typesById.get(String(existing.type_id)) || null,
+      subtype: existing.subtype_id != null
+        ? hierarchy.subtypesById.get(String(existing.subtype_id)) : null,
+      direction: has(body, 'direction')
+        ? cleanEnum(body.direction, ['receive', 'payment'], { label: 'Direction', fallback: existing.direction })
+        : existing.direction,
+      legacy: existing.type,
+    };
+    if (!resolved.type) {
+      resolved = resolveHierarchy({
+        type: existing.type, direction: resolved.direction,
+        category_id: existing.category_id,
+      }, hierarchy, categoriesById);
+    }
+  } else {
+    const categoryOnly = has(body, 'category_id') && !has(body, 'type_id')
+      && !has(body, 'subtype_id') && !has(body, 'type');
+    resolved = resolveHierarchy({
+      type_id: has(body, 'type_id') ? body.type_id
+        : has(body, 'subtype_id') || categoryOnly ? null : existing.type_id,
+      subtype_id: has(body, 'subtype_id') ? body.subtype_id
+        : has(body, 'type_id') || categoryOnly ? null : existing.subtype_id,
+      category_id: has(body, 'category_id') ? cleanId(body.category_id) : existing.category_id,
+      type: has(body, 'type') ? body.type : null,
+      direction: has(body, 'direction') ? body.direction
+        : categoryOnly ? existing.direction : null,
+      categoryOnly,
+      legacyExplicit: has(body, 'type'),
+    }, hierarchy, categoriesById);
+  }
+  const { account, accountId, goalId, debtId } = await validateTxLinks(ctx, body, existing);
+  const values = {
+    account_id: accountId,
+    category_id: has(body, 'category_id') ? cleanId(body.category_id) : existing.category_id,
+    type_id: resolved.type.id,
+    subtype_id: resolved.subtype?.id || null,
+    type_key: resolved.legacy,
+    direction: resolved.direction,
+    goal_id: goalId,
+    debt_id: debtId,
+    amount: has(body, 'amount') ? positiveAmount(body.amount) : existing.amount,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing.currency || account.currency,
+    occurred_on: has(body, 'date') || has(body, 'occurred_on')
+      ? cleanDate(body.date ?? body.occurred_on, { fallback: existing.date }) : existing.date,
+    description: has(body, 'description')
+      ? cleanText(body.description, { max: 500 }) : existing.description,
+    notes: has(body, 'notes') || has(body, 'note')
+      ? cleanText(body.notes ?? body.note, { max: 10000 }) : existing.notes,
+  };
+  values.note = values.notes;
+  await adjustGoalDebtForTx(ctx, existing, -1);
+  let row;
+  try {
+    row = await updateRow('transactions', id, values);
+  } catch (error) {
+    await adjustGoalDebtForTx(ctx, existing, +1).catch(() => {});
+    throw error;
+  }
+  const updated = mapTransaction(row);
+  await adjustGoalDebtForTx(ctx, updated, +1);
+  // Editing a debt opening transaction keeps the debt in sync.
+  if (updated.debt_event === 'opening' && updated.debt_id) {
+    await unwrap(supabase.from('debts').update({
+      amount: updated.amount, currency: updated.currency,
+      account_id: updated.account_id, start_date: updated.date,
+      opening_transaction_id: updated.id, record_only: false,
+    }).eq('id', updated.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+  }
+  return serializeTransaction(updated, hierarchy);
+}
+async function transactionDelete(ctx, id) {
+  const existing = mapTransaction(await getOwned(ctx, 'transactions', id));
+  if (existing.debt_event === 'opening' && existing.debt_id) {
+    await unwrap(supabase.from('debts')
+      .update({ opening_transaction_id: null, record_only: true })
+      .eq('id', existing.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+  }
+  await deleteTransactionRow(ctx, existing);
+  return { message: 'Transaction deleted.', id };
+}
+
+async function validateTransfer(ctx, body, existing = null) {
+  const fromId = cleanId(body?.from_account_id) ?? existing?.from_account_id;
+  const toId = cleanId(body?.to_account_id) ?? existing?.to_account_id;
+  if (!fromId || !toId) validationError('Please choose both accounts for the transfer.');
+  if (sameId(fromId, toId)) validationError('Choose two different accounts for a transfer.');
+  const [fromAccount, toAccount] = await Promise.all([
+    getOwned(ctx, 'accounts', fromId), getOwned(ctx, 'accounts', toId),
+  ]);
+  const categoryId = has(body, 'category_id') ? cleanId(body.category_id) : existing?.category_id ?? null;
+  if (categoryId) {
+    const category = mapCategory(await getOwned(ctx, 'categories', categoryId));
+    if (category.type !== 'transfer') {
+      validationError('The transfer category must be a transfer category.');
+    }
+  }
+  const amount = has(body, 'amount') ? positiveAmount(body.amount) : existing.amount;
+  let toAmount = has(body, 'to_amount')
+    ? (isBlank(body.to_amount) ? null : positiveAmount(body.to_amount, 'Received amount'))
+    : existing?.to_amount ?? null;
+  let rate = has(body, 'exchange_rate')
+    ? (isBlank(body.exchange_rate) ? null
+      : cleanNumber(body.exchange_rate, { label: 'Exchange rate', required: true, max: 1e12 }))
+    : existing?.exchange_rate ?? null;
+  if (rate !== null && rate <= 0) validationError('Exchange rate must be greater than zero.');
+  if (fromAccount.currency !== toAccount.currency) {
+    if (toAmount === null && rate !== null) toAmount = r8(amount * rate);
+    if (toAmount === null) {
+      validationError('For a transfer between different currencies, enter the '
+        + 'received amount or an exchange rate.');
+    }
+  }
+  return {
+    from_account_id: fromId, to_account_id: toId, category_id: categoryId,
+    from_amount: amount, to_amount: toAmount, rate,
+    fee: has(body, 'fee') ? (cleanNumber(body.fee, { label: 'Fee', min: 0 }) ?? 0) : existing?.fee ?? 0,
+    occurred_on: has(body, 'date') || has(body, 'occurred_on')
+      ? cleanDate(body.date ?? body.occurred_on, { fallback: existing?.date || ctx.today })
+      : existing?.date || ctx.today,
+    description: has(body, 'description')
+      ? cleanText(body.description, { max: 500 }) : existing?.description || '',
+  };
+}
+async function transfersList(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query);
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const [transfers, accounts] = await Promise.all([loadTransfers(ctx), loadAccounts(ctx)]);
+  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  let rows = transfers;
+  if (month) rows = rows.filter((t) => monthKeyOf(t.date) === month);
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
+  return rows.slice(offset, offset + limit).map((t) => serializeTransfer(t, accountsById));
+}
+async function transferCreate(ctx, body) {
+  const values = await validateTransfer(ctx, body);
+  const row = await insertRow('transfers', { user_id: ctx.user.id, ...values });
+  const accounts = await loadAccounts(ctx);
+  return serializeTransfer(mapTransfer(row), new Map(accounts.map((a) => [String(a.id), a])));
+}
+async function transferUpdate(ctx, id, body) {
+  const existing = mapTransfer(await getOwned(ctx, 'transfers', id));
+  const values = await validateTransfer(ctx, body, existing);
+  const row = await updateRow('transfers', id, values);
+  const accounts = await loadAccounts(ctx);
+  return serializeTransfer(mapTransfer(row), new Map(accounts.map((a) => [String(a.id), a])));
+}
+async function transferDelete(ctx, id) {
+  await getOwned(ctx, 'transfers', id);
+  await deleteRows('transfers', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Transfer deleted.', id };
+}
+
+/* ---------------- finance: goals & debts ---------------- */
+
+async function goalsList(ctx) {
+  const fx = await freshFx(ctx);
+  const rows = (await ownRows(ctx, 'goals')).map(mapGoal)
+    .sort((a, b) => (a.archived - b.archived) || byCreated(a, b));
+  return rows.map((goal) => serializeGoal(goal, fx, ctx.today));
+}
+function goalValues(ctx, body, existing = null) {
+  return {
+    name: has(body, 'name') || !existing
+      ? cleanText(body?.name, { label: 'Goal name', max: 255, required: true }) : existing.name,
+    target_amount: has(body, 'target_amount') || !existing
+      ? (cleanNumber(body?.target_amount, { label: 'Target amount', min: 0 }) ?? 0)
+      : existing.target_amount,
+    current_amount: has(body, 'current_amount')
+      ? (cleanNumber(body.current_amount, { label: 'Current amount' }) ?? 0)
+      : existing?.current_amount ?? 0,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing?.currency || ctx.baseCurrency,
+    deadline: has(body, 'target_date') || has(body, 'deadline')
+      ? cleanDate(body.target_date ?? body.deadline) : existing?.target_date ?? null,
+    status: has(body, 'status') ? cleanText(body.status, { max: 32 }) || 'active' : existing?.status || 'active',
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing?.notes || '',
+    color: has(body, 'color') ? cleanText(body.color, { max: 32 }) || '#6366f1' : existing?.color || '#6366f1',
+    icon: has(body, 'icon') ? cleanText(body.icon, { max: 64 }) : existing?.icon || '',
+    archived: has(body, 'archived') ? truthy(body.archived) : Boolean(existing?.archived),
+  };
+}
+async function goalCreate(ctx, body) {
+  const row = await insertRow('goals', { user_id: ctx.user.id, ...goalValues(ctx, body) });
+  return serializeGoal(mapGoal(row), await freshFx(ctx), ctx.today);
+}
+async function goalUpdate(ctx, id, body) {
+  const existing = mapGoal(await getOwned(ctx, 'goals', id));
+  const row = await updateRow('goals', id, goalValues(ctx, body, existing));
+  return serializeGoal(mapGoal(row), await freshFx(ctx), ctx.today);
+}
+async function goalDelete(ctx, id) {
+  await getOwned(ctx, 'goals', id);
+  await unwrap(supabase.from('transactions').update({ goal_id: null })
+    .eq('user_id', ctx.user.id).eq('goal_id', id));
+  await unwrap(supabase.from('budgets').update({ goal_id: null })
+    .eq('user_id', ctx.user.id).eq('goal_id', id));
+  await deleteRows('goals', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Goal deleted.', id };
+}
+
+const debtOpeningDirection = (direction) => (direction === 'owed_by_me' ? 'receive' : 'payment');
+const debtSettlementDirection = (direction) => (direction === 'owed_by_me' ? 'payment' : 'receive');
+async function debtSubtype(ctx, direction) {
+  const hierarchy = await loadHierarchy(ctx);
+  const type = hierarchy.typeByKey.get('debt');
+  const key = direction === 'owed_by_me' ? 'debt_i_owe' : 'debt_owed_to_me';
+  return {
+    type,
+    subtype: hierarchy.subtypes.find((s) => type && sameId(s.type_id, type.id) && s.key === key) || null,
+  };
+}
+async function createDebtOpeningTx(ctx, debt) {
+  const { type, subtype } = await debtSubtype(ctx, debt.direction);
+  const direction = debtOpeningDirection(debt.direction);
+  const row = await insertRow('transactions', {
+    user_id: ctx.user.id, account_id: debt.account_id, category_id: null,
+    type_id: type?.id || null, subtype_id: subtype?.id || null,
+    type_key: 'debt', direction, goal_id: null, debt_id: debt.id,
+    debt_event: 'opening', amount: debt.amount, currency: debt.currency,
+    occurred_on: debt.start_date || ctx.today,
+    description: debt.direction === 'owed_by_me'
+      ? `Received from ${debt.name}` : `Lent to ${debt.name}`,
+    notes: '', note: '',
+  });
+  return mapTransaction(row);
+}
+async function adoptOrCreateOpening(ctx, debt) {
+  if (debt.opening_transaction_id) {
+    const existing = await supabase.from('transactions').select('*')
+      .eq('id', debt.opening_transaction_id).eq('user_id', ctx.user.id).maybeSingle();
+    if (existing.data) return { tx: mapTransaction(existing.data), adopted: false };
+  }
+  const direction = debtOpeningDirection(debt.direction);
+  const candidates = (await loadTransactions(ctx))
+    .filter((tx) => sameId(tx.debt_id, debt.id) && !tx.debt_event
+      && tx.direction === direction && tx.currency === debt.currency
+      && Math.abs(tx.amount - debt.amount) <= 0.005)
+    .sort(byCreated);
+  if (candidates.length) {
+    const candidate = candidates[0];
+    await adjustGoalDebtForTx(ctx, candidate, -1); // undo its paid effect
+    const row = await updateRow('transactions', candidate.id, { debt_event: 'opening' });
+    const tx = mapTransaction(row);
+    await updateRow('debts', debt.id, {
+      opening_transaction_id: tx.id, account_id: tx.account_id,
+      start_date: tx.date, record_only: false,
+    });
+    return { tx, adopted: true };
+  }
+  const tx = await createDebtOpeningTx(ctx, debt);
+  await updateRow('debts', debt.id, { opening_transaction_id: tx.id, record_only: false });
+  return { tx, adopted: false };
+}
+async function serializeDebtWithAccount(ctx, debt, fx) {
+  let accountName = null;
+  if (debt.account_id) {
+    const accounts = await loadAccounts(ctx);
+    accountName = accounts.find((a) => sameId(a.id, debt.account_id))?.name || null;
+  }
+  return serializeDebt(debt, fx, ctx.today, accountName);
+}
+async function debtsList(ctx) {
+  const fx = await freshFx(ctx);
+  const [rows, accounts] = await Promise.all([ownRows(ctx, 'debts'), loadAccounts(ctx)]);
+  const names = new Map(accounts.map((a) => [String(a.id), a.name]));
+  return rows.map(mapDebt).sort(byCreated)
+    .map((debt) => serializeDebt(debt, fx, ctx.today, names.get(String(debt.account_id)) || null));
+}
+async function debtCreate(ctx, body) {
+  const direction = cleanEnum(body?.direction, ['owed_by_me', 'owed_to_me'],
+    { label: 'Direction', fallback: 'owed_by_me' });
+  const accountId = cleanId(body?.account_id);
+  if (accountId) await getOwned(ctx, 'accounts', accountId);
+  const applyToAccount = truthy(body?.apply_to_account);
+  if (applyToAccount && !accountId) {
+    validationError('Please choose an account to apply this debt to.');
+  }
+  const values = {
+    user_id: ctx.user.id,
+    name: cleanText(body?.name, { label: 'Name', max: 255, required: true }),
+    counterparty: cleanText(body?.counterparty, { max: 255 }),
+    direction,
+    kind: direction === 'owed_to_me' ? 'owed' : 'owe',
+    amount: positiveAmount(body?.amount),
+    paid_amount: cleanNumber(body?.paid_amount, { label: 'Paid amount', min: 0 }) ?? 0,
+    currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
+    due_date: cleanDate(body?.due_date),
+    notes: cleanText(body?.notes, { max: 10000 }),
+    account_id: accountId,
+    start_date: cleanDate(body?.start_date ?? body?.date, { fallback: ctx.today }),
+    record_only: truthy(body?.record_only) || !applyToAccount,
+    status: cleanText(body?.status, { max: 32 }) || 'open',
+  };
+  let debt = mapDebt(await insertRow('debts', values));
+  if (applyToAccount) {
+    await adoptOrCreateOpening(ctx, debt);
+    debt = mapDebt(await getOwned(ctx, 'debts', debt.id));
+  }
+  return serializeDebtWithAccount(ctx, debt, await freshFx(ctx));
+}
+async function debtUpdate(ctx, id, body) {
+  const existing = mapDebt(await getOwned(ctx, 'debts', id));
+  const direction = has(body, 'direction')
+    ? cleanEnum(body.direction, ['owed_by_me', 'owed_to_me'], { label: 'Direction', fallback: existing.direction })
+    : existing.direction;
+  const accountId = has(body, 'account_id') ? cleanId(body.account_id) : existing.account_id;
+  if (accountId) await getOwned(ctx, 'accounts', accountId);
+  const applyToAccount = truthy(body?.apply_to_account);
+  if (applyToAccount && !accountId) validationError('Please choose an account to apply this debt to.');
+  const updates = {
+    name: has(body, 'name')
+      ? cleanText(body.name, { label: 'Name', max: 255, required: true }) : existing.name,
+    counterparty: has(body, 'counterparty')
+      ? cleanText(body.counterparty, { max: 255 }) : existing.counterparty,
+    direction,
+    kind: direction === 'owed_to_me' ? 'owed' : 'owe',
+    amount: has(body, 'amount') ? positiveAmount(body.amount) : existing.amount,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing.currency,
+    due_date: has(body, 'due_date') ? cleanDate(body.due_date) : existing.due_date,
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing.notes,
+    account_id: accountId,
+    start_date: has(body, 'start_date') || has(body, 'date')
+      ? cleanDate(body.start_date ?? body.date, { fallback: existing.start_date })
+      : existing.start_date,
+    record_only: has(body, 'record_only') ? truthy(body.record_only) : existing.record_only,
+    status: has(body, 'status') ? cleanText(body.status, { max: 32 }) || 'open' : existing.status,
+  };
+  if (has(body, 'paid_amount')) {
+    updates.paid_amount = cleanNumber(body.paid_amount, { label: 'Paid amount', min: 0 }) ?? 0;
+  } else if (direction !== existing.direction) {
+    // Recompute paid from linked transactions under the new direction,
+    // preserving any manually recorded residual.
+    const fx = await fxFor(ctx);
+    const linked = (await loadTransactions(ctx)).filter((tx) => sameId(tx.debt_id, id));
+    const oldContribution = linked.reduce(
+      (sum, tx) => sum + debtContribution(tx, existing, fx), 0);
+    const residual = existing.paid_amount - oldContribution;
+    const probe = { ...existing, direction, currency: updates.currency };
+    updates.paid_amount = r8(residual + linked.reduce(
+      (sum, tx) => sum + debtContribution(tx, probe, fx), 0));
+  }
+  let debt = mapDebt(await updateRow('debts', id, updates));
+  if (applyToAccount && !debt.opening_transaction_id) {
+    await adoptOrCreateOpening(ctx, debt);
+    debt = mapDebt(await getOwned(ctx, 'debts', id));
+  } else if (debt.opening_transaction_id) {
+    const { type, subtype } = await debtSubtype(ctx, debt.direction);
+    await unwrap(supabase.from('transactions').update({
+      amount: debt.amount, currency: debt.currency,
+      account_id: debt.account_id || existing.account_id,
+      occurred_on: debt.start_date || ctx.today,
+      direction: debtOpeningDirection(debt.direction),
+      type_id: type?.id || null, subtype_id: subtype?.id || null,
+      description: debt.direction === 'owed_by_me'
+        ? `Received from ${debt.name}` : `Lent to ${debt.name}`,
+    }).eq('id', debt.opening_transaction_id).eq('user_id', ctx.user.id)).catch(() => {});
+  }
+  return serializeDebtWithAccount(ctx, debt, await freshFx(ctx));
+}
+async function debtPayment(ctx, id, body) {
+  const debt = mapDebt(await getOwned(ctx, 'debts', id));
+  const accountId = cleanId(body?.account_id) || debt.account_id;
+  if (!accountId) validationError('Please choose an account for this payment.');
+  const account = await getOwned(ctx, 'accounts', accountId);
+  const amount = positiveAmount(body?.amount);
+  const remaining = debt.amount - debt.paid_amount;
+  if (amount > remaining + 0.005) {
+    validationError(`The payment is more than the remaining amount (${r2(Math.max(remaining, 0)).toFixed(2)} ${debt.currency}).`);
+  }
+  const { type, subtype } = await debtSubtype(ctx, debt.direction);
+  const row = await insertRow('transactions', {
+    user_id: ctx.user.id, account_id: accountId, category_id: cleanId(body?.category_id),
+    type_id: type?.id || null, subtype_id: subtype?.id || null, type_key: 'debt',
+    direction: debtSettlementDirection(debt.direction), goal_id: null, debt_id: debt.id,
+    debt_event: 'settlement', amount,
+    currency: cleanCurrency(body?.currency, { fallback: debt.currency || account.currency }),
+    occurred_on: cleanDate(body?.date, { fallback: ctx.today }),
+    description: cleanText(body?.description, { max: 500 })
+      || (debt.direction === 'owed_by_me' ? `Repaid ${debt.name}` : `Repayment from ${debt.name}`),
+    notes: cleanText(body?.notes, { max: 10000 }),
+    note: cleanText(body?.notes, { max: 10000 }),
+  });
+  const tx = mapTransaction(row);
+  await adjustGoalDebtForTx(ctx, tx, +1);
+  const updated = mapDebt(await getOwned(ctx, 'debts', id));
+  const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
+  return { ...payload, transaction_id: tx.id };
+}
+async function debtApplyToAccount(ctx, id, body) {
+  let debt = mapDebt(await getOwned(ctx, 'debts', id));
+  const accountId = cleanId(body?.account_id) || debt.account_id;
+  if (!accountId) validationError('Please choose an account to apply this debt to.');
+  await getOwned(ctx, 'accounts', accountId);
+  if (!sameId(accountId, debt.account_id) || has(body, 'date') || has(body, 'start_date')) {
+    debt = mapDebt(await updateRow('debts', id, {
+      account_id: accountId,
+      start_date: cleanDate(body?.start_date ?? body?.date, { fallback: debt.start_date || ctx.today }),
+    }));
+  }
+  const { tx, adopted } = await adoptOrCreateOpening(ctx, debt);
+  const updated = mapDebt(await getOwned(ctx, 'debts', id));
+  const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
+  return { ...payload, transaction_id: tx.id, adopted_existing: adopted };
+}
+async function debtDelete(ctx, id) {
+  const debt = mapDebt(await getOwned(ctx, 'debts', id));
+  await unwrap(supabase.from('debts').update({ opening_transaction_id: null })
+    .eq('id', id).eq('user_id', ctx.user.id));
+  const linked = (await loadTransactions(ctx)).filter((tx) => sameId(tx.debt_id, id));
+  for (const tx of linked) {
+    if (tx.debt_event === 'opening' || tx.debt_event === 'settlement') {
+      await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id));
+      await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
+    } else {
+      await unwrap(supabase.from('transactions').update({ debt_id: null })
+        .eq('id', tx.id).eq('user_id', ctx.user.id));
+    }
+  }
+  void debt;
+  await unwrap(supabase.from('budgets').update({ debt_id: null })
+    .eq('user_id', ctx.user.id).eq('debt_id', id));
+  await deleteRows('debts', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Debt deleted.', id };
+}
+
+/* ---------------- finance summary / calendar / analytics ---------------- */
+
+function filterTransactionsByHierarchy(rows, hierarchy, typeIds, subtypeIds) {
+  let filtered = rows;
+  if (typeIds.length) {
+    filtered = filtered.filter((tx) => {
+      const subtype = tx.subtype_id != null ? hierarchy.subtypesById.get(String(tx.subtype_id)) : null;
+      return typeIds.some((id) => sameId(subtype?.type_id ?? tx.type_id, id));
+    });
+  }
+  if (subtypeIds.length) {
+    filtered = filtered.filter((tx) => subtypeIds.some((id) => sameId(tx.subtype_id, id)));
+  }
+  return filtered;
+}
+async function budgetContext(ctx) {
+  const [context, transactions, trades, planLinkRows] = await Promise.all([
+    financeContext(ctx), loadTransactions(ctx), loadTrades(ctx), ownRows(ctx, 'plan_links'),
+  ]);
+  const planLinks = new Map();
+  for (const link of planLinkRows) {
+    const key = String(link.plan_id);
+    if (!planLinks.has(key)) planLinks.set(key, []);
+    planLinks.get(key).push(link.transaction_id);
+  }
+  return { ...context, transactions, trades, planLinks };
+}
+
+async function financeSummary(ctx, query) {
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const typeIds = parseIdList(query.get('type_ids'));
+  const subtypeIds = parseIdList(query.get('subtype_ids'));
+  const context = await financeContext(ctx);
+  const fx = await freshFx(ctx);
+  const allTransactions = await loadTransactions(ctx);
+  const filtered = filterTransactionsByHierarchy(
+    month ? allTransactions.filter((tx) => monthKeyOf(tx.date) === month) : allTransactions,
+    context, typeIds, subtypeIds,
+  );
+  const totals = financeTotals(filtered, context.typesById, context.subtypesById, fx);
+  const byCategory = categoryBreakdown(filtered, context, fx);
+  const spending = spendingByCategory(filtered, context, fx);
+  const breakdowns = financeBreakdowns(filtered, context.typesById, context.subtypesById, fx);
+
+  const anchorMonth = month || ctx.currentMonth;
+  const cashflowMonths = monthRange(shiftMonth(anchorMonth, -11), anchorMonth);
+  const cashflowRows = filterTransactionsByHierarchy(allTransactions, context, typeIds, subtypeIds);
+  const cashflow = monthlyFinanceEntries(
+    cashflowRows, cashflowMonths, context.typesById, context.subtypesById, fx,
+  );
+
+  const [accounts, transfers] = await Promise.all([loadAccounts(ctx), loadTransfers(ctx)]);
+  const accountPayloads = accounts.map((account) => serializeAccount(
+    account, allTransactions, transfers, fx, ctx.today,
+  ));
+  const totalByCurrency = {};
+  for (const payload of accountPayloads) {
+    totalByCurrency[payload.currency] = r8((totalByCurrency[payload.currency] || 0) + payload.balance);
+  }
+  const totalBalanceBase = r2(accountPayloads.reduce(
+    (sum, payload) => sum + (payload.balance_base ?? 0), 0,
+  ));
+  const fxExcludedAccounts = accountPayloads.filter((p) => p.balance_base === null)
+    .map((p) => p.currency);
+
+  let budgetPayloads = [];
+  if (moduleEnabled(ctx, 'budget')) {
+    const budgetCtx = await budgetContext(ctx);
+    budgetPayloads = (await ownRows(ctx, 'budgets')).map(mapBudget)
+      .filter((budget) => budget.month === anchorMonth && !budget.archived)
+      .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+  }
+
+  return {
+    month: anchorMonth,
+    period: month ? 'month' : 'all',
+    filters: { month, type_ids: typeIds, subtype_ids: subtypeIds },
+    base_currency: ctx.baseCurrency,
+    ...totals,
+    savings: totals.saving,
+    transactions_count: filtered.length,
+    by_category: byCategory,
+    spending_by_category: spending,
+    category_spending: spending,
+    breakdowns,
+    by_type: breakdowns.by_type,
+    by_subtype: breakdowns.by_subtype,
+    by_direction: breakdowns.by_direction,
+    cashflow,
+    accounts: accountPayloads,
+    total_balance_by_currency: totalByCurrency,
+    total_balance_base: totalBalanceBase,
+    fx_excluded_accounts: [...new Set(fxExcludedAccounts)],
+    budgets: budgetPayloads,
+    totals,
+    fx_missing: fx.fxMissing,
+    fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded: fx.excludedPayload(),
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+
+async function financeCalendar(ctx, query) {
+  const month = query.get('month') ? cleanMonth(query.get('month')) : ctx.currentMonth;
+  const typeIds = parseIdList(query.get('type_ids'));
+  const subtypeIds = parseIdList(query.get('subtype_ids'));
+  const context = await financeContext(ctx);
+  const fx = await freshFx(ctx);
+  const bounds = monthBounds(month);
+  const rows = filterTransactionsByHierarchy(
+    (await loadTransactions(ctx)).filter((tx) => monthKeyOf(tx.date) === month),
+    context, typeIds, subtypeIds,
+  );
+  const days = [];
+  for (let date = bounds.start; date <= bounds.end; date = addDays(date, 1)) {
+    const dayRows = rows.filter((tx) => tx.date === date);
+    days.push({
+      date,
+      ...financeTotals(dayRows, context.typesById, context.subtypesById, fx),
+      transactions: dayRows
+        .sort((a, b) => byCreated(b, a))
+        .map((tx) => serializeTransaction(tx, context)),
+    });
+  }
+  return {
+    month, label: monthLabel(month), base_currency: ctx.baseCurrency, days,
+    fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+
+async function financeAnalytics(ctx, query) {
+  const rawMonths = query.get('months') === null ? 12 : Number(query.get('months'));
+  if (!Number.isInteger(rawMonths) || rawMonths < 1 || rawMonths > 60) {
+    validationError('Months must be between 1 and 60.');
+  }
+  const context = await financeContext(ctx);
+  const fx = await freshFx(ctx);
+  const [transactions, transfers, accounts] = await Promise.all([
+    loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
+  ]);
+  const monthKeys = monthRange(shiftMonth(ctx.currentMonth, -(rawMonths - 1)), ctx.currentMonth);
+  const windowStart = monthBounds(monthKeys[0]).start;
+  const windowEnd = monthBounds(monthKeys[monthKeys.length - 1]).end;
+  const windowRows = transactions.filter((tx) => tx.date >= windowStart && tx.date <= windowEnd);
+  const monthly = monthlyFinanceEntries(
+    windowRows, monthKeys, context.typesById, context.subtypesById, fx,
+  );
+  const spending = spendingByCategory(windowRows, context, fx);
+  const breakdowns = financeBreakdowns(windowRows, context.typesById, context.subtypesById, fx);
+  const totals = financeTotals(windowRows, context.typesById, context.subtypesById, fx);
+
+  let budgetVsActual = [];
+  if (moduleEnabled(ctx, 'budget')) {
+    const budgetCtx = await budgetContext(ctx);
+    budgetVsActual = (await ownRows(ctx, 'budgets')).map(mapBudget)
+      .filter((budget) => monthKeys.includes(budget.month))
+      .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+  }
+
+  // Balance trend: opening balances (converted today) + dated events.
+  const trendFx = await freshFx(ctx);
+  let openingBase = 0;
+  for (const account of accounts) {
+    const converted = trendFx.toBaseOrNone(account.opening_balance, account.currency, ctx.today);
+    if (converted === null) trendFx.recordExcluded(account.currency, account.opening_balance);
+    else openingBase += converted;
+  }
+  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  const events = [];
+  for (const tx of transactions) {
+    if (tx.date > windowEnd) continue;
+    const baseAmount = trendFx.toBaseOrNone(tx.amount, tx.currency, tx.date);
+    if (baseAmount === null) {
+      trendFx.recordExcluded(tx.currency, tx.amount, true);
+      continue;
+    }
+    events.push({ date: tx.date, delta: tx.direction === 'receive' ? baseAmount : -baseAmount });
+  }
+  for (const transfer of transfers) {
+    if (transfer.date > windowEnd) continue;
+    const fromCurrency = accountsById.get(String(transfer.from_account_id))?.currency;
+    const toCurrency = accountsById.get(String(transfer.to_account_id))?.currency;
+    const feeBase = trendFx.toBaseOrNone(transfer.fee, fromCurrency, transfer.date);
+    if (transfer.to_amount === null) {
+      if (feeBase !== null && transfer.fee) events.push({ date: transfer.date, delta: -feeBase });
+      continue;
+    }
+    const leftBase = trendFx.toBaseOrNone(transfer.amount, fromCurrency, transfer.date);
+    const arrivedBase = trendFx.toBaseOrNone(transfer.to_amount, toCurrency, transfer.date);
+    if (leftBase === null || arrivedBase === null || feeBase === null) {
+      if (leftBase === null) trendFx.recordExcluded(fromCurrency, transfer.amount, true);
+      if (arrivedBase === null) trendFx.recordExcluded(toCurrency, transfer.to_amount, true);
+      continue;
+    }
+    events.push({ date: transfer.date, delta: arrivedBase - leftBase - feeBase });
+  }
+  events.sort((a, b) => a.date.localeCompare(b.date));
+  const balanceTrend = monthKeys.map((month) => {
+    const bounds = monthBounds(month);
+    const cutoff = bounds.end < ctx.today ? bounds.end : ctx.today;
+    const balance = openingBase + events
+      .filter((event) => event.date <= cutoff)
+      .reduce((sum, event) => sum + event.delta, 0);
+    return { month, label: monthLabel(month), date: cutoff, balance: r2(balance), balance_base: r2(balance) };
+  });
+  fx.absorb(trendFx);
+
+  const accountPayloads = accounts.map((account) => serializeAccount(
+    account, transactions, transfers, fx, ctx.today,
+  ));
+  return {
+    months: rawMonths,
+    base_currency: ctx.baseCurrency,
+    monthly,
+    category_spending: spending,
+    spending_by_category: spending,
+    budget_vs_actual: budgetVsActual,
+    balance_trend: balanceTrend,
+    balance_trend_fx_excluded: trendFx.excludedTransactionsPayload(),
+    breakdowns,
+    by_type: breakdowns.by_type,
+    by_subtype: breakdowns.by_subtype,
+    by_direction: breakdowns.by_direction,
+    totals: {
+      ...totals,
+      balance: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
+      balance_base: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
+    },
+    fx_missing: fx.fxMissing,
+    fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded: fx.excludedPayload(),
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+
+/* ---------------- exchange rates ---------------- */
+
+function serializeRate(rate) {
+  return {
+    id: rate.id, currency: rate.currency, base_currency: rate.base_currency,
+    rate: rate.rate, inverse_rate: rate.rate ? r8(1 / rate.rate) : null,
+    date: rate.date, note: rate.note || '',
+  };
+}
+async function ratesList(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query, 10000, 10000);
+  const rates = (await loadRates(ctx))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
+  return {
+    base_currency: ctx.baseCurrency,
+    rates: rates.slice(offset, offset + limit).map(serializeRate),
+  };
+}
+async function rateCreate(ctx, body) {
+  const currency = cleanCurrency(body?.currency, { label: 'Currency' });
+  if (!currency) validationError('Please choose a currency.');
+  if (currency === ctx.baseCurrency) {
+    validationError('The rate currency cannot be your base currency.');
+  }
+  const rate = cleanNumber(body?.rate, { label: 'Rate', required: true, max: 1e12 });
+  if (rate <= 0) validationError('Rate must be greater than zero.');
+  const date = cleanDate(body?.date, { fallback: ctx.today });
+  const note = cleanText(body?.note, { max: 500 });
+  const existing = (await ownRows(ctx, 'exchange_rates'))
+    .find((row) => row.quote_currency === currency && row.rate_date === date);
+  const values = {
+    user_id: ctx.user.id, base_currency: ctx.baseCurrency,
+    quote_currency: currency, rate, rate_date: date, note,
+  };
+  const row = existing
+    ? await updateRow('exchange_rates', existing.id, values)
+    : await insertRow('exchange_rates', values);
+  ctx._rates = null; ctx._fx = null;
+  return serializeRate(mapRate(row));
+}
+async function rateUpdate(ctx, id, body) {
+  const existing = mapRate(await getOwned(ctx, 'exchange_rates', id));
+  const currency = has(body, 'currency') && !isBlank(body.currency)
+    ? cleanCurrency(body.currency) : existing.currency;
+  if (currency === ctx.baseCurrency) {
+    validationError('The rate currency cannot be your base currency.');
+  }
+  const rate = has(body, 'rate')
+    ? cleanNumber(body.rate, { label: 'Rate', required: true, max: 1e12 }) : existing.rate;
+  if (rate <= 0) validationError('Rate must be greater than zero.');
+  const date = has(body, 'date') ? cleanDate(body.date, { fallback: existing.date }) : existing.date;
+  const clash = (await ownRows(ctx, 'exchange_rates')).some((row) => !sameId(row.id, id)
+    && row.quote_currency === currency && row.rate_date === date);
+  if (clash) fail(409, 'An exchange rate for this currency and date already exists.', 'conflict');
+  const row = await updateRow('exchange_rates', id, {
+    quote_currency: currency, rate, rate_date: date,
+    note: has(body, 'note') ? cleanText(body.note, { max: 500 }) : existing.note,
+  });
+  ctx._rates = null; ctx._fx = null;
+  return serializeRate(mapRate(row));
+}
+async function rateDelete(ctx, id) {
+  await getOwned(ctx, 'exchange_rates', id);
+  await deleteRows('exchange_rates', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  ctx._rates = null; ctx._fx = null;
+  return { message: 'Exchange rate deleted.', id };
+}
+
+/* ---------------- budgets & planning ---------------- */
+
+const BUDGET_CATEGORY_LEGACY = {
+  expense: 'expense', category: 'expense', monthly: 'expense', yearly: 'expense',
+  income: 'income', saving: 'saving', debt_repayment: 'debt',
+};
+async function validateItemRefs(ctx, body, existing, kind, { isBudget }) {
+  const context = await financeContext(ctx);
+  const refs = {
+    type_id: has(body, 'type_id') ? cleanId(body.type_id) : existing?.type_id ?? null,
+    subtype_id: has(body, 'subtype_id') ? cleanId(body.subtype_id) : existing?.subtype_id ?? null,
+    category_id: has(body, 'category_id') ? cleanId(body.category_id) : existing?.category_id ?? null,
+    account_id: has(body, 'account_id') ? cleanId(body.account_id) : existing?.account_id ?? null,
+    goal_id: isBudget ? (has(body, 'goal_id') ? cleanId(body.goal_id) : existing?.goal_id ?? null) : null,
+    debt_id: isBudget ? (has(body, 'debt_id') ? cleanId(body.debt_id) : existing?.debt_id ?? null) : null,
+  };
+  if (refs.type_id && !context.typesById.has(String(refs.type_id))) notFound();
+  if (refs.subtype_id) {
+    const subtype = context.subtypesById.get(String(refs.subtype_id));
+    if (!subtype) notFound();
+    if (!refs.type_id) refs.type_id = subtype.type_id;
+  }
+  if (refs.category_id) {
+    const category = context.categoriesById.get(String(refs.category_id));
+    if (!category) notFound();
+    if (isBudget && BUDGET_CATEGORY_LEGACY[kind]
+      && category.type !== BUDGET_CATEGORY_LEGACY[kind]) {
+      validationError('The selected category does not match this budget kind.');
+    }
+    if (category.subtype_id && !refs.subtype_id) {
+      refs.subtype_id = category.subtype_id;
+      const subtype = context.subtypesById.get(String(category.subtype_id));
+      if (subtype && !refs.type_id) refs.type_id = subtype.type_id;
+    }
+  }
+  if (refs.account_id) await getOwned(ctx, 'accounts', refs.account_id);
+  if (refs.goal_id) await getOwned(ctx, 'goals', refs.goal_id);
+  if (refs.debt_id) await getOwned(ctx, 'debts', refs.debt_id);
+  return refs;
+}
+function itemAnchors(ctx, body, existing, kind) {
+  let periodType = cleanEnum(body?.period_type, ['month', 'year', 'custom'],
+    { label: 'Period type', fallback: existing?.period_type || 'month' });
+  if (kind === 'yearly' && periodType === 'month' && isBlank(body?.month) && !existing) {
+    periodType = 'year';
+  }
+  const startDate = has(body, 'start_date') || has(body, 'period_start')
+    ? cleanDate(body.start_date ?? body.period_start) : existing?.start_date ?? null;
+  const endDate = has(body, 'end_date') || has(body, 'period_end')
+    ? cleanDate(body.end_date ?? body.period_end) : existing?.end_date ?? null;
+  if (periodType === 'custom') {
+    if (!startDate) validationError('Please choose a start date for the custom period.');
+    if (endDate && endDate < startDate) validationError('The end date must be after the start date.');
+  }
+  const month = has(body, 'month') && !isBlank(body.month)
+    ? cleanMonth(body.month)
+    : existing?.month || (startDate ? startDate.slice(0, 7) : ctx.currentMonth);
+  const year = has(body, 'year') && !isBlank(body.year)
+    ? Number(body.year) : existing?.year ?? Number(month.slice(0, 4));
+  if (!Number.isInteger(year) || year < 1900 || year > 2200) {
+    validationError('Year must be between 1900 and 2200.');
+  }
+  return { period_type: periodType, month, year, period_start: startDate, period_end: endDate };
+}
+
+async function budgetsList(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query, 500, 2000);
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const year = query.get('year') ? Number(query.get('year')) : null;
+  const kind = query.get('kind');
+  const includeArchived = truthy(query.get('include_archived'));
+  const budgetCtx = await budgetContext(ctx);
+  const fx = await freshFx(ctx);
+  let rows = (await ownRows(ctx, 'budgets')).map(mapBudget);
+  if (month) rows = rows.filter((b) => b.month === month);
+  if (year) rows = rows.filter((b) => num(b.year) === year);
+  if (kind) rows = rows.filter((b) => b.kind === kind);
+  if (!includeArchived) rows = rows.filter((b) => !b.archived);
+  rows.sort((a, b) => String(b.month).localeCompare(String(a.month)) || byCreated(a, b));
+  return rows.slice(offset, offset + limit)
+    .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+}
+async function budgetCreate(ctx, body) {
+  const kind = cleanEnum(body?.kind, BUDGET_KINDS, {
+    label: 'Budget kind', fallback: body?.category_id ? 'category' : 'monthly',
+  });
+  const refs = await validateItemRefs(ctx, body, null, kind, { isBudget: true });
+  const anchors = itemAnchors(ctx, body, null, kind);
+  const row = await insertRow('budgets', {
+    user_id: ctx.user.id, kind,
+    name: cleanText(body?.name, { max: 255 }),
+    ...anchors,
+    amount: cleanNumber(body?.planned_amount ?? body?.amount,
+      { label: 'Planned amount', min: 0 }) ?? 0,
+    currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
+    ...refs,
+    alert_threshold: cleanNumber(body?.alert_threshold, { label: 'Alert threshold', min: 0 }),
+    capital_amount: cleanNumber(body?.capital_amount, { label: 'Capital amount', min: 0 }),
+    max_risk_percent: cleanNumber(body?.max_risk_percent, { label: 'Maximum risk percent', min: 0 }),
+    daily_loss_limit: cleanNumber(body?.daily_loss_limit, { label: 'Daily loss limit', min: 0 }),
+    weekly_loss_limit: cleanNumber(body?.weekly_loss_limit, { label: 'Weekly loss limit', min: 0 }),
+    notes: cleanText(body?.notes, { max: 10000 }),
+    archived: truthy(body?.archived),
+  });
+  const budgetCtx = await budgetContext(ctx);
+  return serializeBudget(mapBudget(row), budgetCtx, await freshFx(ctx), ctx.today);
+}
+async function budgetUpdate(ctx, id, body) {
+  const existing = mapBudget(await getOwned(ctx, 'budgets', id));
+  const kind = has(body, 'kind')
+    ? cleanEnum(body.kind, BUDGET_KINDS, { label: 'Budget kind', fallback: existing.kind })
+    : existing.kind;
+  const refs = await validateItemRefs(ctx, body, existing, kind, { isBudget: true });
+  const anchors = itemAnchors(ctx, body, existing, kind);
+  const row = await updateRow('budgets', id, {
+    kind,
+    name: has(body, 'name') ? cleanText(body.name, { max: 255 }) : existing.name,
+    ...anchors,
+    amount: has(body, 'planned_amount') || has(body, 'amount')
+      ? (cleanNumber(body.planned_amount ?? body.amount, { label: 'Planned amount', min: 0 }) ?? 0)
+      : existing.planned_amount,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing.currency,
+    ...refs,
+    alert_threshold: has(body, 'alert_threshold')
+      ? cleanNumber(body.alert_threshold, { label: 'Alert threshold', min: 0 }) : existing.alert_threshold,
+    capital_amount: has(body, 'capital_amount')
+      ? cleanNumber(body.capital_amount, { label: 'Capital amount', min: 0 }) : existing.capital_amount,
+    max_risk_percent: has(body, 'max_risk_percent')
+      ? cleanNumber(body.max_risk_percent, { label: 'Maximum risk percent', min: 0 }) : existing.max_risk_percent,
+    daily_loss_limit: has(body, 'daily_loss_limit')
+      ? cleanNumber(body.daily_loss_limit, { label: 'Daily loss limit', min: 0 }) : existing.daily_loss_limit,
+    weekly_loss_limit: has(body, 'weekly_loss_limit')
+      ? cleanNumber(body.weekly_loss_limit, { label: 'Weekly loss limit', min: 0 }) : existing.weekly_loss_limit,
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing.notes,
+    archived: has(body, 'archived') ? truthy(body.archived) : existing.archived,
+  });
+  const budgetCtx = await budgetContext(ctx);
+  return serializeBudget(mapBudget(row), budgetCtx, await freshFx(ctx), ctx.today);
+}
+async function budgetDelete(ctx, id) {
+  await getOwned(ctx, 'budgets', id);
+  await deleteRows('budgets', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Budget deleted.', id };
+}
+function shiftDateByMonths(dateStr, delta) {
+  if (!dateStr) return null;
+  const targetMonth = shiftMonth(dateStr.slice(0, 7), delta);
+  const bounds = monthBounds(targetMonth);
+  const day = Math.min(Number(dateStr.slice(8, 10)), Number(bounds.end.slice(8, 10)));
+  return `${targetMonth}-${String(day).padStart(2, '0')}`;
+}
+const monthDelta = (from, to) => (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
+  + (Number(to.slice(5, 7)) - Number(from.slice(5, 7)));
+async function budgetsCopy(ctx, body) {
+  const from = cleanMonth(body?.from_month ?? body?.source_month, { required: true });
+  const to = cleanMonth(body?.to_month ?? body?.target_month, { required: true });
+  const rows = (await ownRows(ctx, 'budgets')).map(mapBudget);
+  const source = rows.filter((b) => !b.archived && (b.period_type || 'month') === 'month' && b.month === from);
+  const target = rows.filter((b) => b.month === to);
+  const identity = (b) => [b.kind, b.category_id, b.name, b.type_id, b.subtype_id,
+    b.account_id, b.goal_id, b.debt_id].map((v) => String(v ?? '')).join('|');
+  const existingIdentities = new Set(target.map(identity));
+  const delta = monthDelta(from, to);
+  let copied = 0;
+  for (const budget of source) {
+    if (existingIdentities.has(identity(budget))) continue;
+    await insertRow('budgets', {
+      user_id: ctx.user.id, kind: budget.kind, name: budget.name,
+      period_type: 'month', month: to, year: Number(to.slice(0, 4)),
+      period_start: shiftDateByMonths(budget.start_date, delta),
+      period_end: shiftDateByMonths(budget.end_date, delta),
+      amount: budget.planned_amount, currency: budget.currency,
+      type_id: budget.type_id, subtype_id: budget.subtype_id,
+      category_id: budget.category_id, account_id: budget.account_id,
+      goal_id: budget.goal_id, debt_id: budget.debt_id,
+      alert_threshold: budget.alert_threshold, capital_amount: budget.capital_amount,
+      max_risk_percent: budget.max_risk_percent,
+      daily_loss_limit: budget.daily_loss_limit, weekly_loss_limit: budget.weekly_loss_limit,
+      notes: budget.notes, archived: false,
+    });
+    copied += 1;
+  }
+  return { copied };
+}
+async function budgetsOverview(ctx, query) {
+  const month = query.get('month') ? cleanMonth(query.get('month')) : ctx.currentMonth;
+  const bounds = monthBounds(month);
+  const budgetCtx = await budgetContext(ctx);
+  const fx = await freshFx(ctx);
+  const all = (await ownRows(ctx, 'budgets')).map(mapBudget);
+  const payloads = all.filter((b) => !b.archived && overlapsPeriod(b, bounds.start, bounds.end, ctx.today))
+    .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+  const byKind = totalsByKind(payloads);
+  const limitPayloads = payloads.filter((p) => !['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
+  const targetPayloads = payloads.filter((p) => ['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
+  const trend = monthRange(shiftMonth(month, -5), month).map((trendMonth) => {
+    const rows = all.filter((b) => !b.archived && (b.period_type || 'month') === 'month'
+      && b.month === trendMonth)
+      .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+    return { month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows) };
+  });
+  const alerts = payloads.flatMap((payload) => (payload.alerts || []).map((message) => ({
+    budget_id: payload.id, name: payload.name, kind: payload.kind, message,
+    level: payload.status === 'exceeded' ? 'danger'
+      : payload.status === 'near_limit' ? 'warning' : 'info',
+  })));
+  return {
+    month, label: monthLabel(month), base_currency: ctx.baseCurrency,
+    budgets: payloads, items: payloads,
+    by_kind: byKind, totals_by_kind: byKind,
+    summary: {
+      overall: itemKindTotals(payloads),
+      limit: itemKindTotals(limitPayloads),
+      target: itemKindTotals(targetPayloads),
+      by_kind: byKind,
+    },
+    totals: itemKindTotals(payloads),
+    adherence: adherenceSummary(payloads,
+      (kind) => ['income', 'saving', 'investment', 'debt_repayment'].includes(kind)),
+    trend, alerts,
+    fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+
+async function plansList(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query, 500, 2000);
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const year = query.get('year') ? Number(query.get('year')) : null;
+  const kind = query.get('kind');
+  const includeArchived = truthy(query.get('include_archived'));
+  const budgetCtx = await budgetContext(ctx);
+  const fx = await freshFx(ctx);
+  let rows = (await ownRows(ctx, 'plans')).map(mapPlan);
+  if (month) rows = rows.filter((p) => p.month === month);
+  if (year) rows = rows.filter((p) => num(p.year) === year);
+  if (kind) rows = rows.filter((p) => p.kind === kind);
+  if (!includeArchived) rows = rows.filter((p) => !p.archived);
+  rows.sort((a, b) => String(b.month).localeCompare(String(a.month)) || byCreated(a, b));
+  return rows.slice(offset, offset + limit)
+    .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
+}
+async function planCreate(ctx, body) {
+  const kind = cleanEnum(body?.kind, PLAN_KINDS, { label: 'Plan kind', fallback: 'monthly' });
+  const refs = await validateItemRefs(ctx, body, null, kind, { isBudget: false });
+  const anchors = itemAnchors(ctx, body, null, kind);
+  const row = await insertRow('plans', {
+    user_id: ctx.user.id, kind,
+    name: cleanText(body?.title ?? body?.name, { max: 255 }),
+    ...anchors,
+    planned_amount: cleanNumber(body?.planned_amount ?? body?.amount,
+      { label: 'Planned amount', min: 0 }) ?? 0,
+    currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
+    type_id: refs.type_id, subtype_id: refs.subtype_id,
+    category_id: refs.category_id, account_id: refs.account_id,
+    notes: cleanText(body?.notes, { max: 10000 }),
+    archived: truthy(body?.archived),
+  });
+  const budgetCtx = await budgetContext(ctx);
+  return serializePlan(mapPlan(row), budgetCtx, await freshFx(ctx), ctx.today);
+}
+async function planUpdate(ctx, id, body) {
+  const existing = mapPlan(await getOwned(ctx, 'plans', id));
+  const kind = has(body, 'kind')
+    ? cleanEnum(body.kind, PLAN_KINDS, { label: 'Plan kind', fallback: existing.kind })
+    : existing.kind;
+  const refs = await validateItemRefs(ctx, body, existing, kind, { isBudget: false });
+  const anchors = itemAnchors(ctx, body, existing, kind);
+  const row = await updateRow('plans', id, {
+    kind,
+    name: has(body, 'title') || has(body, 'name')
+      ? cleanText(body.title ?? body.name, { max: 255 }) : existing.title,
+    ...anchors,
+    planned_amount: has(body, 'planned_amount') || has(body, 'amount')
+      ? (cleanNumber(body.planned_amount ?? body.amount, { label: 'Planned amount', min: 0 }) ?? 0)
+      : existing.planned_amount,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing.currency,
+    type_id: refs.type_id, subtype_id: refs.subtype_id,
+    category_id: refs.category_id, account_id: refs.account_id,
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing.notes,
+    archived: has(body, 'archived') ? truthy(body.archived) : existing.archived,
+  });
+  const budgetCtx = await budgetContext(ctx);
+  return serializePlan(mapPlan(row), budgetCtx, await freshFx(ctx), ctx.today);
+}
+async function planDelete(ctx, id) {
+  await getOwned(ctx, 'plans', id);
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id));
+  await deleteRows('plans', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Plan deleted.', id };
+}
+async function plansCopy(ctx, body) {
+  const from = cleanMonth(body?.from_month ?? body?.source_month, { required: true });
+  const to = cleanMonth(body?.to_month ?? body?.target_month, { required: true });
+  const rows = (await ownRows(ctx, 'plans')).map(mapPlan);
+  const source = rows.filter((p) => !p.archived && (p.period_type || 'month') === 'month' && p.month === from);
+  const identity = (p) => [p.kind, p.title, p.type_id, p.subtype_id, p.category_id, p.account_id]
+    .map((v) => String(v ?? '')).join('|');
+  const existingIdentities = new Set(rows.filter((p) => p.month === to).map(identity));
+  const delta = monthDelta(from, to);
+  let copied = 0;
+  for (const plan of source) {
+    if (existingIdentities.has(identity(plan))) continue;
+    await insertRow('plans', {
+      user_id: ctx.user.id, kind: plan.kind, name: plan.title,
+      period_type: 'month', month: to, year: Number(to.slice(0, 4)),
+      period_start: shiftDateByMonths(plan.start_date, delta),
+      period_end: shiftDateByMonths(plan.end_date, delta),
+      planned_amount: plan.planned_amount, currency: plan.currency,
+      type_id: plan.type_id, subtype_id: plan.subtype_id,
+      category_id: plan.category_id, account_id: plan.account_id,
+      notes: plan.notes, archived: false,
+    });
+    copied += 1;
+  }
+  return { copied };
+}
+async function planningOverview(ctx, query) {
+  let start;
+  let end;
+  let month = null;
+  if (query.get('year')) {
+    const year = Number(query.get('year'));
+    if (!Number.isInteger(year) || year < 1900 || year > 2200) validationError('Year must be between 1900 and 2200.');
+    start = `${year}-01-01`; end = `${year}-12-31`;
+    month = `${year}-01`;
+  } else {
+    month = query.get('month') ? cleanMonth(query.get('month')) : ctx.currentMonth;
+    ({ start, end } = monthBounds(month));
+  }
+  const budgetCtx = await budgetContext(ctx);
+  const fx = await freshFx(ctx);
+  const all = (await ownRows(ctx, 'plans')).map(mapPlan);
+  const payloads = all.filter((p) => !p.archived && overlapsPeriod(p, start, end, ctx.today))
+    .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
+  const byKind = totalsByKind(payloads);
+  const expensePayloads = payloads.filter((p) => ['expense', 'monthly', 'yearly'].includes(p.kind));
+  const targetPayloads = payloads.filter((p) => !['expense', 'monthly', 'yearly'].includes(p.kind));
+  const trend = monthRange(shiftMonth(month, -5), month).map((trendMonth) => {
+    const rows = all.filter((p) => !p.archived && (p.period_type || 'month') === 'month'
+      && p.month === trendMonth)
+      .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
+    return { month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows) };
+  });
+  return {
+    month, label: monthLabel(month), base_currency: ctx.baseCurrency,
+    plans: payloads, items: payloads,
+    by_kind: byKind, totals_by_kind: byKind,
+    summary: {
+      overall: itemKindTotals(payloads),
+      expense: itemKindTotals(expensePayloads),
+      target: itemKindTotals(targetPayloads),
+      by_kind: byKind,
+    },
+    totals: itemKindTotals(payloads),
+    adherence: adherenceSummary(expensePayloads, () => false),
+    trend,
+    fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+async function planLinksGet(ctx, id) {
+  const plan = mapPlan(await getOwned(ctx, 'plans', id));
+  const budgetCtx = await budgetContext(ctx);
+  const payload = serializePlan(plan, budgetCtx, await freshFx(ctx), ctx.today);
+  return {
+    plan_id: id,
+    transaction_ids: payload.linked_transaction_ids,
+    linked_transaction_ids: payload.linked_transaction_ids,
+    plan: payload,
+  };
+}
+async function planLinksReplace(ctx, id, body) {
+  const plan = mapPlan(await getOwned(ctx, 'plans', id));
+  const rawIds = [
+    ...(Array.isArray(body?.transaction_ids) ? body.transaction_ids : []),
+    ...(Array.isArray(body?.ids) ? body.ids : []),
+    ...(body?.transaction_id ? [body.transaction_id] : []),
+  ].map(String);
+  const ids = [...new Set(rawIds)];
+  if (ids.length > 1000) validationError('Too many linked transactions (maximum 1000).');
+  const transactions = await loadTransactions(ctx);
+  const ownedIds = new Set(transactions.map((tx) => String(tx.id)));
+  if (ids.some((txId) => !ownedIds.has(txId))) notFound();
+  const oldLinks = (await ownRows(ctx, 'plan_links')).filter((l) => sameId(l.plan_id, id));
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id));
+  try {
+    await insertRows('plan_links', ids.map((txId) => ({
+      user_id: ctx.user.id, plan_id: id, transaction_id: txId,
+    })));
+  } catch (error) {
+    await insertRows('plan_links', oldLinks.map((link) => ({
+      user_id: ctx.user.id, plan_id: id, transaction_id: link.transaction_id,
+    }))).catch(() => {});
+    throw error;
+  }
+  const budgetCtx = await budgetContext(ctx);
+  return serializePlan(plan, budgetCtx, await freshFx(ctx), ctx.today);
+}
+
+/* ---------------- work hours ---------------- */
+
+async function loadWorkSettings(ctx) {
+  const { data, error } = await supabase.from('work_settings').select('*')
+    .eq('user_id', ctx.user.id).maybeSingle();
+  if (error) throw mapDbError(error);
+  if (data) return mapWorkSettings(data, ctx.baseCurrency);
+  const row = await insertRow('work_settings', {
+    user_id: ctx.user.id, contract_hours_week: 40, contract_hours_month: 173.33,
+    daily_overtime_threshold_hours: 8, hourly_wage: null, currency: ctx.baseCurrency,
+  });
+  return mapWorkSettings(row, ctx.baseCurrency);
+}
+async function workSettingsGet(ctx) {
+  return serializeWorkSettings(await loadWorkSettings(ctx), ctx.baseCurrency);
+}
+async function workSettingsUpdate(ctx, body) {
+  const existing = await loadWorkSettings(ctx);
+  const updates = {};
+  const ranged = (value, label, min, max) => {
+    const n = cleanNumber(value, { label, required: true });
+    if (n < min || n > max) validationError(`${label} must be between ${min} and ${max}.`);
+    return n;
+  };
+  if (has(body, 'contract_hours_per_week') && !isBlank(body.contract_hours_per_week)) {
+    updates.contract_hours_week = ranged(body.contract_hours_per_week, 'Contract hours per week', 0, 168);
+  }
+  if (has(body, 'contract_hours_per_month') && !isBlank(body.contract_hours_per_month)) {
+    updates.contract_hours_month = ranged(body.contract_hours_per_month, 'Contract hours per month', 0, 744);
+  }
+  if (has(body, 'daily_overtime_threshold_hours') && !isBlank(body.daily_overtime_threshold_hours)) {
+    updates.daily_overtime_threshold_hours = ranged(
+      body.daily_overtime_threshold_hours, 'Daily overtime threshold', 0, 24);
+  }
+  if (has(body, 'hourly_wage')) {
+    updates.hourly_wage = isBlank(body.hourly_wage) ? null
+      : cleanNumber(body.hourly_wage, { label: 'Hourly wage', min: 0 });
+  }
+  if (has(body, 'wage_currency') && !isBlank(body.wage_currency)) {
+    updates.currency = cleanCurrency(body.wage_currency, { label: 'Wage currency' });
+  }
+  if (Object.keys(updates).length) {
+    await unwrap(supabase.from('work_settings').update(updates).eq('user_id', ctx.user.id));
+  }
+  void existing;
+  return workSettingsGet(ctx);
+}
+const loadWorkEntries = async (ctx) => (await ownRows(ctx, 'work_entries')).map(mapWorkEntry)
+  .sort((a, b) => String(a.date).localeCompare(String(b.date)) || byCreated(a, b));
+function workEntryValues(ctx, body, existing = null) {
+  const entryType = cleanEnum(body?.entry_type ?? body?.kind, WORK_ENTRY_TYPES, {
+    label: 'Entry type', fallback: existing?.entry_type || 'work',
+  });
+  const cleanTime = (value, label) => {
+    if (isBlank(value)) return null;
+    const match = /^(\d{2}):(\d{2})/.exec(String(value));
+    if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {
+      validationError(`${label} must be a time in HH:MM format.`);
+    }
+    return `${match[1]}:${match[2]}`;
+  };
+  const startTime = has(body, 'start_time') ? cleanTime(body.start_time, 'Start time')
+    : existing?.start_time ?? null;
+  const endTime = has(body, 'end_time') ? cleanTime(body.end_time, 'End time')
+    : existing?.end_time ?? null;
+  if (entryType === 'work' && Boolean(startTime) !== Boolean(endTime)) {
+    validationError('Please enter both a start and an end time, or neither.');
+  }
+  const breakMinutes = has(body, 'break_minutes')
+    ? Math.round(cleanNumber(body.break_minutes, { label: 'Break minutes', min: 0, max: 1440 }) ?? 0)
+    : existing?.break_minutes ?? 0;
+  const probe = { entry_type: entryType, start_time: startTime, end_time: endTime, break_minutes: 0 };
+  if (entryType === 'work' && startTime && breakMinutes > workDurationMinutes(probe)) {
+    validationError('The break cannot be longer than the shift.');
+  }
+  return {
+    work_date: has(body, 'date') || has(body, 'work_date') || !existing
+      ? cleanDate(body?.date ?? body?.work_date, { fallback: existing?.date || ctx.today })
+      : existing.date,
+    start_time: startTime,
+    end_time: endTime,
+    break_minutes: breakMinutes,
+    kind: entryType,
+    shift_name: has(body, 'shift_name') ? cleanText(body.shift_name, { max: 255 }) : existing?.shift_name || '',
+    workplace: has(body, 'workplace') ? cleanText(body.workplace, { max: 255 }) : existing?.workplace || '',
+    note: has(body, 'notes') || has(body, 'note')
+      ? cleanText(body.notes ?? body.note, { max: 10000 }) : existing?.notes || '',
+    paid: entryType === 'absence_unpaid' ? false
+      : has(body, 'paid') ? truthy(body.paid) : existing ? effectivePaid(existing) : true,
+  };
+}
+async function workEntriesList(ctx, query) {
+  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
+  const settings = await loadWorkSettings(ctx);
+  let entries = await loadWorkEntries(ctx);
+  if (month) entries = entries.filter((e) => monthKeyOf(e.date) === month);
+  return entries.map((entry) => serializeWorkEntry(entry, settings));
+}
+async function workEntryCreate(ctx, body) {
+  const settings = await loadWorkSettings(ctx);
+  const row = await insertRow('work_entries', {
+    user_id: ctx.user.id, ...workEntryValues(ctx, body),
+  });
+  return serializeWorkEntry(mapWorkEntry(row), settings);
+}
+async function workEntryUpdate(ctx, id, body) {
+  const settings = await loadWorkSettings(ctx);
+  const existing = mapWorkEntry(await getOwned(ctx, 'work_entries', id));
+  const row = await updateRow('work_entries', id, workEntryValues(ctx, body, existing));
+  return serializeWorkEntry(mapWorkEntry(row), settings);
+}
+async function workEntryDelete(ctx, id) {
+  await getOwned(ctx, 'work_entries', id);
+  await deleteRows('work_entries', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Work entry deleted.', id };
+}
+async function workSummaryRoute(ctx, query) {
+  const month = query.get('month') ? cleanMonth(query.get('month')) : ctx.currentMonth;
+  const [entries, settings] = await Promise.all([loadWorkEntries(ctx), loadWorkSettings(ctx)]);
+  return workSummary(entries, settings, month, ctx.today);
+}
+function workReportRange(ctx, query) {
+  let start;
+  let end;
+  if (query.get('month')) {
+    const bounds = monthBounds(cleanMonth(query.get('month')));
+    start = bounds.start; end = bounds.end;
+  } else {
+    start = query.get('start') ? cleanDate(query.get('start'))
+      : monthBounds(ctx.currentMonth).start;
+    end = query.get('end') ? cleanDate(query.get('end')) : ctx.today;
+  }
+  if (end < start) validationError('The end date must be after the start date.');
+  if (daysBetween(start, end) > 3662) validationError('The report period can be at most about 10 years.');
+  return { start, end };
+}
+async function workReportRoute(ctx, query) {
+  const { start, end } = workReportRange(ctx, query);
+  const [entries, settings] = await Promise.all([loadWorkEntries(ctx), loadWorkSettings(ctx)]);
+  return workReport(entries, settings, start, end);
+}
+async function workReportCsv(ctx, query) {
+  const report = await workReportRoute(ctx, query);
+  const escapeCell = (value) => {
+    let text = String(value ?? '');
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+  const lines = [['date', 'entry_type', 'shift_name', 'workplace', 'start_time', 'end_time',
+    'break_minutes', 'total_hours', 'overtime_hours', 'paid', 'notes'].join(',')];
+  for (const entry of report.entries) {
+    lines.push([entry.date, entry.entry_type, entry.shift_name, entry.workplace,
+      entry.start_time || '', entry.end_time || '', entry.break_minutes,
+      entry.total_hours, entry.overtime_hours, entry.paid ? 'yes' : 'no', entry.notes]
+      .map(escapeCell).join(','));
+  }
+  return {
+    blob: new Blob([lines.join('\n')], { type: 'text/csv' }),
+    filename: `work-hours-${report.start}-to-${report.end}.csv`,
+  };
+}
+
+/* ---------------- trading accounts & movements ---------------- */
+
+async function tradingAccountsList(ctx) {
+  const [accounts, movements, trades] = await Promise.all([
+    ownRows(ctx, 'trading_accounts'), ownRows(ctx, 'trading_cash_movements'), loadTrades(ctx),
+  ]);
+  const mappedMovements = movements.map(mapMovement);
+  return accounts.map(mapTradingAccount)
+    .sort((a, b) => (b.is_default - a.is_default) || (a.archived - b.archived) || byCreated(a, b))
+    .map((account) => tradingAccountPayload(
+      account,
+      mappedMovements.filter((m) => sameId(m.trading_account_id, account.id)),
+      trades,
+    ));
+}
+function tradingAccountValues(body, existing = null) {
+  const accountTypeRaw = has(body, 'account_type') && !isBlank(body.account_type)
+    ? cleanText(body.account_type, { max: 32 }) : existing?.account_type || 'real';
+  return {
+    broker_name: has(body, 'broker_name') || !existing
+      ? cleanText(body?.broker_name, { max: 255 }) : existing.broker_name,
+    account_number: has(body, 'account_number') || !existing
+      ? (isBlank(body?.account_number) ? '' : String(body.account_number).trim().slice(0, 64))
+      : String(existing.account_number ?? ''),
+    // Schema check allows real/demo/prop/other; anything else -> other.
+    account_type: ['real', 'demo', 'prop', 'other'].includes(accountTypeRaw) ? accountTypeRaw : 'other',
+    platform: has(body, 'platform') || !existing
+      ? cleanText(body?.platform, { max: 64 }) : existing.platform,
+    server_name: has(body, 'server_name') || !existing
+      ? cleanText(body?.server_name, { max: 255 }) : existing.server_name,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing?.currency || 'USD',
+    leverage: has(body, 'leverage') && !isBlank(body.leverage)
+      ? Math.max(1, Math.round(cleanNumber(body.leverage, { label: 'Leverage', min: 1, max: 100000 })))
+      : existing?.leverage ?? 100,
+    initial_balance: has(body, 'initial_balance') || !existing
+      ? (cleanNumber(body?.initial_balance, { label: 'Initial balance' }) ?? 0)
+      : existing.initial_balance,
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing?.notes || '',
+    is_default: has(body, 'is_default') ? truthy(body.is_default) : Boolean(existing?.is_default),
+    archived: has(body, 'archived') ? truthy(body.archived) : Boolean(existing?.archived),
+  };
+}
+async function clearOtherDefaultTradingAccounts(ctx, keepId) {
+  await unwrap(supabase.from('trading_accounts').update({ is_default: false })
+    .eq('user_id', ctx.user.id).neq('id', keepId));
+}
+async function tradingAccountCreate(ctx, body) {
+  const values = tradingAccountValues(body);
+  const row = await insertRow('trading_accounts', { user_id: ctx.user.id, ...values });
+  if (values.is_default) await clearOtherDefaultTradingAccounts(ctx, row.id);
+  return tradingAccountPayload(mapTradingAccount(row), [], []);
+}
+async function tradingAccountGet(ctx, id) {
+  const account = mapTradingAccount(await getOwned(ctx, 'trading_accounts', id));
+  const [movements, trades] = await Promise.all([
+    ownRows(ctx, 'trading_cash_movements'), loadTrades(ctx),
+  ]);
+  return tradingAccountPayload(
+    account,
+    movements.map(mapMovement).filter((m) => sameId(m.trading_account_id, id)),
+    trades,
+  );
+}
+async function tradingAccountUpdate(ctx, id, body) {
+  const existing = mapTradingAccount(await getOwned(ctx, 'trading_accounts', id));
+  const values = tradingAccountValues(body, existing);
+  const row = await updateRow('trading_accounts', id, values);
+  if (values.is_default) await clearOtherDefaultTradingAccounts(ctx, id);
+  void row;
+  return tradingAccountGet(ctx, id);
+}
+async function tradingAccountDefault(ctx, id) {
+  await getOwned(ctx, 'trading_accounts', id);
+  await clearOtherDefaultTradingAccounts(ctx, id);
+  await updateRow('trading_accounts', id, { is_default: true });
+  return tradingAccountGet(ctx, id);
+}
+async function tradingAccountDelete(ctx, id) {
+  await getOwned(ctx, 'trading_accounts', id);
+  await unwrap(supabase.from('trades').update({ trading_account_id: null })
+    .eq('user_id', ctx.user.id).eq('trading_account_id', id));
+  await deleteRows('trading_cash_movements',
+    (q) => q.eq('user_id', ctx.user.id).eq('trading_account_id', id));
+  await deleteRows('trading_accounts', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Trading account deleted.', id };
+}
+const MOVEMENT_KINDS = ['deposit', 'withdrawal', 'bonus', 'fee', 'adjustment'];
+function serializeMovement(movement) {
+  return {
+    id: movement.id, trading_account_id: movement.trading_account_id,
+    kind: movement.kind, amount: r2(movement.amount), date: movement.date,
+    note: movement.note || '', created_at: movement.created_at || null,
+  };
+}
+function movementValues(ctx, body, existing = null) {
+  const kind = cleanEnum(body?.kind, MOVEMENT_KINDS, {
+    label: 'Movement kind', fallback: existing?.kind || 'deposit',
+  });
+  const amount = has(body, 'amount') || !existing
+    ? cleanNumber(body?.amount, { label: 'Amount', required: true }) : existing.amount;
+  if (kind === 'adjustment') {
+    if (amount === 0) validationError('An adjustment amount must not be zero.');
+  } else if (amount <= 0) {
+    validationError('Amount must be greater than zero.');
+  }
+  return {
+    kind, amount,
+    occurred_on: has(body, 'date') || has(body, 'occurred_on') || !existing
+      ? cleanDate(body?.date ?? body?.occurred_on, { fallback: existing?.date || ctx.today })
+      : existing.date,
+    note: has(body, 'note') ? cleanText(body.note, { max: 10000 }) : existing?.note || '',
+  };
+}
+async function movementsList(ctx, accountId) {
+  await getOwned(ctx, 'trading_accounts', accountId);
+  const rows = (await ownRows(ctx, 'trading_cash_movements')).map(mapMovement)
+    .filter((m) => sameId(m.trading_account_id, accountId))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
+  return rows.map(serializeMovement);
+}
+async function movementCreate(ctx, accountId, body) {
+  await getOwned(ctx, 'trading_accounts', accountId);
+  const row = await insertRow('trading_cash_movements', {
+    user_id: ctx.user.id, trading_account_id: accountId, ...movementValues(ctx, body),
+  });
+  return serializeMovement(mapMovement(row));
+}
+async function movementUpdate(ctx, accountId, movementId, body) {
+  await getOwned(ctx, 'trading_accounts', accountId);
+  const existing = mapMovement(await getOwned(ctx, 'trading_cash_movements', movementId));
+  if (!sameId(existing.trading_account_id, accountId)) notFound();
+  const row = await updateRow('trading_cash_movements', movementId,
+    movementValues(ctx, body, existing));
+  return serializeMovement(mapMovement(row));
+}
+async function movementDelete(ctx, accountId, movementId) {
+  await getOwned(ctx, 'trading_accounts', accountId);
+  const existing = mapMovement(await getOwned(ctx, 'trading_cash_movements', movementId));
+  if (!sameId(existing.trading_account_id, accountId)) notFound();
+  await deleteRows('trading_cash_movements',
+    (q) => q.eq('id', movementId).eq('user_id', ctx.user.id));
+  return { message: 'Movement deleted.', id: movementId };
+}
+
+/* ---------------- trading symbols ---------------- */
+
+async function loadSymbols(ctx, { seedIfEmpty = false } = {}) {
+  let rows = await ownRows(ctx, 'trading_symbols');
+  if (rows.length === 0 && seedIfEmpty) {
+    try { await supabase.rpc('seed_user_symbols', { uid: ctx.user.id }); } catch { /* old schema */ }
+    rows = await ownRows(ctx, 'trading_symbols');
+    if (rows.length === 0) {
+      rows = await insertRows('trading_symbols', DEFAULT_SYMBOLS.map((symbol, index) => ({
+        user_id: ctx.user.id, name: symbol.name,
+        contract_size: symbol.contract_size, pip_size: symbol.pip_size,
+        pip_value_per_lot: symbol.pip_value_per_lot, digits: symbol.digits,
+        currency: symbol.currency, sort_order: index,
+      })));
+    }
+  }
+  return rows.map(mapSymbol)
+    .sort((a, b) => (a.archived - b.archived) || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
+}
+function serializeSymbol(symbol) {
+  return {
+    id: symbol.id, name: symbol.name,
+    contract_size: symbol.contract_size, pip_size: symbol.pip_size,
+    pip_value_per_lot: symbol.pip_value_per_lot, pip_value: symbol.pip_value_per_lot,
+    digits: symbol.digits, currency: symbol.currency,
+    archived: Boolean(symbol.archived), sort_order: num(symbol.sort_order),
+    created_at: symbol.created_at || null,
+  };
+}
+async function symbolsList(ctx, query) {
+  const includeArchived = truthy(query.get('include_archived'));
+  const symbols = await loadSymbols(ctx, { seedIfEmpty: true });
+  return symbols.filter((s) => includeArchived || !s.archived).map(serializeSymbol);
+}
+function symbolValues(body, existing = null) {
+  const currencyRaw = has(body, 'currency') && !isBlank(body.currency)
+    ? String(body.currency).trim().toUpperCase() : existing?.currency || 'USD';
+  if (!/^[A-Z]{3,10}$/.test(currencyRaw)) validationError('Symbol currency must be a currency code.');
+  const positive = (value, label, fallback) => {
+    if (isBlank(value)) return fallback;
+    const n = cleanNumber(value, { label, required: true, max: 1e12 });
+    if (n <= 0) validationError(`${label} must be greater than zero.`);
+    return n;
+  };
+  return {
+    contract_size: positive(body?.contract_size, 'Contract size', existing?.contract_size ?? 100000),
+    pip_size: positive(body?.pip_size, 'Pip size', existing?.pip_size ?? 0.0001),
+    pip_value_per_lot: has(body, 'pip_value_per_lot') || has(body, 'pip_value')
+      ? (isBlank(body.pip_value_per_lot ?? body.pip_value) ? null
+        : positive(body.pip_value_per_lot ?? body.pip_value, 'Pip value per lot', null))
+      : existing?.pip_value_per_lot ?? null,
+    digits: has(body, 'digits') && !isBlank(body.digits)
+      ? Math.min(10, Math.max(0, Math.round(num(body.digits)))) : existing?.digits ?? 5,
+    currency: currencyRaw,
+    archived: has(body, 'archived') ? truthy(body.archived) : Boolean(existing?.archived),
+  };
+}
+async function symbolCreate(ctx, body) {
+  const symbols = await loadSymbols(ctx, { seedIfEmpty: true });
+  const name = displaySymbolName(cleanText(body?.name, { label: 'Symbol name', max: 64, required: true }));
+  if (symbols.some((s) => normalizeSymbolName(s.name) === normalizeSymbolName(name))) {
+    fail(409, `You already have a symbol named ${name}.`, 'conflict');
+  }
+  const row = await insertRow('trading_symbols', {
+    user_id: ctx.user.id, name, ...symbolValues(body),
+    sort_order: has(body, 'sort_order') ? num(body.sort_order)
+      : Math.max(-1, ...symbols.map((s) => num(s.sort_order))) + 1,
+  });
+  return serializeSymbol(mapSymbol(row));
+}
+async function symbolUpdate(ctx, id, body) {
+  const existing = mapSymbol(await getOwned(ctx, 'trading_symbols', id));
+  const updates = symbolValues(body, existing);
+  if (has(body, 'name')) {
+    const name = displaySymbolName(cleanText(body.name, { label: 'Symbol name', max: 64, required: true }));
+    const symbols = await loadSymbols(ctx);
+    if (symbols.some((s) => !sameId(s.id, id)
+      && normalizeSymbolName(s.name) === normalizeSymbolName(name))) {
+      fail(409, `You already have a symbol named ${name}.`, 'conflict');
+    }
+    updates.name = name;
+  }
+  if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
+  const row = await updateRow('trading_symbols', id, updates);
+  return serializeSymbol(mapSymbol(row));
+}
+async function symbolDelete(ctx, id) {
+  await getOwned(ctx, 'trading_symbols', id);
+  await unwrap(supabase.from('trades').update({ symbol_id: null })
+    .eq('user_id', ctx.user.id).eq('symbol_id', id));
+  await deleteRows('trading_symbols', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Symbol deleted.', id };
+}
+async function symbolsReorder(ctx, body) {
+  const rawIds = body?.ids ?? body?.order ?? [];
+  if (!Array.isArray(rawIds)) validationError('Please send the symbol order as a list of ids.');
+  const ids = rawIds.map(String);
+  if (ids.length > 10000) validationError('Too many symbols in the order list.');
+  if (new Set(ids).size !== ids.length) validationError('The symbol order contains duplicates.');
+  const symbols = await loadSymbols(ctx, { seedIfEmpty: true });
+  const byId = new Map(symbols.map((s) => [String(s.id), s]));
+  if (ids.some((id) => !byId.has(id))) notFound();
+  const ordered = [
+    ...ids.map((id) => byId.get(id)),
+    ...symbols.filter((s) => !ids.includes(String(s.id))),
+  ];
+  for (let index = 0; index < ordered.length; index += 1) {
+    if (num(ordered[index].sort_order) !== index) {
+      await updateRow('trading_symbols', ordered[index].id, { sort_order: index });
+      ordered[index].sort_order = index;
+    }
+  }
+  return ordered.map(serializeSymbol);
+}
+async function resolveSymbol(ctx, instrument, explicitId) {
+  const symbols = await loadSymbols(ctx, { seedIfEmpty: true });
+  if (!isBlank(explicitId)) {
+    const symbol = symbols.find((s) => sameId(s.id, explicitId));
+    if (!symbol) notFound();
+    return symbol;
+  }
+  const normalized = normalizeSymbolName(instrument);
+  return symbols.find((s) => normalizeSymbolName(s.name) === normalized) || null;
+}
+
+/* ---------------- trades ---------------- */
+
+const ORDER_TYPES = ['buy', 'buy_limit', 'buy_stop', 'sell', 'sell_limit', 'sell_stop'];
+const TRADE_STATUSES = ['pending', 'open', 'closed', 'cancelled'];
+async function signedAttachmentUrls(attachments) {
+  const paths = attachments.map((a) => a.storage_path).filter(Boolean);
+  const urls = new Map();
+  if (!paths.length) return urls;
+  try {
+    const { data } = await supabase.storage.from('trade-attachments')
+      .createSignedUrls(paths, 3600);
+    for (const entry of data || []) {
+      if (entry.signedUrl) urls.set(entry.path, entry.signedUrl);
+    }
+  } catch { /* metadata still returned; apiBlob download path works */ }
+  return urls;
+}
+function serializeAttachment(attachment, signedUrls = new Map()) {
+  const signedUrl = signedUrls.get(attachment.storage_path) || null;
+  return {
+    id: attachment.id, trade_id: attachment.trade_id,
+    filename: attachment.filename, content_type: attachment.content_type,
+    size_bytes: attachment.size_bytes, caption: attachment.caption,
+    created_at: attachment.created_at || null,
+    download_url: `/trades/${attachment.trade_id}/attachments/${attachment.id}/download`,
+    signed_url: signedUrl,
+    url: signedUrl,
+  };
+}
+async function loadAttachmentsByTrade(ctx, tradeIds = null) {
+  let rows = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment);
+  if (tradeIds) rows = rows.filter((a) => tradeIds.some((id) => sameId(a.trade_id, id)));
+  rows.sort(byCreated);
+  const signedUrls = await signedAttachmentUrls(rows);
+  const byTrade = new Map();
+  for (const attachment of rows) {
+    const key = String(attachment.trade_id);
+    if (!byTrade.has(key)) byTrade.set(key, []);
+    byTrade.get(key).push(serializeAttachment(attachment, signedUrls));
+  }
+  return byTrade;
+}
+function serializeTrade(trade, fx, attachments = []) {
+  const status = tradeStatus(trade);
+  const date = tradeEffectiveDate(trade);
+  const pnlBase = trade.profit_loss === null
+    ? null : fx.toBaseOrNone(trade.profit_loss, trade.currency, date);
+  const openPnlBase = trade.open_profit_loss === null
+    ? null : fx.toBaseOrNone(trade.open_profit_loss, trade.currency, date);
+  const fxMissing = (trade.profit_loss !== null && pnlBase === null)
+    || (trade.open_profit_loss !== null && openPnlBase === null);
+  if (fxMissing) fx.recordExcluded(trade.currency, trade.profit_loss ?? trade.open_profit_loss);
+  const screenshot = attachments.find((a) => a.caption === 'Screenshot');
+  return {
+    id: trade.id,
+    trading_account_id: trade.trading_account_id ?? null,
+    instrument: trade.instrument,
+    symbol_id: trade.symbol_id ?? null,
+    risk_auto: trade.risk_auto,
+    session_auto: trade.session_auto,
+    direction: trade.direction,
+    order_type: trade.order_type || trade.direction || 'buy',
+    entry_price: trade.entry_price,
+    exit_price: trade.exit_price,
+    stop_loss: trade.stop_loss,
+    take_profit: trade.take_profit,
+    lot_size: trade.lot_size,
+    risk_amount: trade.risk_amount,
+    risk_percent: trade.risk_percent ?? null,
+    profit_loss: trade.profit_loss === null ? null : r2(trade.profit_loss),
+    open_profit_loss: trade.open_profit_loss === null ? null : r2(trade.open_profit_loss),
+    status,
+    result: tradeResult(trade),
+    close_reason: status === 'closed' && ['take_profit', 'stop_loss', 'manual_close'].includes(trade.close_reason)
+      ? trade.close_reason : null,
+    mae: trade.mae, mfe: trade.mfe,
+    profit_loss_base: pnlBase === null ? null : r2(pnlBase),
+    pnl_base: pnlBase === null ? null : r2(pnlBase),
+    open_profit_loss_base: openPnlBase === null ? null : r2(openPnlBase),
+    fx_missing: fxMissing,
+    base_currency: fx.base_currency,
+    currency: trade.currency,
+    strategy: trade.strategy || '',
+    session: trade.session || 'Other',
+    close_session: trade.close_session || null,
+    opened_at: trade.opened_at,
+    closed_at: trade.closed_at,
+    notes: trade.notes || '',
+    emotions: trade.emotions || '',
+    risk_reward: tradeRiskReward(trade),
+    source: trade.source || 'manual',
+    commission: trade.commission,
+    swap: trade.swap,
+    screenshot_url: screenshot ? screenshot.download_url : null,
+    attachment_count: attachments.length,
+    attachments,
+    attachments_bytes: attachments.reduce((sum, a) => sum + num(a.size_bytes), 0),
+    created_at: trade.created_at || null,
+  };
+}
+async function serializeTrades(ctx, trades, fx) {
+  const byTrade = await loadAttachmentsByTrade(ctx, trades.map((t) => t.id));
+  return trades.map((trade) => serializeTrade(trade, fx, byTrade.get(String(trade.id)) || []));
+}
+
+function tradePrice(body, key, label, existing = undefined) {
+  if (!has(body, key)) return existing;
+  if (isBlank(body[key])) return null;
+  const value = cleanNumber(body[key], { label, required: true, max: 1e12 });
+  if (value <= 0) validationError(`${label} must be greater than zero.`);
+  return value;
+}
+function validateTradeState(values) {
+  const status = values.status;
+  if (values.close_reason && status !== 'closed') {
+    validationError('A close reason can only be set on a closed trade.');
+  }
+  if (values.result && status === 'pending' || values.result && status === 'open') {
+    validationError('A result can only be set on a closed or cancelled trade.');
+  }
+  if (status === 'closed' && values.profit_loss === null && values.result) {
+    validationError('Enter the profit/loss for a closed trade before setting a result.');
+  }
+  if (values.opened_at && values.closed_at && values.closed_at < values.opened_at) {
+    validationError('The close time cannot be before the open time.');
+  }
+}
+function applyTradeAutomation(ctx, values, symbol) {
+  if (values.risk_auto && symbol) {
+    const risk = riskAmountFromSymbol(symbol, values.entry_price, values.stop_loss, values.lot_size);
+    if (risk !== null) values.risk_amount = risk;
+  }
+  if (values.session_auto) {
+    values.session = values.opened_at ? sessionLabelAt(new Date(values.opened_at)) : 'Other';
+    values.close_session = values.closed_at ? sessionLabelAt(new Date(values.closed_at)) : null;
+  }
+}
+async function tradeValues(ctx, body, existing = null) {
+  const isCreate = !existing;
+  let account = null;
+  const accountId = has(body, 'trading_account_id')
+    ? cleanId(body.trading_account_id) : existing?.trading_account_id ?? null;
+  if (accountId) account = mapTradingAccount(await getOwned(ctx, 'trading_accounts', accountId));
+
+  let status = has(body, 'status') && !isBlank(body.status)
+    ? String(body.status).trim().toLowerCase() : existing ? tradeStatus(existing) : 'open';
+  if (status === 'planned') status = 'pending';
+  if (!TRADE_STATUSES.includes(status)) {
+    validationError(`Status must be one of: ${TRADE_STATUSES.join(', ')}.`);
+  }
+  const orderType = has(body, 'order_type') && !isBlank(body.order_type)
+    ? cleanEnum(body.order_type, ORDER_TYPES, { label: 'Order type' })
+    : existing?.order_type || (body?.direction === 'sell' ? 'sell' : 'buy');
+  const direction = orderType.startsWith('sell') ? 'sell' : 'buy';
+  if (has(body, 'direction') && !isBlank(body.direction) && !has(body, 'order_type')) {
+    const requested = cleanEnum(body.direction, ['buy', 'sell'], { label: 'Direction' });
+    if (requested !== direction && existing) {
+      // Direction-only change flips a plain buy/sell order type.
+      if (['buy', 'sell'].includes(orderType)) {
+        return tradeValues(ctx, { ...body, order_type: requested }, existing);
+      }
+    }
+  }
+
+  const openedAtRaw = has(body, 'opened_at') ? body.opened_at : existing?.opened_at;
+  const openedAt = isBlank(openedAtRaw) ? null : parseDateTimeInput(String(openedAtRaw), ctx.timezone);
+  if (isCreate && !openedAt) validationError('Please enter the date and time the trade was opened.');
+  if (!isBlank(openedAtRaw) && !openedAt) validationError('The opened date/time is not valid.');
+  let closedAt = has(body, 'closed_at')
+    ? (isBlank(body.closed_at) ? null : parseDateTimeInput(String(body.closed_at), ctx.timezone))
+    : existing?.closed_at ?? null;
+  if (has(body, 'closed_at') && !isBlank(body.closed_at) && !closedAt) {
+    validationError('The closed date/time is not valid.');
+  }
+  if (status === 'closed' && !closedAt) closedAt = openedAt;
+  if (status !== 'closed' && isCreate) closedAt = closedAt || null;
+
+  const symbol = await resolveSymbol(ctx,
+    body?.instrument ?? existing?.instrument,
+    has(body, 'symbol_id') ? body.symbol_id : existing?.symbol_id);
+  const instrument = cleanText(body?.instrument ?? existing?.instrument ?? symbol?.name,
+    { label: 'Instrument', max: 64, required: true }).toUpperCase();
+
+  const values = {
+    trading_account_id: accountId,
+    symbol_id: symbol?.id || null,
+    instrument,
+    direction,
+    order_type: orderType,
+    status,
+    entry_price: tradePrice(body, 'entry_price', 'Entry price', existing?.entry_price),
+    exit_price: tradePrice(body, 'exit_price', 'Exit price', existing?.exit_price ?? null),
+    stop_loss: tradePrice(body, 'stop_loss', 'Stop loss', existing?.stop_loss ?? null),
+    take_profit: tradePrice(body, 'take_profit', 'Take profit', existing?.take_profit ?? null),
+    lot_size: has(body, 'lot_size') && !isBlank(body.lot_size)
+      ? cleanNumber(body.lot_size, { label: 'Lot size', required: true, max: 1e6 })
+      : existing?.lot_size ?? 0.01,
+    risk_amount: has(body, 'risk_amount')
+      ? (isBlank(body.risk_amount) ? null
+        : cleanNumber(body.risk_amount, { label: 'Risk amount', min: 0 }))
+      : existing?.risk_amount ?? null,
+    risk_percent: has(body, 'risk_percent')
+      ? (isBlank(body.risk_percent) ? null
+        : cleanNumber(body.risk_percent, { label: 'Risk percent', min: 0 }))
+      : existing?.risk_percent ?? null,
+    profit_loss: has(body, 'profit_loss')
+      ? (isBlank(body.profit_loss) ? null : cleanNumber(body.profit_loss, { label: 'Profit/loss' }))
+      : existing?.profit_loss ?? null,
+    open_profit_loss: has(body, 'open_profit_loss')
+      ? (isBlank(body.open_profit_loss) ? null
+        : cleanNumber(body.open_profit_loss, { label: 'Open profit/loss' }))
+      : existing?.open_profit_loss ?? null,
+    mae: has(body, 'mae') ? (isBlank(body.mae) ? null : cleanNumber(body.mae, { label: 'MAE' }))
+      : existing?.mae ?? null,
+    mfe: has(body, 'mfe') ? (isBlank(body.mfe) ? null : cleanNumber(body.mfe, { label: 'MFE' }))
+      : existing?.mfe ?? null,
+    commission: has(body, 'commission')
+      ? (isBlank(body.commission) ? null : cleanNumber(body.commission, { label: 'Commission' }))
+      : existing?.commission ?? null,
+    swap: has(body, 'swap') ? (isBlank(body.swap) ? null : cleanNumber(body.swap, { label: 'Swap' }))
+      : existing?.swap ?? null,
+    currency: has(body, 'currency') && !isBlank(body.currency)
+      ? cleanCurrency(body.currency) : existing?.currency || account?.currency || 'USD',
+    strategy: has(body, 'strategy') ? cleanText(body.strategy, { max: 255 }) : existing?.strategy || '',
+    session: has(body, 'session') && !isBlank(body.session)
+      ? cleanEnum(body.session, SESSION_LABELS, { label: 'Session' })
+      : existing?.session || 'Other',
+    close_session: has(body, 'close_session')
+      ? (isBlank(body.close_session) ? null
+        : cleanEnum(body.close_session, SESSION_LABELS, { label: 'Close session' }))
+      : existing?.close_session ?? null,
+    risk_auto: has(body, 'risk_auto') ? truthy(body.risk_auto) : existing?.risk_auto ?? true,
+    session_auto: has(body, 'session_auto') ? truthy(body.session_auto) : existing?.session_auto ?? true,
+    opened_at: openedAt,
+    closed_at: closedAt,
+    notes: has(body, 'notes') ? cleanText(body.notes, { max: 20000 }) : existing?.notes || '',
+    emotions: has(body, 'emotions') ? cleanText(body.emotions, { max: 500 }) : existing?.emotions || '',
+    result: has(body, 'result')
+      ? (isBlank(body.result) ? null
+        : cleanEnum(body.result, ['win', 'loss', 'break_even', 'cancel'], { label: 'Result' }))
+      : existing?.result ?? null,
+    close_reason: has(body, 'close_reason')
+      ? (isBlank(body.close_reason) ? null
+        : cleanEnum(body.close_reason, ['take_profit', 'stop_loss', 'manual_close'],
+          { label: 'Close reason' }))
+      : existing?.close_reason ?? null,
+  };
+  if (values.entry_price === null || values.entry_price === undefined) {
+    validationError('Please enter the entry price.');
+  }
+  if (values.lot_size <= 0) validationError('Lot size must be greater than zero.');
+  if (status === 'cancelled') values.result = values.result || 'cancel';
+  if (status === 'pending' || status === 'open') values.result = has(body, 'result') ? values.result : null;
+  validateTradeState(values);
+  // Manual risk wins over automation when explicitly sent.
+  const riskExplicit = has(body, 'risk_amount') && !isBlank(body.risk_amount);
+  if (!riskExplicit) applyTradeAutomation(ctx, values, symbol);
+  else if (values.session_auto) {
+    values.session = values.opened_at ? sessionLabelAt(new Date(values.opened_at)) : values.session;
+    values.close_session = values.closed_at ? sessionLabelAt(new Date(values.closed_at)) : null;
+  }
+  if (has(body, 'stop_loss') && isBlank(body.stop_loss) && !has(body, 'risk_amount')
+    && values.risk_auto) {
+    values.risk_amount = null;
+  }
+  return values;
+}
+function tradeDbValues(values) {
+  return {
+    trading_account_id: values.trading_account_id,
+    symbol_id: values.symbol_id,
+    instrument: values.instrument,
+    direction: values.direction,
+    order_type: values.order_type,
+    status: values.status,
+    result: values.result,
+    close_reason: values.close_reason,
+    entry_price: values.entry_price,
+    exit_price: values.exit_price,
+    stop_loss: values.stop_loss,
+    take_profit: values.take_profit,
+    lot_size: values.lot_size,
+    risk_amount: values.risk_amount,
+    risk_percent: values.risk_percent,
+    pnl: values.profit_loss,
+    open_pnl: values.open_profit_loss,
+    mae: values.mae,
+    mfe: values.mfe,
+    commission: values.commission,
+    swap: values.swap,
+    currency: values.currency,
+    strategy: values.strategy,
+    session: values.session,
+    close_session: values.close_session,
+    risk_auto: values.risk_auto,
+    session_auto: values.session_auto,
+    opened_at: values.opened_at,
+    closed_at: values.closed_at,
+    notes: values.notes,
+    emotions: values.emotions,
+    source: 'manual',
+  };
+}
+async function tradesList(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query);
+  let rows = await loadTrades(ctx);
+  const status = query.get('status');
+  if (status) {
+    const normalized = status === 'planned' ? 'pending' : status;
+    if (!TRADE_STATUSES.includes(normalized)) validationError('Invalid trade status filter.');
+    rows = rows.filter((t) => tradeStatus(t) === normalized);
+  }
+  const orderType = query.get('order_type');
+  if (orderType) {
+    if (!ORDER_TYPES.includes(orderType)) validationError('Invalid order type filter.');
+    rows = rows.filter((t) => (t.order_type || t.direction) === orderType);
+  }
+  const accountId = query.get('account_id') || query.get('trading_account_id');
+  if (accountId) {
+    await getOwned(ctx, 'trading_accounts', accountId);
+    rows = rows.filter((t) => sameId(t.trading_account_id, accountId));
+  }
+  const symbolId = query.get('symbol_id');
+  if (symbolId) {
+    await getOwned(ctx, 'trading_symbols', symbolId);
+    rows = rows.filter((t) => sameId(t.symbol_id, symbolId));
+  }
+  const result = query.get('result');
+  if (result) {
+    if (['take_profit', 'stop_loss', 'manual_close'].includes(result)) {
+      rows = rows.filter((t) => t.close_reason === result);
+    } else if (['win', 'loss', 'break_even', 'cancel'].includes(result)) {
+      rows = rows.filter((t) => tradeResult(t) === result);
+    } else {
+      validationError('Invalid result filter.');
+    }
+  }
+  rows.sort((a, b) => String(b.opened_at || '').localeCompare(String(a.opened_at || ''))
+    || byCreated(b, a));
+  const fx = await freshFx(ctx);
+  return serializeTrades(ctx, rows.slice(offset, offset + limit), fx);
+}
+async function tradeCreate(ctx, body) {
+  const values = await tradeValues(ctx, body);
+  const row = await insertRow('trades', { user_id: ctx.user.id, ...tradeDbValues(values) });
+  const fx = await freshFx(ctx);
+  return serializeTrade(mapTrade(row), fx, []);
+}
+async function tradeGet(ctx, id) {
+  const trade = mapTrade(await getOwned(ctx, 'trades', id));
+  const fx = await freshFx(ctx);
+  const [payload] = await serializeTrades(ctx, [trade], fx);
+  return payload;
+}
+async function tradeUpdate(ctx, id, body) {
+  const existing = mapTrade(await getOwned(ctx, 'trades', id));
+  const values = await tradeValues(ctx, body, existing);
+  const row = await updateRow('trades', id, tradeDbValues(values));
+  const fx = await freshFx(ctx);
+  const [payload] = await serializeTrades(ctx, [mapTrade(row)], fx);
+  return payload;
+}
+async function tradeDelete(ctx, id) {
+  await getOwned(ctx, 'trades', id);
+  const attachments = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment)
+    .filter((a) => sameId(a.trade_id, id));
+  await deleteRows('trades', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  const paths = attachments.map((a) => a.storage_path).filter(Boolean);
+  if (paths.length) {
+    await supabase.storage.from('trade-attachments').remove(paths).catch(() => {});
+  }
+  return { message: 'Trade deleted.', id };
+}
+async function tradeTransition(ctx, id, body) {
+  const existing = mapTrade(await getOwned(ctx, 'trades', id));
+  const action = cleanEnum(body?.action, ['activate', 'cancel', 'close', 'reopen'],
+    { label: 'Action', fallback: null });
+  if (!action) validationError('Please choose a trade action.');
+  const status = tradeStatus(existing);
+  const merged = { ...existing };
+  const nowIso = new Date().toISOString();
+  const parseOptional = (value, label) => {
+    if (isBlank(value)) return null;
+    const parsed = parseDateTimeInput(String(value), ctx.timezone);
+    if (!parsed) validationError(`${label} is not valid.`);
+    return parsed;
+  };
+  if (action === 'activate') {
+    if (status !== 'pending') validationError('Only a pending trade can be activated.');
+    merged.status = 'open';
+    if (has(body, 'entry_price')) merged.entry_price = tradePrice(body, 'entry_price', 'Entry price');
+    merged.opened_at = parseOptional(body?.opened_at, 'Opened date/time') || nowIso;
+    merged.closed_at = null; merged.exit_price = null; merged.profit_loss = null;
+    merged.open_profit_loss = has(body, 'open_profit_loss')
+      ? (isBlank(body.open_profit_loss) ? null : num(body.open_profit_loss)) : null;
+    merged.result = null; merged.close_reason = null;
+  } else if (action === 'cancel') {
+    if (status !== 'pending') validationError('Only a pending trade can be cancelled.');
+    merged.status = 'cancelled';
+    merged.closed_at = null; merged.exit_price = null;
+    merged.profit_loss = null; merged.open_profit_loss = null;
+    merged.result = 'cancel'; merged.close_reason = null; merged.close_session = null;
+  } else if (action === 'close') {
+    if (status !== 'open') validationError('Only an open trade can be closed.');
+    merged.status = 'closed';
+    if (has(body, 'profit_loss')) {
+      merged.profit_loss = isBlank(body.profit_loss) ? null : num(body.profit_loss);
+    }
+    if (merged.profit_loss === null) {
+      validationError('Please enter the profit/loss to close this trade.');
+    }
+    merged.closed_at = parseOptional(body?.closed_at, 'Closed date/time') || nowIso;
+    if (has(body, 'exit_price')) merged.exit_price = tradePrice(body, 'exit_price', 'Exit price');
+    if (has(body, 'currency') && !isBlank(body.currency)) {
+      merged.currency = cleanCurrency(body.currency);
+    } else if (merged.trading_account_id) {
+      const account = mapTradingAccount(await getOwned(ctx, 'trading_accounts', merged.trading_account_id));
+      merged.currency = account.currency || merged.currency;
+    }
+    merged.open_profit_loss = null;
+    if (has(body, 'result')) {
+      merged.result = isBlank(body.result) ? null
+        : cleanEnum(body.result, ['win', 'loss', 'break_even'], { label: 'Result' });
+    }
+    if (has(body, 'close_reason')) {
+      merged.close_reason = isBlank(body.close_reason) ? null
+        : cleanEnum(body.close_reason, ['take_profit', 'stop_loss', 'manual_close'],
+          { label: 'Close reason' });
+    }
+  } else if (action === 'reopen') {
+    if (status !== 'closed' && status !== 'cancelled') {
+      validationError('Only a closed or cancelled trade can be reopened.');
+    }
+    merged.status = 'open';
+    if (has(body, 'entry_price')) merged.entry_price = tradePrice(body, 'entry_price', 'Entry price');
+    if (has(body, 'opened_at')) merged.opened_at = parseOptional(body.opened_at, 'Opened date/time') || merged.opened_at;
+    merged.closed_at = null; merged.exit_price = null; merged.profit_loss = null;
+    merged.open_profit_loss = has(body, 'open_profit_loss')
+      ? (isBlank(body.open_profit_loss) ? null : num(body.open_profit_loss)) : null;
+    merged.result = null; merged.close_reason = null; merged.close_session = null;
+  }
+  if (has(body, 'session') && !merged.session_auto) {
+    merged.session = cleanEnum(body.session, SESSION_LABELS, { label: 'Session', fallback: merged.session });
+  }
+  if (has(body, 'close_session') && !merged.session_auto) {
+    merged.close_session = isBlank(body.close_session) ? null
+      : cleanEnum(body.close_session, SESSION_LABELS, { label: 'Close session' });
+  }
+  validateTradeState(merged);
+  const symbol = await resolveSymbol(ctx, merged.instrument, merged.symbol_id);
+  if (symbol) merged.symbol_id = symbol.id;
+  applyTradeAutomation(ctx, merged, symbol);
+  const row = await updateRow('trades', id, tradeDbValues(merged));
+  const fx = await freshFx(ctx);
+  const [payload] = await serializeTrades(ctx, [mapTrade(row)], fx);
+  return payload;
+}
+async function tradesAnalyticsRoute(ctx, query) {
+  let trades = await loadTrades(ctx);
+  const accountId = query.get('account_id') || query.get('trading_account_id');
+  if (accountId) {
+    await getOwned(ctx, 'trading_accounts', accountId);
+    trades = trades.filter((t) => sameId(t.trading_account_id, accountId));
+  }
+  const fx = await freshFx(ctx);
+  return tradeAnalytics(trades, fx, ctx.timezone);
+}
+
+/* ---------------- trade attachments ---------------- */
+
+const ATTACHMENT_TYPES = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf',
+};
+function attachmentExtension(filename) {
+  const match = /\.([a-z0-9]+)$/i.exec(filename || '');
+  return match ? match[1].toLowerCase() : '';
+}
+async function validateAttachmentFile(file, { allowBmp = false, maxBytes = 15 * 1024 * 1024 } = {}) {
+  const extension = attachmentExtension(file.name);
+  const allowed = allowBmp ? { ...ATTACHMENT_TYPES, bmp: 'image/bmp' } : ATTACHMENT_TYPES;
+  if (!allowed[extension]) {
+    fail(415, 'Only PNG, JPG, WebP, GIF and PDF files can be attached to a trade.',
+      'unsupported_file_type');
+  }
+  if (!file.size) validationError('That file is empty.');
+  if (file.size > maxBytes) {
+    fail(413, `That file is too large. Attachments can be at most ${Math.round(maxBytes / 1024 / 1024)} MB.`,
+      'file_too_large');
+  }
+  const declared = (file.type || '').toLowerCase();
+  const generic = ['', 'application/octet-stream', 'binary/octet-stream'];
+  if (!generic.includes(declared) && declared !== allowed[extension]
+    && !(extension === 'jpg' && declared === 'image/jpg')) {
+    fail(415, 'The file type does not match its extension.', 'unsupported_file_type');
+  }
+  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
+  const startsWith = (bytes) => bytes.every((byte, i) => head[i] === byte);
+  const magicOk = {
+    png: startsWith([0x89, 0x50, 0x4e, 0x47]),
+    jpg: startsWith([0xff, 0xd8, 0xff]),
+    jpeg: startsWith([0xff, 0xd8, 0xff]),
+    gif: startsWith([0x47, 0x49, 0x46, 0x38]),
+    webp: startsWith([0x52, 0x49, 0x46, 0x46]) && head[8] === 0x57 && head[9] === 0x45,
+    pdf: startsWith([0x25, 0x50, 0x44, 0x46]),
+    bmp: startsWith([0x42, 0x4d]),
+  }[extension];
+  if (!magicOk) {
+    fail(415, 'That file does not look like a valid image or PDF.', 'unsupported_file_type');
+  }
+  return { extension, contentType: allowed[extension] };
+}
+const cleanFilename = (name) => String(name || 'attachment')
+  .split(/[\\/]/).pop().trim().slice(0, 512) || 'attachment';
+async function attachmentsList(ctx, tradeId) {
+  await getOwned(ctx, 'trades', tradeId);
+  const byTrade = await loadAttachmentsByTrade(ctx, [tradeId]);
+  return byTrade.get(String(tradeId)) || [];
+}
+async function attachmentsUpload(ctx, tradeId, formData, onProgress) {
+  await getOwned(ctx, 'trades', tradeId);
+  const files = [
+    ...formData.getAll('files').filter((f) => f && typeof f === 'object' && f.size !== undefined),
+    ...formData.getAll('file').filter((f) => f && typeof f === 'object' && f.size !== undefined),
+  ];
+  if (!files.length) validationError('Please choose a file to upload.');
+  let captions = [];
+  const captionsRaw = formData.get('captions');
+  if (typeof captionsRaw === 'string' && captionsRaw) {
+    try { captions = JSON.parse(captionsRaw); } catch { captions = []; }
+  }
+  const singleCaption = formData.get('caption');
+  const existing = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment)
+    .filter((a) => sameId(a.trade_id, tradeId));
+  if (existing.length + files.length > 20) {
+    validationError('A trade can have at most 20 attachments.');
+  }
+  const totalBytes = existing.reduce((sum, a) => sum + a.size_bytes, 0)
+    + files.reduce((sum, f) => sum + f.size, 0);
+  if (totalBytes > 100 * 1024 * 1024) {
+    fail(413, 'Attachments for one trade can be at most 100 MB in total.', 'file_too_large');
+  }
+  const validated = [];
+  for (const file of files) validated.push(await validateAttachmentFile(file));
+  const uploadedPaths = [];
+  const inserted = [];
+  try {
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      const { extension, contentType } = validated[i];
+      const path = `${ctx.user.id}/${tradeId}/${crypto.randomUUID()}.${extension}`;
+      const { error } = await supabase.storage.from('trade-attachments')
+        .upload(path, file, { contentType, upsert: false });
+      if (error) throw mapDbError(error);
+      uploadedPaths.push(path);
+      const caption = cleanNullableText(captions[i] ?? singleCaption, { max: 1000, label: 'Caption' });
+      const row = await insertRow('trade_attachments', {
+        user_id: ctx.user.id, trade_id: tradeId, storage_path: path,
+        file_name: cleanFilename(file.name), content_type: contentType,
+        size_bytes: file.size, caption,
+      });
+      inserted.push(mapAttachment(row));
+      onProgress?.(Math.round(((i + 1) / files.length) * 100));
+    }
+  } catch (error) {
+    if (uploadedPaths.length) {
+      await supabase.storage.from('trade-attachments').remove(uploadedPaths).catch(() => {});
+    }
+    for (const attachment of inserted) {
+      await deleteRows('trade_attachments', (q) => q.eq('id', attachment.id)).catch(() => {});
+    }
+    throw error;
+  }
+  const signedUrls = await signedAttachmentUrls(inserted);
+  const payloads = inserted.map((a) => serializeAttachment(a, signedUrls));
+  return payloads.length === 1 ? payloads[0] : { attachments: payloads, items: payloads };
+}
+async function attachmentUpdate(ctx, tradeId, attachmentId, body) {
+  await getOwned(ctx, 'trades', tradeId);
+  const existing = mapAttachment(await getOwned(ctx, 'trade_attachments', attachmentId));
+  if (!sameId(existing.trade_id, tradeId)) notFound();
+  if (!has(body, 'caption')) validationError('Please send a caption.');
+  const caption = cleanNullableText(body.caption, { max: 1000, label: 'Caption' });
+  const row = await updateRow('trade_attachments', attachmentId, { caption });
+  const attachment = mapAttachment(row);
+  return serializeAttachment(attachment, await signedAttachmentUrls([attachment]));
+}
+async function attachmentDelete(ctx, tradeId, attachmentId) {
+  await getOwned(ctx, 'trades', tradeId);
+  const existing = mapAttachment(await getOwned(ctx, 'trade_attachments', attachmentId));
+  if (!sameId(existing.trade_id, tradeId)) notFound();
+  await deleteRows('trade_attachments', (q) => q.eq('id', attachmentId).eq('user_id', ctx.user.id));
+  if (existing.storage_path) {
+    await supabase.storage.from('trade-attachments').remove([existing.storage_path]).catch(() => {});
+  }
+  return { message: 'Attachment deleted.', id: attachmentId };
+}
+async function attachmentDownload(ctx, tradeId, attachmentId) {
+  await getOwned(ctx, 'trades', tradeId);
+  const existing = mapAttachment(await getOwned(ctx, 'trade_attachments', attachmentId));
+  if (!sameId(existing.trade_id, tradeId)) notFound();
+  const { data, error } = await supabase.storage.from('trade-attachments')
+    .download(existing.storage_path);
+  if (error || !data) notFound('Attachment file not found.');
+  return { blob: data, filename: existing.filename };
+}
+async function screenshotUpload(ctx, tradeId, formData) {
+  await getOwned(ctx, 'trades', tradeId);
+  const file = formData.get('file');
+  if (!file || typeof file !== 'object') validationError('Please choose a screenshot file.');
+  await validateAttachmentFile(file, { allowBmp: true, maxBytes: 5 * 1024 * 1024 });
+  if (!file.type?.startsWith('image/') && attachmentExtension(file.name) === 'pdf') {
+    fail(415, 'A screenshot must be an image file.', 'unsupported_file_type');
+  }
+  const existing = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment)
+    .filter((a) => sameId(a.trade_id, tradeId) && a.caption === 'Screenshot');
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('caption', 'Screenshot');
+  await attachmentsUpload(ctx, tradeId, fd);
+  for (const old of existing) {
+    await attachmentDelete(ctx, tradeId, old.id).catch(() => {});
+  }
+  return tradeGet(ctx, tradeId);
+}
+async function screenshotDownload(ctx, tradeId) {
+  await getOwned(ctx, 'trades', tradeId);
+  const screenshot = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment)
+    .filter((a) => sameId(a.trade_id, tradeId) && a.caption === 'Screenshot')
+    .sort(byCreated)[0];
+  if (!screenshot) notFound('This trade has no screenshot.');
+  return attachmentDownload(ctx, tradeId, screenshot.id);
+}
+
+/* ---------------- market clock & AI ---------------- */
+
+function marketClockRoute(query) {
+  const timezone = query.get('timezone') || 'Europe/Berlin';
+  if (!isValidTimeZone(timezone)) validationError('Please choose a valid timezone.');
+  return marketClock(timezone);
+}
+
+const rateLimitBuckets = new Map();
+function checkRateLimit(key, limit, windowMs, message) {
+  const now = Date.now();
+  const bucket = (rateLimitBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (bucket.length >= limit) fail(429, message, 'rate_limited');
+  bucket.push(now);
+  rateLimitBuckets.set(key, bucket);
+}
+
+async function aiChat(ctx, body) {
+  const message = cleanText(body?.message ?? body?.question,
+    { label: 'Message', max: 4000, required: true });
+  checkRateLimit(`ai:${ctx.user.id}`, 60, 60 * 60 * 1000,
+    'Too many AI requests. Please wait a while and try again.');
+  const query = new URLSearchParams({ month: ctx.currentMonth });
+  const [summary, trades] = await Promise.all([
+    moduleEnabled(ctx, 'finance')
+      ? financeSummary(ctx, query)
+      : Promise.resolve(null),
+    moduleEnabled(ctx, 'trading') ? loadTrades(ctx) : Promise.resolve([]),
+  ]);
+  const fx = await freshFx(ctx);
+  const analytics = tradeAnalytics(trades, fx, ctx.timezone);
+  const data = {
+    base_currency: ctx.baseCurrency,
+    month: ctx.currentMonth,
+    income: summary?.income ?? 0,
+    expenses: summary?.expenses ?? 0,
+    net: summary?.net ?? 0,
+    balances_by_currency: summary?.total_balance_by_currency || {},
+    total_balance_base: summary?.total_balance_base ?? null,
+    fx_excluded_accounts: summary?.fx_excluded_accounts || [],
+    accounts_count: summary?.accounts?.length ?? 0,
+    budgets_count: summary?.budgets?.length ?? 0,
+    closed_trades: analytics.closed_trades,
+    open_trades: analytics.open_trades,
+    pending_trades: analytics.pending_trades,
+    win_rate: analytics.win_rate,
+    net_pnl: analytics.net_pnl,
+    profit_factor: analytics.profit_factor,
+    max_drawdown: analytics.max_drawdown,
+    average_risk_reward: analytics.average_risk_reward,
+    fx_missing_currencies: [...new Set([
+      ...(summary?.fx_missing_currencies || []),
+      ...analytics.fx_missing_currencies,
+    ])].sort(),
+    top_categories: (summary?.spending_by_category || []).slice(0, 5)
+      .map((row) => ({ name: row.category_name || row.name, amount: row.amount })),
+    strategy_pnl: analytics.by_strategy.slice(0, 5)
+      .map((row) => ({ name: row.name, net_pnl: row.net_pnl })),
+  };
+  const summaryText = buildAiSummary(data);
+  try {
+    const result = await invokeEdge('ai-assistant', {
+      summary: summaryText,
+      question: message,
+      // Passed through per request only; never stored.
+      ...(body?.user_api_key ? { user_api_key: body.user_api_key } : {}),
+      ...(body?.ai_base_url ? { ai_base_url: body.ai_base_url } : {}),
+      ...(body?.ai_model ? { ai_model: body.ai_model } : {}),
+    });
+    if (result?.ok && result.mode === 'ai' && result.answer) {
+      return { reply: result.answer, source: 'ai' };
+    }
+  } catch { /* fall through to the local offline summary */ }
+  return { reply: buildOfflineAiReply(data, message), source: 'fallback' };
+}
+
+/* ---------------- reports ---------------- */
+
+async function buildReport(ctx, params) {
+  const scope = params.scope || 'combined';
+  if (!['finance', 'trading', 'combined'].includes(scope)) {
+    validationError('Scope must be finance, trading or combined.');
+  }
+  if (scope === 'finance' && !moduleEnabled(ctx, 'finance')) {
+    fail(403, 'The finance module is not enabled for your account. Please contact the administrator.', 'module_disabled');
+  }
+  if (scope === 'trading' && !moduleEnabled(ctx, 'trading')) {
+    fail(403, 'The trading module is not enabled for your account. Please contact the administrator.', 'module_disabled');
+  }
+  const period = resolveReportPeriod(params, ctx.today);
+  if (period.error) validationError(period.error);
+  const includeAttachments = truthy(params.include_attachments);
+  const fx = await freshFx(ctx);
+  const context = await financeContext(ctx);
+  const inPeriod = (date) => date >= period.start && date <= period.end;
+
+  let finance = null;
+  if ((scope === 'finance' || scope === 'combined') && moduleEnabled(ctx, 'finance')) {
+    const [allTransactions, transfers, accounts] = await Promise.all([
+      loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
+    ]);
+    const rows = allTransactions.filter((tx) => inPeriod(tx.date));
+    const totals = financeTotals(rows, context.typesById, context.subtypesById, fx);
+    const monthKeys = monthRange(period.start.slice(0, 7), period.end.slice(0, 7));
+    const accountPayloads = accounts.map((account) => serializeAccount(
+      account, allTransactions, transfers, fx, ctx.today,
+    ));
+    finance = {
+      ...totals,
+      transactions_count: rows.length,
+      by_category: categoryBreakdown(rows, context, fx),
+      spending_by_category: spendingByCategory(rows, context, fx),
+      category_spending: spendingByCategory(rows, context, fx),
+      breakdowns: financeBreakdowns(rows, context.typesById, context.subtypesById, fx),
+      monthly: monthlyFinanceEntries(rows, monthKeys, context.typesById, context.subtypesById, fx),
+      accounts: accountPayloads,
+      total_balance_base: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
+      fx_excluded_accounts: [...new Set(accountPayloads
+        .filter((p) => p.balance_base === null).map((p) => p.currency))],
+    };
+    finance.by_type = finance.breakdowns.by_type;
+    finance.by_subtype = finance.breakdowns.by_subtype;
+    finance.by_direction = finance.breakdowns.by_direction;
+  }
+
+  let trading = null;
+  let periodTrades = [];
+  if ((scope === 'trading' || scope === 'combined') && moduleEnabled(ctx, 'trading')) {
+    const allTrades = await loadTrades(ctx);
+    periodTrades = allTrades.filter((trade) => {
+      const date = tradeEffectiveDate(trade);
+      return date && inPeriod(date);
+    });
+    const analytics = tradeAnalytics(periodTrades, fx, ctx.timezone);
+    const register = [...periodTrades]
+      .sort((a, b) => String(tradeEffectiveDate(a)).localeCompare(String(tradeEffectiveDate(b)))
+        || byCreated(a, b))
+      .slice(0, 500)
+      .map((trade) => ({
+        id: trade.id, date: tradeEffectiveDate(trade), instrument: trade.instrument,
+        direction: trade.direction, order_type: trade.order_type,
+        status: tradeStatus(trade), result: tradeResult(trade),
+        close_reason: trade.close_reason, entry_price: trade.entry_price,
+        exit_price: trade.exit_price, lot_size: trade.lot_size,
+        profit_loss: trade.profit_loss, currency: trade.currency,
+        strategy: trade.strategy, session: trade.session,
+        opened_at: trade.opened_at, closed_at: trade.closed_at,
+      }));
+    const monthKeys = monthRange(period.start.slice(0, 7), period.end.slice(0, 7));
+    const monthly = monthKeys.map((month) => {
+      const rows = periodTrades.filter((t) => monthKeyOf(tradeEffectiveDate(t)) === month);
+      const closed = rows.filter((t) => tradeStatus(t) === 'closed' && t.profit_loss !== null);
+      return {
+        month, label: monthLabel(month), trades: rows.length,
+        net_pnl: r2(closed.reduce((sum, trade) => {
+          const converted = fx.toBaseOrNone(trade.profit_loss, trade.currency, tradeEffectiveDate(trade));
+          return sum + (converted ?? 0);
+        }, 0)),
+      };
+    });
+    const tradingAccounts = moduleEnabled(ctx, 'trading')
+      ? await tradingAccountsList(ctx) : [];
+    trading = {
+      ...analytics,
+      trades: register,
+      trades_truncated: periodTrades.length > 500,
+      trading_accounts: tradingAccounts,
+      monthly,
+    };
+  }
+
+  let budgets = null;
+  let planning = null;
+  if (scope === 'combined' && (moduleEnabled(ctx, 'budget') || moduleEnabled(ctx, 'planning'))) {
+    const budgetCtx = await budgetContext(ctx);
+    if (moduleEnabled(ctx, 'budget')) {
+      const payloads = (await ownRows(ctx, 'budgets')).map(mapBudget)
+        .filter((b) => !b.archived && overlapsPeriod(b, period.start, period.end, ctx.today))
+        .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+      budgets = {
+        items: payloads, budgets: payloads,
+        by_kind: totalsByKind(payloads),
+        summary: { overall: itemKindTotals(payloads), by_kind: totalsByKind(payloads) },
+        adherence: adherenceSummary(payloads,
+          (kind) => ['income', 'saving', 'investment', 'debt_repayment'].includes(kind)),
+        ...itemKindTotals(payloads),
+      };
+    }
+    if (moduleEnabled(ctx, 'planning')) {
+      const payloads = (await ownRows(ctx, 'plans')).map(mapPlan)
+        .filter((p) => !p.archived && overlapsPeriod(p, period.start, period.end, ctx.today))
+        .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
+      planning = {
+        items: payloads, plans: payloads,
+        by_kind: totalsByKind(payloads),
+        summary: { overall: itemKindTotals(payloads), by_kind: totalsByKind(payloads) },
+        adherence: adherenceSummary(
+          payloads.filter((p) => ['expense', 'monthly', 'yearly'].includes(p.kind)), () => false),
+        ...itemKindTotals(payloads),
+      };
+    }
+  }
+
+  let work = null;
+  if (scope === 'combined' && moduleEnabled(ctx, 'work')) {
+    const [entries, settings] = await Promise.all([loadWorkEntries(ctx), loadWorkSettings(ctx)]);
+    work = workReport(entries, settings, period.start, period.end);
+  }
+
+  let attachments = null;
+  if (includeAttachments) {
+    attachments = [];
+    if (trading && periodTrades.length) {
+      const tradeIds = new Set(periodTrades.map((t) => String(t.id)));
+      const rows = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment)
+        .filter((a) => tradeIds.has(String(a.trade_id))
+          && (a.content_type?.startsWith('image/')
+            || /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.filename || '')))
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))
+          || String(a.trade_id).localeCompare(String(b.trade_id))
+          || String(a.filename).localeCompare(String(b.filename)))
+        .slice(0, 24);
+      const tradesById = new Map(periodTrades.map((t) => [String(t.id), t]));
+      for (const attachment of rows) {
+        let dataUri = null;
+        try {
+          const { data } = await supabase.storage.from('trade-attachments')
+            .download(attachment.storage_path);
+          if (data && data.size <= 2 * 1024 * 1024) {
+            const bytes = new Uint8Array(await data.arrayBuffer());
+            dataUri = `data:${attachment.content_type || 'image/jpeg'};base64,${bytesToBase64(bytes)}`;
+          }
+        } catch { /* appendix metadata still listed */ }
+        const trade = tradesById.get(String(attachment.trade_id));
+        attachments.push({
+          id: attachment.id, trade_id: attachment.trade_id,
+          instrument: trade?.instrument || null,
+          date: trade ? tradeEffectiveDate(trade) : null,
+          filename: attachment.filename, caption: attachment.caption,
+          content_type: attachment.content_type, size_bytes: attachment.size_bytes,
+          data_uri: dataUri,
+        });
+      }
+    }
+  }
+
+  const now = new Date();
+  const generatedParts = zonedParts(now, ctx.timezone);
+  return {
+    app_version: APP_VERSION,
+    scope,
+    scope_label: { finance: 'Finance', trading: 'Trading', combined: 'Combined' }[scope],
+    period: {
+      type: period.type, label: period.label, start: period.start, end: period.end,
+      month: period.month || null, year: period.year || null,
+    },
+    base_currency: ctx.baseCurrency,
+    generated_at: isoInTz(now, ctx.timezone),
+    generated_at_label: `${String(generatedParts.day).padStart(2, '0')} `
+      + `${monthLabel(generatedParts.date.slice(0, 7)).split(' ')[0]} ${generatedParts.year}, `
+      + `${generatedParts.time} ${tzAbbreviation(now, ctx.timezone)}`,
+    prepared_for: {
+      name: ctx.profile.name || '', email: ctx.profile.email,
+      base_currency: ctx.baseCurrency,
+    },
+    generated_for: {
+      name: ctx.profile.name || '', email: ctx.profile.email,
+      base_currency: ctx.baseCurrency,
+    },
+    finance, trading, budgets, planning, work, attachments,
+    fx_missing: fx.fxMissing,
+    fx_missing_currencies: fx.missingCurrencies,
+    fx_excluded: fx.excludedPayload(),
+    fx_excluded_transactions: fx.excludedTransactionsPayload(),
+  };
+}
+const reportParamsFromQuery = (query) => ({
+  scope: query.get('scope') || undefined,
+  period: query.get('period') || undefined,
+  month: query.get('month') || undefined,
+  year: query.get('year') || undefined,
+  start: query.get('start') || undefined,
+  end: query.get('end') || undefined,
+  include_attachments: query.get('include_attachments') || undefined,
+});
+async function reportRoute(ctx, query) {
+  return buildReport(ctx, reportParamsFromQuery(query));
+}
+async function imageToJpeg(dataUri) {
+  // Browser-only conversion for embedding appendix photos in the PDF.
+  if (typeof document === 'undefined' || !dataUri) return null;
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = dataUri;
+    });
+    const maxDimension = 1200;
+    const scale = Math.min(1, maxDimension / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) return null;
+    return {
+      jpegBytes: new Uint8Array(await blob.arrayBuffer()),
+      width: canvas.width, height: canvas.height,
+    };
+  } catch {
+    return null;
+  }
+}
+async function reportPdf(ctx, params) {
+  const report = await buildReport(ctx, params);
+  const appendix = [];
+  for (const attachment of report.attachments || []) {
+    const converted = attachment.data_uri ? await imageToJpeg(attachment.data_uri) : null;
+    appendix.push({
+      caption: attachment.caption, filename: attachment.filename,
+      jpegBytes: converted?.jpegBytes || null,
+      width: converted?.width || 0, height: converted?.height || 0,
+    });
+  }
+  const blob = buildReportPdfBlob(report, appendix);
+  return {
+    blob,
+    filename: `finjournal-report-${report.scope}-${report.period.start}-to-${report.period.end}.pdf`,
+    report,
+  };
+}
+async function reportEmail(ctx, query, body) {
+  const allowed = ['scope', 'period', 'month', 'year', 'start', 'end'];
+  const extra = Object.keys(body || {}).filter((key) => !allowed.includes(key));
+  if (extra.length) {
+    validationError(`Unexpected field(s): ${extra.join(', ')}. `
+      + 'The report is always sent to your own account email address.');
+  }
+  checkRateLimit(`report-email:${ctx.user.id}`, 10, 60 * 60 * 1000,
+    'Too many report emails. Please wait a while and try again.');
+  const params = {
+    ...body,
+    include_attachments: query.get('include_attachments') || undefined,
+  };
+  const { blob, filename, report } = await reportPdf(ctx, params);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const appendixNote = params.include_attachments
+    ? ' The trade-photo appendix is included.' : '';
+  const subject = `FinJournal OS ${report.scope_label} report — ${report.period.label}`;
+  const text = `Hello ${ctx.profile.name || ''},\n\n`
+    + `Your FinJournal OS ${report.scope_label.toLowerCase()} report for `
+    + `${report.period.label} is attached as a PDF.${appendixNote}\n\n`
+    + 'This report was sent to your own account email address.';
+  const html = `<p>Hello ${ctx.profile.name || ''},</p>`
+    + `<p>Your FinJournal OS ${report.scope_label.toLowerCase()} report for `
+    + `${report.period.label} is attached as a PDF.${appendixNote}</p>`
+    + '<p>This report was sent to your own account email address.</p>';
+  let result;
+  try {
+    result = await invokeEdge('send-email', {
+      kind: 'report', subject, text, html,
+      attachment_base64: bytesToBase64(bytes), filename,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === 'email_not_configured'
+      || error.code === 'not_configured')) {
+      fail(503, 'Email is not configured, so the report could not be sent.', 'not_configured');
+    }
+    if (error instanceof ApiError) throw error;
+    fail(502, 'The report email could not be sent. Please try again later.', 'send_failed');
+  }
+  if (result && result.ok === false) {
+    if (result.error === 'email_not_configured') {
+      fail(503, result.message || 'Email is not configured, so the report could not be sent.',
+        'not_configured');
+    }
+    fail(502, result.message || 'The report email could not be sent. Please try again later.',
+      result.error || 'send_failed');
+  }
+  return {
+    ok: true,
+    message: 'Report sent to your email address.',
+    sent_to: ctx.profile.email,
+  };
+}
+
+/* ---------------- admin ---------------- */
+
+async function adminUsers(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query, 500, 1000);
+  const profiles = await selectAll('profiles', (q) => q.order('created_at', { ascending: true }));
+  profiles.sort(byCreated);
+  return profiles.slice(offset, offset + limit).map((profile) => serializeUser(profile));
+}
+async function sendAdminEmail(kind, userId) {
+  try {
+    const result = await invokeEdge('send-email', { kind, user_id: userId });
+    return !(result && result.ok === false);
+  } catch {
+    return false;
+  }
+}
+async function adminUserPatch(ctx, id, body) {
+  const target = await fetchProfile(id);
+  if (!target) notFound();
+  const isSelf = sameId(id, ctx.user.id);
+  let emailSent = null;
+
+  // Validate everything before applying (Edge calls are sequential).
+  let statusAction = null;
+  let emailKind = null;
+  if (has(body, 'status') && !isBlank(body.status)) {
+    const nextStatus = cleanEnum(body.status,
+      ['unverified', 'pending', 'approved', 'blocked', 'rejected'], { label: 'Status' });
+    if (isSelf) validationError('You cannot change your own account status.');
+    const transitions = {
+      unverified: ['blocked', 'rejected'],
+      pending: ['approved', 'blocked', 'rejected'],
+      approved: ['blocked'],
+      blocked: ['approved'],
+      rejected: ['approved'],
+    };
+    if (nextStatus !== target.status
+      && !(transitions[target.status] || []).includes(nextStatus)) {
+      if (target.status === 'unverified' && nextStatus === 'approved') {
+        validationError('This user has not verified their email address yet and cannot be approved.');
+      }
+      validationError(`An account cannot move from ${target.status} to ${nextStatus}.`);
+    }
+    if (nextStatus === 'blocked' && target.role === 'admin' && target.status === 'approved') {
+      const profiles = await selectAll('profiles');
+      const approvedAdmins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
+      if (approvedAdmins.length <= 1) {
+        validationError('The only administrator cannot be blocked.');
+      }
+    }
+    if (nextStatus !== target.status) {
+      if (nextStatus === 'approved') {
+        statusAction = target.status === 'pending' ? 'approve' : 'activate';
+        emailKind = target.status === 'pending' ? 'approval' : 'activated';
+        if (target.status !== 'pending') emailKind = null; // server sends no unblock email
+      } else if (nextStatus === 'rejected') {
+        statusAction = 'reject';
+        emailKind = 'rejection';
+      } else {
+        // Server semantics: pending/unverified -> blocked is a rejection
+        // email; approved -> blocked is a blocked email.
+        statusAction = 'block';
+        emailKind = target.status === 'approved' ? 'blocked' : 'rejection';
+      }
+    }
+  }
+  let roleAction = null;
+  if (has(body, 'role') && !isBlank(body.role)) {
+    const nextRole = cleanEnum(body.role, ['user', 'admin'], { label: 'Role' });
+    if (isSelf && nextRole !== target.role) {
+      validationError('You cannot change your own role.');
+    }
+    if (nextRole === 'admin' && target.status !== 'approved') {
+      validationError('Only an approved, verified user can become an administrator.');
+    }
+    if (nextRole === 'user' && target.role === 'admin') {
+      const profiles = await selectAll('profiles');
+      const admins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
+      if (admins.length <= 1) validationError('The only administrator cannot be demoted.');
+    }
+    if (nextRole !== target.role) roleAction = nextRole;
+  }
+  let modulesUpdate = null;
+  if (has(body, 'modules') && body.modules && typeof body.modules === 'object') {
+    const merged = { ...normalizeModules(target.modules) };
+    for (const key of MODULE_KEYS) {
+      const value = key === 'budget' ? (body.modules.budget ?? body.modules.budgets) : body.modules[key];
+      if (value !== undefined) merged[key] = Boolean(value);
+    }
+    merged.budgets = merged.budget;
+    modulesUpdate = merged;
+  }
+
+  if (statusAction) {
+    await invokeEdge('admin-actions', { action: statusAction, user_id: id });
+    if (emailKind) emailSent = await sendAdminEmail(emailKind, id);
+  }
+  if (roleAction) {
+    await invokeEdge('admin-actions', { action: 'set_role', user_id: id, role: roleAction });
+  }
+  if (modulesUpdate) {
+    await invokeEdge('admin-actions', {
+      action: 'set_modules', user_id: id, modules: modulesUpdate,
+    });
+  }
+  const updated = await fetchProfile(id);
+  return { ...serializeUser(updated), email_sent: emailSent };
+}
+async function adminUserDelete(ctx, id, body) {
+  if (body?.confirmation !== 'DELETE') {
+    validationError('Please type DELETE exactly to confirm deleting this user.');
+  }
+  if (sameId(id, ctx.user.id)) validationError('You cannot delete your own account here.');
+  const target = await fetchProfile(id);
+  if (!target) notFound();
+  if (target.role === 'admin' && target.status === 'approved') {
+    const profiles = await selectAll('profiles');
+    const admins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
+    if (admins.length <= 1) validationError('The only administrator cannot be deleted.');
+  }
+  const result = await invokeEdge('admin-actions', { action: 'delete_user', user_id: id });
+  return {
+    message: `User ${target.email} and all of their data have been permanently deleted.`,
+    deleted_user_id: id,
+    warnings: result?.warnings || [],
+  };
+}
+
+async function adminAuditLog(ctx, query) {
+  const { limit, offset } = parseLimitOffset(query, 100, 500);
+  const eventType = query.get('event_type') || query.get('action');
+  if (query.get('event_type') && query.get('action')
+    && query.get('event_type') !== query.get('action')) {
+    validationError('Please filter by only one event type.');
+  }
+  const grouped = truthy(query.get('grouped'));
+  const rows = await selectAll('audit_log', (q) => q.order('created_at', { ascending: false }));
+  rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))
+    || String(b.id).localeCompare(String(a.id)));
+  const eventTypeCounts = new Map();
+  for (const row of rows) {
+    eventTypeCounts.set(row.action, (eventTypeCounts.get(row.action) || 0) + 1);
+  }
+  const filtered = eventType ? rows.filter((row) => row.action === eventType) : rows;
+  const serializeEntry = (row, count = 1, range = null) => ({
+    id: row.id,
+    created_at: row.created_at,
+    actor_user_id: row.actor_id || null,
+    actor_email: row.actor_email || null,
+    action: row.action,
+    event_type: row.action,
+    details: row.details && typeof row.details === 'object' ? row.details : {},
+    count,
+    first_at: range?.first || row.created_at,
+    last_at: range?.last || row.created_at,
+    range_start: range?.first || row.created_at,
+    range_end: range?.last || row.created_at,
+  });
+  let entries;
+  let totalGroups = null;
+  if (grouped) {
+    const groups = [];
+    for (const row of filtered) {
+      const actorKey = (row.actor_email || row.actor_id || '').toLowerCase();
+      const last = groups[groups.length - 1];
+      if (last && last.action === row.action && last.actorKey === actorKey) {
+        last.rows.push(row);
+      } else {
+        groups.push({ action: row.action, actorKey, rows: [row] });
+      }
+    }
+    totalGroups = groups.length;
+    entries = groups.slice(offset, offset + limit).map((group) => serializeEntry(
+      group.rows[0],
+      group.rows.length,
+      {
+        first: group.rows[group.rows.length - 1].created_at,
+        last: group.rows[0].created_at,
+      },
+    ));
+  } else {
+    entries = filtered.slice(offset, offset + limit).map((row) => serializeEntry(row));
+  }
+  const total = grouped ? totalGroups : filtered.length;
+  const hasMore = offset + entries.length < total;
+  return {
+    entries, items: entries,
+    total, total_entries: filtered.length, total_groups: totalGroups,
+    limit, offset, has_more: hasMore,
+    next_offset: hasMore ? offset + entries.length : null,
+    event_type: eventType || null,
+    grouped,
+    event_types: [...eventTypeCounts.entries()]
+      .map(([action, count]) => ({ action, event_type: action, count }))
+      .sort((a, b) => b.count - a.count),
+    showing_from: entries.length ? offset + 1 : 0,
+    showing_to: offset + entries.length,
+  };
+}
+
+function emailSettingsPayload() {
+  // Edge Function secrets cannot be read from the browser; report the
+  // honest unknown state instead of pretending email is configured.
+  return {
+    provider: 'smtp',
+    configured: null,
+    host: null, port: null, user: null, from_address: null,
+    tls: true, ssl: false, timeout: null,
+    password_set: null, api_key_set: null,
+    missing: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
+      'or RESEND_API_KEY + EMAIL_FROM'],
+    warnings: ['Email is sent by the send-email Edge Function. Its secrets '
+      + '(SMTP_* or RESEND_API_KEY + EMAIL_FROM) are set in the Supabase '
+      + 'Dashboard under Edge Functions → Secrets and cannot be read from '
+      + 'the browser. Use “Send test email” to check whether it works.'],
+    hint: EMAIL_ERROR_HINTS.not_configured,
+  };
+}
+async function adminEmailTest(ctx) {
+  let result;
+  try {
+    result = await invokeEdge('send-email', { kind: 'test' });
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === 'email_not_configured'
+      || error.code === 'not_configured')) {
+      fail(503, 'Email is not configured, so the test email could not be sent.', 'not_configured');
+    }
+    throw error;
+  }
+  if (result && result.ok === false) {
+    if (result.error === 'email_not_configured') {
+      fail(503, result.message || 'Email is not configured, so the test email could not be sent.',
+        'not_configured');
+    }
+    fail(502, result.message || 'The test email could not be sent.', result.error || 'send_failed');
+  }
+  return {
+    ok: true,
+    message: `Test email sent to ${ctx.profile.email}. Please check your inbox (and spam folder).`,
+    sent_to: ctx.profile.email,
+    provider: result?.provider || null,
+  };
+}
+
+async function adminSystem(ctx) {
+  const [statsResult, storageResult, profiles] = await Promise.all([
+    supabase.rpc('project_stats'),
+    supabase.rpc('user_storage_stats'),
+    selectAll('profiles'),
+  ]);
+  const stats = statsResult.data || {};
+  const storageRows = Array.isArray(storageResult.data) ? storageResult.data : [];
+  const byStatus = { unverified: 0, pending: 0, approved: 0, blocked: 0, rejected: 0 };
+  for (const profile of profiles) {
+    if (byStatus[profile.status] !== undefined) byStatus[profile.status] += 1;
+  }
+  const now = Date.now();
+  const online = profiles
+    .filter((p) => p.last_seen_at && now - Date.parse(p.last_seen_at) < 5 * 60 * 1000)
+    .map((p) => ({
+      id: p.id, name: p.name || '', email: p.email, role: p.role,
+      last_page: p.current_page || null, last_seen_at: p.last_seen_at,
+    }));
+  const buckets = stats.storage?.buckets || {};
+  const attachmentsBytes = num(buckets['trade-attachments']?.bytes);
+  const backupsBytes = num(buckets['personal-backups']?.bytes);
+  const backupsCount = num(buckets['personal-backups']?.objects);
+  const databaseBytes = num(stats.database_size_bytes);
+  const storagePayload = storageRows.map((row) => ({
+    id: row.user_id, name: row.name || '', email: row.email,
+    attachments_count: num(row.attachment_count),
+    attachments_bytes: num(row.attachment_bytes),
+    backups_count: num(row.backup_count),
+    backups_bytes: num(row.backup_bytes),
+    // Per-user record counts / DB share are not exposed by the schema
+    // RPCs (admins must not read financial tables); null, not fake 0.
+    records: null, trades: null, transactions: null,
+    db_estimate_bytes: null,
+    total_bytes: num(row.total_bytes),
+    total_estimate_bytes: num(row.total_bytes),
+  }));
+  const notes = [
+    'Supabase edition: host CPU, memory, disk and uptime belong to the '
+      + 'Supabase platform and are not available to the app.',
+    'Whole-server backups are managed in the Supabase Dashboard '
+      + '(Database → Backups); users keep personal backups in the app.',
+  ];
+  if (statsResult.error) notes.push('Project statistics RPC is unavailable; counts may be incomplete.');
+  return {
+    users_total: profiles.length,
+    users_unverified: byStatus.unverified,
+    users_pending: byStatus.pending,
+    users_approved: byStatus.approved,
+    users_blocked: byStatus.blocked,
+    users_rejected: byStatus.rejected,
+    database: {
+      size_bytes: databaseBytes, limit_bytes: null, used_percent: null,
+      records_total: stats.records_total ?? null,
+      tables_count: stats.tables ? Object.keys(stats.tables).length : null,
+      largest_table: null, connected: !statsResult.error,
+    },
+    storage: {
+      attachments_bytes: attachmentsBytes,
+      attachments_count: num(buckets['trade-attachments']?.objects),
+      backups_bytes: backupsBytes, backups_count: backupsCount,
+      last_backup_at: null,
+      size_bytes: attachmentsBytes + backupsBytes,
+      limit_bytes: null, used_percent: null,
+    },
+    email_configured: null,
+    email_provider: null,
+    email_warnings: emailSettingsPayload().warnings,
+    ollama_url_configured: false,
+    ollama_model: null,
+    project: {
+      name: 'FinJournal OS', ref: null, region: null, plan: null,
+      status: statsResult.error ? 'unavailable' : 'connected',
+      postgres_version: null, app_version: APP_VERSION,
+      schema_version: stats.schema_version || null,
+    },
+    host: {
+      hostname: 'Supabase', os: 'Supabase project',
+      cpu: { percent: null, cores: null },
+      memory: { total_bytes: null, used_bytes: null, percent: null },
+      disk: { total_bytes: null, used_bytes: null, percent: null },
+      uptime_seconds: null,
+    },
+    app: {
+      version: APP_VERSION,
+      database_bytes: databaseBytes,
+      uploads_bytes: attachmentsBytes,
+      attachments_bytes: attachmentsBytes,
+      backups_bytes: backupsBytes,
+      total_bytes: databaseBytes + attachmentsBytes + backupsBytes,
+      backups_count: backupsCount,
+      last_backup_at: null,
+      process: { pid: null, memory_bytes: null, uptime_seconds: null },
+    },
+    users: {
+      total: profiles.length,
+      approved: byStatus.approved,
+      pending: byStatus.pending,
+      blocked: byStatus.blocked,
+      unverified: byStatus.unverified,
+      rejected: byStatus.rejected,
+      online_count: online.length,
+      online,
+      storage: storagePayload,
+    },
+    notes,
+    generated_at: new Date().toISOString(),
+    project_stats: stats,
+  };
+}
+
+async function adminBackupsStatus(ctx) {
+  const [{ data }, profiles] = await Promise.all([
+    supabase.rpc('project_stats'), selectAll('profiles').catch(() => []),
+  ]);
+  const buckets = data?.storage?.buckets || {};
+  return {
+    platform: { plan: null, backups_available: null, retention_days: null, last_backup_at: null },
+    personal_backups: {
+      total_backups: num(buckets['personal-backups']?.objects),
+      users_with_backups: null, total_users: profiles.length || null,
+      total_bytes: num(buckets['personal-backups']?.bytes),
+      last_backup_at: null,
+      count: num(buckets['personal-backups']?.objects),
+      bytes: num(buckets['personal-backups']?.bytes),
+    },
+    message: 'Whole-server backups are not created by the app on the Supabase '
+      + 'edition. Use the Supabase Dashboard (Database → Backups) for '
+      + 'whole-project backups; each user can create and restore personal '
+      + 'backups from Settings → My backup.',
+  };
+}
+const wholeServerBackupUnavailable = () => fail(501,
+  'Whole-server backups are not available in the app on the Supabase edition. '
+  + 'Use the Supabase Dashboard (Database → Backups) for whole-project backups, '
+  + 'or restore a personal backup from Settings → My backup.',
+  'not_available_on_supabase');
+
+/* ---------------- personal backups ----------------
+ * Archive format identical to the server edition (manifest.json +
+ * data.json + attachments/<file> in a .tar.gz, server collection and
+ * column names), stored in the `personal-backups` Storage bucket with
+ * a `personal_backups` metadata row. Attachment files are included.
+ * Restore: validate -> owner check -> password reauth -> safety
+ * snapshot -> replace own rows with ID remapping; on failure the
+ * safety snapshot data is re-applied (atomic-as-possible: the
+ * browser client has no multi-table transaction).
+ */
+
+const BACKUP_FORMAT = 'finjournal-personal-backup';
+const BACKUP_RETENTION = 10;
+const BACKUP_MAX_UPLOAD = 50 * 1024 * 1024;
+const BACKUP_FILENAME_RE = /^finjournal-my-backup-\d{8}-\d{6}(-\d+)?\.tar\.gz$/;
+
+// key, table, fk {serverColumn: collection}, renames {server: db}, columns (server names)
+const BACKUP_COLLECTIONS = [
+  { key: 'transaction_types', table: 'transaction_types', fk: {}, renames: { key: 'system_key' },
+    columns: ['name', 'key', 'color', 'icon', 'archived', 'sort_order', 'is_system'] },
+  { key: 'subtypes', table: 'subtypes', fk: { type_id: 'transaction_types' }, renames: { key: 'system_key' },
+    columns: ['type_id', 'name', 'key', 'color', 'icon', 'archived', 'sort_order', 'is_system', 'default_direction'] },
+  { key: 'accounts', table: 'accounts', fk: {}, renames: { type: 'kind' },
+    columns: ['name', 'type', 'currency', 'opening_balance', 'archived', 'color', 'icon', 'notes', 'sort_order', 'is_default'] },
+  { key: 'goals', table: 'goals', fk: {}, renames: { target_date: 'deadline' },
+    columns: ['name', 'target_amount', 'current_amount', 'currency', 'target_date', 'status', 'notes', 'color', 'icon', 'archived'] },
+  { key: 'debts', table: 'debts', fk: { account_id: 'accounts' }, renames: {},
+    columns: ['name', 'counterparty', 'direction', 'amount', 'paid_amount', 'currency', 'due_date', 'notes', 'account_id', 'start_date', 'record_only', 'opening_transaction_id', 'status'] },
+  { key: 'categories', table: 'categories', fk: { subtype_id: 'subtypes', parent_id: 'categories' },
+    renames: { type: 'type_key' },
+    columns: ['name', 'type', 'subtype_id', 'parent_id', 'color', 'icon', 'archived', 'sort_order'] },
+  { key: 'transactions', table: 'transactions',
+    fk: { account_id: 'accounts', category_id: 'categories', type_id: 'transaction_types', subtype_id: 'subtypes', goal_id: 'goals', debt_id: 'debts' },
+    renames: { date: 'occurred_on', type: 'type_key' },
+    columns: ['account_id', 'category_id', 'type_id', 'subtype_id', 'type', 'direction', 'goal_id', 'debt_id', 'debt_event', 'amount', 'currency', 'date', 'description', 'notes'] },
+  { key: 'transfers', table: 'transfers',
+    fk: { from_account_id: 'accounts', to_account_id: 'accounts', category_id: 'categories' },
+    renames: { amount: 'from_amount', exchange_rate: 'rate', date: 'occurred_on' },
+    columns: ['from_account_id', 'to_account_id', 'category_id', 'amount', 'to_amount', 'exchange_rate', 'fee', 'date', 'description'] },
+  { key: 'budgets', table: 'budgets',
+    fk: { category_id: 'categories', type_id: 'transaction_types', subtype_id: 'subtypes', account_id: 'accounts', goal_id: 'goals', debt_id: 'debts' },
+    renames: { planned_amount: 'amount', start_date: 'period_start', end_date: 'period_end' },
+    columns: ['category_id', 'month', 'planned_amount', 'currency', 'kind', 'name', 'period_type', 'year', 'start_date', 'end_date', 'type_id', 'subtype_id', 'account_id', 'goal_id', 'debt_id', 'archived', 'notes', 'alert_threshold', 'capital_amount', 'max_risk_percent', 'daily_loss_limit', 'weekly_loss_limit'] },
+  { key: 'plans', table: 'plans',
+    fk: { type_id: 'transaction_types', subtype_id: 'subtypes', category_id: 'categories', account_id: 'accounts' },
+    renames: { title: 'name', start_date: 'period_start', end_date: 'period_end' },
+    columns: ['kind', 'title', 'period_type', 'month', 'year', 'start_date', 'end_date', 'planned_amount', 'currency', 'type_id', 'subtype_id', 'category_id', 'account_id', 'notes', 'archived'] },
+  { key: 'plan_transaction_links', table: 'plan_links',
+    fk: { plan_id: 'plans', transaction_id: 'transactions' }, renames: {},
+    columns: ['plan_id', 'transaction_id'] },
+  { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
+    columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived'] },
+  { key: 'trading_cash_movements', table: 'trading_cash_movements',
+    fk: { trading_account_id: 'trading_accounts' }, renames: { date: 'occurred_on' },
+    columns: ['trading_account_id', 'kind', 'amount', 'date', 'note'] },
+  { key: 'trading_symbols', table: 'trading_symbols', fk: {}, renames: {},
+    columns: ['name', 'contract_size', 'pip_size', 'pip_value_per_lot', 'digits', 'currency', 'archived', 'sort_order'] },
+  { key: 'trades', table: 'trades',
+    fk: { trading_account_id: 'trading_accounts', symbol_id: 'trading_symbols' },
+    renames: { profit_loss: 'pnl', open_profit_loss: 'open_pnl' },
+    columns: ['trading_account_id', 'instrument', 'symbol_id', 'risk_auto', 'session_auto', 'direction', 'order_type', 'entry_price', 'exit_price', 'stop_loss', 'take_profit', 'lot_size', 'risk_amount', 'risk_percent', 'profit_loss', 'open_profit_loss', 'status', 'result', 'close_reason', 'mae', 'mfe', 'currency', 'strategy', 'session', 'close_session', 'opened_at', 'closed_at', 'notes', 'emotions', 'source', 'commission', 'swap'] },
+  { key: 'trade_attachments', table: 'trade_attachments', fk: { trade_id: 'trades' },
+    renames: { filename: 'file_name', stored_name: 'storage_path' },
+    columns: ['trade_id', 'filename', 'stored_name', 'content_type', 'size_bytes', 'caption', 'label'] },
+  { key: 'exchange_rates', table: 'exchange_rates', fk: {},
+    renames: { currency: 'quote_currency', date: 'rate_date' },
+    columns: ['currency', 'base_currency', 'rate', 'date', 'note'] },
+  { key: 'work_entries', table: 'work_entries', fk: {},
+    renames: { date: 'work_date', entry_type: 'kind', notes: 'note' },
+    columns: ['date', 'start_time', 'end_time', 'break_minutes', 'entry_type', 'absence_type', 'shift_name', 'workplace', 'notes', 'paid'] },
+  { key: 'work_settings', table: 'work_settings', fk: {},
+    renames: { contract_hours_per_week: 'contract_hours_week', contract_hours_per_month: 'contract_hours_month', wage_currency: 'currency' },
+    columns: ['contract_hours_per_week', 'contract_hours_per_month', 'daily_overtime_threshold_hours', 'hourly_wage', 'wage_currency'] },
+];
+
+function backupRowToServer(collection, row) {
+  const inverse = {};
+  for (const [server, db] of Object.entries(collection.renames)) inverse[db] = server;
+  const out = { id: row.id };
+  for (const column of collection.columns) {
+    const dbColumn = collection.renames[column] || column;
+    let value = row[dbColumn];
+    if (collection.key === 'transactions' && column === 'notes') value = row.notes ?? row.note ?? '';
+    if (collection.key === 'debts' && column === 'direction' && !value) {
+      value = row.kind === 'owed' ? 'owed_to_me' : 'owed_by_me';
+    }
+    if (collection.key === 'work_entries' && column === 'entry_type') {
+      value = normalizeWorkEntryType(value);
+    }
+    out[column] = value === undefined ? null : value;
+  }
+  if (row.created_at) out.created_at = row.created_at;
+  return out;
+}
+
+async function collectBackupData(ctx) {
+  const warnings = [];
+  const data = {
+    profile: {
+      full_name: ctx.profile.name || '',
+      base_currency: ctx.baseCurrency,
+      timezone: ctx.timezone,
+    },
+  };
+  const files = [];
+  for (const collection of BACKUP_COLLECTIONS) {
+    const rows = await ownRows(ctx, collection.table);
+    rows.sort(byCreated);
+    const serialised = [];
+    for (const row of rows) {
+      const entry = backupRowToServer(collection, row);
+      if (collection.key === 'trade_attachments') {
+        let archiveName = null;
+        if (row.storage_path) {
+          const { data: blob, error } = await supabase.storage
+            .from('trade-attachments').download(row.storage_path);
+          if (!error && blob) {
+            const extension = attachmentExtension(row.file_name);
+            archiveName = `attachments/att-${row.id}${extension ? `.${extension}` : ''}`;
+            files.push({ name: archiveName, bytes: new Uint8Array(await blob.arrayBuffer()) });
+          } else {
+            warnings.push(`The file for attachment '${row.file_name}' could not be `
+              + 'downloaded from storage and is not included in the backup.');
+          }
+        }
+        entry._archive_name = archiveName;
+      }
+      serialised.push(entry);
+    }
+    data[collection.key] = serialised;
+  }
+  const { data: settingsRow } = await supabase.from('user_settings').select('*')
+    .eq('user_id', ctx.user.id).maybeSingle();
+  data.user_settings = settingsRow?.settings || {};
+  data.legacy_screenshots = [];
+  return { data, files, warnings };
+}
+const backupCounts = (data) => {
+  const counts = {};
+  for (const collection of BACKUP_COLLECTIONS) {
+    counts[collection.key] = Array.isArray(data[collection.key]) ? data[collection.key].length : 0;
+  }
+  counts.legacy_screenshots = Array.isArray(data.legacy_screenshots)
+    ? data.legacy_screenshots.length : 0;
+  return counts;
+};
+function backupSummary(row) {
+  return {
+    filename: row.file_name,
+    label: row.label || '',
+    created_at: row.created_at,
+    size_bytes: num(row.size_bytes),
+    counts: row.counts && typeof row.counts === 'object' ? row.counts : {},
+    app_version: row.app_version || APP_VERSION,
+    source: row.source || 'manual',
+    warnings: [],
+  };
+}
+async function pruneBackups(ctx, protectedFilenames = []) {
+  const rows = (await ownRows(ctx, 'personal_backups'))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const excess = rows.slice(BACKUP_RETENTION)
+    .filter((row) => !protectedFilenames.includes(row.file_name));
+  for (const row of excess) {
+    if (row.storage_path) {
+      await supabase.storage.from('personal-backups').remove([row.storage_path]).catch(() => {});
+    }
+    await deleteRows('personal_backups', (q) => q.eq('id', row.id)).catch(() => {});
+  }
+}
+async function createPersonalBackup(ctx, { label = '', source = 'manual', protect = [] } = {}) {
+  const cleanLabel = typeof label === 'string' ? label.trim().slice(0, 120) : '';
+  if (label !== null && label !== undefined && typeof label !== 'string') {
+    validationError('The backup label must be text.');
+  }
+  const { data, files, warnings } = await collectBackupData(ctx);
+  const createdAt = new Date();
+  const dataBytes = textToBytes(JSON.stringify(data));
+  const counts = backupCounts(data);
+  const manifest = {
+    format: BACKUP_FORMAT,
+    format_version: 1,
+    app_version: APP_VERSION,
+    created_at: createdAt.toISOString(),
+    owner: { email: ctx.profile.email, name: ctx.profile.name || '' },
+    label: cleanLabel,
+    source,
+    counts,
+    data_sha256: await sha256Hex(dataBytes),
+    warnings,
+  };
+  const stamp = createdAt.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const existing = await ownRows(ctx, 'personal_backups');
+  let highest = 0;
+  for (const row of existing) {
+    const match = new RegExp(`^finjournal-my-backup-${stamp}(?:-(\\d+))?\\.tar\\.gz$`)
+      .exec(row.file_name || '');
+    if (match) highest = Math.max(highest, match[1] ? Number(match[1]) : 1);
+  }
+  const filename = highest
+    ? `finjournal-my-backup-${stamp}-${highest + 1}.tar.gz`
+    : `finjournal-my-backup-${stamp}.tar.gz`;
+  const archive = await buildTarGz([
+    { name: 'manifest.json', bytes: textToBytes(JSON.stringify(manifest, null, 2)) },
+    { name: 'data.json', bytes: dataBytes },
+    ...files,
+  ], Math.floor(createdAt.getTime() / 1000));
+  const storagePath = `${ctx.user.id}/${filename}`;
+  const { error: uploadError } = await supabase.storage.from('personal-backups')
+    .upload(storagePath, new Blob([archive], { type: 'application/gzip' }),
+      { contentType: 'application/gzip', upsert: false });
+  if (uploadError) throw mapDbError(uploadError);
+  let row;
+  try {
+    row = await insertRow('personal_backups', {
+      user_id: ctx.user.id, file_name: filename, storage_path: storagePath,
+      label: cleanLabel, size_bytes: archive.length, counts, source,
+      app_version: APP_VERSION, checksum: manifest.data_sha256,
+    });
+  } catch (error) {
+    await supabase.storage.from('personal-backups').remove([storagePath]).catch(() => {});
+    throw error;
+  }
+  await pruneBackups(ctx, [filename, ...protect]);
+  const summary = backupSummary(row);
+  if (archive.length > BACKUP_MAX_UPLOAD) {
+    summary.warnings = [...warnings,
+      'This backup is larger than 50 MB, so it cannot be restored through the '
+      + 'upload option. Download and keep it safe, and consider removing large '
+      + 'trade attachments before creating the next backup.'];
+  } else {
+    summary.warnings = warnings;
+  }
+  return summary;
+}
+
+async function parseBackupArchive(bytes, filename) {
+  const corrupt = () => fail(422,
+    'This file is damaged or is not a FinJournal OS personal backup archive. '
+    + 'Please choose a backup file created from the My Backups page.', 'invalid_backup');
+  let entries;
+  try {
+    entries = await parseTarGz(bytes, { maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024 });
+  } catch {
+    corrupt();
+  }
+  const byName = new Map(entries.map((entry) => [entry.name, entry.bytes]));
+  if (!byName.has('manifest.json') || !byName.has('data.json')) corrupt();
+  let manifest;
+  let data;
+  try {
+    manifest = JSON.parse(bytesToText(byName.get('manifest.json')));
+    data = JSON.parse(bytesToText(byName.get('data.json')));
+  } catch {
+    corrupt();
+  }
+  if (!manifest || manifest.format !== BACKUP_FORMAT) {
+    if (manifest && (manifest.backup_format || manifest.database)) {
+      fail(422, 'This looks like a whole-server (administrator) backup, not a personal '
+        + 'backup. Personal backups are created from the My Backups page and only '
+        + 'contain your own data.', 'whole_server_backup');
+    }
+    corrupt();
+  }
+  if (Number(manifest.format_version) > 1) {
+    fail(422, 'This backup was created by a newer version of FinJournal OS '
+      + 'and cannot be restored here.', 'invalid_backup');
+  }
+  const warnings = Array.isArray(manifest.warnings) ? [...manifest.warnings] : [];
+  if (manifest.data_sha256) {
+    const actual = await sha256Hex(byName.get('data.json'));
+    if (actual && actual !== String(manifest.data_sha256).toLowerCase()) {
+      fail(422, 'This backup file is damaged (its checksum does not match). '
+        + 'Please choose another backup file.', 'invalid_backup');
+    }
+  }
+  const collections = {};
+  let totalRows = 0;
+  for (const collection of BACKUP_COLLECTIONS) {
+    const rows = Array.isArray(data?.[collection.key]) ? data[collection.key] : [];
+    collections[collection.key] = rows;
+    totalRows += rows.length;
+  }
+  if (totalRows > 200000) fail(422, 'This backup contains too many records.', 'invalid_backup');
+  const counts = backupCounts({ ...collections, legacy_screenshots: data?.legacy_screenshots });
+  if (manifest.counts && typeof manifest.counts === 'object'
+    && Object.entries(counts).some(([key, value]) => manifest.counts[key] !== undefined
+      && manifest.counts[key] !== value)) {
+    warnings.push('The record counts in the backup manifest differ from the '
+      + 'contents; the counts shown here were recomputed from the file.');
+  }
+  const attachmentBytes = new Map();
+  for (const [name, content] of byName) {
+    if (name.startsWith('attachments/')) attachmentBytes.set(name, content);
+  }
+  return {
+    filename, size_bytes: bytes.length, manifest, data,
+    profile: data?.profile || {}, collections,
+    legacy_screenshots: Array.isArray(data?.legacy_screenshots) ? data.legacy_screenshots : [],
+    attachmentBytes, counts, warnings,
+    owner_email: String(manifest.owner?.email || ''),
+  };
+}
+async function loadBackupArchive(ctx, formData) {
+  const file = formData?.get('file');
+  if (file && typeof file === 'object' && file.name) {
+    if (file.size > BACKUP_MAX_UPLOAD) {
+      fail(413, 'This backup file is too large. Personal backups can be at most 50 MB.',
+        'file_too_large');
+    }
+    return parseBackupArchive(new Uint8Array(await file.arrayBuffer()), cleanFilename(file.name));
+  }
+  const filename = typeof formData?.get('filename') === 'string'
+    ? formData.get('filename').trim() : '';
+  if (!filename) {
+    validationError('Please choose one of your stored backups or upload a personal backup file.');
+  }
+  if (!BACKUP_FILENAME_RE.test(filename)) notFound('Backup not found.');
+  const row = (await ownRows(ctx, 'personal_backups'))
+    .find((backup) => backup.file_name === filename);
+  if (!row) notFound('Backup not found.');
+  const { data: blob, error } = await supabase.storage.from('personal-backups')
+    .download(row.storage_path);
+  if (error || !blob) fail(500, 'The backup file could not be read. Please try again.');
+  return parseBackupArchive(new Uint8Array(await blob.arrayBuffer()), filename);
+}
+
+async function myBackupsList(ctx) {
+  const rows = (await ownRows(ctx, 'personal_backups'))
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  return { backups: rows.map(backupSummary), retention: BACKUP_RETENTION };
+}
+async function myBackupCreate(ctx, body) {
+  if (body !== null && body !== undefined && typeof body !== 'object') {
+    validationError('Please send the backup label as JSON, for example {"label": "Before holiday"}.');
+  }
+  const backup = await createPersonalBackup(ctx, { label: body?.label ?? '' });
+  await audit('personal_backup.created', {
+    filename: backup.filename, label: backup.label,
+    source: backup.source, counts: backup.counts,
+  });
+  return { backup };
+}
+async function myBackupDownload(ctx, filename) {
+  if (!BACKUP_FILENAME_RE.test(filename)) notFound('Backup not found.');
+  const row = (await ownRows(ctx, 'personal_backups'))
+    .find((backup) => backup.file_name === filename);
+  if (!row) notFound('Backup not found.');
+  const { data: blob, error } = await supabase.storage.from('personal-backups')
+    .download(row.storage_path);
+  if (error || !blob) notFound('Backup not found.');
+  await audit('personal_backup.downloaded', { filename });
+  return { blob, filename };
+}
+async function myBackupDelete(ctx, filename) {
+  if (!BACKUP_FILENAME_RE.test(filename)) notFound('Backup not found.');
+  const row = (await ownRows(ctx, 'personal_backups'))
+    .find((backup) => backup.file_name === filename);
+  if (!row) notFound('Backup not found.');
+  if (row.storage_path) {
+    await supabase.storage.from('personal-backups').remove([row.storage_path]).catch(() => {});
+  }
+  await deleteRows('personal_backups', (q) => q.eq('id', row.id).eq('user_id', ctx.user.id));
+  await audit('personal_backup.deleted', { filename });
+  return { message: 'Backup deleted.', filename };
+}
+async function myBackupPreview(ctx, formData) {
+  const parsed = await loadBackupArchive(ctx, formData);
+  const ownerMatch = parsed.owner_email.trim().toLowerCase()
+    === (ctx.profile.email || '').trim().toLowerCase();
+  const warnings = [...parsed.warnings];
+  if (!ownerMatch) {
+    warnings.unshift(`This backup belongs to ${parsed.owner_email}, not to your `
+      + 'account, so it cannot be restored here.');
+  }
+  return {
+    preview: {
+      filename: parsed.filename,
+      created_at: parsed.manifest.created_at || null,
+      owner_email: parsed.owner_email,
+      owner_name: parsed.manifest.owner?.name || '',
+      app_version: parsed.manifest.app_version || '',
+      format_version: parsed.manifest.format_version,
+      size_bytes: parsed.size_bytes,
+      counts: parsed.counts,
+      owner_match: ownerMatch,
+      warnings: warnings.slice(0, 50),
+    },
+  };
+}
+
+function orderedCategories(rows) {
+  const byId = new Map(rows.map((row) => [String(row.id), row]));
+  const ordered = [];
+  const placed = new Set();
+  const visit = (row, depth = 0) => {
+    if (placed.has(String(row.id)) || depth > rows.length) return;
+    const parent = row.parent_id != null ? byId.get(String(row.parent_id)) : null;
+    if (parent) visit(parent, depth + 1);
+    if (!placed.has(String(row.id))) {
+      placed.add(String(row.id));
+      ordered.push(row);
+    }
+  };
+  rows.forEach((row) => visit(row));
+  return ordered;
+}
+
+/** Replace all of the user's rows with parsed backup collections. */
+async function replaceUserData(ctx, parsed) {
+  const uploadedPaths = [];
+  const oldAttachments = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment);
+  const oldPaths = oldAttachments.map((a) => a.storage_path).filter(Boolean);
+  try {
+    // Null self/circular references first.
+    await unwrap(supabase.from('categories').update({ parent_id: null })
+      .eq('user_id', ctx.user.id));
+    await unwrap(supabase.from('debts').update({ opening_transaction_id: null })
+      .eq('user_id', ctx.user.id));
+    for (const collection of [...BACKUP_COLLECTIONS].reverse()) {
+      if (collection.key === 'work_settings') continue;
+      await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id));
+    }
+    const idMaps = {};
+    const restoredCounts = {};
+    for (const collection of BACKUP_COLLECTIONS) {
+      let rows = parsed.collections[collection.key] || [];
+      if (collection.key === 'categories') rows = orderedCategories(rows);
+      const idMap = new Map();
+      idMaps[collection.key] = idMap;
+      if (collection.key === 'work_settings') {
+        const settings = rows[0];
+        if (settings) {
+          const values = { user_id: ctx.user.id };
+          for (const column of collection.columns) {
+            values[collection.renames[column] || column] = settings[column] ?? null;
+          }
+          const { error } = await supabase.from('work_settings')
+            .upsert(values, { onConflict: 'user_id' });
+          if (error) throw mapDbError(error);
+        }
+        restoredCounts[collection.key] = rows.length;
+        continue;
+      }
+      const inserts = [];
+      for (const row of rows) {
+        const newId = crypto.randomUUID();
+        idMap.set(String(row.id), newId);
+        const values = { id: newId, user_id: ctx.user.id };
+        for (const column of collection.columns) {
+          let value = row[column] === undefined ? null : row[column];
+          if (collection.key === 'debts' && column === 'opening_transaction_id') value = null;
+          if (collection.fk[column] && value !== null) {
+            value = idMaps[collection.fk[column]]?.get(String(value)) ?? null;
+          }
+          values[collection.renames[column] || column] = value;
+        }
+        if (collection.key === 'debts') {
+          values.kind = values.direction === 'owed_to_me' ? 'owed' : 'owe';
+        }
+        if (collection.key === 'transactions') {
+          values.note = values.notes || '';
+          values.type_key = normalizeLegacyType(values.type_key) || 'expense';
+          if (!values.account_id) {
+            fail(422, 'This backup is damaged (a transaction has no account).', 'invalid_backup');
+          }
+        }
+        if (collection.key === 'work_entries') {
+          values.kind = normalizeWorkEntryType(values.kind);
+        }
+        if (collection.key === 'trade_attachments') {
+          const archiveName = row._archive_name;
+          const bytes = archiveName ? parsed.attachmentBytes.get(archiveName) : null;
+          if (!bytes || !values.trade_id) continue; // missing file: skip row, warned earlier
+          const extension = attachmentExtension(values.file_name)
+            || attachmentExtension(archiveName);
+          const path = `${ctx.user.id}/${values.trade_id}/${crypto.randomUUID()}`
+            + `${extension ? `.${extension}` : ''}`;
+          const { error } = await supabase.storage.from('trade-attachments')
+            .upload(path, new Blob([bytes], { type: values.content_type || 'application/octet-stream' }),
+              { contentType: values.content_type || 'application/octet-stream', upsert: false });
+          if (error) throw mapDbError(error);
+          uploadedPaths.push(path);
+          values.storage_path = path;
+          values.size_bytes = bytes.length;
+        }
+        inserts.push(values);
+      }
+      // Legacy screenshots become Screenshot attachments on their trade.
+      if (collection.key === 'trade_attachments') {
+        for (const legacy of parsed.legacy_screenshots) {
+          const bytes = parsed.attachmentBytes.get(legacy.archive_name);
+          const tradeId = idMaps.trades?.get(String(legacy.trade_id));
+          if (!bytes || !tradeId) continue;
+          const extension = attachmentExtension(legacy.stored_name)
+            || attachmentExtension(legacy.archive_name) || 'png';
+          const path = `${ctx.user.id}/${tradeId}/${crypto.randomUUID()}.${extension}`;
+          const contentType = ATTACHMENT_TYPES[extension] || 'image/png';
+          const { error } = await supabase.storage.from('trade-attachments')
+            .upload(path, new Blob([bytes], { type: contentType }),
+              { contentType, upsert: false });
+          if (error) throw mapDbError(error);
+          uploadedPaths.push(path);
+          inserts.push({
+            id: crypto.randomUUID(), user_id: ctx.user.id, trade_id: tradeId,
+            storage_path: path, file_name: cleanFilename(legacy.stored_name || `screenshot.${extension}`),
+            content_type: contentType, size_bytes: bytes.length, caption: 'Screenshot',
+          });
+        }
+      }
+      await insertRows(collection.table, inserts);
+      restoredCounts[collection.key] = inserts.length;
+    }
+    restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
+    // Rebuild debt opening links from debt_event='opening'.
+    const openingTxs = (await ownRows(ctx, 'transactions'))
+      .filter((tx) => tx.debt_event === 'opening' && tx.debt_id);
+    for (const tx of openingTxs) {
+      await unwrap(supabase.from('debts').update({ opening_transaction_id: tx.id })
+        .eq('id', tx.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+    }
+    // Profile settings only; role/status/modules/credentials untouched.
+    const profileUpdates = {};
+    if (typeof parsed.profile.full_name === 'string') profileUpdates.name = parsed.profile.full_name;
+    if (SUPPORTED_CURRENCIES.includes(parsed.profile.base_currency)) {
+      profileUpdates.base_currency = parsed.profile.base_currency;
+    }
+    if (isValidTimeZone(parsed.profile.timezone)) profileUpdates.timezone = parsed.profile.timezone;
+    if (Object.keys(profileUpdates).length) {
+      await updateRow('profiles', ctx.user.id, profileUpdates);
+    }
+    if (parsed.data?.user_settings && typeof parsed.data.user_settings === 'object') {
+      await supabase.from('user_settings').upsert(
+        { user_id: ctx.user.id, settings: parsed.data.user_settings },
+        { onConflict: 'user_id' },
+      ).catch(() => {});
+    }
+    // Remove old attachment files only after the new data is in place.
+    const stalePaths = oldPaths.filter((path) => !uploadedPaths.includes(path));
+    if (stalePaths.length) {
+      await supabase.storage.from('trade-attachments').remove(stalePaths).catch(() => {});
+    }
+    return restoredCounts;
+  } catch (error) {
+    if (uploadedPaths.length) {
+      await supabase.storage.from('trade-attachments').remove(uploadedPaths).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function myBackupRestore(ctx, formData, onProgress) {
+  const confirmation = formData?.get('confirmation');
+  if (confirmation !== 'RESTORE') {
+    validationError('Please type RESTORE exactly to confirm that you want to '
+      + 'replace your current data with this backup.');
+  }
+  const password = formData?.get('password');
+  if (typeof password !== 'string' || !password
+    || !(await reauthenticate(ctx, password))) {
+    fail(403, 'The password you entered is incorrect, so nothing was restored.',
+      'invalid_credentials');
+  }
+  const parsed = await loadBackupArchive(ctx, formData);
+  if (parsed.owner_email.trim().toLowerCase() !== (ctx.profile.email || '').trim().toLowerCase()) {
+    fail(403, `This backup belongs to ${parsed.owner_email}, not to your account, `
+      + 'so it cannot be restored here. Nothing was changed.', 'owner_mismatch');
+  }
+  onProgress?.(50);
+  // Safety snapshot first (also kept in memory for rollback).
+  const safetyData = await collectBackupData(ctx);
+  const storedFilename = typeof formData.get('filename') === 'string'
+    ? formData.get('filename') : null;
+  const safety = await createPersonalBackup(ctx, {
+    label: `Before restore ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+    source: 'auto-before-restore',
+    protect: storedFilename ? [storedFilename] : [],
+  });
+  let restoredCounts;
+  try {
+    restoredCounts = await replaceUserData(ctx, parsed);
+  } catch (error) {
+    // Roll back from the safety snapshot data as far as possible.
+    try {
+      const safetyParsed = {
+        collections: Object.fromEntries(BACKUP_COLLECTIONS.map((collection) => [
+          collection.key, safetyData.data[collection.key] || [],
+        ])),
+        legacy_screenshots: [],
+        attachmentBytes: new Map(safetyData.files.map((f) => [f.name, f.bytes])),
+        profile: safetyData.data.profile,
+        data: safetyData.data,
+      };
+      await replaceUserData(ctx, safetyParsed);
+    } catch { /* safety backup file remains for manual restore */ }
+    if (error instanceof ApiError) throw error;
+    fail(500, 'The restore failed, so your current data was not changed. '
+      + 'Please try again, or contact the administrator if it keeps happening.');
+  }
+  onProgress?.(100);
+  await audit('personal_backup.restored', {
+    filename: parsed.filename, safety_backup: safety.filename,
+    restored_counts: restoredCounts,
+  });
+  return {
+    message: 'Your backup was restored successfully. Please log in again.',
+    restored_counts: restoredCounts,
+    safety_backup: { filename: safety.filename, label: safety.label },
+    relogin_required: true,
+    warnings: parsed.warnings.slice(0, 50),
+  };
+}
+
+/* ---------------- router ---------------- */
+
+const PUBLIC_AUTH_PATHS = new Set([
+  '/auth/login', '/auth/register', '/auth/verify-email',
+  '/auth/resend-verification', '/auth/forgot-password', '/auth/reset-password',
+]);
+
+function parsePath(path) {
+  const text = String(path || '/');
+  const [pathname, queryString = ''] = text.split('?');
+  let clean = pathname.startsWith('/') ? pathname : `/${pathname}`;
+  if (clean.startsWith('/api/')) clean = clean.slice(4);
+  if (clean.length > 1 && clean.endsWith('/')) clean = clean.slice(0, -1);
+  return { pathname: clean, query: new URLSearchParams(queryString) };
+}
+
+async function route(method, pathname, query, body, formData, onProgress) {
+  const seg = pathname.split('/').filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  const is = (...parts) => seg.length === parts.length
+    && parts.every((part, i) => part === '*' || part === seg[i]);
+  const id = (index) => seg[index];
+
+  // Public / meta
+  if (is('health')) return { status: 'ok', version: APP_VERSION };
+  if (is('version')) return { version: APP_VERSION, app_version: APP_VERSION };
+  if (is('market', 'clock') && method === 'GET') return marketClockRoute(query);
+
+  // Auth
+  if (is('auth', 'login') && method === 'POST') return authLogin(body);
+  if (is('auth', 'register') && method === 'POST') return authRegister(body);
+  if (is('auth', 'verify-email') && method === 'POST') return authVerifyEmail(body);
+  if (is('auth', 'resend-verification') && method === 'POST') return authResendVerification(body);
+  if (is('auth', 'forgot-password') && method === 'POST') return authForgotPassword(body);
+  if (is('auth', 'reset-password') && method === 'POST') return authResetPassword(body);
+  if (is('auth', 'logout') && method === 'POST') {
+    await clearSession();
+    return { message: 'You have been signed out.' };
+  }
+  if (is('auth', 'me') && method === 'GET') return authMe();
+  if (is('auth', 'me') && method === 'DELETE') return authDeleteMe(body);
+  if (is('auth', 'me', 'settings') && ['PATCH', 'PUT', 'POST'].includes(method)) return authSettings(body);
+  if (is('auth', 'me', 'password') && method === 'POST') return authChangePassword(body);
+  if (is('auth', 'heartbeat') && method === 'POST') return authHeartbeat(body);
+
+  // Admin
+  if (seg[0] === 'admin') {
+    const ctx = await requireContext({ admin: true });
+    if (is('admin', 'users') && method === 'GET') return adminUsers(ctx, query);
+    if (is('admin', 'users', '*') && ['PATCH', 'PUT'].includes(method)) return adminUserPatch(ctx, id(2), body);
+    if (is('admin', 'users', '*') && method === 'DELETE') return adminUserDelete(ctx, id(2), body);
+    if (is('admin', 'system') && method === 'GET') return adminSystem(ctx);
+    if (is('admin', 'email-settings') && method === 'GET') return emailSettingsPayload();
+    if (is('admin', 'email-test') && method === 'POST') return adminEmailTest(ctx);
+    if (is('admin', 'audit-log') && method === 'GET') return adminAuditLog(ctx, query);
+    if (is('admin', 'backups') && method === 'GET') return adminBackupsStatus(ctx);
+    if (is('admin', 'backups') && method === 'POST') wholeServerBackupUnavailable();
+    if (is('admin', 'backups', 'preview-upload') && method === 'POST') wholeServerBackupUnavailable();
+    if (is('admin', 'backups', 'restore') && method === 'POST') wholeServerBackupUnavailable();
+    if (is('admin', 'backups', '*', 'preview') && method === 'POST') wholeServerBackupUnavailable();
+    if (is('admin', 'backups', '*', 'download') && method === 'GET') wholeServerBackupUnavailable();
+    notFound();
+  }
+
+  // Personal backups (no module gate: your own data is yours)
+  if (seg[0] === 'my-backups') {
+    const ctx = await requireContext();
+    if (is('my-backups') && method === 'GET') return myBackupsList(ctx);
+    if (is('my-backups') && method === 'POST') return myBackupCreate(ctx, body);
+    if (is('my-backups', 'preview') && method === 'POST') return myBackupPreview(ctx, formData);
+    if (is('my-backups', 'restore') && method === 'POST') return myBackupRestore(ctx, formData, onProgress);
+    if (is('my-backups', '*', 'download') && method === 'GET') return myBackupDownload(ctx, id(1));
+    if (is('my-backups', '*') && method === 'DELETE') return myBackupDelete(ctx, id(1));
+    notFound();
+  }
+
+  // Reports & AI
+  if (is('reports') && method === 'GET') {
+    return reportRoute(await requireContext({ module: 'reports' }), query);
+  }
+  if (is('reports', 'pdf') && method === 'GET') {
+    return reportPdf(await requireContext({ module: 'reports' }), reportParamsFromQuery(query));
+  }
+  if (is('reports', 'email') && method === 'POST') {
+    return reportEmail(await requireContext({ module: 'reports' }), query, body);
+  }
+  if (is('ai', 'chat') && method === 'POST') {
+    return aiChat(await requireContext({ module: 'ai' }), body);
+  }
+
+  // Exchange rates: any approved user.
+  if (seg[0] === 'exchange-rates') {
+    const ctx = await requireContext();
+    if (is('exchange-rates') && method === 'GET') return ratesList(ctx, query);
+    if (is('exchange-rates') && method === 'POST') return rateCreate(ctx, body);
+    if (is('exchange-rates', '*') && ['PUT', 'PATCH'].includes(method)) return rateUpdate(ctx, id(1), body);
+    if (is('exchange-rates', '*') && method === 'DELETE') return rateDelete(ctx, id(1));
+    notFound();
+  }
+
+  // Budgets
+  if (seg[0] === 'budgets') {
+    const ctx = await requireContext({ module: 'budget' });
+    if (is('budgets') && method === 'GET') return budgetsList(ctx, query);
+    if (is('budgets') && method === 'POST') return budgetCreate(ctx, body);
+    if (is('budgets', 'overview') && method === 'GET') return budgetsOverview(ctx, query);
+    if (is('budgets', 'copy') && method === 'POST') return budgetsCopy(ctx, body);
+    if (is('budgets', '*') && ['PUT', 'PATCH'].includes(method)) return budgetUpdate(ctx, id(1), body);
+    if (is('budgets', '*') && method === 'DELETE') return budgetDelete(ctx, id(1));
+    notFound();
+  }
+
+  // Planning
+  if (seg[0] === 'planning') {
+    const ctx = await requireContext({ module: 'planning' });
+    if (is('planning', 'plans') && method === 'GET') return plansList(ctx, query);
+    if (is('planning', 'plans') && method === 'POST') return planCreate(ctx, body);
+    if (is('planning', 'plans', 'copy') && method === 'POST') return plansCopy(ctx, body);
+    if (is('planning', 'overview') && method === 'GET') return planningOverview(ctx, query);
+    if (is('planning', 'plans', '*', 'links') && method === 'GET') return planLinksGet(ctx, id(2));
+    if (is('planning', 'plans', '*', 'links') && ['POST', 'PUT', 'PATCH'].includes(method)) {
+      return planLinksReplace(ctx, id(2), body);
+    }
+    if (is('planning', 'plans', '*') && ['PUT', 'PATCH'].includes(method)) return planUpdate(ctx, id(2), body);
+    if (is('planning', 'plans', '*') && method === 'DELETE') return planDelete(ctx, id(2));
+    notFound();
+  }
+
+  // Work hours
+  if (seg[0] === 'work') {
+    const ctx = await requireContext({ module: 'work' });
+    if (is('work', 'settings') && method === 'GET') return workSettingsGet(ctx);
+    if (is('work', 'settings') && ['PUT', 'PATCH', 'POST'].includes(method)) return workSettingsUpdate(ctx, body);
+    if (is('work', 'entries') && method === 'GET') return workEntriesList(ctx, query);
+    if (is('work', 'entries') && method === 'POST') return workEntryCreate(ctx, body);
+    if (is('work', 'entries', '*') && ['PUT', 'PATCH'].includes(method)) return workEntryUpdate(ctx, id(2), body);
+    if (is('work', 'entries', '*') && method === 'DELETE') return workEntryDelete(ctx, id(2));
+    if (is('work', 'summary') && method === 'GET') return workSummaryRoute(ctx, query);
+    if (is('work', 'report') && method === 'GET') return workReportRoute(ctx, query);
+    if (is('work', 'report.csv') && method === 'GET') return workReportCsv(ctx, query);
+    notFound();
+  }
+
+  // Trading accounts / symbols / trades
+  if (seg[0] === 'trading-accounts' || seg[0] === 'trading' || seg[0] === 'trades') {
+    const ctx = await requireContext({ module: 'trading' });
+    if (is('trading-accounts') && method === 'GET') return tradingAccountsList(ctx);
+    if (is('trading-accounts') && method === 'POST') return tradingAccountCreate(ctx, body);
+    if (is('trading-accounts', '*') && method === 'GET') return tradingAccountGet(ctx, id(1));
+    if (is('trading-accounts', '*') && ['PUT', 'PATCH'].includes(method)) return tradingAccountUpdate(ctx, id(1), body);
+    if (is('trading-accounts', '*') && method === 'DELETE') return tradingAccountDelete(ctx, id(1));
+    if (is('trading-accounts', '*', 'default') && method === 'POST') return tradingAccountDefault(ctx, id(1));
+    if (is('trading-accounts', '*', 'movements') && method === 'GET') return movementsList(ctx, id(1));
+    if (is('trading-accounts', '*', 'movements') && method === 'POST') return movementCreate(ctx, id(1), body);
+    if (is('trading-accounts', '*', 'movements', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return movementUpdate(ctx, id(1), id(3), body);
+    }
+    if (is('trading-accounts', '*', 'movements', '*') && method === 'DELETE') {
+      return movementDelete(ctx, id(1), id(3));
+    }
+    if (is('trading', 'symbols') && method === 'GET') return symbolsList(ctx, query);
+    if (is('trading', 'symbols') && method === 'POST') return symbolCreate(ctx, body);
+    if (is('trading', 'symbols', 'reorder') && method === 'POST') return symbolsReorder(ctx, body);
+    if (is('trading', 'symbols', 'order') && ['PUT', 'POST'].includes(method)) return symbolsReorder(ctx, body);
+    if (is('trading', 'symbols', '*') && method === 'GET') {
+      return serializeSymbol(mapSymbol(await getOwned(ctx, 'trading_symbols', id(2))));
+    }
+    if (is('trading', 'symbols', '*') && ['PUT', 'PATCH'].includes(method)) return symbolUpdate(ctx, id(2), body);
+    if (is('trading', 'symbols', '*') && method === 'DELETE') return symbolDelete(ctx, id(2));
+    if (is('trades', 'analytics') && method === 'GET') return tradesAnalyticsRoute(ctx, query);
+    if (is('trades') && method === 'GET') return tradesList(ctx, query);
+    if (is('trades') && method === 'POST') return tradeCreate(ctx, body);
+    if (is('trades', '*') && method === 'GET') return tradeGet(ctx, id(1));
+    if (is('trades', '*') && ['PUT', 'PATCH'].includes(method)) return tradeUpdate(ctx, id(1), body);
+    if (is('trades', '*') && method === 'DELETE') return tradeDelete(ctx, id(1));
+    if (is('trades', '*', 'transition') && method === 'POST') return tradeTransition(ctx, id(1), body);
+    if (is('trades', '*', 'attachments') && method === 'GET') return attachmentsList(ctx, id(1));
+    if (is('trades', '*', 'attachments') && method === 'POST') {
+      return attachmentsUpload(ctx, id(1), formData, onProgress);
+    }
+    if (is('trades', '*', 'attachments', '*') && ['PATCH', 'PUT'].includes(method)) {
+      return attachmentUpdate(ctx, id(1), id(3), body);
+    }
+    if (is('trades', '*', 'attachments', '*') && method === 'DELETE') {
+      return attachmentDelete(ctx, id(1), id(3));
+    }
+    if (is('trades', '*', 'attachments', '*', 'download') && method === 'GET') {
+      return attachmentDownload(ctx, id(1), id(3));
+    }
+    if (is('trades', '*', 'screenshot') && method === 'POST') return screenshotUpload(ctx, id(1), formData);
+    if (is('trades', '*', 'screenshot') && method === 'GET') return screenshotDownload(ctx, id(1));
+    notFound();
+  }
+
+  // Finance
+  const financeRoots = ['accounts', 'categories', 'finance', 'transactions',
+    'transfers', 'goals', 'debts'];
+  if (financeRoots.includes(seg[0])) {
+    const ctx = await requireContext({ module: 'finance' });
+    if (is('accounts') && method === 'GET') return accountsList(ctx);
+    if (is('accounts') && method === 'POST') return accountCreate(ctx, body);
+    if (is('accounts', '*') && ['PUT', 'PATCH'].includes(method)) return accountUpdate(ctx, id(1), body);
+    if (is('accounts', '*') && method === 'DELETE') return accountDelete(ctx, id(1));
+    if (is('categories') && method === 'GET') return categoriesList(ctx, query);
+    if (is('categories') && method === 'POST') return categoryCreate(ctx, body);
+    if (is('categories', '*') && ['PUT', 'PATCH'].includes(method)) return categoryUpdate(ctx, id(1), body);
+    if (is('categories', '*') && method === 'DELETE') return categoryDelete(ctx, id(1));
+    if (is('finance', 'types') && method === 'GET') return typesList(ctx, query);
+    if (is('finance', 'types') && method === 'POST') return typeCreate(ctx, body);
+    if (is('finance', 'types', '*') && ['PUT', 'PATCH'].includes(method)) return typeUpdate(ctx, id(2), body);
+    if (is('finance', 'types', '*') && method === 'DELETE') return typeDelete(ctx, id(2));
+    if (is('finance', 'subtypes') && method === 'GET') return subtypesList(ctx, query);
+    if (is('finance', 'subtypes') && method === 'POST') return subtypeCreate(ctx, body);
+    if (is('finance', 'subtypes', '*') && ['PUT', 'PATCH'].includes(method)) return subtypeUpdate(ctx, id(2), body);
+    if (is('finance', 'subtypes', '*') && method === 'DELETE') return subtypeDelete(ctx, id(2));
+    if (is('finance', 'summary') && method === 'GET') return financeSummary(ctx, query);
+    if (is('finance', 'calendar') && method === 'GET') return financeCalendar(ctx, query);
+    if (is('finance', 'analytics') && method === 'GET') return financeAnalytics(ctx, query);
+    if (is('transactions') && method === 'GET') return transactionsList(ctx, query);
+    if (is('transactions') && method === 'POST') return transactionCreate(ctx, body);
+    if (is('transactions', '*') && ['PUT', 'PATCH'].includes(method)) return transactionUpdate(ctx, id(1), body);
+    if (is('transactions', '*') && method === 'DELETE') return transactionDelete(ctx, id(1));
+    if (is('transfers') && method === 'GET') return transfersList(ctx, query);
+    if (is('transfers') && method === 'POST') return transferCreate(ctx, body);
+    if (is('transfers', '*') && ['PUT', 'PATCH'].includes(method)) return transferUpdate(ctx, id(1), body);
+    if (is('transfers', '*') && method === 'DELETE') return transferDelete(ctx, id(1));
+    if (is('goals') && method === 'GET') return goalsList(ctx);
+    if (is('goals') && method === 'POST') return goalCreate(ctx, body);
+    if (is('goals', '*') && ['PUT', 'PATCH'].includes(method)) return goalUpdate(ctx, id(1), body);
+    if (is('goals', '*') && method === 'DELETE') return goalDelete(ctx, id(1));
+    if (is('debts') && method === 'GET') return debtsList(ctx);
+    if (is('debts') && method === 'POST') return debtCreate(ctx, body);
+    if (is('debts', '*', 'payments') && method === 'POST') return debtPayment(ctx, id(1), body);
+    if (is('debts', '*', 'apply-to-account') && method === 'POST') return debtApplyToAccount(ctx, id(1), body);
+    if (is('debts', '*') && ['PUT', 'PATCH'].includes(method)) return debtUpdate(ctx, id(1), body);
+    if (is('debts', '*') && method === 'DELETE') return debtDelete(ctx, id(1));
+    notFound();
+  }
+
+  notFound();
+}
+
+/* ---------------- public api surface ---------------- */
+
+function withTimeout(promise, timeoutMs) {
+  const limit = timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!limit || limit <= 0) return promise;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      setTimeout(() => reject(new ApiError(504,
+        'The request timed out. Please try again.', 'timeout')), limit);
+    }),
+  ]);
+}
+function handleUnauthorized(error, pathname, options) {
+  if (error?.status === 401 && !options?.skipAuthRedirect
+    && !PUBLIC_AUTH_PATHS.has(pathname) && getToken()) {
+    storage()?.removeItem(TOKEN_KEY);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('finjournal:unauthorized'));
+    }
+  }
+  throw error;
+}
+
+export async function api(path, options = {}) {
+  const { pathname, query } = parsePath(path);
+  const method = String(options.method || 'GET').toUpperCase();
+  const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  try {
+    return await withTimeout(
+      route(method, pathname, query, isForm ? null : options.body ?? null,
+        isForm ? options.body : null, options.onProgress),
+      options.timeoutMs,
+    );
+  } catch (error) {
+    return handleUnauthorized(
+      error instanceof ApiError ? error : mapDbError(error), pathname, options);
+  }
+}
+
+export async function apiBlob(path, fallbackFilename, options = {}) {
+  const { pathname, query } = parsePath(path);
+  try {
+    const result = await withTimeout(
+      route('GET', pathname, query, null, null), options.timeoutMs ?? 90000);
+    if (result && result.blob instanceof Blob) {
+      return { blob: result.blob, filename: result.filename || fallbackFilename };
+    }
+    fail(500, 'The download could not be prepared. Please try again.');
+  } catch (error) {
+    return handleUnauthorized(
+      error instanceof ApiError ? error : mapDbError(error), pathname, options);
+  }
+}
+
+export async function apiUpload(path, formData, onProgress, options = {}) {
+  const { pathname, query } = parsePath(path);
+  // Supabase Storage uploads do not report byte progress; report
+  // coarse stage progress (start / routed stages / done) instead.
+  onProgress?.(5);
+  try {
+    const result = await withTimeout(
+      route('POST', pathname, query, null, formData,
+        (percent) => onProgress?.(Math.max(5, Math.min(99, percent)))),
+      options.timeoutMs ?? 180000,
+    );
+    onProgress?.(100);
+    return result;
+  } catch (error) {
+    return handleUnauthorized(
+      error instanceof ApiError ? error : mapDbError(error), pathname, options);
+  }
+}
+
+export function sendHeartbeat(page) {
+  if (!getToken()) return;
+  api('/auth/heartbeat', { method: 'POST', body: { page: page || null } })
+    .catch(() => { /* presence is best-effort */ });
+}

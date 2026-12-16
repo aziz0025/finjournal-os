@@ -1,264 +1,327 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { supabase, configMissing } from './lib/supabase.js';
-import { loadUserData, friendlyError } from './lib/db.js';
-import { APP_VERSION, EDITION } from './lib/money.js';
-import { hashFor, parseHash, routeFromLocation } from './lib/routing.js';
-import { isDemo, demoProfile, demoData } from './lib/demo.js';
-import { Icon, Loading, ErrorBox, Modal } from './components/ui.jsx';
-import Auth, { SetupScreen, GateScreen } from './views/Auth.jsx';
-import Dashboard from './views/Dashboard.jsx';
-import Finance from './views/Finance.jsx';
-import { Budgets, Planning } from './views/BudgetsPlanning.jsx';
-import { WorkHours, MarketClock } from './views/WorkClock.jsx';
-import Trading from './views/Trading.jsx';
-import Reports from './views/Reports.jsx';
-import Settings from './views/Settings.jsx';
-import { Admin, AiAssistant } from './views/AdminAi.jsx';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { api, describeError, getToken, sendHeartbeat, setToken } from './api.js';
+import { APP_VERSION, sectionErrorCopy } from './utils.js';
+import { Icon, Loading, Modal } from './components/ui.jsx';
+import Auth from './views/Auth.jsx';
+import { hashFor, parseHash, routeFromLocation } from './routing.js';
 
+const Dashboard = lazy(() => import('./views/Dashboard.jsx'));
+const Finance = lazy(() => import('./views/Finance.jsx'));
+const Budgets = lazy(() => import('./views/Budgets.jsx'));
+const Planning = lazy(() => import('./views/Planning.jsx'));
+const WorkHours = lazy(() => import('./views/WorkHours.jsx'));
+const Trading = lazy(() => import('./views/Trading.jsx'));
+const MarketClock = lazy(() => import('./views/MarketClock.jsx'));
+const AiAssistant = lazy(() => import('./views/AiAssistant.jsx'));
+const Reports = lazy(() => import('./views/Reports.jsx'));
+const Settings = lazy(() => import('./views/Settings.jsx'));
+const Admin = lazy(() => import('./views/Admin.jsx'));
+
+// `short` is the phone bottom-nav label. Items share the bar equally and
+// labels truncate with a title, so the bar never widens the page; with
+// many modules enabled it scrolls horizontally inside itself.
 const NAV = [
-  { key: 'dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard', group: 'Overview' },
-  { key: 'finance', label: 'Finance', short: 'Finance', icon: 'finance', module: 'finance', group: 'Money' },
-  { key: 'budgets', label: 'Budgets', short: 'Budgets', icon: 'budget', module: 'budgets', group: 'Money' },
-  { key: 'planning', label: 'Planning', short: 'Planning', icon: 'planning', module: 'planning', group: 'Money' },
-  { key: 'work', label: 'Work Hours', short: 'Work', icon: 'work', module: 'work', group: 'Money' },
-  { key: 'trading', label: 'Trading', short: 'Trading', icon: 'trading', module: 'trading', group: 'Trading' },
-  { key: 'clock', label: 'Market Clock', short: 'Clock', icon: 'clock', group: 'Trading' },
-  { key: 'ai', label: 'AI Assistant', short: 'AI', icon: 'ai', module: 'ai', group: 'Insights' },
-  { key: 'reports', label: 'Reports', short: 'Reports', icon: 'reports', module: 'reports', group: 'Insights' },
-  { key: 'settings', label: 'Settings', short: 'Settings', icon: 'settings', group: 'System' },
-  { key: 'admin', label: 'Admin', short: 'Admin', icon: 'admin', adminOnly: true, group: 'System' },
+  { id: 'dashboard', label: 'Dashboard', short: 'Home', icon: 'dashboard' , group: 'Overview' },
+  { id: 'finance', label: 'Finance', short: 'Finance', icon: 'finance', module: 'finance' , group: 'Money' },
+  { id: 'budgets', label: 'Budgets', short: 'Budgets', icon: 'budget', module: 'budget' , group: 'Money' },
+  { id: 'planning', label: 'Planning', short: 'Planning', icon: 'planning', module: 'planning' , group: 'Money' },
+  { id: 'work', label: 'Work Hours', short: 'Work', icon: 'work', module: 'work' , group: 'Money' },
+  { id: 'trading', label: 'Trading', short: 'Trading', icon: 'trading', module: 'trading' , group: 'Trading' },
+  { id: 'clock', label: 'Market Clock', short: 'Clock', icon: 'clock' , group: 'Trading' },
+  { id: 'ai', label: 'AI Assistant', short: 'AI', icon: 'ai', module: 'ai' , group: 'Insights' },
+  { id: 'reports', label: 'Reports', short: 'Reports', icon: 'reports', module: 'reports' , group: 'Insights' },
+  { id: 'settings', label: 'Settings', short: 'Settings', icon: 'settings' , group: 'System' },
+  { id: 'admin', label: 'Admin', short: 'Admin', icon: 'admin', adminOnly: true , group: 'System' },
 ];
 
-export default function App() {
-  const demo = isDemo();
-  const [session, setSession] = useState(demo ? { user: { id: 'demo-user' } } : undefined);
-  const [profile, setProfile] = useState(demo ? demoProfile() : undefined);
-  const [data, setData] = useState(demo ? demoData() : null);
-  const [route, setRoute] = useState(routeFromLocation);
-  const [sheet, setSheet] = useState(null);
-  const [error, setError] = useState('');
-  const heartbeatRef = useRef(0);
-  const page = route.view;
+/** Per-section error boundary (v10.3): a render crash in one section
+ *  (or a failed lazy chunk after an update) must never take down the
+ *  whole app — navigation stays alive, and the user gets a friendly
+ *  retry that remounts just this section, plus a full reload option. */
+class ViewErrorBoundary extends React.Component {
+  constructor(props) { super(props); this.state = { failed: false, attempt: 0 }; }
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) {
+    // Keep a console trace for debugging; never surface raw errors.
+    console.error(`[FinJournal OS] ${this.props.section || 'section'} crashed:`, error);
+  }
+  retry = () => this.setState((st) => ({ failed: false, attempt: st.attempt + 1 }));
+  render() {
+    if (!this.state.failed) {
+      return <React.Fragment key={this.state.attempt}>{this.props.children}</React.Fragment>;
+    }
+    const copy = sectionErrorCopy(this.props.section);
+    return (
+      <div className="card">
+        <div className="empty">
+          <p className="empty-title">{copy.title}</p>
+          <p className="muted">{copy.body}</p>
+          <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+            <button className="btn btn-gold" onClick={this.retry}>{copy.retryLabel}</button>
+            <button className="btn btn-ghost" onClick={() => window.location.reload()}>{copy.reloadLabel}</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+}
 
-  const go = useCallback((view, sub = '') => {
-    const hash = hashFor(view, sub);
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [checking, setChecking] = useState(Boolean(getToken()));
+  const [checkError, setCheckError] = useState('');
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  // Hash routing (v10.1): location.hash is the source of truth, so
+  // refresh, back/forward and deep links (#/trading/journal) work.
+  const [route, setRoute] = useState(routeFromLocation);
+  const view = route.view;
+  const [sheet, setSheet] = useState(null); // 'add' | 'more' | null (phone sheets)
+
+  const go = useCallback((nextView, nextSub = '') => {
+    const hash = hashFor(nextView, nextSub);
     if (window.location.hash !== hash) window.location.hash = hash;
     else setRoute(parseHash(hash));
-    setSheet(null);
   }, []);
   useEffect(() => {
-    if (!window.location.hash) window.history.replaceState(null, '', hashFor(route.view, route.sub));
+    if (!window.location.hash) {
+      window.history.replaceState(null, '', hashFor(route.view, route.sub));
+    }
     const onHash = () => setRoute(routeFromLocation());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (demo || configMissing) return undefined;
-    supabase.auth.getSession().then(({ data: d }) => setSession(d.session || null));
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s || null));
-    return () => sub.subscription.unsubscribe();
-  }, [demo]);
-
-  const fetchProfile = useCallback(async (userId) => {
-    const { data: row, error: e } = await supabase.from('profiles').select('*').eq('id', userId).single();
-    if (e) throw new Error(friendlyError(e));
-    return row;
+  const logout = useCallback(() => {
+    setToken(null); setUser(null);
+    window.history.replaceState(null, '', hashFor('dashboard'));
+    setRoute({ view: 'dashboard', sub: '' });
   }, []);
-  const refreshProfile = useCallback(async () => {
-    if (demo || !session?.user) return;
-    try { setProfile(await fetchProfile(session.user.id)); } catch (err) { setError(friendlyError(err)); }
-  }, [demo, session, fetchProfile]);
 
   useEffect(() => {
-    if (demo) return;
-    if (!session?.user) { setProfile(session === null ? null : undefined); setData(null); return; }
-    let alive = true;
-    setProfile(undefined); setError('');
-    fetchProfile(session.user.id)
-      .then((p) => { if (alive) setProfile(p); })
-      .catch((err) => { if (alive) { setError(friendlyError(err)); setProfile(null); } });
-    return () => { alive = false; };
-  }, [demo, session?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const reload = useCallback(async () => {
-    if (demo) return; // demo writes stay in memory; nothing to reload
-    if (!session?.user) return;
-    setData(await loadUserData(session.user.id));
-  }, [demo, session?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
+    if (!getToken()) { setChecking(false); return; }
+    let cancelled = false;
+    setChecking(true); setCheckError('');
+    api('/auth/me')
+      .then((res) => { if (!cancelled) setUser(res?.user || res); })
+      .catch((err) => {
+        if (cancelled) return;
+        if (err.status === 401) {
+          // Genuine expired session: clean sign-out to the login screen.
+          setToken(null); setUser(null);
+        } else {
+          // Backend unreachable / offline / timeout: keep the token and offer a
+          // retry instead of silently signing the user out.
+          setCheckError(describeError(err));
+        }
+      })
+      .finally(() => { if (!cancelled) setChecking(false); });
+    return () => { cancelled = true; };
+  }, [checkAttempt]);
   useEffect(() => {
-    if (demo || profile?.status !== 'approved') return;
-    let alive = true;
-    setError('');
-    loadUserData(profile.id)
-      .then((d) => { if (alive) setData(d); })
-      .catch((err) => { if (alive) setError(friendlyError(err)); });
-    return () => { alive = false; };
-  }, [demo, profile?.id, profile?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+    const fn = () => { setUser(null); setRoute({ view: 'dashboard', sub: '' }); };
+    window.addEventListener('finjournal:unauthorized', fn);
+    return () => window.removeEventListener('finjournal:unauthorized', fn);
+  }, []);
 
-  useEffect(() => {
-    if (demo || profile?.status !== 'approved') return undefined;
-    const beat = () => {
-      const now = Date.now();
-      if (now - heartbeatRef.current < 60000) return;
-      heartbeatRef.current = now;
-      supabase.from('profiles')
-        .update({ last_seen_at: new Date().toISOString(), current_page: page })
-        .eq('id', profile.id).then(() => {}, () => {});
+  const modules = useMemo(() => ({
+    finance: user?.modules?.finance !== false,
+    budget: user?.modules?.budget !== false,
+    planning: user?.modules?.planning !== false,
+    work: user?.modules?.work !== false,
+    trading: user?.modules?.trading !== false,
+    ai: user?.modules?.ai !== false,
+    reports: user?.modules?.reports !== false,
+  }), [user]);
+  // If modules object exists, respect explicit false; absent module keys default to enabled
+  // only when the whole object is missing (older backend). Explicit object: missing key = off
+  // for the original modules. The v4 modules (budget/planning/work) default to enabled
+  // unless explicitly false, so accounts created before v4 still see them; an admin
+  // disabling one sends an explicit false, which is always respected.
+  const effectiveModules = useMemo(() => {
+    if (!user?.modules) return modules;
+    return {
+      finance: Boolean(user.modules.finance),
+      budget: user.modules.budget !== false,
+      planning: user.modules.planning !== false,
+      work: user.modules.work !== false,
+      trading: Boolean(user.modules.trading),
+      ai: Boolean(user.modules.ai),
+      reports: Boolean(user.modules.reports),
     };
-    heartbeatRef.current = 0;
-    beat();
-    const timer = setInterval(beat, 60000);
-    return () => clearInterval(timer);
-  }, [demo, page, profile?.id, profile?.status]);
+  }, [user, modules]);
 
-  const nav = useMemo(() => NAV.filter((item) => {
-    if (!profile) return false;
-    if (item.adminOnly) return profile.role === 'admin';
-    if (item.module && profile.role !== 'admin' && !(profile.modules || {})[item.module]) return false;
-    return true;
-  }), [profile]);
+  const nav = NAV.filter((n) =>
+    (!n.module || effectiveModules[n.module]) && (!n.adminOnly || user?.role === 'admin'));
+
+  // Presence heartbeat for the admin "online now" list: on navigation and
+  // every 60s while signed in. Failures are silent (sendHeartbeat swallows).
+  useEffect(() => {
+    if (!user) return undefined;
+    sendHeartbeat(view);
+    const id = setInterval(() => {
+      if (!document.hidden) sendHeartbeat(view);
+    }, 60000);
+    return () => clearInterval(id);
+  }, [user, view]);
+
+  // Each view starts at the top — switching pages from the bottom of a
+  // long page must not land mid-page on the next one. Sub-tab changes
+  // (same view) keep the scroll position.
+  const prevViewRef = React.useRef(view);
+  useEffect(() => {
+    if (prevViewRef.current !== view) window.scrollTo(0, 0);
+    prevViewRef.current = view;
+  }, [view]);
 
   useEffect(() => {
-    if (profile && nav.length && !nav.some((n) => n.key === page)) go('dashboard');
-  }, [nav, page, profile, go]);
+    if (user && !nav.some((n) => n.id === view)) {
+      // Module disabled / not admin: replace (not push) so Back does
+      // not bounce straight back into the forbidden section.
+      window.history.replaceState(null, '', hashFor('dashboard'));
+      setRoute({ view: 'dashboard', sub: '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, view, effectiveModules]);
 
-  const signOut = () => {
-    if (demo) { window.localStorage.removeItem('fj-demo'); window.location.search = ''; return; }
-    supabase.auth.signOut();
-  };
-
-  if (!demo && configMissing) return <SetupScreen />;
-  if (session === undefined || (session && profile === undefined)) {
-    return <div className="auth-wrap"><Loading label="Loading FinJournal OS…" /></div>;
-  }
-  if (!session) return <Auth />;
-  if (!profile) {
+  if (checking) return <div className="auth-wrap"><Loading label="Loading FinJournal OS…" /></div>;
+  if (!user && checkError) {
     return (
-      <div className="auth-wrap"><div className="auth-card">
-        <h2>Profile not found</h2>
-        <p className="muted">Your account exists but its profile row is missing. The database setup may be incomplete — ask the administrator to check the profiles trigger.</p>
-        <ErrorBox message={error} />
-        <div className="stack" style={{ marginTop: 14 }}>
-          <button type="button" className="btn btn-gold" onClick={refreshProfile}>Try again</button>
-          <button type="button" className="btn btn-ghost" onClick={signOut}>Sign out</button>
+      <div className="auth-wrap">
+        <div className="auth-card">
+          <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
+          <h2>Cannot reach FinJournal OS</h2>
+          <p className="muted" style={{ lineHeight: 1.6 }}>{checkError}</p>
+          <p className="muted small" style={{ lineHeight: 1.6, marginTop: 10 }}>
+            You are still signed in on this device. Once the connection is back,
+            choose “Try again” — no need to enter your password.
+          </p>
+          <div className="stack" style={{ marginTop: 18 }}>
+            <button className="btn btn-gold" onClick={() => setCheckAttempt((n) => n + 1)}>Try again</button>
+            <button className="btn btn-ghost" onClick={() => { setCheckError(''); logout(); }}>Sign out instead</button>
+          </div>
+          <p className="auth-version">FinJournal OS {APP_VERSION}</p>
         </div>
-      </div></div>
+      </div>
     );
   }
-  if (profile.status !== 'approved') {
-    return <GateScreen profile={profile} onRefresh={refreshProfile} onSignOut={signOut} />;
-  }
-  if (!data) {
-    return (
-      <div className="auth-wrap"><div className="auth-card">
-        {error ? <><ErrorBox message={error} />
-          <button type="button" className="btn btn-gold" onClick={() => { setError(''); reload().catch((e) => setError(friendlyError(e))); }}>Retry</button></>
-          : <Loading label="Loading your data…" />}
-      </div></div>
-    );
-  }
-
-  const ctx = {
-    profile, data, userId: profile.id, reload, refreshProfile, demo, go,
-    base: profile.base_currency || 'EUR', rates: data.exchange_rates || [],
-    timezone: profile.timezone || 'Europe/Berlin',
-  };
-  const views = {
-    dashboard: <Dashboard ctx={ctx} go={go} />,
-    finance: <Finance ctx={ctx} sub={route.sub} onSubChange={(s) => go('finance', s)} />,
-    budgets: <Budgets ctx={ctx} />,
-    planning: <Planning ctx={ctx} />,
-    work: <WorkHours ctx={ctx} />,
-    trading: <Trading ctx={ctx} sub={route.sub} onSubChange={(s) => go('trading', s)} />,
-    clock: <MarketClock ctx={ctx} />,
-    reports: <Reports ctx={ctx} />,
-    ai: <AiAssistant ctx={ctx} />,
-    settings: <Settings ctx={ctx} sub={route.sub} onSubChange={(s) => go('settings', s)} />,
-    admin: <Admin ctx={ctx} />,
-  };
-  const primaryIds = ['dashboard', 'finance', 'trading', 'reports'];
-  const primary = primaryIds.map((id) => nav.find((n) => n.key === id)).filter(Boolean);
-  const rest = nav.filter((n) => !primaryIds.includes(n.key));
-  const initials = (profile.name || profile.email || '?').trim().split(/\s+/).slice(0, 2)
-    .map((w) => w[0]?.toUpperCase()).join('') || '?';
+  if (!user) return <Auth onLogin={(u) => setUser(u)} />; // keep the deep-linked hash
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">FJ</div>
-          <div><h1>FinJournal OS</h1><p>{EDITION}</p></div>
-        </div>
+        <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
         <nav className="nav" aria-label="Main">
-          {nav.map((item, i) => (
-            <React.Fragment key={item.key}>
-              {item.group !== nav[i - 1]?.group && <p className="nav-group-label" aria-hidden="true">{item.group}</p>}
-              <button type="button" className={page === item.key ? 'active' : ''}
-                aria-current={page === item.key ? 'page' : undefined} onClick={() => go(item.key)}>
-                <Icon name={item.icon} size={18} /><span>{item.label}</span>
+          {nav.map((n, i) => (
+            <React.Fragment key={n.id}>
+              {n.group && n.group !== nav[i - 1]?.group && (
+                <p className="nav-group-label" aria-hidden="true">{n.group}</p>
+              )}
+              <button className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+                aria-current={view === n.id ? 'page' : undefined} title={n.label}>
+                <Icon name={n.icon} /><span>{n.label}</span>
               </button>
             </React.Fragment>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="user-chip">
-            <span className="user-avatar" aria-hidden="true">{initials}</span>
-            <span className="user-chip-text">
-              <strong title={profile.name || profile.email}>{profile.name || profile.email}</strong>
-              <span title={profile.email}>{profile.email} · {profile.base_currency}</span>
-            </span>
-          </div>
-          <nav className="nav">
-            <button type="button" onClick={signOut}><Icon name="logout" size={16} /><span>Sign out</span></button>
-          </nav>
-          <p className="app-version">FinJournal OS {APP_VERSION} · {EDITION}</p>
+          <div className="user-chip"><span className="user-avatar" aria-hidden="true">{(user.full_name || user.email || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'}</span><span className="user-chip-text"><strong title={user.full_name || user.email}>{user.full_name || user.email}</strong><span title={user.email}>{user.email}</span></span></div>
+          <nav className="nav"><button onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
+          <p className="app-version">FinJournal OS {APP_VERSION}</p>
         </div>
       </aside>
-      <main className="main" key={page}>
-        {demo && <div className="demo-banner" role="status" style={{ marginBottom: 14, borderRadius: 8, border: '1px solid var(--blue-line)' }}>
-          Demo mode — sample data only, nothing is saved or sent anywhere.
-        </div>}
-        {!!data.missing_tables?.length && (
-          <div className="fx-warning-box" role="alert" style={{ marginBottom: 14 }}>
-            Some v11.1 tables are not set up yet ({data.missing_tables.join(', ')}).
-            Trading accounts, movements and symbols will work after the administrator
-            runs the latest upgrade SQL. Everything else keeps working.
-          </div>
-        )}
-        <ErrorBox message={error} />
-        {views[page] || views.dashboard}
+
+      <main className="main">
+        <ViewErrorBoundary key={view} section={NAV.find((n) => n.id === view)?.label || 'This section'}>
+        <Suspense fallback={<Loading />}>
+        {view === 'dashboard' && <Dashboard user={user} modules={effectiveModules} go={go} />}
+        {view === 'finance' && effectiveModules.finance && <Finance user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('finance', sub)} />}
+        {view === 'budgets' && effectiveModules.budget && <Budgets user={user} modules={effectiveModules} go={go} />}
+        {view === 'planning' && effectiveModules.planning && <Planning user={user} modules={effectiveModules} go={go} />}
+        {view === 'work' && effectiveModules.work && <WorkHours user={user} modules={effectiveModules} go={go} />}
+        {view === 'trading' && effectiveModules.trading && <Trading user={user} go={go} sub={route.sub} onSubChange={(sub) => go('trading', sub)} />}
+        {view === 'clock' && <MarketClock user={user} />}
+        {view === 'ai' && effectiveModules.ai && <AiAssistant />}
+        {view === 'reports' && effectiveModules.reports && <Reports user={user} modules={effectiveModules} />}
+        {view === 'settings' && <Settings user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('settings', sub)} onLogout={logout} onUserChange={(u) => setUser((prev) => ({ ...prev, ...u }))} />}
+        {view === 'admin' && user.role === 'admin' && <Admin currentUser={user} go={go} sub={route.sub} onSubChange={(sub) => go('admin', sub)} />}
+        </Suspense>
+        </ViewErrorBoundary>
       </main>
-      <nav className="bottom-nav" aria-label="Main">
-        {primary.map((item) => (
-          <button key={item.key} type="button" className={page === item.key ? 'active' : ''}
-            aria-current={page === item.key ? 'page' : undefined} onClick={() => go(item.key)}>
-            <Icon name={item.icon} size={21} /><span>{item.short}</span>
+
+      {(() => {
+        // Phone bar: four primary tabs, a raised centre quick-add button
+        // and a More sheet for everything else — no sideways scrolling,
+        // every target is a full thumb-sized button.
+        const primaryIds = ['dashboard', 'finance', 'trading', 'reports'];
+        const primary = primaryIds.map((id) => nav.find((n) => n.id === id)).filter(Boolean);
+        const rest = nav.filter((n) => !primaryIds.includes(n.id));
+        const left = primary.slice(0, 2);
+        const right = primary.slice(2);
+        const tab = (n) => (
+          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+            aria-current={view === n.id ? 'page' : undefined}>
+            <Icon name={n.icon} size={21} /><span>{n.short || n.label}</span>
           </button>
-        ))}
-        <button type="button" className={rest.some((n) => n.key === page) ? 'active' : ''}
-          aria-label="More sections" aria-haspopup="dialog" onClick={() => setSheet('more')}>
-          <Icon name="more" size={21} /><span>More</span>
-        </button>
-      </nav>
-      {sheet === 'more' && (
-        <Modal title="More" onClose={() => setSheet(null)}>
-          <div className="more-list">
-            {rest.map((item) => (
-              <button key={item.key} type="button" className={`more-item ${page === item.key ? 'active' : ''}`}
-                onClick={() => go(item.key)} aria-current={page === item.key ? 'page' : undefined}>
-                <span className="qa-icon"><Icon name={item.icon} size={19} /></span>{item.label}
+        );
+        const quickAdd = (targetView, action, targetSub = '') => {
+          setSheet(null);
+          try { sessionStorage.setItem('fj-quick-add', action); } catch { /* ignore */ }
+          if (view === targetView) {
+            if (targetSub && route.sub !== targetSub) go(targetView, targetSub);
+            window.dispatchEvent(new CustomEvent('fj:quick-add', { detail: action }));
+          } else go(targetView, targetSub);
+        };
+        const addActions = [
+          effectiveModules.finance && { label: 'Transaction', hint: 'Income, expense, saving, debt', icon: 'finance', cls: 'qa-finance', run: () => quickAdd('finance', 'transaction', 'transactions') },
+          effectiveModules.trading && { label: 'Trade', hint: 'Log a manual Forex trade', icon: 'trading', cls: 'qa-trading', run: () => quickAdd('trading', 'trade', 'journal') },
+          effectiveModules.budget && { label: 'Budget', hint: 'Plan a spending limit', icon: 'budget', cls: 'qa-budget', run: () => quickAdd('budgets', 'budget') },
+          effectiveModules.planning && { label: 'Plan', hint: 'Plan ahead, track actuals', icon: 'planning', cls: 'qa-budget', run: () => quickAdd('planning', 'plan') },
+          effectiveModules.work && { label: 'Work entry', hint: 'Shift, holiday or absence', icon: 'work', cls: 'qa-work', run: () => quickAdd('work', 'work') },
+        ].filter(Boolean);
+        return (
+          <>
+            <nav className="bottom-nav" aria-label="Main">
+              {left.map(tab)}
+              <button className="nav-add" onClick={() => setSheet('add')} aria-label="Quick add" aria-haspopup="dialog">
+                <span className="nav-add-circle"><Icon name="plus" size={26} /></span><span>Add</span>
               </button>
-            ))}
-            <button type="button" className="more-item more-item-wide" onClick={signOut}>
-              <span className="qa-icon"><Icon name="logout" size={19} /></span>Sign out
-            </button>
-            <p className="app-version" style={{ textAlign: 'center' }}>FinJournal OS {APP_VERSION}</p>
-          </div>
-        </Modal>
-      )}
+              {right.map(tab)}
+              <button className={rest.some((n) => n.id === view) ? 'active' : ''} onClick={() => setSheet('more')} aria-label="More sections" aria-haspopup="dialog">
+                <Icon name="more" size={21} /><span>More</span>
+              </button>
+            </nav>
+            {sheet === 'add' && (
+              <Modal title="Quick add" onClose={() => setSheet(null)}>
+                <div className="sheet-actions">
+                  {addActions.map((a) => (
+                    <button key={a.label} className="sheet-action" onClick={a.run}>
+                      <span className={`qa-icon ${a.cls}`}><Icon name={a.icon} size={20} /></span>
+                      <span>{a.label}<small>{a.hint}</small></span>
+                    </button>
+                  ))}
+                </div>
+              </Modal>
+            )}
+            {sheet === 'more' && (
+              <Modal title="More" onClose={() => setSheet(null)}>
+                <div className="more-list">
+                  {rest.map((n) => (
+                    <button key={n.id} className={`more-item ${view === n.id ? 'active' : ''}`}
+                      onClick={() => { setSheet(null); go(n.id); }} aria-current={view === n.id ? 'page' : undefined}>
+                      <span className="qa-icon"><Icon name={n.icon} size={19} /></span>{n.label}
+                    </button>
+                  ))}
+                  <button className="more-item more-item-wide" onClick={() => { setSheet(null); logout(); }}>
+                    <span className="qa-icon"><Icon name="logout" size={19} /></span>Sign out
+                  </button>
+                  <p className="app-version" style={{ textAlign: 'center' }}>FinJournal OS {APP_VERSION}</p>
+                </div>
+              </Modal>
+            )}
+          </>
+        );
+      })()}
     </div>
   );
 }
