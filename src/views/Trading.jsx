@@ -1,623 +1,1255 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { api, apiBlob, asList, describeError } from '../api.js';
 import {
-  Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, Stat, toneOf,
-  Icon, ErrorBox, NumericInput,
-} from '../components/ui.jsx';
-import { PageHead, FormModal, AddButton, RowActions, FxWarning, clean } from '../components/common.jsx';
-import { BreakdownChart, MonthlyBars, TrendArea } from '../components/charts.jsx';
-import { db, friendlyError } from '../lib/db.js';
-import { supabase } from '../lib/supabase.js';
+  browserTimezone, countLabel, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
+  fxMissingOf, numOrNull, parseNumber, pnlCurrency, pnlCurrencyLabel,
+  tradeFxMissing, tradePnlBase,
+} from '../utils.js';
+import { SESSION_NAMES, sessionForDateTime, toWallInput, wallTimeToDate } from '../sessions.js';
 import {
-  fmtMoney, fmtPct, fmtNum, fmtBytes, tradeAnalytics, toLocalInput, num, monthOf,
-  today, convertToBase,
-} from '../lib/money.js';
+  autoPnl, autoRiskAmount, fetchSymbols, findSymbol, rewardRiskRatio,
+  selectableSymbols, symbolSpecLabel,
+} from '../symbols.js';
 import {
-  ORDER_TYPES, TRADE_STATUSES, TRADE_RESULTS, CLOSE_REASONS, RESULT_FILTERS,
-  MOVEMENT_KINDS, LEVERAGE_PRESETS, fmtLeverage,
-  orderTypeOf, orderTypeLabel, directionOfOrderType, tradeStatusOf, statusLabel,
-  resultOf, resultLabel, closeReasonOf, closeReasonLabel, closeResultLabel,
-  matchesResultFilter, movementSignedAmount, movementKindLabel, accountLabel,
-} from '../lib/tradingMeta.js';
-import { DEFAULT_SYMBOLS, normalizeSymbols, findSymbol, autoRiskAmount, autoPnl, rewardRiskRatio } from '../lib/symbols.js';
-import { SESSION_NAMES, sessionForDateTime } from '../lib/sessions.js';
-import { positionSize, pipValue, marginRequired, riskReward, drawdownRecovery, compoundGrowth } from '../lib/tradingTools.js';
-import { parseNumber } from '../lib/numeric.js';
+  CLOSE_REASONS, ORDER_TYPE_GROUPS, RESULT_FILTERS, TRADE_STATUSES, accountLabel,
+  closeReasonLabel, closeReasonOf, closeResultLabel,
+  derivedResult, directionOfOrderType, matchesResultFilter, orderTypeLabel,
+  orderTypeOf, resultLabel, resultOf, statusLabel, tradeStatusOf,
+} from '../tradingMeta.js';
+import { ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 
-const MAX_FILE = 10 * 1024 * 1024;
-const ALLOWED = /^(image\/(png|jpe?g|webp|gif)|application\/pdf)$/;
-const TABS = [['accounts', 'Accounts'], ['journal', 'Journal'], ['analytics', 'Analytics'], ['tools', 'Tools']];
+// v9 performance: Accounts, Analytics (chart library), Tools and
+// Attachments are separate lazy chunks. Opening Trading downloads none
+// of them until the matching tab / dialog is actually used.
+const TradingAccounts = lazy(() => import('../components/TradingAccounts.jsx'));
+const TradingAnalytics = lazy(() => import('../components/TradingAnalytics.jsx'));
+const TradingTools = lazy(() => import('../components/TradingTools.jsx'));
+const AttachmentsPanel = lazy(() => import('../components/Attachments.jsx')
+  .then((m) => ({ default: m.AttachmentsPanel })));
+const AttachmentStrip = lazy(() => import('../components/Attachments.jsx')
+  .then((m) => ({ default: m.AttachmentStrip })));
+const AttachmentLightbox = lazy(() => import('../components/Attachments.jsx')
+  .then((m) => ({ default: m.AttachmentLightbox })));
 
-export const symbolsOf = (data) => {
-  const own = normalizeSymbols(data.trading_symbols || []);
-  return own.length ? own : DEFAULT_SYMBOLS;
-};
-export function tradingAccountBalance(account, movements, trades) {
-  const moved = (movements || []).filter((m) => m.trading_account_id === account.id)
-    .reduce((s, m) => s + movementSignedAmount(m), 0);
-  const pnl = (trades || []).filter((t) => t.trading_account_id === account.id && tradeStatusOf(t) === 'closed')
-    .reduce((s, t) => s + num(t.pnl), 0);
-  return { moved, pnl, balance: num(account.initial_balance) + moved + pnl };
+const SESSIONS = SESSION_NAMES;
+const EMOTIONS = ['Calm', 'Confident', 'Fearful', 'Greedy', 'Frustrated', 'Impatient', 'Disciplined', 'Revenge trading', 'Neutral'];
+/** Back-compat export; canonical helper lives in tradingMeta.js. */
+export const tradeStatus = tradeStatusOf;
+
+/**
+ * Close-reason badge + result badge together, e.g. [Manual Close][Win]
+ * (title reads "Manual Close · Win"). Close reason is how the trade
+ * closed; result is Win/Loss/Break-even/Cancel — they are separate.
+ */
+function CloseResultBadges({ result, closeReason }) {
+  if (!result && !closeReason) return null;
+  const combined = [closeReasonLabel(closeReason), resultLabel(result)]
+    .filter(Boolean).join(' · ');
+  return (
+    <span title={combined} aria-label={combined}
+      style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+      {closeReason && (
+        <span className={`badge badge-close badge-close-${closeReason}`}>
+          {closeReasonLabel(closeReason)}
+        </span>
+      )}
+      {result && <span className={`badge badge-result-${result}`}>{resultLabel(result)}</span>}
+    </span>
+  );
 }
 
-export default function Trading({ ctx, sub, onSubChange }) {
-  const { data, base, rates } = ctx;
-  const [tab, setTab] = useState(TABS.some(([k]) => k === sub) ? sub : 'accounts');
-  const [modal, setModal] = useState(null);
-  useEffect(() => { if (TABS.some(([k]) => k === sub)) setTab(sub); }, [sub]);
-  const changeTab = (k) => { setTab(k); onSubChange?.(k); };
-  const analytics = useMemo(() => tradeAnalytics(data.trades, base, rates), [data, base, rates]);
+// Screenshots are owner-only API resources, so fetch them with the JWT
+// and render via an object URL instead of a plain <img src>.
+function AuthImage({ src, alt, className, onClick }) {
+  const [url, setUrl] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let objectUrl = null; let cancelled = false;
+    setFailed(false);
+    // apiBlob: authenticated, timed out, and a 401 means session expiry.
+    apiBlob(src, 'screenshot')
+      .then(({ blob }) => { if (!cancelled) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl); } })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [src]);
+  if (!url) return <span className="muted small">{failed ? 'Screenshot unavailable' : 'Loading screenshot…'}</span>;
+  return <img className={className} src={url} alt={alt} loading="lazy" decoding="async" onClick={onClick} onError={() => setFailed(true)} />;
+}
+
+
+/** Status badge class: Closed takes its result's colour (win green,
+ *  loss red, cancel/break-even grey); Manual Close is distinct. */
+function statusBadgeClass(t, status) {
+  if (status === 'cancelled') return 'badge badge-closed-cancel';
+  if (status !== 'closed') return `badge badge-${status}`;
+  if (closeReasonOf(t) === 'manual_close' && !resultOf(t)) return 'badge badge-closed-manual';
+  const result = resultOf(t);
+  if (result === 'win') return 'badge badge-closed-win';
+  if (result === 'loss') return 'badge badge-closed-loss';
+  if (result === 'cancel') return 'badge badge-closed-cancel';
+  if (result === 'break_even') return 'badge badge-closed-break_even';
+  if (closeReasonOf(t) === 'manual_close') return 'badge badge-closed-manual';
+  return 'badge badge-archived';
+}
+
+const EMPTY_FILTERS = { account: '', status: '', orderType: '', result: '' };
+
+export default function Trading({ user, sub, onSubChange }) {
+  const userBase = user?.base_currency || 'EUR';
+  const [trades, setTrades] = useState([]);
+  const [journalTrades, setJournalTrades] = useState([]);
+  const [accounts, setAccounts] = useState([]);
+  const [accountsError, setAccountsError] = useState('');
+  const [symbols, setSymbols] = useState([]);
+  const [symbolsLoaded, setSymbolsLoaded] = useState(false);
+  const [symbolsError, setSymbolsError] = useState('');
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsAccount, setAnalyticsAccount] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useNotice();
+  const [editing, setEditing] = useState(null);
+  useQuickAdd('trade', () => setEditing({ item: null }));
+  const [deleting, setDeleting] = useState(null);
+  const [transition, setTransition] = useState(null); // {trade, action: activate|close}
+  const [confirming, setConfirming] = useState(null); // {trade, action: cancel|reopen}
+  const [viewShot, setViewShot] = useState(null);
+  const [gallery, setGallery] = useState(null); // {trade, items, index}
+  const [filter, setFilter] = useState('');
+  const [journalFilters, setJournalFilters] = useState(EMPTY_FILTERS);
+  const [journalLimit, setJournalLimit] = useState(100);
+  const TRADING_TABS = ['accounts', 'analytics', 'journal', 'tools'];
+  const [tab, setTabState] = useState(TRADING_TABS.includes(sub) ? sub : 'accounts');
+  // Hash sub-route (#/trading/journal) <-> tab, both directions.
+  useEffect(() => { if (TRADING_TABS.includes(sub)) setTabState(sub); }, [sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setTab = (id) => { setTabState(id); onSubChange?.(id); };
+  const analyticsAccountRef = useRef('');
+  const journalFiltersRef = useRef(EMPTY_FILTERS);
+
+  const fetchJournal = useCallback(async (filters) => {
+    const params = new URLSearchParams({ limit: '2000' });
+    if (filters.account) params.set('account_id', filters.account);
+    if (filters.status) params.set('status', filters.status);
+    if (filters.orderType) params.set('order_type', filters.orderType);
+    if (filters.result) params.set('result', filters.result);
+    const data = await api(`/trades?${params.toString()}`);
+    setJournalTrades(asList(data));
+  }, []);
+
+  // silent refreshes (after saves/movements) must not unmount the tab
+  // or an open modal behind a spinner.
+  const load = useCallback(async (silent = false, opts = {}) => {
+    if (!silent) setLoading(true);
+    setError('');
+    // A just-deleted account must never be refetched through a stale
+    // journal/analytics filter (that was the stuck "Not found. Retry"
+    // banner): drop the filter first, then load clean.
+    if (opts.deletedAccountId != null) {
+      const gone = String(opts.deletedAccountId);
+      if (String(journalFiltersRef.current.account) === gone) {
+        journalFiltersRef.current = { ...journalFiltersRef.current, account: '' };
+        setJournalFilters(journalFiltersRef.current);
+      }
+      if (String(analyticsAccountRef.current) === gone) {
+        analyticsAccountRef.current = '';
+        setAnalyticsAccount('');
+      }
+      setAccountsError('');
+    }
+    const analyticsPath = analyticsAccountRef.current
+      ? `/trades/analytics?account_id=${encodeURIComponent(analyticsAccountRef.current)}`
+      : '/trades/analytics';
+    const [t, a, acc, sym] = await Promise.allSettled([
+      api('/trades?limit=2000'), api(analyticsPath), api('/trading-accounts'),
+      fetchSymbols(),
+    ]);
+    if (sym.status === 'fulfilled') { setSymbols(sym.value); setSymbolsError(''); }
+    else setSymbolsError(describeError(sym.reason));
+    setSymbolsLoaded(true);
+    if (t.status === 'fulfilled') setTrades(asList(t.value));
+    if (a.status === 'fulfilled') setAnalytics(a.value);
+    if (acc.status === 'fulfilled') { setAccounts(asList(acc.value)); setAccountsError(''); }
+    else setAccountsError(describeError(acc.reason));
+    let failed = [t, a].find((r) => r.status === 'rejected');
+    // Stale account filter (deleted elsewhere / old session): a 404 on
+    // the account-scoped analytics call clears the filter and retries
+    // unscoped instead of leaving a permanent error banner.
+    if (a.status === 'rejected' && a.reason?.status === 404 && analyticsAccountRef.current) {
+      analyticsAccountRef.current = '';
+      setAnalyticsAccount('');
+      try {
+        setAnalytics(await api('/trades/analytics'));
+        failed = [t].find((r) => r.status === 'rejected');
+      } catch { /* keep original failure */ }
+    }
+    if (failed) setError(describeError(failed.reason));
+    try { await fetchJournal(journalFiltersRef.current); }
+    catch (e) {
+      if (e?.status === 404 && journalFiltersRef.current.account) {
+        journalFiltersRef.current = { ...journalFiltersRef.current, account: '' };
+        setJournalFilters(journalFiltersRef.current);
+        try { await fetchJournal(journalFiltersRef.current); } catch { /* shown below */ }
+      } else if (!failed) setError(describeError(e));
+    }
+    if (!silent) setLoading(false);
+  }, [fetchJournal]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setJournalLimit(100); }, [filter, journalFilters]);
+
+  async function changeJournalFilters(next) {
+    journalFiltersRef.current = next;
+    setJournalFilters(next);
+    try { await fetchJournal(next); } catch (e) { setError(describeError(e)); }
+  }
+  async function changeAnalyticsAccount(value) {
+    analyticsAccountRef.current = value;
+    setAnalyticsAccount(value);
+    try {
+      setAnalytics(await api(value
+        ? `/trades/analytics?account_id=${encodeURIComponent(value)}`
+        : '/trades/analytics'));
+      setError('');
+    } catch (e) {
+      if (e?.status === 404 && value) {
+        analyticsAccountRef.current = '';
+        setAnalyticsAccount('');
+        setError('');
+        try { setAnalytics(await api('/trades/analytics')); } catch { /* load() will surface */ }
+      } else setError(describeError(e));
+    }
+  }
+
+  async function openGallery(trade, attId) {
+    let items = Array.isArray(trade.attachments) ? trade.attachments : [];
+    try {
+      const fresh = asList(await api(`/trades/${trade.id}/attachments`));
+      if (fresh.length) items = fresh;
+    } catch { /* fall back to the summary already in the list payload */ }
+    if (!items.length) return;
+    const index = Math.max(0, items.findIndex((a) => String(a.id) === String(attId)));
+    setGallery({ trade, items, index });
+  }
+
+  const accountById = new Map(accounts.map((a) => [String(a.id), a]));
+  const accountNameOf = (t) => {
+    const acc = accountById.get(String(t.trading_account_id));
+    if (acc) return accountLabel(acc);
+    if (t.trading_account) return accountLabel(t.trading_account);
+    return t.trading_account_id ? `Account ${t.trading_account_id}` : 'No account';
+  };
+  // Server filters first; the same checks client-side keep legacy rows
+  // (planned status, missing order_type/result) correctly filtered too.
+  const shownAll = journalTrades.filter((t) => {
+    if (journalFilters.account
+      && String(t.trading_account_id ?? '') !== String(journalFilters.account)) return false;
+    if (journalFilters.status && tradeStatusOf(t) !== journalFilters.status) return false;
+    if (journalFilters.orderType && orderTypeOf(t) !== journalFilters.orderType) return false;
+    if (journalFilters.result && !matchesResultFilter(t, journalFilters.result)) return false;
+    if (filter && !`${t.instrument} ${t.strategy} ${t.session} ${t.close_session || ''} ${tradeStatusOf(t)} ${orderTypeLabel(orderTypeOf(t))} ${resultLabel(resultOf(t))} ${closeReasonLabel(closeReasonOf(t))} ${closeResultLabel(t)} ${accountNameOf(t)}`
+      .toLowerCase().includes(filter.toLowerCase())) return false;
+    return true;
+  });
+  // Render cap: huge journals stay fast; the rest is one click away.
+  const shown = shownAll.slice(0, journalLimit);
+  const base = analytics?.base_currency || userBase;
+  const fxMissing = fxMissingOf(analytics);
+  const analyticsTrades = analyticsAccount
+    ? trades.filter((t) => String(t.trading_account_id ?? '') === String(analyticsAccount))
+    : trades;
+  const filtersActive = Boolean(filter || journalFilters.account || journalFilters.status
+    || journalFilters.orderType || journalFilters.result);
+
+  // Shared by the desktop table and the narrow-screen trade cards.
+  const pnlOfTrade = (t, status) => (status === 'open' ? t.open_profit_loss
+    : status === 'closed' ? t.profit_loss : null);
+  const tradeFiles = (t) => ((t.attachment_count ?? t.attachments?.length)
+    ? <Suspense fallback={<span className="muted small">…</span>}><AttachmentStrip trade={t} onOpen={openGallery} /></Suspense>
+    : t.screenshot_url
+      ? <AuthImage className="thumb" src={t.screenshot_url} alt={`Screenshot for ${t.instrument} trade`} onClick={() => setViewShot(t)} />
+      : <span className="muted small">—</span>);
+  const tradeActions = (t, status) => (
+    <>
+      {status === 'pending' && (
+        <>
+          <button className="btn btn-ghost btn-sm" onClick={() => setTransition({ trade: t, action: 'activate' })}>Activate</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => setConfirming({ trade: t, action: 'cancel' })}>Cancel</button>
+        </>
+      )}
+      {status === 'open' && (
+        <button className="btn btn-ghost btn-sm" onClick={() => setTransition({ trade: t, action: 'close' })}>Close</button>
+      )}
+      {(status === 'closed' || status === 'cancelled') && (
+        <button className="btn btn-ghost btn-sm" onClick={() => setConfirming({ trade: t, action: 'reopen' })}>Reopen</button>
+      )}
+      <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ item: t })}>Edit</button>
+      <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(t)}>Delete</button>
+    </>
+  );
 
   return (
     <div>
-      <PageHead title="Trading" sub={`Manual Forex journal · analytics in ${base} · no broker or MetaTrader connection`}
-        action={<AddButton label="Add trade" onClick={() => setModal({})} />} />
-      <FxWarning missing={analytics.missing} />
-      <div className="tabs" role="tablist">
-        {TABS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k}
-            className={tab === k ? 'active' : ''} onClick={() => changeTab(k)}>{label}</button>
-        ))}
+      <div className="page-head row">
+        <div><h2>Trading Journal</h2><p>Manual Forex journal with trading accounts, analytics and tools for position sizing, risk planning and trade checklists.</p></div>
+        <span className="spacer" />
+        <button className="btn btn-gold" onClick={() => setEditing({ item: null })}><Icon name="plus" size={16} />Log trade</button>
       </div>
-      {tab === 'accounts' && <TradingAccounts ctx={ctx} />}
-      {tab === 'journal' && <Journal ctx={ctx} modal={modal} setModal={setModal} />}
-      {tab === 'analytics' && <TradingAnalytics ctx={ctx} analytics={analytics} />}
-      {tab === 'tools' && <TradingTools ctx={ctx} />}
-      {tab !== 'journal' && modal && <TradeForm ctx={ctx} record={modal.record} close={() => setModal(null)} />}
-    </div>
-  );
-}
+      <ErrorBox message={error} onRetry={() => load()} />
+      {notice && <div className="alert alert-ok" role="status"><span>{notice}</span><button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>Dismiss</button></div>}
+      {fxMissing.length > 0 && (
+        <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
+          <span><strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
+            PnL in those currencies is shown in its own currency and excluded from {base} totals{fxExcludedCount(analytics) ? ` (${countLabel(fxExcludedCount(analytics), 'trade')} excluded)` : ''}
+            {' '}— never converted 1:1. Add a dated rate in
+            Settings → Exchange rates (1 {base} = ? {fxMissing[0]}).</span>
+        </div>
+      )}
+      <Scrollable innerClassName="tabs trading-tabs" role="tablist" label="Trading sections">
+        <button role="tab" aria-selected={tab === 'accounts'} className={tab === 'accounts' ? 'active' : ''} onClick={() => setTab('accounts')}>Accounts{accounts.length ? ` (${accounts.length})` : ''}</button>
+        <button role="tab" aria-selected={tab === 'analytics'} className={tab === 'analytics' ? 'active' : ''} onClick={() => setTab('analytics')}>Analytics</button>
+        <button role="tab" aria-selected={tab === 'journal'} className={tab === 'journal' ? 'active' : ''} onClick={() => setTab('journal')}>Trade journal{trades.length ? ` (${trades.length})` : ''}</button>
+        <button role="tab" aria-selected={tab === 'tools'} className={tab === 'tools' ? 'active' : ''} onClick={() => setTab('tools')}>Tools</button>
+      </Scrollable>
 
-/* ---------------- Accounts + deposit/withdrawal ledger ---------------- */
-function TradingAccounts({ ctx }) {
-  const { data, userId, reload } = ctx;
-  const [modal, setModal] = useState(null);
-  const [movementFor, setMovementFor] = useState(null);
-  const [deleting, setDeleting] = useState(null);
-  const [deletingMovement, setDeletingMovement] = useState(null);
-  const accounts = data.trading_accounts || [];
-  const movements = data.trading_cash_movements || [];
-  const missing = data.missing_tables?.includes('trading_accounts');
-
-  if (missing) {
-    return <div className="card"><Empty title="Trading accounts are not set up yet"
-      hint="This feature needs the trading_accounts table. Ask the administrator to run the latest upgrade SQL, then reload. The journal keeps working without it." /></div>;
-  }
-  return (
-    <div className="stack">
-      <div className="row"><span className="spacer" />
-        <AddButton label="Add trading account" onClick={() => setModal({})} /></div>
-      {!accounts.length && <div className="card"><Empty title="No trading accounts yet"
-        hint="Add a manual account record (broker name and number only — never a trading password) and track deposits, withdrawals and closed PnL." /></div>}
-      <div className="grid grid-2">
-        {accounts.map((a) => {
-          const { moved, pnl, balance } = tradingAccountBalance(a, movements, data.trades);
-          const own = movements.filter((m) => m.trading_account_id === a.id)
-            .sort((x, y) => String(y.occurred_on || y.created_at).localeCompare(String(x.occurred_on || x.created_at)));
-          return (
-            <div className="card" key={a.id}>
-              <div className="row">
-                <strong style={{ flex: 1 }}>{accountLabel(a)}</strong>
-                {a.is_default && <span className="badge badge-open">Default</span>}
-                {a.archived && <span className="badge">Archived</span>}
-                <RowActions onEdit={() => setModal({ record: a })}
-                  onDelete={() => setDeleting(a)} />
+      {tab === 'tools' ? (
+        <Suspense fallback={<Loading label="Loading trading tools…" />}>
+          <TradingTools key={user?.email || 'default'} user={user} analytics={analytics}
+            trades={trades} accounts={accounts} symbols={symbols}
+            baseCurrency={base} onPlannedSaved={() => load(true)} />
+        </Suspense>
+      ) : loading ? <Loading /> : tab === 'accounts' ? (
+        <Suspense fallback={<Loading label="Loading trading accounts…" />}>
+          <TradingAccounts accounts={accounts} accountsError={accountsError}
+            baseCurrency={base} onChanged={(deletedAccountId) => load(true, { deletedAccountId })} onNotice={setNotice} />
+        </Suspense>
+      ) : tab === 'analytics' ? (
+        <>
+          <div className="card journal-filters analytics-filter">
+            <Field label="Trading account">
+              <select value={analyticsAccount} onChange={(e) => changeAnalyticsAccount(e.target.value)}>
+                <option value="">All accounts</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {accountLabel(a)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <p className="muted small">
+              {analyticsAccount
+                ? `Showing analytics for ${accountLabel(accountById.get(String(analyticsAccount)))} only. Win rate excludes cancelled trades.`
+                : 'Showing all accounts together. Win rate excludes cancelled trades.'}
+            </p>
+          </div>
+          <Suspense fallback={<Loading label="Loading analytics…" />}>
+            <TradingAnalytics analytics={analytics} trades={analyticsTrades} base={base} />
+          </Suspense>
+        </>
+      ) : (
+        <>
+          <SectionHead title="Trade journal" />
+          <div className="card journal-filters">
+            <Field label="Search">
+              <input placeholder="Instrument, strategy, session…" value={filter}
+                onChange={(e) => setFilter(e.target.value)} />
+            </Field>
+            <Field label="Account">
+              <select value={journalFilters.account}
+                onChange={(e) => changeJournalFilters({ ...journalFilters, account: e.target.value })}>
+                <option value="">All accounts</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {accountLabel(a)}{a.archived ? ' (archived)' : ''}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Status">
+              <select value={journalFilters.status}
+                onChange={(e) => changeJournalFilters({ ...journalFilters, status: e.target.value })}>
+                <option value="">All statuses</option>
+                {TRADE_STATUSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+            </Field>
+            <Field label="Order type">
+              <select value={journalFilters.orderType}
+                onChange={(e) => changeJournalFilters({ ...journalFilters, orderType: e.target.value })}>
+                <option value="">All order types</option>
+                {ORDER_TYPE_GROUPS.map(([group, options]) => (
+                  <optgroup key={group} label={group}>
+                    {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </Field>
+            <Field label="Result">
+              <select value={journalFilters.result}
+                onChange={(e) => changeJournalFilters({ ...journalFilters, result: e.target.value })}>
+                <option value="">All results</option>
+                {RESULT_FILTERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              </select>
+            </Field>
+            {filtersActive && (
+              <div className="field"><span>&nbsp;</span>
+                <button type="button" className="btn btn-ghost"
+                  onClick={() => { setFilter(''); changeJournalFilters(EMPTY_FILTERS); }}>
+                  Clear filters
+                </button>
               </div>
-              <p className="muted small">{a.account_type || 'real'} · {a.platform || ''}{a.server_name ? ` · ${a.server_name}` : ''} · leverage {fmtLeverage(a.leverage)} · {a.currency}</p>
-              <p className={`stat-value ${toneOf(balance)}`} style={{ marginTop: 8 }}>{fmtMoney(balance, a.currency || 'USD')}</p>
-              <p className="muted small">
-                Deposits − withdrawals {fmtMoney(moved, a.currency || 'USD')} · closed PnL {fmtMoney(pnl, a.currency || 'USD')}
-                {a.initial_balance ? ` · initial ${fmtMoney(a.initial_balance, a.currency || 'USD')}` : ''}
-              </p>
-              <div className="row" style={{ marginTop: 10 }}>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMovementFor(a)}>
-                  <Icon name="plus" size={14} /> Deposit / withdrawal</button>
-                {!a.is_default && (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={async () => {
-                    for (const other of accounts.filter((x) => x.is_default)) {
-                      await db.update('trading_accounts', other.id, { is_default: false });
-                    }
-                    await db.update('trading_accounts', a.id, { is_default: true });
-                    await reload();
-                  }}>Make default</button>
-                )}
+            )}
+          </div>
+          {shownAll.length ? (
+            <>
+            <Scrollable className="journal-table-region" innerClassName="table-wrap" label="Trade journal table"><table className="journal-table">
+              <thead><tr><th>Opened</th><th>Instrument</th><th>Account</th><th>Order</th><th>Entry → Exit</th><th>Lot</th><th>SL / TP</th><th>RR</th><th>PnL</th><th>Strategy / Session</th><th>Emotions</th><th>Files</th><th>Actions</th></tr></thead>
+              <tbody>{shown.map((t) => {
+                const status = tradeStatusOf(t);
+                const orderType = orderTypeOf(t);
+                const result = resultOf(t);
+                const closeReason = closeReasonOf(t);
+                const pnl = pnlOfTrade(t, status);
+                return (
+                <tr key={t.id}>
+                  <td>{fmtDateTime(t.opened_at)}{t.closed_at && <div className="muted small">closed {fmtDateTime(t.closed_at)}</div>}</td>
+                  <td>
+                    <strong>{t.instrument}</strong>
+                    <span className="journal-badges">
+                      <span className={statusBadgeClass(t, status)}>{statusLabel(status)}</span>
+                      <CloseResultBadges result={result} closeReason={closeReason} />
+                    </span>
+                    {t.notes && <div className="muted small journal-notes" title={t.notes}>{t.notes}</div>}
+                  </td>
+                  <td className="small">{accountNameOf(t)}</td>
+                  <td><span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span></td>
+                  <td>{fmtNum(t.entry_price, 5)}{t.exit_price != null && status === 'closed'
+                    ? ` → ${fmtNum(t.exit_price, 5)}`
+                    : status === 'pending' ? ' → pending'
+                      : status === 'cancelled' ? ' → cancelled' : ' → open'}</td>
+                  <td>{t.lot_size ?? '—'}</td>
+                  <td className="small">{t.stop_loss ?? '—'} / {t.take_profit ?? '—'}</td>
+                  <td>{t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`}
+                    {(t.mae != null || t.mfe != null) && <div className="muted small">MAE {t.mae ?? '—'} · MFE {t.mfe ?? '—'}</div>}</td>
+                  <td className={toneOf(pnl)}>
+                    <strong>{pnl == null ? '—' : fmtMoney(pnl, t.currency || base)}</strong>
+                    {status === 'open' && pnl != null && <div className="muted small">floating</div>}
+                    {status === 'closed' && pnl != null && (t.currency || base) !== base && (
+                      tradeFxMissing(t, base, fxMissing)
+                        ? <div><span className="badge badge-pending fx-warning">FX rate missing — not in {base} totals</span></div>
+                        : tradePnlBase(t, base, fxMissing) !== null
+                          ? <div className="muted small">≈ {fmtMoney(tradePnlBase(t, base, fxMissing), base)}</div>
+                          : null
+                    )}
+                  </td>
+                  <td className="small">{t.strategy || '—'}
+                    <div className="muted">{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
+                  </td>
+                  <td className="small">{t.emotions || '—'}</td>
+                  <td>{tradeFiles(t)}</td>
+                  <td><span className="journal-actions">{tradeActions(t, status)}</span></td>
+                </tr>);
+              })}
+              </tbody></table></Scrollable>
+
+            {/* Narrow screens: stacked trade cards — Entry/Exit and dates
+                are never cut off by a wide table. */}
+            <div className="journal-cards">
+              {shown.map((t) => {
+                const status = tradeStatusOf(t);
+                const orderType = orderTypeOf(t);
+                const pnl = pnlOfTrade(t, status);
+                const field = (label, value, sub) => (
+                  <div className="trade-card-field">
+                    <span>{label}</span><strong>{value}</strong>
+                    {sub && <small>{sub}</small>}
+                  </div>
+                );
+                return (
+                  <article className="card trade-card" key={t.id}>
+                    <div className="trade-card-head">
+                      <div>
+                        <span className="trade-symbol">{t.instrument}</span>
+                        <span className="journal-badges">
+                          <span className={statusBadgeClass(t, status)}>{statusLabel(status)}</span>
+                          <span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span>
+                          <CloseResultBadges result={resultOf(t)} closeReason={closeReasonOf(t)} />
+                        </span>
+                      </div>
+                      <div className="trade-card-pnl">
+                        <span className="stat-label">PnL</span>
+                        <strong className={toneOf(pnl)}>
+                          {pnl == null ? '—' : fmtMoney(pnl, t.currency || base)}
+                        </strong>
+                        {status === 'open' && pnl != null && <div className="muted small">floating</div>}
+                        {status === 'closed' && pnl != null && (t.currency || base) !== base && (
+                          tradeFxMissing(t, base, fxMissing)
+                            ? <div><span className="badge badge-pending fx-warning">FX rate missing — not in {base} totals</span></div>
+                            : tradePnlBase(t, base, fxMissing) !== null
+                              ? <div className="muted small">≈ {fmtMoney(tradePnlBase(t, base, fxMissing), base)}</div>
+                              : null
+                        )}
+                      </div>
+                    </div>
+                    <div className="trade-card-grid">
+                      {field('Entry', fmtNum(t.entry_price, 5))}
+                      {field('Exit', t.exit_price != null && status === 'closed'
+                        ? fmtNum(t.exit_price, 5)
+                        : status === 'pending' ? 'Pending'
+                          : status === 'cancelled' ? 'Cancelled' : 'Open')}
+                      {field('Lot size', t.lot_size ?? '—')}
+                      {field('Stop loss / Take profit', `${t.stop_loss ?? '—'} / ${t.take_profit ?? '—'}`)}
+                      {field('Risk : reward', t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`,
+                        (t.mae != null || t.mfe != null) ? `MAE ${t.mae ?? '—'} · MFE ${t.mfe ?? '—'}` : null)}
+                      {field('Account', accountNameOf(t))}
+                      {field('Opened', fmtDateTime(t.opened_at))}
+                      {field('Closed', t.closed_at ? fmtDateTime(t.closed_at) : '—')}
+                      {field('Strategy', t.strategy || '—',
+                        [t.session, t.close_session ? `→ ${t.close_session}` : null].filter(Boolean).join(' ') || null)}
+                      {field('Emotions', t.emotions || '—')}
+                    </div>
+                    {t.notes && (
+                      <div className="trade-card-notes">
+                        <span className="stat-label">Notes</span>{t.notes}
+                      </div>
+                    )}
+                    {(t.attachment_count ?? t.attachments?.length ?? t.screenshot_url) ? (
+                      <div>{tradeFiles(t)}</div>
+                    ) : null}
+                    <div className="trade-card-actions">{tradeActions(t, status)}</div>
+                  </article>
+                );
+              })}
+            </div>
+            {shownAll.length > shown.length && (
+              <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+                <button className="btn btn-ghost" onClick={() => setJournalLimit((v) => v + 100)}>
+                  Show more ({shown.length} of {countLabel(shownAll.length, 'trade')} shown)
+                </button>
               </div>
-              {!!own.length && (
-                <div className="table-wrap" style={{ marginTop: 12 }}><table>
-                  <thead><tr><th>Date</th><th>Kind</th><th>Amount</th><th>Note</th><th aria-label="Actions" /></tr></thead>
-                  <tbody>{own.slice(0, 12).map((m) => (
-                    <tr key={m.id}><td>{String(m.occurred_on || m.created_at || '').slice(0, 10)}</td>
-                      <td>{movementKindLabel(m.kind)}</td>
-                      <td className={toneOf(movementSignedAmount(m))}>{fmtMoney(movementSignedAmount(m), m.currency || a.currency || 'USD')}</td>
-                      <td className="muted">{m.note || ''}</td>
-                      <td><RowActions onDelete={() => setDeletingMovement(m)} /></td></tr>
-                  ))}</tbody>
-                </table></div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+            )}
+            </>
+          ) : <div className="card"><Empty title={trades.length ? 'No trades match your filters' : 'No trades logged yet'} hint="Log your first manual trade — account, order type, entry, exit, risk, strategy and how you felt." /></div>}
+        </>
+      )}
 
-      {modal && (
-        <FormModal title={modal.record ? 'Edit trading account' : 'Add trading account'} wide
-          initial={modal.record || { broker_name: '', account_number: '', account_type: 'real', platform: 'MT5', server_name: '', currency: 'USD', leverage: 100, initial_balance: 0, notes: '', is_default: false, archived: false }}
-          onClose={() => setModal(null)}
-          onSubmit={async (v) => {
-            const row = clean(v, ['leverage', 'initial_balance']);
-            const { id, created_at, updated_at, user_id, ...rest } = row;
-            if (id) await db.update('trading_accounts', id, rest);
-            else await db.insert('trading_accounts', { ...rest, user_id: userId });
-            await reload();
-          }}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Broker"><input required value={v.broker_name || ''} onChange={(e) => set('broker_name', e.target.value)} placeholder="Broker name" /></Field>
-              <Field label="Account number (label only)"><input value={v.account_number || ''} onChange={(e) => set('account_number', e.target.value)} /></Field>
-              <Field label="Account type"><select value={v.account_type || 'real'} onChange={(e) => set('account_type', e.target.value)}>
-                {[['real', 'Real'], ['demo', 'Demo'], ['prop', 'Prop'], ['other', 'Other']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-              <Field label="Platform"><select value={v.platform || 'MT5'} onChange={(e) => set('platform', e.target.value)}>
-                {['MT5', 'MT4', 'Other'].map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
-              <Field label="Server name"><input value={v.server_name || ''} onChange={(e) => set('server_name', e.target.value)} /></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency || 'USD'} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Leverage"><select value={v.leverage || 100} onChange={(e) => set('leverage', e.target.value)}>
-                {LEVERAGE_PRESETS.map((l) => <option key={l} value={l}>1:{l}</option>)}</select></Field>
-              <Field label="Initial balance"><NumericInput signed value={v.initial_balance ?? ''} onChange={(x) => set('initial_balance', x)} /></Field>
-              <Field label="Notes"><input value={v.notes || ''} onChange={(e) => set('notes', e.target.value)} /></Field>
-              <Field label="Default account"><select value={v.is_default ? 'yes' : 'no'} onChange={(e) => set('is_default', e.target.value === 'yes')}>
-                <option value="no">No</option><option value="yes">Yes</option></select></Field>
-              <p className="muted small field-span">Manual record only. Never enter a broker or MetaTrader password — this app never connects to a broker.</p>
-            </div>
-          )}
-        </FormModal>
+      {editing && <TradeForm item={editing.item} accounts={accounts} symbols={symbols}
+        symbolsError={symbolsError} symbolsLoaded={symbolsLoaded} timezone={user?.timezone || browserTimezone()} base={base}
+        onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); setNotice('Trade saved.'); load(true); }}
+        onAttachmentsChanged={() => load(true)} />}
+      {transition && (
+        <TransitionModal trade={transition.trade} action={transition.action} base={base}
+          account={accountById.get(String(transition.trade.trading_account_id))}
+          symbols={symbols} timezone={user?.timezone || browserTimezone()}
+          onClose={() => setTransition(null)}
+          onDone={() => {
+            setTransition(null);
+            setNotice(transition.action === 'activate' ? 'Trade activated — now open.' : 'Trade closed.');
+            load(true);
+          }} />
       )}
-      {movementFor && (
-        <FormModal title={`Deposit / withdrawal — ${accountLabel(movementFor)}`}
-          initial={{ kind: 'deposit', amount: '', currency: movementFor.currency || 'USD', occurred_on: today(), note: '' }}
-          onClose={() => setMovementFor(null)} submitLabel="Save movement"
-          onSubmit={async (v) => {
-            if (!(parseNumber(v.amount) > 0) && v.kind !== 'adjustment') throw new Error('Enter an amount greater than zero.');
-            await db.insert('trading_cash_movements', {
-              ...clean(v, ['amount']), user_id: userId, trading_account_id: movementFor.id,
-            });
-            await reload();
-          }}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Kind"><select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
-                {MOVEMENT_KINDS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
-              <Field label="Amount"><NumericInput signed={v.kind === 'adjustment'} value={v.amount} onChange={(x) => set('amount', x)} /></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Date"><input type="date" required value={v.occurred_on} onChange={(e) => set('occurred_on', e.target.value)} /></Field>
-              <Field label="Note" span><input value={v.note} onChange={(e) => set('note', e.target.value)} /></Field>
-            </div>
-          )}
-        </FormModal>
+      {confirming && (
+        <ConfirmAction
+          title={confirming.action === 'cancel' ? 'Cancel pending order' : 'Reopen trade'}
+          body={confirming.action === 'cancel'
+            ? `Cancel the pending ${orderTypeLabel(orderTypeOf(confirming.trade))} order on ${confirming.trade.instrument}? It stays in your journal as Cancelled (result: Cancel) and can be reopened later.`
+            : `Reopen this ${confirming.trade.instrument} trade? It becomes Open again${tradeStatusOf(confirming.trade) === 'closed' ? ' and its closed result and close reason are cleared until you close it again' : ''}.`}
+          confirmLabel={confirming.action === 'cancel' ? 'Cancel order' : 'Reopen'}
+          danger={confirming.action === 'cancel'}
+          onCancel={() => setConfirming(null)}
+          onConfirm={async () => {
+            await api(`/trades/${confirming.trade.id}/transition`,
+              { method: 'POST', body: { action: confirming.action } });
+            setConfirming(null);
+            setNotice(confirming.action === 'cancel' ? 'Pending order cancelled.' : 'Trade reopened.');
+            load(true);
+          }} />
       )}
-      {deleting && <ConfirmDelete name={accountLabel(deleting)} onCancel={() => setDeleting(null)}
-        onConfirm={async () => { await db.remove('trading_accounts', deleting.id); setDeleting(null); await reload(); }} />}
-      {deletingMovement && <ConfirmDelete name="this movement" onCancel={() => setDeletingMovement(null)}
-        onConfirm={async () => { await db.remove('trading_cash_movements', deletingMovement.id); setDeletingMovement(null); await reload(); }} />}
-    </div>
-  );
-}
-
-/* ---------------- Journal ---------------- */
-function Journal({ ctx, modal, setModal }) {
-  const { data, base, reload } = ctx;
-  const [deleting, setDeleting] = useState(null);
-  const [status, setStatus] = useState('all');
-  const [result, setResult] = useState('');
-  const trades = data.trades.filter((t) =>
-    (status === 'all' || tradeStatusOf(t) === status) && matchesResultFilter(t, result));
-  const accountName = (id) => {
-    const a = (data.trading_accounts || []).find((x) => x.id === id);
-    return a ? accountLabel(a) : '—';
-  };
-  return (
-    <div className="card">
-      <SectionHead title="Trade journal" sub="Pending, open, closed and cancelled manual trades."
-        action={<span className="row">
-          <select aria-label="Result filter" value={result} onChange={(e) => setResult(e.target.value)} style={{ maxWidth: 170 }}>
-            <option value="">All results</option>
-            {RESULT_FILTERS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
-          <AddButton label="Add trade" onClick={() => setModal({})} />
-        </span>} />
-      <div className="tabs">
-        {[['all', 'All'], ...TRADE_STATUSES].map(([k, label]) => (
-          <button key={k} type="button" className={status === k ? 'active' : ''} onClick={() => setStatus(k)}>{label}</button>
-        ))}
-      </div>
-      {!trades.length && <Empty title="No trades yet" hint="Record a position with entry, stop loss, take profit, risk and your notes." />}
-      {!!trades.length && (
-        <div className="table-wrap"><table>
-          <thead><tr><th>Instrument</th><th>Order</th><th>Status</th><th>Result</th><th>Account</th><th>Opened</th><th>Entry → Exit</th><th>Lot</th><th>Risk</th><th>PnL</th><th>Strategy / Session</th><th>Files</th><th aria-label="Actions" /></tr></thead>
-          <tbody>{trades.map((t) => (
-            <tr key={t.id}>
-              <td><strong>{t.instrument}</strong></td>
-              <td><span className={`badge ${directionOfOrderType(orderTypeOf(t)) === 'buy' ? 'badge-open' : 'badge-closed'}`}>{orderTypeLabel(orderTypeOf(t))}</span></td>
-              <td><span className={`badge badge-${tradeStatusOf(t) === 'open' ? 'pending' : 'closed'}`}>{statusLabel(tradeStatusOf(t))}</span></td>
-              <td className="muted small">{closeResultLabel(t) || '—'}</td>
-              <td className="muted small">{accountName(t.trading_account_id)}</td>
-              <td className="muted small">{String(t.opened_at || '').slice(0, 16).replace('T', ' ')}</td>
-              <td>{t.entry_price ?? '—'} → {t.exit_price ?? '—'}<span className="muted small"> SL {t.stop_loss ?? '—'} TP {t.take_profit ?? '—'}</span></td>
-              <td>{t.lot_size ?? '—'}</td>
-              <td>{t.risk_amount != null ? fmtMoney(t.risk_amount, t.currency || base) : '—'}{t.risk_percent != null ? <span className="muted small"> ({t.risk_percent}%)</span> : ''}</td>
-              <td className={toneOf(t.pnl)}><strong>{t.pnl != null ? fmtMoney(t.pnl, t.currency || base) : '—'}</strong></td>
-              <td className="muted small">{t.strategy || '—'} · {t.session || '—'}</td>
-              <td>{data.trade_attachments.filter((a) => a.trade_id === t.id).length}</td>
-              <td><RowActions onEdit={() => setModal({ record: t })} onDelete={() => setDeleting(t)} /></td>
-            </tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {modal && <TradeForm ctx={ctx} record={modal.record} close={() => setModal(null)} />}
       {deleting && <ConfirmDelete name={`${deleting.instrument} trade`} onCancel={() => setDeleting(null)}
         onConfirm={async () => {
-          const files = data.trade_attachments.filter((a) => a.trade_id === deleting.id);
-          if (files.length && supabase) await supabase.storage.from('trade-attachments').remove(files.map((f) => f.storage_path)).catch(() => {});
-          await db.remove('trades', deleting.id);
-          setDeleting(null); await reload();
+          await api(`/trades/${deleting.id}`, { method: 'DELETE' });
+          setDeleting(null); setNotice('Trade deleted.'); load(true);
         }} />}
+      {gallery && (
+        <Suspense fallback={null}>
+        <AttachmentLightbox tradeId={gallery.trade.id} items={gallery.items} index={gallery.index}
+          onIndex={(index) => setGallery((g) => ({ ...g, index }))}
+          onClose={() => setGallery(null)}
+          onDelete={async (att) => {
+            await api(`/trades/${gallery.trade.id}/attachments/${att.id}`, { method: 'DELETE' });
+            const items = gallery.items.filter((a) => a.id !== att.id);
+            if (items.length) setGallery((g) => ({ ...g, items, index: Math.min(g.index, items.length - 1) }));
+            else setGallery(null);
+            load(true);
+          }} />
+        </Suspense>
+      )}
+      {viewShot && (
+        <Modal title={`${viewShot.instrument} — chart screenshot`} wide onClose={() => setViewShot(null)}>
+          <AuthImage className="screenshot" src={viewShot.screenshot_url} alt={`Screenshot for ${viewShot.instrument} trade`} />
+          {viewShot.notes && <p className="muted" style={{ marginTop: 12 }}>{viewShot.notes}</p>}
+        </Modal>
+      )}
     </div>
   );
 }
 
-function TradeForm({ ctx, record, close }) {
-  const { data, base, userId, reload, timezone } = ctx;
-  const [tradeId, setTradeId] = useState(record?.id || null);
-  const symbols = symbolsOf(data);
-  const accounts = (data.trading_accounts || []).filter((a) => !a.archived);
-  const initial = record ? {
-    ...record,
-    order_type: orderTypeOf(record), status: tradeStatusOf(record),
-    result: resultOf(record) || '', close_reason: closeReasonOf(record) || '',
-    trading_account_id: record.trading_account_id || '',
-    opened_at: toLocalInput(record.opened_at), closed_at: toLocalInput(record.closed_at),
-  } : {
-    instrument: symbols[0]?.name || 'XAUUSD', order_type: 'buy', status: 'open',
-    trading_account_id: '', // v11.1: starts on "Choose account", never preselected
-    opened_at: toLocalInput(new Date().toISOString()), closed_at: '',
-    entry_price: '', exit_price: '', stop_loss: '', take_profit: '', lot_size: '',
-    risk_amount: '', risk_percent: '', pnl: '', currency: 'USD', strategy: '', session: '',
-    result: '', close_reason: '',
-    notes: '', emotion_before: '', emotion_during: '', emotion_after: '', mistakes: '', lessons: '',
-  };
-  const numeric = ['entry_price', 'exit_price', 'stop_loss', 'take_profit', 'lot_size', 'risk_amount', 'risk_percent', 'pnl'];
-  return (
-    <FormModal title={record ? 'Edit trade' : 'Add trade'} wide initial={initial} onClose={close}
-      submitLabel="Save trade"
-      onSubmit={async (v) => {
-        const symbol = findSymbol(symbols, { name: v.instrument });
-        const direction = directionOfOrderType(v.order_type);
-        const autoRisk = autoRiskAmount({ symbol, entry: v.entry_price, stopLoss: v.stop_loss, lots: v.lot_size });
-        const autoSession = v.opened_at ? sessionForDateTime(v.opened_at, timezone).primary : v.session;
-        const closed = v.status === 'closed';
-        const row = clean({
-          ...v,
-          direction,
-          symbol_id: symbol?.id || null,
-          session: v.session || autoSession,
-          risk_amount: v.risk_amount === '' || v.risk_amount == null ? autoRisk : v.risk_amount,
-          pnl: closed
-            ? (v.pnl === '' || v.pnl == null
-              ? autoPnl({ symbol, entry: v.entry_price, exit: v.exit_price, lots: v.lot_size, direction })
-              : v.pnl)
-            : null,
-          closed_at: closed ? v.closed_at : null,
-          result: v.status === 'cancelled' ? 'cancel' : closed ? (v.result || null) : null,
-          close_reason: closed ? (v.close_reason || null) : null,
-        }, numeric);
-        const { id, created_at, updated_at, user_id, ...rest } = row;
-        if (id) { await db.update('trades', id, rest); setTradeId(id); }
-        else { const created = await db.insert('trades', { ...rest, user_id: userId }); setTradeId(created.id); }
-        await reload();
-        if (!record) throw new Error('__saved__');
-      }}>
-      {(v, set) => {
-        const symbol = findSymbol(symbols, { name: v.instrument });
-        const direction = directionOfOrderType(v.order_type);
-        const autoRisk = autoRiskAmount({ symbol, entry: v.entry_price, stopLoss: v.stop_loss, lots: v.lot_size });
-        const rr = rewardRiskRatio({ entry: v.entry_price, stopLoss: v.stop_loss, takeProfit: v.take_profit, direction });
-        const autoSession = v.opened_at ? sessionForDateTime(v.opened_at, timezone) : null;
-        const numField = (label, key, opts = {}) => (
-          <Field label={label}><NumericInput value={v[key] ?? ''} onChange={(x) => set(key, x)} {...opts} /></Field>
-        );
-        return (
-          <div className="stack">
-            <div className="form-grid">
-              <Field label="Trading account">
-                <select value={v.trading_account_id || ''} onChange={(e) => set('trading_account_id', e.target.value)}>
-                  <option value="">Choose account</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{accountLabel(a)} ({a.currency})</option>)}
-                </select></Field>
-              <Field label="Symbol">
-                <select value={v.instrument} onChange={(e) => set('instrument', e.target.value)}>
-                  {symbols.filter((s) => !s.archived || s.name === v.instrument)
-                    .map((s) => <option key={s.id || s.name} value={s.name}>{s.name}</option>)}
-                  {!symbols.some((s) => s.name === v.instrument) && v.instrument
-                    && <option value={v.instrument}>{v.instrument}</option>}
-                </select></Field>
-              <Field label="Order type"><select value={v.order_type} onChange={(e) => set('order_type', e.target.value)}>
-                {ORDER_TYPES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
-              <Field label="Status"><select value={v.status} onChange={(e) => set('status', e.target.value)}>
-                {TRADE_STATUSES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency || base} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Opened at"><input type="datetime-local" required value={v.opened_at || ''} onChange={(e) => set('opened_at', e.target.value)} /></Field>
-              {v.status === 'closed' && <Field label="Closed at"><input type="datetime-local" value={v.closed_at || ''} onChange={(e) => set('closed_at', e.target.value)} /></Field>}
-              {numField('Entry price', 'entry_price')}
-              {numField('Exit price', 'exit_price')}
-              {numField('Stop loss', 'stop_loss')}
-              {numField('Take profit', 'take_profit')}
-              {numField('Lot size', 'lot_size')}
-              {numField(autoRisk != null ? `Risk amount (auto ${fmtMoney(autoRisk, v.currency || base)})` : 'Risk amount', 'risk_amount')}
-              {numField('Risk %', 'risk_percent')}
-              {v.status === 'closed' && numField('PnL (blank = auto from prices)', 'pnl', { signed: true })}
-              {v.status === 'closed' && (
-                <Field label="Result"><select value={v.result || ''} onChange={(e) => set('result', e.target.value)}>
-                  <option value="">From PnL</option>
-                  {TRADE_RESULTS.filter(([k]) => k !== 'cancel').map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                </select></Field>
-              )}
-              {v.status === 'closed' && (
-                <Field label="Close reason"><select value={v.close_reason || ''} onChange={(e) => set('close_reason', e.target.value)}>
-                  <option value="">Not recorded</option>
-                  {CLOSE_REASONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                </select></Field>
-              )}
-              <Field label="Strategy"><input value={v.strategy || ''} onChange={(e) => set('strategy', e.target.value)} /></Field>
-              <Field label={autoSession ? `Session (auto: ${autoSession.primary})` : 'Session'}>
-                <select value={v.session || ''} onChange={(e) => set('session', e.target.value)}>
-                  <option value="">Auto from opened time</option>
-                  {SESSION_NAMES.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select></Field>
-              <Field label="Emotion before"><input value={v.emotion_before || ''} onChange={(e) => set('emotion_before', e.target.value)} /></Field>
-              <Field label="Emotion during"><input value={v.emotion_during || ''} onChange={(e) => set('emotion_during', e.target.value)} /></Field>
-              <Field label="Emotion after"><input value={v.emotion_after || ''} onChange={(e) => set('emotion_after', e.target.value)} /></Field>
-              <Field label="Notes" span><textarea value={v.notes || ''} onChange={(e) => set('notes', e.target.value)} /></Field>
-              <Field label="Mistakes" span><textarea value={v.mistakes || ''} onChange={(e) => set('mistakes', e.target.value)} /></Field>
-              <Field label="Lessons" span><textarea value={v.lessons || ''} onChange={(e) => set('lessons', e.target.value)} /></Field>
-            </div>
-            <p className="muted small">
-              {rr != null ? `Risk-to-reward 1 : ${fmtNum(rr)} · ` : ''}
-              {autoRisk != null ? `Auto risk ${fmtMoney(autoRisk, v.currency || base)} from entry, stop loss and lot size · ` : ''}
-              Symbols are editable in Settings → Trading symbols.
-            </p>
-            {tradeId
-              ? <Attachments ctx={ctx} tradeId={tradeId} />
-              : <p className="muted small">Save the trade first, then attach screenshots here (the dialog stays open).</p>}
-            {tradeId && !record && <p className="alert alert-ok">Trade saved. Attach screenshots below, then close this dialog.</p>}
-          </div>
-        );
-      }}
-    </FormModal>
-  );
-}
-
-/* ---------------- Analytics ---------------- */
-function TradingAnalytics({ ctx, analytics }) {
-  const { data, base, rates } = ctx;
-  const monthly = useMemo(() => {
-    const map = new Map();
-    for (const t of data.trades.filter((x) => tradeStatusOf(x) === 'closed')) {
-      const m = monthOf(String(t.closed_at || '').slice(0, 10));
-      if (!m) continue;
-      if (!map.has(m)) map.set(m, { month: m, net_pnl: 0, trades: 0 });
-      const r = map.get(m);
-      const v = convertToBase(num(t.pnl), t.currency || base, base, rates, String(t.closed_at).slice(0, 10));
-      if (v !== null) r.net_pnl += v;
-      r.trades += 1;
-    }
-    return [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
-  }, [data, base, rates]);
-  return (
-    <div className="stack">
-      <div className="kpi-grid">
-        <Stat label="Net PnL (closed)" value={fmtMoney(analytics.netPnl, base)} tone={toneOf(analytics.netPnl)} />
-        <Stat label="Win rate" value={fmtPct(analytics.winRate)}
-          sub={`${analytics.wins} wins · ${analytics.losses} losses · ${analytics.breakEvenCount} break-even`} />
-        <Stat label="Profit factor" value={analytics.profitFactor === Infinity ? '∞' : fmtNum(analytics.profitFactor)} />
-        <Stat label="Max drawdown" value={fmtMoney(analytics.maxDrawdown, base)} tone={analytics.maxDrawdown ? 'neg' : ''} />
-        <Stat label="Average RR" value={analytics.avgRR === null ? '—' : `1 : ${fmtNum(analytics.avgRR)}`} />
-        <Stat label="Avg win / loss" value={`${fmtMoney(analytics.avgWin, base)} / ${fmtMoney(analytics.avgLoss, base)}`} />
-        <Stat label="Open / pending" value={`${analytics.openCount} / ${analytics.pendingCount}`}
-          sub={`${analytics.cancelledCount} cancelled · ${analytics.manualCloseCount} manual closes`} />
-      </div>
-      <div className="grid grid-2">
-        <TrendArea rows={analytics.equityCurve.map((p) => ({ month: p.date.slice(0, 7), label: p.date, value: Math.round(p.equity * 100) / 100 }))}
-          base={base} title="Equity curve" sub="Cumulative closed-trade PnL." plannedKey="value" actualKey="value" plannedName="Equity" actualName="Equity" />
-        <MonthlyBars rows={monthly} base={base} title="Monthly PnL" />
-      </div>
-      <div className="grid grid-3">
-        <BreakdownChart title="By strategy" rows={analytics.byStrategy} base={base} />
-        <BreakdownChart title="By instrument" rows={analytics.byInstrument} base={base} />
-        <BreakdownChart title="By session" rows={analytics.bySession} base={base} />
-      </div>
-    </div>
-  );
-}
-
-/* ---------------- Tools calculators ---------------- */
-function TradingTools({ ctx }) {
-  const symbols = symbolsOf(ctx.data);
-  const [symbolName, setSymbolName] = useState(symbols[0]?.name || 'XAUUSD');
-  const symbol = findSymbol(symbols, { name: symbolName }) || symbols[0];
-  const [f, setF] = useState({ balance: '10000', riskPct: '1', entry: '', stopLoss: '', takeProfit: '', lots: '0.10', leverage: '100', lossPct: '10', start: '1000', growthPct: '5', periods: '12' });
-  const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
-  const contractSize = symbol?.contract_size || 100;
-  const pipSize = symbol?.pip_size || 0.1;
-  const size = positionSize({ balance: f.balance, riskPct: f.riskPct, entry: f.entry, stopLoss: f.stopLoss, contractSize, pipSize, leverage: f.leverage });
-  const pip = pipValue({ contractSize, pipSize, lots: f.lots });
-  const margin = marginRequired({ entry: f.entry, lots: f.lots, contractSize, leverage: f.leverage });
-  const rr = riskReward({ entry: f.entry, stopLoss: f.stopLoss, takeProfits: [f.takeProfit], lots: f.lots, contractSize });
-  const recovery = drawdownRecovery(parseNumber(f.lossPct) || 0);
-  const growth = compoundGrowth(parseNumber(f.start) || 0, parseNumber(f.growthPct) || 0, parseNumber(f.periods) || 0);
-  const growthFinal = growth?.endBalance ?? null;
-  const field = (label, key, opts = {}) => (
-    <Field label={label}><NumericInput value={f[key]} onChange={(x) => set(key, x)} {...opts} /></Field>
-  );
-  return (
-    <div className="stack">
-      <div className="card">
-        <SectionHead title="Position size, pip value, margin & risk-to-reward"
-          sub="Manual calculators only — nothing is sent to a broker." />
-        <div className="form-grid">
-          <Field label="Symbol"><select value={symbolName} onChange={(e) => setSymbolName(e.target.value)}>
-            {symbols.map((s) => <option key={s.id || s.name} value={s.name}>{s.name}</option>)}</select></Field>
-          {field('Account balance', 'balance')}
-          {field('Risk (%)', 'riskPct')}
-          {field('Entry price', 'entry')}
-          {field('Stop loss', 'stopLoss')}
-          {field('Take profit', 'takeProfit')}
-          {field('Lot size', 'lots')}
-          {field('Leverage (1:x)', 'leverage')}
-        </div>
-        <p className="muted small" style={{ marginTop: 8 }}>
-          {symbolName}: contract {contractSize} · pip {pipSize} · pip value {fmtMoney(pip.perLot, symbol?.currency || 'USD')} per lot
-          ({fmtMoney(pip.total, symbol?.currency || 'USD')} for {f.lots || 0} lots). Edit symbols in Settings.
-        </p>
-        {!!size.errors?.length && f.entry && f.stopLoss && (
-          <div className="alert alert-error" role="alert">{size.errors.join(' ')}</div>)}
-        {!!size.warnings?.length && size.valid && (
-          <div className="fx-warning-box" role="alert" style={{ marginTop: 10 }}>{size.warnings.join(' ')}</div>)}
-        <div className="kpi-grid" style={{ marginTop: 14 }}>
-          <Stat label="Position size" value={size.valid ? `${fmtNum(size.lots)} lots` : '—'}
-            sub={size.valid ? `Actual risk ${fmtMoney(size.actualRisk, symbol?.currency || 'USD')} (${fmtPct(size.actualRiskPct)})` : 'Enter entry and stop loss'} />
-          <Stat label="Risk amount" value={fmtMoney(size.riskAmount || 0, symbol?.currency || 'USD')} />
-          <Stat label="Margin required" value={fmtMoney(margin.margin || 0, symbol?.currency || 'USD')}
-            sub={`Notional ${fmtMoney(margin.notional || 0, symbol?.currency || 'USD')}`} />
-          <Stat label="Risk-to-reward" value={rr.valid ? `1 : ${fmtNum(rr.rr)}` : '—'}
-            sub={rr.breakEvenWinRate != null ? `Break-even win rate ${fmtPct(rr.breakEvenWinRate * 100)}` : ''} />
-        </div>
-      </div>
-      <div className="grid grid-2">
-        <div className="card">
-          <SectionHead title="Drawdown recovery" sub="Gain needed to get back to break-even." />
-          <div className="form-grid">{field('Loss (%)', 'lossPct')}</div>
-          <p style={{ marginTop: 12 }}>After losing {f.lossPct || 0}%, you need
-            {' '}<strong>+{fmtPct(recovery.recoveryPct ?? recovery.requiredGainPct ?? recovery.gainNeededPct ?? 0)}</strong> to recover.</p>
-        </div>
-        <div className="card">
-          <SectionHead title="Compound growth" sub="Steady percent growth per period." />
-          <div className="form-grid">
-            {field('Starting amount', 'start')}
-            {field('Growth per period (%)', 'growthPct')}
-            {field('Periods', 'periods', { integer: true })}
-          </div>
-          <p style={{ marginTop: 12 }}>Final amount:
-            {' '}<strong>{growthFinal != null ? fmtMoney(growthFinal, ctx.base) : '—'}</strong></p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ---------------- Attachments (unchanged behaviour) ---------------- */
-function Attachments({ ctx, tradeId }) {
-  const { data, userId, reload } = ctx;
-  const [urls, setUrls] = useState({});
+/** Generic confirm (ConfirmDelete is delete-only); stays open on error. */
+function ConfirmAction({ title, body, confirmLabel, danger, onConfirm, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [lightbox, setLightbox] = useState(null);
-  const files = data.trade_attachments.filter((a) => a.trade_id === tradeId);
-
-  useEffect(() => {
-    if (!supabase) return undefined;
-    let alive = true;
-    (async () => {
-      const next = {};
-      for (const f of files) {
-        const { data: signed } = await supabase.storage.from('trade-attachments')
-          .createSignedUrl(f.storage_path, 3600);
-        if (signed?.signedUrl) next[f.id] = signed.signedUrl;
-      }
-      if (alive) setUrls(next);
-    })();
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files.map((f) => f.id).join(',')]);
-
-  useEffect(() => {
-    if (!lightbox) return undefined;
-    const fn = (e) => { if (e.key === 'Escape') setLightbox(null); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [lightbox]);
-
-  async function upload(fileList) {
-    const chosen = [...fileList];
-    if (!chosen.length || busy) return;
-    if (!supabase) { setError('Attachments need a configured Supabase project (not available in demo mode).'); return; }
+  async function confirm() {
+    if (busy) return;
     setBusy(true); setError('');
-    try {
-      for (const file of chosen) {
-        if (!ALLOWED.test(file.type)) throw new Error(`"${file.name}" is not supported. Use PNG, JPG, WebP, GIF or PDF.`);
-        if (file.size > MAX_FILE) throw new Error(`"${file.name}" is larger than 10 MB.`);
-        const safe = file.name.replace(/[^\w.\-]+/g, '_');
-        const path = `${userId}/${tradeId}/${Date.now()}-${safe}`;
-        const { error: upErr } = await supabase.storage.from('trade-attachments')
-          .upload(path, file, { contentType: file.type, upsert: false });
-        if (upErr) throw upErr;
-        await db.insert('trade_attachments', {
-          user_id: userId, trade_id: tradeId, storage_path: path, file_name: file.name,
-          content_type: file.type, size_bytes: file.size, caption: null, label: null,
-        });
-      }
-      await reload();
-    } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
+    try { await onConfirm(); }
+    catch (e) { setError(describeError(e)); }
+    finally { setBusy(false); }
   }
+  return (
+    <Modal title={title} onClose={onCancel} dismissible={!busy}>
+      <p style={{ lineHeight: 1.6 }}>{body}</p>
+      <ErrorBox message={error} />
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={onCancel}>Back</button>
+        <button type="button" className={`btn ${danger ? 'btn-danger' : 'btn-gold'}`}
+          disabled={busy} onClick={confirm}>
+          {busy ? 'Working…' : confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
-  async function remove(f) {
+/** Activate a pending order / close an open trade (transition endpoint). */
+function TransitionModal({ trade, action, base, account, symbols = [], timezone, onClose, onDone }) {
+  const tz = timezone || browserTimezone();
+  const now = toWallInput(new Date(), tz);
+  const [form, setForm] = useState({
+    opened_at: now, entry_price: trade.entry_price ?? '',
+    closed_at: now, exit_price: '', profit_loss: '',
+    close_reason: 'manual_close',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+  const [pnlTouched, setPnlTouched] = useState(false);
+  // PnL is entered in the trading account's currency (where the money
+  // lands), not the symbol's quote currency (v10.3: EUR account, XAUUSD).
+  const ccy = pnlCurrency(trade, account, base);
+  // Auto PnL suggestion from the trade's symbol (exit + lot + direction);
+  // fills the field until the user types their own value.
+  const symbol = findSymbol(symbols, { id: trade.symbol_id, name: trade.instrument });
+  const suggestedPnl = action === 'close' ? autoPnl({
+    symbol, entry: trade.entry_price, exit: form.exit_price,
+    lots: trade.lot_size, direction: directionOfOrderType(orderTypeOf(trade)),
+  }) : null;
+  useEffect(() => {
+    if (pnlTouched || suggestedPnl === null) return;
+    setForm((f) => (String(suggestedPnl) === String(f.profit_loss)
+      ? f : { ...f, profit_loss: String(suggestedPnl) }));
+  }, [suggestedPnl, pnlTouched]);
+  const closeSession = form.closed_at ? sessionForDateTime(form.closed_at, tz) : null;
+  const closeResult = derivedResult({
+    status: 'closed', profit_loss: numOrNull(form.profit_loss),
+  });
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
     setBusy(true); setError('');
     try {
-      await supabase.storage.from('trade-attachments').remove([f.storage_path]);
-      await db.remove('trade_attachments', f.id);
-      await reload();
-    } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
+      const body = action === 'activate'
+        ? {
+          action,
+          opened_at: form.opened_at ? wallTimeToDate(form.opened_at, tz)?.toISOString() ?? null : null,
+          entry_price: numOrNull(form.entry_price),
+        }
+        : {
+          action,
+          closed_at: form.closed_at ? wallTimeToDate(form.closed_at, tz)?.toISOString() ?? null : null,
+          exit_price: numOrNull(form.exit_price),
+          profit_loss: numOrNull(form.profit_loss),
+          close_reason: form.close_reason,
+        };
+      await api(`/trades/${trade.id}/transition`, { method: 'POST', body });
+      onDone();
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
 
   return (
-    <div>
-      <SectionHead title="Screenshots & files" sub="PNG, JPG, WebP, GIF or PDF · up to 10 MB each · stored privately" />
-      <ErrorBox message={error} />
-      <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>
-        <Icon name="paperclip" size={15} /> {busy ? 'Uploading…' : 'Attach files'}
-        <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
-          style={{ display: 'none' }} disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
-      </label>
-      {!files.length && <p className="muted small" style={{ marginTop: 10 }}>No attachments yet.</p>}
-      {!!files.length && (
-        <div className="attach-grid" style={{ marginTop: 12 }}>
-          {files.map((f) => (
-            <div key={f.id}>
-              {f.content_type?.startsWith('image/') && urls[f.id]
-                ? <button type="button" onClick={() => setLightbox(f)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'zoom-in', width: '100%' }}>
-                    <img className="attach-thumb" src={urls[f.id]} alt={f.caption || f.file_name} /></button>
-                : <div className="attach-thumb" style={{ display: 'grid', placeItems: 'center' }}><Icon name="file" size={26} /></div>}
-              <p className="small" style={{ overflowWrap: 'anywhere' }}>{f.file_name}</p>
-              <p className="muted small">{fmtBytes(f.size_bytes)}</p>
-              <div className="row">
-                {urls[f.id] && <a className="btn btn-ghost btn-sm" href={urls[f.id]} target="_blank" rel="noreferrer">Open</a>}
-                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => remove(f)}>Delete</button>
+    <Modal title={action === 'activate'
+      ? `Activate ${trade.instrument} order` : `Close ${trade.instrument} trade`}
+      onClose={onClose} dismissible={!busy}>
+      <form onSubmit={submit}>
+        <ErrorBox message={error} />
+        <p className="muted small" style={{ marginBottom: 14, lineHeight: 1.55 }}>
+          {action === 'activate'
+            ? `The pending ${orderTypeLabel(orderTypeOf(trade))} order becomes an open trade. Adjust the fill price/time if they differ from the trigger.`
+            : 'Record the close. How it closed (Take Profit / Stop Loss / Manual Close) is separate from the result (Win / Loss / Break-even), which follows the profit/loss you enter.'}
+        </p>
+        <div className="form-grid">
+          {action === 'activate' ? (
+            <>
+              <Field label="Opened at"><input type="datetime-local" value={form.opened_at} onChange={set('opened_at')} /></Field>
+              <Field label="Entry (fill) price"><NumericInput value={form.entry_price} onChange={set('entry_price')} /></Field>
+            </>
+          ) : (
+            <>
+              <Field label="Closed at"><input type="datetime-local" value={form.closed_at} onChange={set('closed_at')} /></Field>
+              <Field label="Exit price"><NumericInput value={form.exit_price} onChange={set('exit_price')} /></Field>
+              <Field label={pnlCurrencyLabel(trade, account, base)}>
+                <NumericInput signed value={form.profit_loss}
+                  onChange={(v) => { setPnlTouched(true); setForm({ ...form, profit_loss: v }); }}
+                  placeholder="e.g. 120 or -45" />
+                {suggestedPnl !== null && (
+                  <span className="muted small">
+                    Auto from {symbol?.name || trade.instrument}: {fmtMoney(suggestedPnl, ccy)}
+                    {pnlTouched && parseNumber(form.profit_loss) !== suggestedPnl && (
+                      <> · <button type="button" className="link-btn"
+                        onClick={() => { setPnlTouched(false); setForm({ ...form, profit_loss: String(suggestedPnl) }); }}>
+                        Use auto PnL</button></>
+                    )}
+                  </span>
+                )}
+              </Field>
+              <Field label="How did it close?">
+                <select value={form.close_reason} onChange={set('close_reason')}>
+                  {CLOSE_REASONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+              </Field>
+              {closeSession && (
+                <div className="field"><span>Close session (auto)</span>
+                  <p>{closeSession.label}{closeSession.isOverlap ? ' · Overlap' : ''}
+                    <span className="muted small"> · {tz}</span></p>
+                </div>
+              )}
+              <div className="field"><span>Result</span>
+                <p>{closeResult
+                  ? <CloseResultBadges result={closeResult} closeReason={form.close_reason} />
+                  : <span className="muted small">Enter profit/loss to see the result</span>}</p>
               </div>
-            </div>
-          ))}
+            </>
+          )}
         </div>
-      )}
-      {lightbox && createPortal(
-        <div className="lightbox-backdrop" role="dialog" aria-modal="true" aria-label={lightbox.file_name}
-          onClick={() => setLightbox(null)}
-          style={{ position: 'fixed', inset: 0, display: 'grid', placeItems: 'center', padding: 18 }}>
-          <figure style={{ margin: 0, maxWidth: 'min(1100px,100%)' }} onClick={(e) => e.stopPropagation()}>
-            <img className="lightbox-img" src={urls[lightbox.id]} alt={lightbox.caption || lightbox.file_name}
-              style={{ maxWidth: '100%', maxHeight: '82dvh', borderRadius: 8 }} />
-            <figcaption className="row" style={{ marginTop: 10 }}>
-              <span style={{ flex: 1 }}>{lightbox.file_name}</span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLightbox(null)}>Close (Esc)</button>
-            </figcaption>
-          </figure>
-        </div>, document.body)}
-    </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn btn-gold" disabled={busy}>
+            {busy ? 'Saving…' : action === 'activate' ? 'Activate order' : 'Close trade'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoaded = false, timezone, base, onClose, onSaved, onAttachmentsChanged }) {
+  const tz = timezone || browserTimezone();
+  const isEdit = Boolean(item?.id);
+  // New trades NEVER preselect a real account — not even the default
+  // (v11.1). Like the finance forms they start on "Choose account"
+  // and the user picks explicitly; the default is only labelled in
+  // the list. (The planner may preselect, labelled as such.)
+  const explicitDefault = (accounts || []).find((a) => a.is_default && !a.archived);
+  const preselected = item?.trading_account_id ?? '';
+  const initialStatus = item ? tradeStatusOf(item) : 'closed';
+  const initialDerived = derivedResult({
+    status: initialStatus, profit_loss: item?.profit_loss ?? null,
+  });
+  const [form, setForm] = useState(() => ({
+    trading_account_id: preselected === '' ? '' : String(preselected),
+    instrument: item?.instrument || '',
+    order_type: orderTypeOf(item),
+    status: initialStatus,
+    // A stored result that differs from the PnL-derived one is a manual
+    // override; otherwise stay on Auto so edits keep following PnL.
+    result_override: item?.result && ['win', 'loss', 'break_even'].includes(item.result)
+      && item.result !== initialDerived ? item.result : 'auto',
+    // Stored/derived close reason, else Manual Close as the visible
+    // default for a closed trade (sent as null when not closed).
+    close_reason: closeReasonOf(item) || 'manual_close',
+    entry_price: item?.entry_price ?? '', exit_price: item?.exit_price ?? '',
+    stop_loss: item?.stop_loss ?? '', take_profit: item?.take_profit ?? '',
+    lot_size: item?.lot_size ?? '', risk_amount: item?.risk_amount ?? '',
+    // New trades default to auto risk + auto session; a stored trade
+    // keeps its saved flags (legacy rows without flags stay manual,
+    // so their recorded risk/session are never silently rewritten).
+    risk_auto: item ? Boolean(item.risk_auto) : true,
+    session_auto: item ? Boolean(item.session_auto) : true,
+    mae: item?.mae ?? item?.max_adverse_excursion ?? '',
+    mfe: item?.mfe ?? item?.max_favorable_excursion ?? '',
+    profit_loss: item?.profit_loss ?? '',
+    open_profit_loss: item?.open_profit_loss ?? '',
+    currency: item?.currency || base,
+    strategy: item?.strategy || '', session: item?.session || 'London',
+    // Open/close wall times are read in the user's Settings timezone —
+    // the same timezone session detection uses — not the browser's.
+    opened_at: toWallInput(item?.opened_at, tz) || toWallInput(new Date(), tz),
+    closed_at: toWallInput(item?.closed_at, tz), notes: item?.notes || '', emotions: item?.emotions || '',
+  }));
+  // Instrument choice: a symbol id, 'custom' (free text), or '' while
+  // the symbol list is still loading / before the default is picked.
+  const [symbolChoice, setSymbolChoice] = useState(() => (
+    item?.symbol_id != null ? String(item.symbol_id)
+      : item?.instrument ? 'custom' : ''
+  ));
+  const [symbolSearch, setSymbolSearch] = useState('');
+  const [pnlTouched, setPnlTouched] = useState(item?.profit_loss != null);
+  // Attachment queue. New trade: files wait here and upload after the
+  // trade is created. Existing trade: AttachmentsPanel uploads at once,
+  // so anything left in the queue is a failed upload awaiting retry.
+  const [queue, setQueue] = useState([]);
+  const [savedId, setSavedId] = useState(item?.id ?? null);
+  const [partial, setPartial] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+  const close = () => (partial || (savedId && !isEdit) ? onSaved() : onClose());
+  const status = form.status;
+  const direction = directionOfOrderType(form.order_type);
+  const autoResult = derivedResult({
+    status, profit_loss: numOrNull(form.profit_loss),
+  });
+  const shownResult = status === 'cancelled' ? 'cancel'
+    : status === 'closed'
+      ? (form.result_override === 'auto' ? autoResult : form.result_override)
+      : null;
+
+  const selectedSymbol = symbolChoice && symbolChoice !== 'custom'
+    ? findSymbol(symbols, { id: symbolChoice }) : null;
+  const symbolOptions = selectableSymbols(symbols, symbolChoice)
+    .filter((sym) => !symbolSearch
+      || sym.name.includes(symbolSearch.trim().toUpperCase())
+      || String(sym.id) === String(symbolChoice));
+
+  // Once symbols arrive: link a legacy instrument name to its symbol,
+  // or preselect the first active symbol for a brand-new trade.
+  useEffect(() => {
+    if (symbolChoice !== '') return;
+    if (!symbols.length) {
+      if (symbolsLoaded) setSymbolChoice('custom');
+      return;
+    }
+    const match = findSymbol(symbols, { name: item?.instrument });
+    const first = selectableSymbols(symbols)[0];
+    const pick = match || (!item ? first : null);
+    if (pick) {
+      setSymbolChoice(String(pick.id));
+      setForm((f) => ({
+        ...f, instrument: pick.name,
+        // Account currency wins over the symbol's quote currency.
+        currency: item || f.trading_account_id ? f.currency : (pick.currency || f.currency),
+      }));
+    } else {
+      setSymbolChoice('custom');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbols, symbolsLoaded]);
+
+  function chooseSymbol(value) {
+    setSymbolChoice(value);
+    if (value === 'custom') return; // keep current text as the starting point
+    const sym = findSymbol(symbols, { id: value });
+    if (sym) {
+      // Selecting a symbol fills the instrument; currency follows the
+      // trading account when one is chosen (PnL lands there), else the
+      // symbol's quote currency.
+      setForm((f) => ({
+        ...f, instrument: sym.name,
+        currency: f.trading_account_id ? f.currency : (sym.currency || f.currency),
+      }));
+    }
+  }
+
+  /* Auto risk / RR / PnL — live from symbol + prices + lot. */
+  const computedRisk = autoRiskAmount({
+    symbol: selectedSymbol, entry: form.entry_price,
+    stopLoss: form.stop_loss, lots: form.lot_size,
+  });
+  const effectiveRisk = form.risk_auto ? computedRisk : numOrNull(form.risk_amount);
+  const rr = rewardRiskRatio({
+    entry: form.entry_price, stopLoss: form.stop_loss,
+    takeProfit: form.take_profit, direction,
+  });
+  const suggestedPnl = autoPnl({
+    symbol: selectedSymbol, entry: form.entry_price, exit: form.exit_price,
+    lots: form.lot_size, direction,
+  });
+  useEffect(() => {
+    if (status !== 'closed' || pnlTouched || suggestedPnl === null) return;
+    setForm((f) => (String(suggestedPnl) === String(f.profit_loss)
+      ? f : { ...f, profit_loss: String(suggestedPnl) }));
+  }, [status, pnlTouched, suggestedPnl]);
+
+  /* Auto session from opened_at in the user's timezone. */
+  const autoSession = sessionForDateTime(form.opened_at, tz);
+  const closeSession = form.closed_at ? sessionForDateTime(form.closed_at, tz) : null;
+  const effectiveSession = form.session_auto ? autoSession.primary : form.session;
+  const pricePlaceholder = selectedSymbol?.digits != null
+    ? `0.${'0'.repeat(selectedSymbol.digits)}` : undefined;
+
+  function chooseAccount(value) {
+    const acc = (accounts || []).find((a) => String(a.id) === String(value));
+    setForm((f) => ({
+      ...f, trading_account_id: value,
+      // The account's currency wins — PnL is recorded where it lands.
+      currency: acc?.currency || selectedSymbol?.currency || f.currency,
+    }));
+  }
+
+  async function uploadQueue(tradeId) {
+    // Loaded on demand so the attachments code stays out of the
+    // journal's initial chunk.
+    const { uploadQueueItem, validateFile } = await import('../components/Attachments.jsx');
+    const pending = queue.filter((q) => q.status !== 'uploading');
+    let failed = 0;
+    for (const q of pending) {
+      const invalid = validateFile(q.file);
+      if (invalid) {
+        failed += 1;
+        setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, status: 'error', error: invalid } : x)));
+        continue;
+      }
+      setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, status: 'uploading', progress: 0, error: null } : x)));
+      try {
+        await uploadQueueItem(tradeId, q, (pct) => // eslint-disable-line no-await-in-loop
+          setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, progress: pct } : x))));
+        setQueue((list) => list.filter((x) => x.key !== q.key));
+        if (q.previewUrl) URL.revokeObjectURL(q.previewUrl);
+      } catch (e) {
+        failed += 1;
+        setQueue((list) => list.map((x) => (x.key === q.key
+          ? { ...x, status: 'error', progress: 0, error: describeError(e) } : x)));
+      }
+    }
+    return failed;
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    const instrument = (selectedSymbol?.name || form.instrument || '').trim().toUpperCase();
+    if (!form.trading_account_id) { setError('Choose a trading account for this trade.'); return; }
+    if (!instrument) { setError('Choose an instrument, or pick “Custom symbol…” and type one.'); return; }
+    setBusy(true); setError('');
+    try {
+      const body = {
+        trading_account_id: form.trading_account_id === ''
+          ? null : (Number.isNaN(Number(form.trading_account_id))
+            ? form.trading_account_id : Number(form.trading_account_id)),
+        symbol_id: selectedSymbol ? selectedSymbol.id : null,
+        instrument,
+        order_type: form.order_type,
+        direction,
+        status,
+        // Auto -> null lets the server derive from PnL; cancelled -> cancel.
+        result: status === 'cancelled' ? 'cancel'
+          : status === 'closed' && form.result_override !== 'auto'
+            ? form.result_override : null,
+        close_reason: status === 'closed' ? form.close_reason : null,
+        entry_price: numOrNull(form.entry_price),
+        exit_price: status === 'closed' ? numOrNull(form.exit_price) : null,
+        stop_loss: numOrNull(form.stop_loss), take_profit: numOrNull(form.take_profit),
+        lot_size: numOrNull(form.lot_size),
+        risk_amount: effectiveRisk,
+        risk_auto: Boolean(form.risk_auto),
+        mae: status === 'open' || status === 'closed' ? numOrNull(form.mae) : null,
+        mfe: status === 'open' || status === 'closed' ? numOrNull(form.mfe) : null,
+        profit_loss: status === 'closed' ? numOrNull(form.profit_loss) : null,
+        open_profit_loss: status === 'open' ? numOrNull(form.open_profit_loss) : null,
+        currency: form.currency,
+        strategy: form.strategy,
+        session: effectiveSession,
+        session_auto: Boolean(form.session_auto),
+        opened_at: form.opened_at ? wallTimeToDate(form.opened_at, tz)?.toISOString() ?? null : null,
+        closed_at: status === 'closed' && form.closed_at
+          ? wallTimeToDate(form.closed_at, tz)?.toISOString() ?? null : null,
+        notes: form.notes, emotions: form.emotions,
+      };
+      const saved = await api(savedId ? `/trades/${savedId}` : '/trades',
+        { method: savedId ? 'PUT' : 'POST', body });
+      const id = saved?.id ?? savedId;
+      if (id && id !== savedId) setSavedId(id);
+      const failed = id && queue.length ? await uploadQueue(id) : 0;
+      if (failed > 0) {
+        // Partial failure: the trade itself is saved. Stay open so the
+        // failed files can be retried or removed; closing still keeps
+        // the saved trade and refreshes the journal.
+        setPartial(true);
+        setError(`Trade saved, but ${failed} file${failed === 1 ? '' : 's'} could not be uploaded. `
+          + 'Check the message under each file, then retry the upload or remove the file. '
+          + 'You can also close this dialog — the trade stays saved without those files.');
+        onAttachmentsChanged?.();
+        return;
+      }
+      onSaved();
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+  }
+
+  return (
+    <Modal title={isEdit || savedId ? 'Edit trade' : 'Log trade'} wide onClose={close} dismissible={!busy}>
+      <form onSubmit={submit}>
+        <ErrorBox message={error} />
+        <div className="form-grid">
+          <Field label="Trading account">
+            <select required value={form.trading_account_id} onChange={(e) => chooseAccount(e.target.value)}>
+              <option value="">Choose account</option>
+              {(accounts || []).map((a) => (
+                <option key={a.id} value={a.id}>
+                  {accountLabel(a)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                </option>
+              ))}
+            </select>
+            {!isEdit && (
+              <span className="muted small">
+                {explicitDefault
+                  ? `No account is preselected. Your default account is ${accountLabel(explicitDefault)} (labelled in the list) — choose it, or another account, explicitly.`
+                  : 'No account is preselected, and no default account is set in Trading → Accounts — choose the account for this trade.'}
+              </span>
+            )}
+          </Field>
+          <div className="field">
+            <span>Instrument</span>
+            {symbols.length > 6 && (
+              <input value={symbolSearch} onChange={(e) => setSymbolSearch(e.target.value)}
+                placeholder="Search symbols…" aria-label="Search symbols" autoComplete="off" />
+            )}
+            <select value={symbolChoice} onChange={(e) => chooseSymbol(e.target.value)}
+              aria-label="Instrument">
+              {symbolChoice === '' && (
+                <option value="">{symbolsLoaded ? 'Choose instrument…' : 'Loading symbols…'}</option>
+              )}
+              {symbolChoice && symbolChoice !== 'custom' && !selectedSymbol && (
+                <option value={symbolChoice}>{form.instrument || 'Saved symbol'}</option>
+              )}
+              {symbolOptions.map((sym) => (
+                <option key={sym.id} value={sym.id}>
+                  {sym.name}{sym.archived ? ' (archived)' : ''}
+                </option>
+              ))}
+              <option value="custom">Custom symbol…</option>
+            </select>
+            {(symbolChoice === 'custom' || !symbols.length) && (
+              <input required value={form.instrument} onChange={set('instrument')}
+                placeholder="EURUSD, XAUUSD, GBPJPY…" autoCapitalize="characters"
+                autoComplete="off" aria-label="Custom symbol" />
+            )}
+            <span className="muted small">
+              {selectedSymbol
+                ? <>{symbolSpecLabel(selectedSymbol)} — manage symbols in Settings → Trading symbols.</>
+                : symbolsError
+                  ? <>Symbols could not be loaded ({symbolsError}) — type a custom symbol; auto risk needs a saved symbol.</>
+                  : symbolChoice && symbolChoice !== 'custom'
+                    ? 'This trade\'s saved symbol is no longer in your list — pick a symbol or Custom symbol… to relink it.'
+                    : symbols.length
+                      ? 'Custom symbol: auto risk/PnL need a saved symbol from Settings → Trading symbols.'
+                    : 'No symbols yet — add them in Settings → Trading symbols for auto risk/PnL, or type a custom symbol.'}
+            </span>
+          </div>
+          <Field label="Order type">
+            <select value={form.order_type} onChange={set('order_type')}>
+              {ORDER_TYPE_GROUPS.map(([group, options]) => (
+                <optgroup key={group} label={group}>
+                  {options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status"><select value={form.status} onChange={set('status')}>{TRADE_STATUSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select></Field>
+          <Field label={status === 'pending' ? 'Trigger price' : 'Entry price'}>
+            <NumericInput value={form.entry_price} onChange={set('entry_price')} placeholder={pricePlaceholder} />
+          </Field>
+          {status === 'closed' && (
+            <Field label="Exit price">
+              <NumericInput value={form.exit_price} onChange={set('exit_price')} placeholder={pricePlaceholder} />
+            </Field>
+          )}
+          <Field label="Stop loss">
+            <NumericInput value={form.stop_loss} onChange={set('stop_loss')} placeholder={pricePlaceholder} />
+          </Field>
+          <Field label="Take profit">
+            <NumericInput value={form.take_profit} onChange={set('take_profit')} placeholder={pricePlaceholder} />
+          </Field>
+          <Field label="Lot size"><NumericInput min="0" value={form.lot_size} onChange={set('lot_size')} placeholder="e.g. 0.10" /></Field>
+          <div className="field">
+            <span>Risk amount ({form.currency})</span>
+            <NumericInput
+              value={form.risk_auto ? (computedRisk ?? '') : form.risk_amount}
+              readOnly={form.risk_auto}
+              onChange={set('risk_amount')}
+              placeholder={form.risk_auto
+                ? 'Auto — needs symbol, entry, stop loss & lot'
+                : 'e.g. 50'} />
+            <span className="auto-row">
+              <label className="check-row">
+                <input type="checkbox" checked={Boolean(form.risk_auto)}
+                  onChange={(e) => setForm({
+                    ...form, risk_auto: e.target.checked,
+                    risk_amount: e.target.checked ? form.risk_amount
+                      : (computedRisk ?? form.risk_amount),
+                  })} />
+                Auto
+              </label>
+              <span className="muted small">
+                {form.risk_auto
+                  ? (computedRisk !== null
+                    ? `|entry − SL| ÷ pip × pip value × lots = ${fmtMoney(computedRisk, form.currency)}`
+                    : 'Calculated from symbol, entry, stop loss and lot size.')
+                  : 'Manual override — tick Auto to recalculate from the symbol.'}
+              </span>
+            </span>
+          </div>
+          <div className="field">
+            <span>Risk : reward (auto)</span>
+            <input readOnly value={rr === null ? '' : `${rr.toFixed(2)}R`}
+              placeholder="Needs entry, stop loss & take profit" aria-label="Risk to reward" />
+            {rr !== null && effectiveRisk !== null && rr > 0 && (
+              <span className="muted small">
+                Potential profit ≈ {fmtMoney(rr * effectiveRisk, form.currency)} for{' '}
+                {fmtMoney(effectiveRisk, form.currency)} risk.
+              </span>
+            )}
+            {rr !== null && rr <= 0 && (
+              <span className="muted small">Take profit is on the wrong side of entry for a {direction} trade.</span>
+            )}
+          </div>
+          {(status === 'open' || status === 'closed') && (
+            <>
+              <Field label="MAE (max adverse excursion)"><NumericInput signed value={form.mae} onChange={set('mae')} placeholder="Worst move against you" /></Field>
+              <Field label="MFE (max favourable excursion)"><NumericInput signed value={form.mfe} onChange={set('mfe')} placeholder="Best move in your favour" /></Field>
+            </>
+          )}
+          {status === 'closed' && (
+            <>
+              <Field label={`Profit / loss (${form.currency})`}>
+                <NumericInput signed value={form.profit_loss}
+                  onChange={(v) => { setPnlTouched(true); setForm({ ...form, profit_loss: v }); }}
+                  placeholder="e.g. 120 or -45" />
+                {suggestedPnl !== null && (
+                  <span className="muted small">
+                    Auto from {selectedSymbol?.name}: {fmtMoney(suggestedPnl, form.currency)}
+                    {pnlTouched && parseNumber(form.profit_loss) !== suggestedPnl && (
+                      <> · <button type="button" className="link-btn"
+                        onClick={() => { setPnlTouched(false); setForm({ ...form, profit_loss: String(suggestedPnl) }); }}>
+                        Use auto PnL</button></>
+                    )}
+                  </span>
+                )}
+              </Field>
+              <Field label="How did it close?">
+                <select value={form.close_reason} onChange={set('close_reason')}>
+                  {CLOSE_REASONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                </select>
+                <span className="muted small">Separate from the result — a Manual Close can still be a Win.</span>
+              </Field>
+              <Field label="Result">
+                <select value={form.result_override} onChange={set('result_override')}>
+                  <option value="auto">Auto{autoResult ? ` (${resultLabel(autoResult)})` : ''}</option>
+                  <option value="win">Win</option>
+                  <option value="loss">Loss</option>
+                  <option value="break_even">Break-even</option>
+                </select>
+                <span className="muted small">
+                  {shownResult
+                    ? <>Result: <CloseResultBadges result={shownResult} closeReason={form.close_reason} />
+                      {form.result_override === 'auto' ? ' from profit/loss' : ' (manual override)'}</>
+                    : 'Follows profit/loss unless you override it.'}
+                </span>
+              </Field>
+            </>
+          )}
+          {status === 'open' && (
+            <Field label="Floating profit / loss (optional)">
+              <NumericInput signed value={form.open_profit_loss}
+                onChange={set('open_profit_loss')} placeholder="Current open PnL, e.g. 35 or -12" />
+            </Field>
+          )}
+          {status === 'cancelled' && (
+            <div className="field"><span>Result</span>
+              <p><span className="badge badge-result-cancel">Cancel</span>{' '}
+                <span className="muted small">Cancelled orders always count as Cancel.</span></p>
+            </div>
+          )}
+          <Field label="Currency">
+            <CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} />
+            {selectedSymbol && (
+              <span className="muted small">{`Filled from ${selectedSymbol.name} — change it if your PnL is recorded in another currency.`}</span>
+            )}
+          </Field>
+          <Field label="Strategy"><input value={form.strategy} onChange={set('strategy')} placeholder="Breakout, pullback, SMC…" /></Field>
+          <Field label={status === 'pending' ? 'Planned at' : status === 'cancelled' ? 'Recorded at' : 'Opened at'}>
+            <input type="datetime-local" value={form.opened_at} onChange={set('opened_at')} />
+            <span className="muted small">Time in your timezone ({tz}).</span>
+          </Field>
+          <div className="field">
+            <span>Session</span>
+            {form.session_auto ? (
+              <input readOnly value={autoSession.isOverlap
+                ? `${autoSession.label} · Overlap` : autoSession.label}
+                aria-label="Session (auto)" />
+            ) : (
+              <select value={form.session} onChange={set('session')} aria-label="Session">
+                {SESSIONS.map((s) => <option key={s}>{s}</option>)}
+              </select>
+            )}
+            <span className="auto-row">
+              <label className="check-row">
+                <input type="checkbox" checked={Boolean(form.session_auto)}
+                  onChange={(e) => setForm({
+                    ...form, session_auto: e.target.checked,
+                    session: e.target.checked ? form.session : autoSession.primary,
+                  })} />
+                Auto
+              </label>
+              <span className="muted small">
+                {form.session_auto
+                  ? `Detected from opened time in ${tz}. Untick to choose manually.`
+                  : 'Manual session — tick Auto to detect it from the opened time.'}
+              </span>
+            </span>
+          </div>
+          {status === 'closed' && (
+            <Field label="Closed at">
+              <input type="datetime-local" value={form.closed_at} onChange={set('closed_at')} />
+              <span className="muted small">Time in your timezone ({tz}).</span>
+            </Field>
+          )}
+          {status === 'closed' && (closeSession || item?.close_session) && (
+            <div className="field">
+              <span>Close session (auto)</span>
+              <input readOnly aria-label="Close session"
+                value={closeSession
+                  ? (closeSession.isOverlap ? `${closeSession.label} · Overlap` : closeSession.label)
+                  : item.close_session} />
+              <span className="muted small">Detected from the closed time in {tz}.</span>
+            </div>
+          )}
+          <Field label="Emotions" span>
+            <input list="emotions-list" value={form.emotions} onChange={set('emotions')} placeholder="How did you feel?" />
+            <datalist id="emotions-list">{EMOTIONS.map((e) => <option key={e} value={e} />)}</datalist>
+          </Field>
+          <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} placeholder="Setup, execution, lessons learned…" /></Field>
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <Suspense fallback={<p className="muted small">Loading attachments…</p>}>
+            <AttachmentsPanel tradeId={savedId} queue={queue} setQueue={setQueue}
+              onChanged={onAttachmentsChanged} />
+          </Suspense>
+          {item?.screenshot_url && !(item.attachment_count ?? item.attachments?.length) && (
+            <p className="muted small" style={{ marginTop: 8 }}>
+              This trade also has an older single screenshot, still shown in the journal.
+              New files added above are stored as attachments.
+            </p>
+          )}
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={close}>
+            {partial ? 'Close — trade is saved' : 'Cancel'}
+          </button>
+          <button className="btn btn-gold" disabled={busy}>
+            {busy ? 'Saving…'
+              : partial ? 'Save & retry uploads'
+                : isEdit || savedId ? 'Save changes' : 'Log trade'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

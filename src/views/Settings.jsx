@@ -1,424 +1,527 @@
-import React, { useEffect, useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, ErrorBox, Icon, NumericInput } from '../components/ui.jsx';
-import { PageHead, FormModal, AddButton, RowActions, clean } from '../components/common.jsx';
-import { db, friendlyError, USER_TABLES } from '../lib/db.js';
-import { supabase } from '../lib/supabase.js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, describeError, setToken } from '../api.js';
+import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, fmtDate, fmtMoney, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
+import { CollapsibleSection, ConfirmDelete, CurrencySelect, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
 import {
-  fmtRate, inverseRate, fmtBytes, fmtDateTime, today, TIMEZONES, browserTimezone,
-  downloadText, APP_VERSION, EDITION, CURRENCIES,
-} from '../lib/money.js';
-import { DEFAULT_SYMBOLS, normalizeSymbols, symbolSpecLabel, symbolPayload } from '../lib/symbols.js';
+  CH, tick, tooltipStyle, ChartCard, LineChart, Line, XAxis, YAxis,
+  CartesianGrid, Tooltip, ReferenceLine,
+} from '../components/charts.jsx';
+import TypesManager from '../components/TypesManager.jsx';
+import { AccessHelpCard } from '../components/AdminTools.jsx';
+import MyBackup from '../components/MyBackup.jsx';
+import TradingSymbols from '../components/TradingSymbols.jsx';
 
-const MODULE_LABELS = { finance: 'Finance', budgets: 'Budgets', planning: 'Planning', work: 'Work Hours', trading: 'Trading', ai: 'AI Assistant', reports: 'Reports' };
-
-export default function Settings({ ctx }) {
-  const { data, base, profile, userId, reload, refreshProfile } = ctx;
-  const [rateModal, setRateModal] = useState(null);
-  const [deletingRate, setDeletingRate] = useState(null);
-  const [notice, setNotice] = useState('');
+export default function Settings({ user, modules, go, sub, onSubChange, onUserChange, onLogout }) {
+  const isAdmin = user?.role === 'admin';
+  const financeEnabled = modules ? modules.finance : user?.modules?.finance !== false;
+  const tradingEnabled = modules ? modules.trading : user?.modules?.trading !== false;
+  const [form, setForm] = useState({
+    full_name: user?.full_name || '',
+    base_currency: user?.base_currency || 'EUR',
+    timezone: user?.timezone || browserTimezone(),
+  });
+  const [pw, setPw] = useState({ current_password: '', new_password: '', confirm: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useNotice();
+  const [busyProfile, setBusyProfile] = useState(false);
+  const [busyPassword, setBusyPassword] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteForm, setDeleteForm] = useState({ password: '', confirmation: '' });
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const zones = TIMEZONES.includes(form.timezone) ? TIMEZONES : [form.timezone, ...TIMEZONES];
+
+  async function saveSettings(e) {
+    e.preventDefault();
+    if (busyProfile) return;
+    if (!form.full_name.trim()) { setError('Enter your full name.'); return; }
+    setBusyProfile(true); setError(''); setNotice('');
+    try {
+      const body = { ...form, full_name: form.full_name.trim() };
+      const updated = await api('/auth/me/settings', { method: 'PATCH', body });
+      onUserChange(updated?.user || updated || { ...user, ...body });
+      setNotice('Settings saved.');
+    } catch (err) { setError(describeError(err)); } finally { setBusyProfile(false); }
+  }
+
+  async function changePassword(e) {
+    e.preventDefault();
+    if (busyPassword) return;
+    setError(''); setNotice('');
+    if (pw.new_password !== pw.confirm) { setError('New passwords do not match.'); return; }
+    if (pw.new_password.length < 8) { setError('New password must be at least 8 characters.'); return; }
+    setBusyPassword(true);
+    try {
+      // skipAuthRedirect: a wrong current password returns 401, which
+      // must show as a friendly error here — not sign the user out.
+      const res = await api('/auth/me/password', {
+        method: 'POST', skipAuthRedirect: true,
+        body: { current_password: pw.current_password, new_password: pw.new_password },
+      });
+      setPw({ current_password: '', new_password: '', confirm: '' });
+      if (res?.access_token) setToken(res.access_token);
+      setNotice('Password changed.');
+    } catch (err) {
+      setError(err.status === 401
+        ? 'Your current password is incorrect. Please check it and try again.'
+        : describeError(err));
+    } finally { setBusyPassword(false); }
+  }
+
+  const closeDelete = () => { if (!deleteBusy) setDeletingAccount(false); };
+
+  async function deleteAccount(e) {
+    e.preventDefault();
+    if (deleteBusy || deleteForm.confirmation !== 'DELETE' || !deleteForm.password) return;
+    setDeleteBusy(true); setDeleteError('');
+    try {
+      // skipAuthRedirect: a wrong password returns 401 and must stay a
+      // friendly in-dialog error, never an abrupt sign-out. Generous
+      // timeout: deleting cascades through all of the user's data.
+      await api('/auth/me', {
+        method: 'DELETE', skipAuthRedirect: true, timeoutMs: 60000,
+        body: { password: deleteForm.password, confirmation: 'DELETE' },
+      });
+      setDeletingAccount(false);
+      setDeleteForm({ password: '', confirmation: '' });
+      onLogout?.();
+    } catch (err) {
+      setDeleteError(err.status === 401
+        ? 'Your password is incorrect. Your account has not been deleted — please check your password and try again, or cancel.'
+        : describeError(err));
+      setDeleteForm((f) => ({ ...f, password: '' }));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  const sections = [
+    { id: 'profile', label: 'Profile', keywords: 'name base currency timezone password account' },
+    ...(financeEnabled ? [{ id: 'exchange-rates', label: 'Exchange rates', keywords: 'currency convert eur usd afn rate' }] : []),
+    ...(financeEnabled ? [{ id: 'types', label: 'Types & Subtypes', keywords: 'income expenses saving debt transfer categories transaction types' }] : []),
+    ...(tradingEnabled ? [{ id: 'symbols', label: 'Trading symbols', keywords: 'instrument contract pip xauusd forex' }] : []),
+    { id: 'email', label: 'Email & access', keywords: 'account email recovery reports access devices admin backups email settings' },
+    { id: 'my-backup', label: 'My backup', keywords: 'backup restore download my data' },
+    { id: 'modules', label: 'Modules', keywords: 'enabled finance trading reports admin' },
+    { id: 'about', label: 'About', keywords: 'version finjournal' },
+    { id: 'danger', label: 'Danger zone', keywords: 'delete account remove' },
+  ];
+  const sec = useSections(sections, {
+    defaultOpen: ['profile'], activeId: sub, onActiveChange: onSubChange,
+  });
+  const sectionProps = (id) => ({
+    id, open: sec.isOpen(id), hidden: sec.isHidden(id), onToggle: sec.toggle,
+  });
+
+  return (
+    <div>
+      <div className="page-head"><h2>Settings</h2><p>Your profile, currency, timezone, types and account. Jump to a section or search — long lists stay collapsed until you open them.</p></div>
+      <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
+        search={sec.search} onSearch={sec.setSearch} searchLabel="Search settings…" />
+      <ErrorBox message={error} />
+      {notice && <div className="alert alert-ok" role="status">{notice}</div>}
+      {sec.search && !sec.visibleSections.length && (
+        <div className="card section-empty">
+          No settings match “{sec.search}”.{' '}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => sec.setSearch('')}>Clear search</button>
+        </div>
+      )}
+
+      <CollapsibleSection {...sectionProps('profile')} title="Profile & password"
+        sub="Your name, base currency, timezone and password.">
+        <div className="grid grid-2">
+          <div className="card">
+            <h3>Profile</h3>
+            <p className="muted small" style={{ marginBottom: 16 }}>
+              {user?.email}{user?.role ? ` · ${user.role}` : ''}
+              {user?.email_verified != null ? (user.email_verified ? ' · email verified' : ' · email not verified') : ''}
+            </p>
+            <form onSubmit={saveSettings}>
+              <div className="stack">
+                <Field label="Full name"><input required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
+                <Field label="Base currency">
+                  <CurrencySelect value={form.base_currency} onChange={(v) => setForm({ ...form, base_currency: v })} />
+                  <span className="muted small">
+                    Every total, chart and report is shown in this currency. Accounts keep their own
+                    currency (for example a USD account and an AFN account) and are converted into
+                    {' '}{form.base_currency} with the dated exchange rates below. If you change the base
+                    currency, save first, then add rates quoted against the new base.
+                  </span>
+                </Field>
+                <Field label="Timezone (used for session detection)">
+                  <select value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
+                    {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+                  </select>
+                  <span className="muted small">
+                    Trade open/close times are read in this timezone, and the trading
+                    session (Sydney, Tokyo, London, New York or Overlap) is detected
+                    automatically from them. The Market Clock uses it too.
+                  </span>
+                </Field>
+              </div>
+              <div className="form-actions"><button className="btn btn-gold" disabled={busyProfile}>{busyProfile ? 'Saving…' : 'Save settings'}</button></div>
+            </form>
+          </div>
+          <div className="card">
+            <h3>Change password</h3>
+            <form onSubmit={changePassword}>
+              <div className="stack">
+                <Field label="Current password"><input required type="password" autoComplete="current-password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} /></Field>
+                <Field label="New password"><input required type="password" autoComplete="new-password" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} /></Field>
+                <Field label="Confirm new password"><input required type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} /></Field>
+              </div>
+              <div className="form-actions"><button className="btn btn-gold" disabled={busyPassword}>{busyPassword ? 'Saving…' : 'Change password'}</button></div>
+            </form>
+          </div>
+        </div>
+      </CollapsibleSection>
+
+      {financeEnabled && (
+        <CollapsibleSection {...sectionProps('exchange-rates')} title="Exchange rates"
+          sub={`Convert your other-currency accounts into your base currency (${user?.base_currency || 'EUR'}). One clear rule: a rate says how much foreign currency 1 unit of base currency buys.`}>
+          <ExchangeRates base={user?.base_currency || 'EUR'} pendingBase={form.base_currency} />
+        </CollapsibleSection>
+      )}
+
+      {financeEnabled && (
+        <CollapsibleSection {...sectionProps('types')} title="Types & Subtypes"
+          sub="Income (Fixed, Variable) · Expenses (Needed, Wanted) · Saving (Fixed, Variable) · Debt (Debt I Owe, Debt Owed To Me) · Transfer (Internal Transfer) — with your categories under each subtype. Collapsed until you open it.">
+          <TypesManager />
+        </CollapsibleSection>
+      )}
+
+      {tradingEnabled && (
+        <CollapsibleSection {...sectionProps('symbols')} title="Trading symbols"
+          sub="Your instruments for the trade form and trading tools — contract size, pip size and pip value per lot drive the automatic risk amount and PnL.">
+          <TradingSymbols />
+        </CollapsibleSection>
+      )}
+
+      <CollapsibleSection {...sectionProps('email')} title="Account email, recovery & access"
+        sub="Where codes and reports are sent, and how to reach FinJournal OS from other devices.">
+        <div className="grid grid-2">
+          <div className="card help-card">
+            <h3>Your account email</h3>
+            <p><strong>{user?.email || '—'}</strong></p>
+            <p>
+              Registration verification codes, password-recovery codes and emailed PDF reports are
+              always sent to this account email address — never to any other address. If you no
+              longer have access to this inbox, ask your administrator for help before you get locked out.
+            </p>
+            <p>
+              Forgot your password? Sign out, choose <strong>“Forgot your password?”</strong> on the
+              sign-in screen, and enter the 6-digit code emailed to you.
+            </p>
+          </div>
+          <AccessHelpCard isAdmin={isAdmin} />
+        </div>
+        {isAdmin && (
+          <div className="card" style={{ marginTop: 12 }}>
+            <h3>Project administration</h3>
+            <p className="muted small" style={{ lineHeight: 1.6, marginBottom: 12 }}>
+              Email delivery settings and project backups live in one place now — the
+              Admin section — instead of being repeated here. “My backup” below is still
+              only your own data.
+            </p>
+            <div className="row">
+              <button type="button" className="btn" onClick={() => go?.('admin', 'email')}>
+                <Icon name="mail" size={15} />Email settings in Admin
+              </button>
+              <button type="button" className="btn" onClick={() => go?.('admin', 'backups')}>
+                <Icon name="archive" size={15} />Project backups in Admin
+              </button>
+            </div>
+          </div>
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection {...sectionProps('my-backup')} title="My backup"
+        sub="A backup of only your own data — restoring it replaces only your data; other users are never affected.">
+        <MyBackup user={user} onLogout={onLogout} embedded />
+      </CollapsibleSection>
+
+      <CollapsibleSection {...sectionProps('modules')} title="Your modules"
+        sub="Enabled by your administrator.">
+        <div className="card">
+          {[['finance', 'Finance'], ['budget', 'Budgets'], ['planning', 'Planning'], ['work', 'Work Hours'],
+            ['trading', 'Trading'], ['ai', 'AI Assistant'], ['reports', 'Reports']].map(([m, label]) => {
+            const enabled = modules ? modules[m] : Boolean(user?.modules?.[m]);
+            return (
+              <div className="list-item" key={m}>
+                <span>{label}</span>
+                <span className={`badge ${enabled ? 'badge-open' : 'badge-closed'}`}>{enabled ? 'Enabled' : 'Disabled'}</span>
+              </div>
+            );
+          })}
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection {...sectionProps('about')} title="About">
+        <div className="card">
+          <div className="list-item" style={{ padding: '4px 0' }}>
+            <span>FinJournal OS</span>
+            <span className="badge">Version {APP_VERSION}</span>
+          </div>
+          <p className="muted small" style={{ lineHeight: 1.55 }}>
+            Private personal finance and manual Forex trading journal,
+            hosted on Supabase with strict per-user data isolation.
+          </p>
+        </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection {...sectionProps('danger')} title="Danger zone">
+        <div className="card danger-card">
+          <div className="row">
+            <div style={{ flex: '1 1 320px' }}>
+              <h3 style={{ marginBottom: 4 }}>Delete my account</h3>
+              <p className="muted small" style={{ lineHeight: 1.55 }}>
+                Permanently deletes your account and all of your data — accounts, transactions,
+                trades and settings. This cannot be undone. Download a report or ask your
+                administrator for a backup first if you might need your records.
+              </p>
+            </div>
+            <button className="btn btn-danger"
+              onClick={() => { setDeletingAccount(true); setDeleteForm({ password: '', confirmation: '' }); setDeleteError(''); }}>
+              Delete my account
+            </button>
+          </div>
+        </div>
+      </CollapsibleSection>
+
+      {deletingAccount && (
+        <Modal title="Delete my account permanently" onClose={closeDelete} dismissible={!deleteBusy}>
+          <form onSubmit={deleteAccount}>
+            <p style={{ lineHeight: 1.6 }}>
+              This permanently deletes <strong>{user?.email}</strong> and all of your data.
+              You will be signed out immediately. This cannot be undone.
+            </p>
+            <div className="stack" style={{ marginTop: 16 }}>
+              <Field label="Your password">
+                <input required type="password" autoComplete="current-password"
+                  value={deleteForm.password}
+                  onChange={(e) => setDeleteForm({ ...deleteForm, password: e.target.value })} />
+              </Field>
+              <Field label="Type DELETE to confirm">
+                <input required autoComplete="off" value={deleteForm.confirmation}
+                  onChange={(e) => setDeleteForm({ ...deleteForm, confirmation: e.target.value })}
+                  placeholder="DELETE" />
+              </Field>
+            </div>
+            <ErrorBox message={deleteError} />
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" disabled={deleteBusy} onClick={closeDelete}>Cancel</button>
+              <button className="btn btn-danger"
+                disabled={deleteBusy || deleteForm.confirmation !== 'DELETE' || !deleteForm.password}>
+                {deleteBusy ? 'Deleting…' : 'Delete my account permanently'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Dated exchange-rate manager. Convention (shown in plain words in the UI):
+ *   rate for USD with base EUR = 1.0867  means  1 EUR = 1.0867 USD.
+ * Conversion of a transaction/balance uses the latest rate dated on or
+ * before that item's date; without one the amount is flagged, not guessed.
+ */
+function ExchangeRates({ base, pendingBase }) {
+  const [rates, setRates] = useState([]);
+  const [serverBase, setServerBase] = useState(base);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useNotice();
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null); // rate row being edited
+  const [deleting, setDeleting] = useState(null);
+  const foreign = CURRENCIES.filter((c) => c !== serverBase);
+  const [form, setForm] = useState({ currency: '', rate: '', date: today(), note: '' });
+  const currency = form.currency && form.currency !== serverBase ? form.currency : (foreign[0] || 'USD');
+  const rateNum = parseNumber(form.rate);
+  const hasRate = Number.isFinite(rateNum) && rateNum > 0;
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const res = await api('/exchange-rates');
+      const list = Array.isArray(res) ? res : (res?.rates || res?.items || []);
+      setRates(list);
+      if (res?.base_currency) setServerBase(res.base_currency);
+    } catch (err) { setError(describeError(err)); } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setServerBase(base); }, [base]);
+
+  const grouped = useMemo(() => {
+    const map = new Map();
+    for (const r of rates) {
+      if (!map.has(r.currency)) map.set(r.currency, []);
+      map.get(r.currency).push(r);
+    }
+    for (const rows of map.values()) rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [rates]);
+
+  const chartRows = useMemo(() => (grouped.find(([c]) => c === currency)?.[1] || [])
+    .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .map((r) => ({ label: fmtDate(r.date), date: r.date, rate: Number(r.rate) })), [grouped, currency]);
+
+  function startEdit(row) {
+    setEditing(row);
+    setForm({ currency: row.currency, rate: String(row.rate), date: String(row.date).slice(0, 10), note: row.note || '' });
+    setNotice(''); setError('');
+  }
+  function resetForm() {
+    setEditing(null);
+    setForm({ currency, rate: '', date: today(), note: '' });
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!hasRate) { setError('Enter a rate greater than zero — for example 1.0867.'); return; }
+    setBusy(true); setError(''); setNotice('');
+    const body = { currency, rate: rateNum, date: form.date, note: form.note || undefined };
+    try {
+      if (editing) await api(`/exchange-rates/${editing.id}`, { method: 'PUT', body });
+      else await api('/exchange-rates', { method: 'POST', body });
+      setNotice(editing
+        ? `Rate updated: 1 ${serverBase} = ${fmtRate(rateNum)} ${currency} on ${fmtDate(form.date)}.`
+        : `Rate saved: 1 ${serverBase} = ${fmtRate(rateNum)} ${currency} on ${fmtDate(form.date)}.`);
+      resetForm();
+      await load();
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+  }
+
+  async function doDelete() {
+    // Throws on failure: ConfirmDelete keeps the dialog open with the error.
+    await api(`/exchange-rates/${deleting.id}`, { method: 'DELETE' });
+    if (editing && String(editing.id) === String(deleting.id)) resetForm();
+    setDeleting(null);
+    setNotice('Exchange rate deleted.');
+    await load();
+  }
 
   return (
     <div className="stack">
-      <PageHead title="Settings" sub={`FinJournal OS ${APP_VERSION} · ${EDITION}`} />
-      <ErrorBox message={error} />
-      {notice && <div className="alert alert-ok" role="status">{notice}</div>}
-
-      <div className="card">
-        <SectionHead title="Profile" sub={`${profile.email} · ${profile.role} · ${profile.status}`} />
-        <ProfileForm ctx={ctx} onDone={() => { setNotice('Profile saved.'); refreshProfile(); }} onError={setError} />
-        <p className="muted small" style={{ marginTop: 12 }}>
-          Modules enabled for your account: {Object.entries(profile.modules || {})
-            .filter(([, v]) => v).map(([k]) => MODULE_LABELS[k] || k).join(', ') || 'none'}
-          {profile.role === 'admin' ? ' · Administrator' : ''}
-        </p>
-      </div>
-
-      <div className="card">
-        <SectionHead title="Exchange rates"
-          sub="Convention: 1 base currency = rate quote currency. Example: base EUR, quote USD, rate 1.0867 means 1 EUR = 1.0867 USD, so 108.67 USD = 100 EUR. Totals use the rate on or before each transaction date."
-          action={<AddButton label="Add rate" onClick={() => setRateModal({})} />} />
-        {!data.exchange_rates.length && <Empty title="No exchange rates yet" hint={`Add a rate for every currency you hold besides ${base}, otherwise those amounts cannot be converted.`} />}
-        {!!data.exchange_rates.length && (
-          <div className="table-wrap"><table>
-            <thead><tr><th>Date</th><th>Rate</th><th>Inverse</th><th aria-label="Actions" /></tr></thead>
-            <tbody>{[...data.exchange_rates].sort((a, b) => String(b.rate_date).localeCompare(String(a.rate_date))).map((r) => (
-              <tr key={r.id}><td>{r.rate_date}</td>
-                <td>1 {r.base_currency} = <strong>{fmtRate(r.rate)}</strong> {r.quote_currency}</td>
-                <td className="muted">1 {r.quote_currency} = {fmtRate(inverseRate(r.rate))} {r.base_currency}</td>
-                <td><RowActions onEdit={() => setRateModal({ record: r })} onDelete={() => setDeletingRate(r)} /></td></tr>
-            ))}</tbody>
-          </table></div>
+      <div className="alert alert-info" role="note">
+        <strong>How to read a rate:</strong> with base currency {serverBase}, a USD rate of{' '}
+        <strong>1.0867</strong> means <strong>1 {serverBase} = 1.0867 USD</strong> — so{' '}
+        {fmtMoney(108.67, 'USD')} is worth {fmtMoney(100, serverBase)}. Each transaction and balance
+        is converted with the latest rate dated <strong>on or before</strong> its own date. If no
+        such rate exists, that currency is flagged with a warning instead of being guessed — add a
+        rate dated before your earliest transaction in that currency to clear it.
+        {pendingBase && pendingBase !== serverBase && (
+          <> You have selected {pendingBase} above but not saved yet: rates below still use {serverBase} until you save settings.</>
         )}
       </div>
+      <ErrorBox message={error} onRetry={load} />
+      {notice && <div className="alert alert-ok" role="status">{notice}</div>}
 
-      <TradingSymbols ctx={ctx} setNotice={setNotice} setError={setError} />
-
-      <MyBackup ctx={ctx} setNotice={setNotice} setError={setError} />
-
-      <div className="card danger-card">
-        <SectionHead title="Delete account" sub="Permanently deletes your account and all your data. This cannot be undone." />
-        <DeleteAccount ctx={ctx} />
-      </div>
-
-      {rateModal && (
-        <FormModal title={rateModal.record ? 'Edit exchange rate' : 'Add exchange rate'}
-          initial={rateModal.record || { base_currency: base, quote_currency: CURRENCIES.find((c) => c !== base) || 'USD', rate: '', rate_date: today() }}
-          onClose={() => setRateModal(null)}
-          onSubmit={async (v) => {
-            if (v.base_currency === v.quote_currency) throw new Error('Base and quote currency must differ.');
-            if (!(Number(v.rate) > 0)) throw new Error('Rate must be greater than zero.');
-            const row = clean(v, ['rate']);
-            const { id, ...rest } = row;
-            if (id) await db.update('exchange_rates', id, rest);
-            else await db.insert('exchange_rates', { ...rest, user_id: userId });
-            await reload();
-          }}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Base currency"><CurrencySelect value={v.base_currency} onChange={(c) => set('base_currency', c)} /></Field>
-              <Field label="Quote currency"><CurrencySelect value={v.quote_currency} onChange={(c) => set('quote_currency', c)} /></Field>
-              <Field label={`Rate — 1 ${v.base_currency} = ? ${v.quote_currency}`}>
-                <NumericInput value={v.rate} onChange={(x) => set('rate', x)} placeholder="1.0867" /></Field>
-              <Field label="Rate date"><input type="date" required value={v.rate_date} onChange={(e) => set('rate_date', e.target.value)} /></Field>
-              {Number(v.rate) > 0 && (
-                <p className="muted small field-span">
-                  1 {v.base_currency} = {fmtRate(v.rate)} {v.quote_currency} · inverse: 1 {v.quote_currency} = {fmtRate(inverseRate(v.rate))} {v.base_currency}
-                </p>
-              )}
+      <div className="grid grid-2" >
+        <div className="card">
+          <h3>{editing ? 'Edit exchange rate' : 'Add exchange rate'}</h3>
+          <form onSubmit={submit}>
+            <div className="stack">
+              <Field label="Currency (the foreign currency)">
+                <select value={currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+                  {foreign.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </Field>
+              <Field label={`Rate — 1 ${serverBase} (base) = ? ${currency}`}>
+                <NumericInput required min="0"
+                  value={form.rate} placeholder={currency === 'USD' ? 'e.g. 1.0867' : currency === 'AFN' ? 'e.g. 75.50' : 'e.g. 1.0867'}
+                  onChange={(v) => setForm({ ...form, rate: v })} />
+                <span className="muted small">
+                  {hasRate
+                    ? <>That means <strong>1 {serverBase} = {fmtRate(rateNum)} {currency}</strong> and{' '}
+                        <strong>1 {currency} = {fmtRate(inverseRate(rateNum))} {serverBase}</strong>.{' '}
+                        Example: {fmtMoney(100, currency)} = {fmtMoney(100 / rateNum, serverBase)}.</>
+                    : <>Type how many {currency} one {serverBase} buys. The inverse (1 {currency} = ? {serverBase}) is calculated for you.</>}
+                </span>
+              </Field>
+              <Field label="Date this rate applies from">
+                <input required type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                <span className="muted small">Used for transactions on this date and later, until a newer rate for {currency} takes over.</span>
+              </Field>
+              <Field label="Note (optional)">
+                <input value={form.note} placeholder="e.g. Bank rate, money changer…" onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              </Field>
             </div>
-          )}
-        </FormModal>
-      )}
-      {deletingRate && <ConfirmDelete name="this exchange rate" onCancel={() => setDeletingRate(null)}
-        onConfirm={async () => { await db.remove('exchange_rates', deletingRate.id); setDeletingRate(null); await reload(); }} />}
-    </div>
-  );
-}
-
-function ProfileForm({ ctx, onDone, onError }) {
-  const { profile, userId } = ctx;
-  const [name, setName] = useState(profile.name || '');
-  const [baseCurrency, setBaseCurrency] = useState(profile.base_currency || 'EUR');
-  const [timezone, setTimezone] = useState(profile.timezone || browserTimezone());
-  const [busy, setBusy] = useState(false);
-  async function save(e) {
-    e.preventDefault();
-    if (busy) return;
-    setBusy(true); onError('');
-    try {
-      await db.update('profiles', userId, { name: name.trim(), base_currency: baseCurrency, timezone });
-      onDone();
-    } catch (err) { onError(friendlyError(err)); } finally { setBusy(false); }
-  }
-  return (
-    <form onSubmit={save}>
-      <div className="form-grid">
-        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Base currency"><CurrencySelect value={baseCurrency} onChange={setBaseCurrency} /></Field>
-        <Field label="Timezone"><select value={timezone} onChange={(e) => setTimezone(e.target.value)}>
-          {[...new Set([timezone, ...TIMEZONES])].map((tz) => <option key={tz} value={tz}>{tz}</option>)}</select></Field>
-      </div>
-      <div className="form-actions"><button type="submit" className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button></div>
-    </form>
-  );
-}
-
-/* ---------------- Trading symbols (Settings-editable dropdown) ---------------- */
-function TradingSymbols({ ctx, setNotice, setError }) {
-  const { data, userId, reload } = ctx;
-  const [modal, setModal] = useState(null);
-  const [deleting, setDeleting] = useState(null);
-  const own = normalizeSymbols(data.trading_symbols || []);
-  const missing = data.missing_tables?.includes('trading_symbols');
-  const shown = own.length ? own : DEFAULT_SYMBOLS;
-  async function seedDefaults() {
-    setError('');
-    try {
-      for (const sym of DEFAULT_SYMBOLS) {
-        await db.insert('trading_symbols', { ...symbolPayload(sym), user_id: userId });
-      }
-      setNotice('Default symbols added. Edit them any time.');
-      await reload();
-    } catch (err) { setError(friendlyError(err)); }
-  }
-  return (
-    <div className="card">
-      <SectionHead title="Trading symbols"
-        sub="Used by the trade form dropdown and the Trading tools. Pip value is per pip, per lot."
-        action={!missing && <AddButton label="Add symbol" onClick={() => setModal({})} />} />
-      {missing && <p className="muted">The trading_symbols table is not set up yet — built-in defaults are used.
-        Ask the administrator to run the latest upgrade SQL to edit symbols.</p>}
-      {!missing && !own.length && (
-        <div className="row" style={{ marginBottom: 12 }}>
-          <p className="muted small" style={{ flex: 1 }}>No symbols saved yet — built-in defaults are shown and used.</p>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={seedDefaults}>Add default symbols</button>
-        </div>)}
-      <div className="table-wrap"><table>
-        <thead><tr><th>Symbol</th><th>Spec</th><th>Archived</th><th aria-label="Actions" /></tr></thead>
-        <tbody>{shown.map((sym) => (
-          <tr key={sym.id || sym.name}><td><strong>{sym.name}</strong></td>
-            <td className="muted small">{symbolSpecLabel(sym)}</td>
-            <td>{sym.archived ? 'Yes' : 'No'}</td>
-            <td>{sym.id && <RowActions onEdit={() => setModal({ record: sym })}
-              onDelete={() => setDeleting(sym)} />}</td></tr>
-        ))}</tbody>
-      </table></div>
-      {modal && (
-        <FormModal title={modal.record ? 'Edit symbol' : 'Add symbol'}
-          initial={modal.record || { name: '', contract_size: '', pip_size: '', pip_value: '', digits: 2, currency: 'USD', archived: false, sort_order: own.length }}
-          onClose={() => setModal(null)}
-          onSubmit={async (v) => {
-            const row = symbolPayload(v);
-            if (!row.name) throw new Error('Enter a symbol name, e.g. XAUUSD.');
-            if (modal.record?.id) await db.update('trading_symbols', modal.record.id, row);
-            else await db.insert('trading_symbols', { ...row, user_id: userId });
-            await reload();
-          }}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Symbol"><input required value={v.name} onChange={(e) => set('name', e.target.value.toUpperCase())} placeholder="XAUUSD" /></Field>
-              <Field label="Contract size"><NumericInput value={v.contract_size ?? ''} onChange={(x) => set('contract_size', x)} /></Field>
-              <Field label="Pip size"><NumericInput value={v.pip_size ?? ''} onChange={(x) => set('pip_size', x)} /></Field>
-              <Field label="Pip value (per lot)"><NumericInput value={v.pip_value ?? ''} onChange={(x) => set('pip_value', x)} /></Field>
-              <Field label="Digits"><NumericInput integer value={v.digits ?? ''} onChange={(x) => set('digits', x)} /></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency || 'USD'} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Sort order"><NumericInput integer value={v.sort_order ?? 0} onChange={(x) => set('sort_order', x)} /></Field>
-              <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
-                <option value="false">No</option><option value="true">Yes</option></select></Field>
+            <div className="form-actions">
+              {editing && <button type="button" className="btn btn-ghost" onClick={resetForm}>Cancel edit</button>}
+              <button className="btn btn-gold" disabled={busy || !hasRate}>
+                {busy ? 'Saving…' : editing ? 'Save rate' : 'Add rate'}
+              </button>
             </div>
-          )}
-        </FormModal>
-      )}
-      {deleting && <ConfirmDelete name={deleting.name} onCancel={() => setDeleting(null)}
-        onConfirm={async () => { await db.remove('trading_symbols', deleting.id); setDeleting(null); await reload(); }} />}
-    </div>
-  );
-}
+          </form>
+        </div>
 
-/* ---------------- My backup ----------------
-   Export: JSON of all own tables. Stored copy goes to the private
-   'personal-backups' bucket at {user_id}/{filename} + a personal_backups row.
-   Import: preview counts, strong confirm, then replace own data with id
-   remapping in FK-safe order. Attachment *files* are not inside the JSON;
-   their metadata rows are kept only if the storage file still exists. */
-function buildBackup(ctx) {
-  const tables = {};
-  for (const t of USER_TABLES) {
-    tables[t] = t === 'work_settings'
-      ? (ctx.data.work_settings ? [ctx.data.work_settings] : [])
-      : (ctx.data[t] || []);
-  }
-  return {
-    app: 'FinJournal OS', edition: EDITION, version: APP_VERSION,
-    exported_at: new Date().toISOString(), base_currency: ctx.base, tables,
-  };
-}
-const countsOf = (backup) => Object.fromEntries(
-  Object.entries(backup?.tables || {}).map(([t, rows]) => [t, Array.isArray(rows) ? rows.length : 0]));
-
-function MyBackup({ ctx, setNotice, setError }) {
-  const { userId, reload } = ctx;
-  const [backups, setBackups] = useState([]);
-  const [busy, setBusy] = useState(false);
-  const [importPreview, setImportPreview] = useState(null); // {backup, fileName}
-  const [confirmText, setConfirmText] = useState('');
-
-  async function loadList() {
-    try { setBackups(await db.list('personal_backups', { userId, order: 'created_at', ascending: false })); }
-    catch { setBackups([]); }
-  }
-  useEffect(() => { loadList(); /* eslint-disable-next-line */ }, []);
-
-  async function createStoredBackup() {
-    if (busy) return;
-    setBusy(true); setError(''); setNotice('');
-    try {
-      const backup = buildBackup(ctx);
-      const fileName = `finjournal-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.json`;
-      const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
-      const path = `${userId}/${fileName}`;
-      const { error } = await supabase.storage.from('personal-backups')
-        .upload(path, blob, { contentType: 'application/json', upsert: false });
-      if (error) throw error;
-      await db.insert('personal_backups', {
-        user_id: userId, file_name: fileName, storage_path: path, label: 'Manual backup',
-        size_bytes: blob.size, counts: countsOf(backup), source: 'manual',
-      });
-      setNotice('Backup created and stored privately in your account.');
-      await loadList();
-    } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
-  }
-
-  function downloadLocal() {
-    const backup = buildBackup(ctx);
-    downloadText(`finjournal-backup-${today()}.json`, JSON.stringify(backup, null, 2), 'application/json');
-    setNotice('Backup JSON downloaded. Keep it somewhere safe.');
-  }
-
-  async function downloadStored(b) {
-    setError('');
-    try {
-      const { data, error } = await supabase.storage.from('personal-backups').download(b.storage_path);
-      if (error) throw error;
-      const url = URL.createObjectURL(data);
-      const a = document.createElement('a');
-      a.href = url; a.download = b.file_name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-    } catch (err) { setError(friendlyError(err)); }
-  }
-
-  async function deleteStored(b) {
-    setBusy(true); setError('');
-    try {
-      await supabase.storage.from('personal-backups').remove([b.storage_path]);
-      await db.remove('personal_backups', b.id);
-      await loadList();
-    } catch (err) { setError(friendlyError(err)); } finally { setBusy(false); }
-  }
-
-  async function readImportFile(file) {
-    setError(''); setConfirmText('');
-    try {
-      const backup = JSON.parse(await file.text());
-      if (!backup?.tables || typeof backup.tables !== 'object') throw new Error('This is not a FinJournal OS backup file.');
-      setImportPreview({ backup, fileName: file.name });
-    } catch (err) { setError(friendlyError(err)); }
-  }
-
-  async function runImport() {
-    if (busy || confirmText !== 'RESTORE') return;
-    setBusy(true); setError('');
-    try {
-      await importBackup(ctx, importPreview.backup);
-      setImportPreview(null); setConfirmText('');
-      setNotice('Backup imported. Your data has been replaced with the backup contents.');
-      await reload();
-    } catch (err) {
-      setError(`Import failed: ${friendlyError(err)} Your previous data may be partly replaced — re-run the import or restore a stored backup.`);
-    } finally { setBusy(false); }
-  }
-
-  return (
-    <div className="card">
-      <SectionHead title="My backup"
-        sub="Your own data only: accounts, transactions, budgets, planning, work hours, trades and exchange rates. Screenshot files stay in private storage and are not inside the JSON." />
-      <div className="row">
-        <button type="button" className="btn btn-gold" disabled={busy} onClick={createStoredBackup}>
-          <Icon name="archive" size={15} /> {busy ? 'Working…' : 'Create stored backup'}</button>
-        <button type="button" className="btn btn-ghost" disabled={busy} onClick={downloadLocal}>
-          <Icon name="download" size={15} /> Download JSON</button>
-        <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>
-          Import JSON…
-          <input type="file" accept="application/json,.json" style={{ display: 'none' }}
-            onChange={(e) => { if (e.target.files[0]) readImportFile(e.target.files[0]); e.target.value = ''; }} />
-        </label>
+        <ChartCard title={`${currency} rate history`} sub={`How many ${currency} 1 ${serverBase} buys, by rate date.`}
+          empty={chartRows.length < 2 ? `Not enough ${currency} rates to chart yet` : null}
+          emptyHint={`Add at least two dated ${currency} rates and the movement will chart here.`}>
+          <LineChart data={chartRows} margin={{ top: 6, right: 12, left: 4, bottom: 0 }}>
+            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={36} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} width={64}
+              domain={['auto', 'auto']} tickFormatter={(v) => fmtRate(v)} />
+            <Tooltip contentStyle={tooltipStyle}
+              formatter={(v) => [`1 ${serverBase} = ${fmtRate(v)} ${currency} · 1 ${currency} = ${fmtRate(inverseRate(v))} ${serverBase}`, 'Rate']} />
+            {hasRate && <ReferenceLine y={rateNum} stroke={CH.planned} strokeDasharray="4 4" />}
+            <Line type="monotone" dataKey="rate" name="Rate" stroke={CH.blue} strokeWidth={2.4}
+              dot={{ r: 3, fill: CH.blue }} activeDot={{ r: 5 }} />
+          </LineChart>
+        </ChartCard>
       </div>
 
-      {!!backups.length && (
-        <div className="table-wrap" style={{ marginTop: 14 }}><table>
-          <thead><tr><th>Backup</th><th>Created</th><th>Size</th><th>Contents</th><th aria-label="Actions" /></tr></thead>
-          <tbody>{backups.map((b) => (
-            <tr key={b.id}><td>{b.label || b.file_name}<span className="muted small"> · {b.source || ''}</span></td>
-              <td>{fmtDateTime(b.created_at)}</td><td>{fmtBytes(b.size_bytes)}</td>
-              <td className="muted small">{b.counts ? Object.entries(b.counts).filter(([, n]) => n).map(([t, n]) => `${t}: ${n}`).join(' · ') : '—'}</td>
-              <td><span className="row" style={{ flexWrap: 'nowrap' }}>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadStored(b)}>Download</button>
-                <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => deleteStored(b)}>Delete</button>
-              </span></td></tr>
-          ))}</tbody>
-        </table></div>
-      )}
-      {!backups.length && <p className="muted small" style={{ marginTop: 10 }}>No stored backups yet.</p>}
-
-      {importPreview && (
-        <div className="alert alert-info" style={{ display: 'block', marginTop: 14 }}>
-          <p><strong>Import {importPreview.fileName}?</strong> Exported {fmtDateTime(importPreview.backup.exported_at)}.
-            This <strong>replaces all your current data</strong> with the backup:</p>
-          <p className="small">{Object.entries(countsOf(importPreview.backup)).filter(([, n]) => n)
-            .map(([t, n]) => `${t}: ${n}`).join(' · ') || 'empty backup'}</p>
-          <p className="small">Create a stored backup first if you might want to go back. Type RESTORE to confirm.</p>
-          <div className="row" style={{ marginTop: 8 }}>
-            <input value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="RESTORE" style={{ maxWidth: 180 }} />
-            <button type="button" className="btn btn-danger" disabled={busy || confirmText !== 'RESTORE'} onClick={runImport}>
-              {busy ? 'Importing…' : 'Replace my data'}</button>
-            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setImportPreview(null)}>Cancel</button>
+      {loading ? <Loading label="Loading exchange rates…" /> : grouped.length ? (
+        grouped.map(([cur, rows]) => (
+          <div className="card" key={cur}>
+            <div className="row">
+              <h3 style={{ margin: 0 }}>{cur}</h3>
+              <span className="badge badge-transfer">
+                Latest: 1 {serverBase} = {fmtRate(rows[0].rate)} {cur} · {fmtDate(rows[0].date)}
+              </span>
+              <span className="spacer" />
+              <button className="btn btn-ghost btn-sm" onClick={() => setForm({ ...form, currency: cur })}>Chart {cur}</button>
+            </div>
+            <div className="table-wrap table-plain" style={{ marginTop: 12 }}><table className="table-compact">
+              <thead><tr><th>Date</th><th>1 {serverBase} =</th><th>1 {cur} =</th><th>Note</th><th /></tr></thead>
+              <tbody>{rows.map((r, i) => (
+                <tr key={r.id}>
+                  <td><strong>{fmtDate(r.date)}</strong>{i === 0 && <span className="muted small"> · latest</span>}</td>
+                  <td>{fmtRate(r.rate)} {cur}</td>
+                  <td>{fmtRate(r.inverse_rate ?? inverseRate(r.rate))} {serverBase}</td>
+                  <td className="muted">{r.note || '—'}</td>
+                  <td><span className="row" style={{ flexWrap: 'nowrap' }}>
+                    <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(r)}>Delete</button>
+                  </span></td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          </div>
+        ))
+      ) : (
+        <div className="card">
+          <div className="empty empty-compact">
+            <p className="empty-title">No exchange rates yet</p>
+            <p className="muted">
+              If all your accounts are in {serverBase}, you do not need any. If you also hold money in
+              another currency (for example USD or AFN), add a rate for it above so those balances
+              can be included in your {serverBase} totals.
+            </p>
           </div>
         </div>
       )}
-    </div>
-  );
-}
 
-/** Replace own data from a backup, remapping ids so FKs stay consistent. */
-async function importBackup(ctx, backup) {
-  const { userId } = ctx;
-  const tables = backup.tables || {};
-  // FK-safe delete order (children first), then insert parents first.
-  const deleteOrder = ['plan_links', 'trade_attachments', 'trading_cash_movements', 'transactions', 'transfers',
-    'budgets', 'plans', 'work_entries', 'trades', 'trading_accounts', 'trading_symbols', 'categories', 'subtypes',
-    'transaction_types', 'goals', 'debts', 'accounts', 'exchange_rates'];
-  for (const t of deleteOrder) {
-    try { await db.removeWhere(t, { user_id: userId }); }
-    catch { /* optional v11.1 table not set up yet: skip, import the rest */ }
-  }
-
-  const idMap = new Map();
-  const remap = (v) => (v && idMap.has(v) ? idMap.get(v) : v);
-  const insertOrder = ['accounts', 'transaction_types', 'subtypes', 'categories', 'goals', 'debts',
-    'transactions', 'transfers', 'budgets', 'plans', 'plan_links', 'work_entries',
-    'trading_accounts', 'trading_symbols', 'trading_cash_movements', 'trades',
-    'trade_attachments', 'exchange_rates'];
-  const fkFields = ['account_id', 'type_id', 'subtype_id', 'category_id', 'goal_id', 'debt_id',
-    'from_account_id', 'to_account_id', 'plan_id', 'transaction_id', 'trade_id', 'trading_account_id'];
-  for (const t of insertOrder) {
-    const rows = Array.isArray(tables[t]) ? tables[t] : [];
-    for (const original of rows) {
-      const { id: oldId, created_at, updated_at, user_id: _u, ...rest } = original;
-      for (const f of fkFields) if (rest[f]) rest[f] = remap(rest[f]);
-      // Attachment metadata only makes sense if its file still exists under
-      // this user; skip rows pointing at another user's storage path.
-      if (t === 'trade_attachments' && !String(rest.storage_path || '').startsWith(`${userId}/`)) continue;
-      let created;
-      try { created = await db.insert(t, { ...rest, user_id: userId }); }
-      catch (err) {
-        if (['trading_accounts', 'trading_symbols', 'trading_cash_movements'].includes(t)) continue;
-        throw err;
-      }
-      if (oldId && created?.id) idMap.set(oldId, created.id);
-    }
-  }
-  const ws = Array.isArray(tables.work_settings) ? tables.work_settings[0] : null;
-  if (ws) {
-    const { user_id: _u, created_at, updated_at, ...rest } = ws;
-    const { error } = await supabase.from('work_settings')
-      .upsert({ ...rest, user_id: userId }, { onConflict: 'user_id' });
-    if (error) throw error;
-  }
-}
-
-function DeleteAccount({ ctx }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function run() {
-    if (busy || text !== 'DELETE') return;
-    setBusy(true); setError('');
-    try {
-      await db.invokeFn('delete-account', {});
-      await supabase.auth.signOut();
-    } catch (err) {
-      setError(`${friendlyError(err)} If the delete-account Edge Function is not deployed, ask the administrator to delete your account from the Admin page.`);
-    } finally { setBusy(false); }
-  }
-  return (
-    <div>
-      <ErrorBox message={error} />
-      <div className="row">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Type DELETE to confirm" style={{ maxWidth: 240 }} />
-        <button type="button" className="btn btn-danger" disabled={busy || text !== 'DELETE'} onClick={run}>
-          {busy ? 'Deleting…' : 'Delete my account'}</button>
-      </div>
+      {deleting && (
+        <ConfirmDelete
+          name={`the ${deleting.currency} rate from ${fmtDate(deleting.date)} (1 ${serverBase} = ${fmtRate(deleting.rate)} ${deleting.currency})`}
+          onCancel={() => setDeleting(null)} onConfirm={doDelete} />
+      )}
     </div>
   );
 }

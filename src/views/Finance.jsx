@@ -1,521 +1,1234 @@
-import React, { useMemo, useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, Progress, SectionHead, Stat, toneOf, NumericInput, Icon } from '../components/ui.jsx';
-import { PageHead, FormModal, AddButton, RowActions, FxWarning, clean } from '../components/common.jsx';
-import { CompositionChart, DonutChart, RankedBars, NetAreaChart } from '../components/charts.jsx';
-import { db } from '../lib/db.js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, asList, describeError } from '../api.js';
 import {
-  fmtMoney, fmtSignedMoney, today, currentMonth, addMonths, monthlyFinance,
-  balancesByAccount, convertToBase, crossRate, num, typeKeyOf, dailySpending, monthLabel,
-} from '../lib/money.js';
+  DIRECTIONS, categoriesOf, defaultDirection, describeTransaction, directionLabel,
+  idOrNull, legacyTypeOf, loadHierarchy, normalizeDirection, subtypesOf, typeColor, typeKeyOf,
+} from '../financeTypes.js';
+import {
+  accountBaseBalance as accountBaseBalanceOf, clampPercent, convertedToBase,
+  convertToBase, countLabel, crossRate, currentMonth, debtMagnitude, debtSplitLabel,
+  fmtDate, fmtMoney, fmtRate, fmtSignedMoney, fxMissingOf, humanLabel, monthLabel,
+  normalizeBreakdown, normalizeDebtRows, parseNumber, positiveAmountError,
+  statusChipClass, today,
+} from '../utils.js';
+import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+import { CashFlowChart } from '../components/charts.jsx';
+import TypesManager from '../components/TypesManager.jsx';
+import FinanceAnalytics from './FinanceAnalytics.jsx';
 
-const ACCOUNT_KINDS = ['bank', 'cash', 'wallet', 'savings', 'investment', 'trading', 'other'];
+const TABS = [
+  ['accounts', 'Accounts'], ['transactions', 'Transactions'], ['transfers', 'Transfers'],
+  ['types', 'Types'], ['budgets', 'Budgets'], ['goals', 'Goals'], ['debts', 'Debts'],
+  ['calendar', 'Calendar'], ['analytics', 'Analytics'],
+];
+const ACCOUNT_TYPES = ['bank', 'cash', 'wallet', 'crypto', 'savings', 'other'];
+const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
-export default function Finance({ ctx, sub, onSubChange }) {
-  const { data, base, rates, userId, reload } = ctx;
-  const TAB_KEYS = ['transactions', 'accounts', 'transfers', 'types', 'goals', 'calendar', 'analytics'];
-  const [tab, setTabState] = useState(TAB_KEYS.includes(sub) ? sub : 'transactions');
-  const setTab = (k) => { setTabState(k); onSubChange?.(k); };
-  // v11.1: filters default to NO filtering (all time, all Types/Subtypes)
-  const [filterMonth, setFilterMonth] = useState('');
-  const [filterYear, setFilterYear] = useState('');
-  const [filterTypes, setFilterTypes] = useState([]);
-  const [filterSubtypes, setFilterSubtypes] = useState([]);
-  const [modal, setModal] = useState(null); // {kind, record?}
-  const [deleting, setDeleting] = useState(null); // {table, record, label}
-  const [search, setSearch] = useState('');
+export default function Finance({ user, modules, go, sub, onSubChange }) {
+  const base = user?.base_currency || 'EUR';
+  const [tab, setTabState] = useState(
+    TABS.some(([id]) => id === sub) ? sub : 'accounts');
+  // Hash sub-route (#/finance/transactions) <-> tab, both directions.
+  useEffect(() => {
+    if (sub && TABS.some(([id]) => id === sub)) setTabState(sub);
+  }, [sub]);
+  const setTab = (id) => { setTabState(id); onSubChange?.(id); };
+  // v7.2 filters: default is NO filtering at all — all time, all types,
+  // all subtypes — until the user explicitly selects something.
+  // Period/filters survive hash navigation away and back (sessionStorage);
+  // a fresh session still defaults to NO filtering — all time, all types.
+  const [savedFilters] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem('fj-finance-filters') || 'null') || {}; }
+    catch { return {}; }
+  });
+  const [month, setMonth] = useState(savedFilters.month || ''); // '' = All time
+  const [typeIds, setTypeIds] = useState(Array.isArray(savedFilters.typeIds) ? savedFilters.typeIds : []);
+  const [subtypeIds, setSubtypeIds] = useState(Array.isArray(savedFilters.subtypeIds) ? savedFilters.subtypeIds : []);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('fj-finance-filters',
+        JSON.stringify({ month, typeIds, subtypeIds }));
+    } catch { /* storage unavailable */ }
+  }, [month, typeIds, subtypeIds]);
+  const [filterSheet, setFilterSheet] = useState(null); // 'type' | 'subtype'
+  const calendarMonth = month || currentMonth();
+  const periodLabel = month ? monthLabel(month) : 'All time';
+  const filterQuery = [
+    month ? `month=${month}` : '',
+    typeIds.length ? `type_ids=${typeIds.join(',')}` : '',
+    subtypeIds.length ? `subtype_ids=${subtypeIds.join(',')}` : '',
+  ].filter(Boolean).join('&');
+  const activeFilterCount = (month ? 1 : 0) + typeIds.length + subtypeIds.length;
+  const clearFilters = () => { setMonth(''); setTypeIds([]); setSubtypeIds([]); };
+  const [data, setData] = useState({
+    accounts: [], categories: [], transactions: [], transfers: [], budgets: [], goals: [], debts: [],
+    hierarchy: { types: [], subtypes: [], categories: [] },
+  });
+  const [summary, setSummary] = useState(null);
+  const [rates, setRates] = useState([]);
+  const [calendar, setCalendar] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useNotice();
+  const [editing, setEditing] = useState(null); // {kind, item|null}
+  useQuickAdd('transaction', () => setEditing({ kind: 'transactions', item: null }));
+  const [deleting, setDeleting] = useState(null); // {kind, item}
+  const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
+  const [txLimit, setTxLimit] = useState(100); // render cap, Show more below
 
-  const types = data.transaction_types.filter((t) => !t.archived);
-  const subtypesOf = (typeId) => data.subtypes.filter((s) => s.type_id === typeId && !s.archived);
-  const categoriesOf = (subtypeId) => data.categories.filter((c) => c.subtype_id === subtypeId && !c.archived);
-  const nameOf = (list, id) => list.find((x) => x.id === id)?.name || '—';
-  const balances = useMemo(() => balancesByAccount(data.accounts, data.transactions, data.transfers), [data]);
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const [accounts, categories, transactions, transfers, goals, debts, sum, cal] = await Promise.all([
+        api('/accounts'), api('/categories?include_archived=true'),
+        api(`/transactions?limit=2000${filterQuery ? `&${filterQuery}` : ''}`), api('/transfers'),
+        api('/goals'), api('/debts'),
+        api(`/finance/summary${filterQuery ? `?${filterQuery}` : ''}`),
+        api(`/finance/calendar?month=${calendarMonth}${typeIds.length ? `&type_ids=${typeIds.join(',')}` : ''}${subtypeIds.length ? `&subtype_ids=${subtypeIds.join(',')}` : ''}`),
+      ]);
+      // Budgets (now a full module) and exchange rates are best-effort here:
+      // Finance must keep working even if either overview is unavailable.
+      const [budgetsRes, ratesRes] = await Promise.allSettled([api(`/budgets?month=${calendarMonth}`), api('/exchange-rates')]);
+      const budgets = budgetsRes.status === 'fulfilled' ? budgetsRes.value : [];
+      setRates(ratesRes.status === 'fulfilled'
+        ? (Array.isArray(ratesRes.value) ? ratesRes.value : (ratesRes.value?.rates || [])) : []);
+      const cats = asList(categories);
+      const hierarchy = await loadHierarchy(cats);
+      setData({
+        accounts: asList(accounts), categories: cats, transactions: asList(transactions),
+        transfers: asList(transfers),
+        budgets: Array.isArray(budgets) ? budgets : (budgets?.budgets || budgets?.items || asList(budgets)),
+        goals: asList(goals), debts: asList(debts),
+        hierarchy,
+      });
+      setSummary(sum); setCalendar(cal);
+    } catch (e) { setError(describeError(e)); } finally { setLoading(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [month, typeIds.join(','), subtypeIds.join(',')]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { setTxLimit(100); }, [filterQuery]);
 
-  const save = (table) => async (values) => {
-    const { id, ...row } = values;
-    if (id) await db.update(table, id, row);
-    else await db.insert(table, { ...row, user_id: userId });
-    await reload();
-  };
+  const accountName = (id) => data.accounts.find((a) => String(a.id) === String(id))?.name || '—';
+  const categoryName = (id) => data.categories.find((c) => String(c.id) === String(id))?.name || '—';
+  const addBtn = (kind, label) => <button className="btn btn-gold btn-sm" onClick={() => setEditing({ kind, item: null })}><Icon name="plus" size={16} />{label}</button>;
+  const rowActions = (kind, item) => (
+    <span className="row" style={{ flexWrap: 'nowrap' }}>
+      <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ kind, item })}>Edit</button>
+      <button className="btn btn-ghost btn-sm" onClick={() => setDeleting({ kind, item })}>Delete</button>
+    </span>
+  );
 
-  const toggleIn = (list, setList, id) => setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  const txs = data.transactions.filter((t) =>
-    (!filterMonth || String(t.occurred_on).slice(0, 7) === filterMonth)
-    && (!filterYear || String(t.occurred_on).slice(0, 4) === filterYear)
-    && (!filterTypes.length || filterTypes.includes(t.type_id))
-    && (!filterSubtypes.length || filterSubtypes.includes(t.subtype_id))
-    && (!search || `${nameOf(types, t.type_id)} ${t.note || ''} ${nameOf(data.categories, t.category_id)}`.toLowerCase().includes(search.toLowerCase())));
+  async function doDelete() {
+    const { kind, item } = deleting;
+    // Throws on failure: ConfirmDelete keeps the dialog open with the error.
+    await api(`/${kind}/${item.id}`, { method: 'DELETE' });
+    setDeleting(null);
+    setNotice('Deleted.');
+    load();
+  }
+
+  const budgetRows = useMemo(() => {
+    const fromSummary = summary?.budgets || [];
+    const rows = fromSummary.length ? fromSummary
+      : data.budgets.filter((b) => !b.month || b.month === calendarMonth);
+    return rows.map((b) => ({
+      ...b,
+      label: b.name || b.category_name || (b.category_id ? categoryName(b.category_id) : null) || humanLabel(b.kind, 'Budget'),
+      planned: Number(firstDefined(b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
+      actual: Number(firstDefined(b.actual_amount, b.actual, 0)),
+      progress: firstDefined(b.progress_percent, b.progress, b.progress_pct, b.percent_used),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary, data.budgets, calendarMonth]);
+
+  // One FX rule everywhere (v10.3): a foreign account with no rate is
+  // EXCLUDED from base totals with a warning — its card never shows an
+  // approximate 1:1 conversion, and the banner lists the same currencies.
+  const accountBaseBalance = (a) => accountBaseBalanceOf(a, base, {
+    missingCurrencies: fxMissingOf(summary), rates, date: today(),
+  });
+  const fxMissing = [...new Set([
+    ...fxMissingOf(summary),
+    ...data.accounts
+      .filter((a) => a.currency && a.currency !== base && accountBaseBalance(a) === null)
+      .map((a) => a.currency),
+  ])];
+  const totalBalanceBase = (() => {
+    const provided = firstDefined(summary?.total_balance_base, summary?.total_balance, summary?.net_worth);
+    if (provided !== undefined) return Number(provided);
+    const parts = data.accounts.map(accountBaseBalance);
+    return parts.length && parts.every((v) => v !== null) ? parts.reduce((x, y) => x + y, 0) : null;
+  })();
+
+  // Saving / Debt movements are reported separately — never folded into
+  // income or expenses. Shown when the backend aggregates provide them.
+  const savingTotal = summary ? firstDefined(summary.saving, summary.savings, summary.saving_net, summary.by_type?.saving) : undefined;
+  const debtTotal = summary ? debtMagnitude(summary) : undefined;
+  const filteredTransfers = useMemo(() => {
+    const transferType = data.hierarchy.types.find((t) => typeKeyOf(t) === 'transfer');
+    const internalIds = data.hierarchy.subtypes
+      .filter((st) => String(st.type_id) === String(transferType?.id)).map((st) => String(st.id));
+    if (typeIds.length && transferType && !typeIds.map(String).includes(String(transferType.id))) return [];
+    if (subtypeIds.length && !subtypeIds.map(String).some((id) => internalIds.includes(id))) return [];
+    return data.transfers.filter((t) => !month || String(t.date || '').startsWith(month));
+  }, [data.transfers, data.hierarchy, month, typeIds, subtypeIds]);
+  const receivedTotal = summary ? firstDefined(summary.received, summary.by_direction?.receive, summary.direction?.receive) : undefined;
+  const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
   return (
     <div>
-      <PageHead title="Finance" sub={`Accounts, transactions and transfers · totals in ${base}`}
-        action={tab === 'transactions' && <AddButton label="Add transaction" onClick={() => setModal({ kind: 'tx' })} />} />
-      <div className="tabs" role="tablist">
-        {[['transactions', 'Transactions'], ['accounts', 'Accounts'], ['transfers', 'Transfers'],
-          ['types', 'Types & categories'], ['goals', 'Goals & debts'], ['calendar', 'Calendar'],
-          ['analytics', 'Analytics']].map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
-        ))}
+      <div className="page-head row">
+        <div><h2>Finance</h2><p>Accounts, cash flow, budgets, goals and debts — totals converted to {base}, accounts keep their own currency.</p></div>
       </div>
+      <FinanceFilterBar
+        month={month} setMonth={setMonth}
+        hierarchy={data.hierarchy}
+        typeIds={typeIds} setTypeIds={setTypeIds}
+        subtypeIds={subtypeIds} setSubtypeIds={setSubtypeIds}
+        activeFilterCount={activeFilterCount} clearFilters={clearFilters}
+        openSheet={setFilterSheet}
+      />
+      {filterSheet && (
+        <FilterSheet
+          kind={filterSheet} hierarchy={data.hierarchy}
+          typeIds={typeIds} setTypeIds={setTypeIds}
+          subtypeIds={subtypeIds} setSubtypeIds={setSubtypeIds}
+          onClose={() => setFilterSheet(null)}
+        />
+      )}
+      <ErrorBox message={error} onRetry={load} />
+      {notice && <div className="alert alert-ok" role="status"><span>{notice}</span><button type="button" className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>Dismiss</button></div>}
+      {fxMissing.length > 0 && (
+        <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
+          <span>
+            <strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
+            Those balances cannot be converted into {base} yet. Add a dated rate in{' '}
+            <button type="button" className="link-btn" onClick={() => go && go('settings', 'exchange-rates')}>Settings → Exchange rates</button>{' '}
+            (1 {base} = ? {fxMissing[0]}), dated on or before the transactions it should convert.
+          </span>
+        </div>
+      )}
 
-      {tab === 'transactions' && (
-        <div className="card">
-          <div className="filter-bar">
-            <Field label="Month (blank = all time)"><input type="month" value={filterMonth}
-              onChange={(e) => { setFilterMonth(e.target.value); if (e.target.value) setFilterYear(''); }} /></Field>
-            <Field label="Year (blank = all)"><NumericInput integer value={filterYear}
-              onChange={(x) => { setFilterYear(x.slice(0, 4)); if (x) setFilterMonth(''); }} placeholder="2026" /></Field>
-            <Field label="Search"><input placeholder="Search transactions…" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>
-            {(filterMonth || filterYear || filterTypes.length > 0 || filterSubtypes.length > 0 || search) && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
-                setFilterMonth(''); setFilterYear(''); setFilterTypes([]); setFilterSubtypes([]); setSearch('');
-              }}>Clear filters</button>)}
-            <span className="spacer" /><span className="muted small">{txs.length} transactions</span>
-          </div>
-          <div className="row" style={{ marginBottom: 8 }} aria-label="Filter by type">
-            <span className="muted small">Types:</span>
-            {types.map((t) => (
-              <label key={t.id} className={`check-chip ${filterTypes.includes(t.id) ? 'on' : ''}`}>
-                <input type="checkbox" checked={filterTypes.includes(t.id)}
-                  onChange={() => toggleIn(filterTypes, setFilterTypes, t.id)} /> {t.name}
-              </label>))}
-            {!filterTypes.length && <span className="muted small">(none selected = all)</span>}
-          </div>
-          <div className="row" style={{ marginBottom: 12 }} aria-label="Filter by subtype">
-            <span className="muted small">Subtypes:</span>
-            {data.subtypes.filter((st) => !st.archived && (!filterTypes.length || filterTypes.includes(st.type_id))).map((st) => (
-              <label key={st.id} className={`check-chip ${filterSubtypes.includes(st.id) ? 'on' : ''}`}>
-                <input type="checkbox" checked={filterSubtypes.includes(st.id)}
-                  onChange={() => toggleIn(filterSubtypes, setFilterSubtypes, st.id)} /> {st.name}
-              </label>))}
-          </div>
-          {!txs.length && <Empty title="No transactions yet" hint="Add income, expenses, saving or debt movements." />}
-          {!!txs.length && (
-            <div className="table-wrap"><table>
-              <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Account</th><th>Note</th><th>Amount</th><th aria-label="Actions" /></tr></thead>
-              <tbody>{txs.slice(0, 200).map((t) => (
-                <tr key={t.id}>
-                  <td>{t.occurred_on}</td>
-                  <td>{nameOf(data.transaction_types, t.type_id)}<span className="muted small"> · {nameOf(data.subtypes, t.subtype_id)}</span></td>
-                  <td>{nameOf(data.categories, t.category_id)}</td>
-                  <td>{nameOf(data.accounts, t.account_id)}</td>
-                  <td className="muted">{t.note || ''}</td>
-                  <td className={t.direction === 'receive' ? 'pos' : 'neg'}><strong>{fmtSignedMoney(t.amount, t.currency || base, t.direction)}</strong></td>
-                  <td><RowActions onEdit={() => setModal({ kind: 'tx', record: t })}
-                    onDelete={() => setDeleting({ table: 'transactions', record: t, label: 'this transaction' })} /></td>
-                </tr>
-              ))}</tbody>
-            </table></div>
+      {summary && (
+        <div className="kpi-grid" style={{ marginBottom: 20 }}>
+          <Stat accent="income" label={`Income · ${periodLabel}`} value={fmtMoney(summary.income, base)} tone="pos" />
+          <Stat accent="expense" label={`Expenses · ${periodLabel}`} value={fmtMoney(summary.expense, base)} tone="neg" />
+          <Stat accent="trading" label={`Net · ${periodLabel}`} value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
+          {savingTotal !== undefined && (
+            <Stat label="Saving movement" value={fmtMoney(savingTotal, base)}
+              sub={`Set aside · ${periodLabel} — not an expense`} />
+          )}
+          {debtTotal !== undefined && (
+            <Stat label="Debt movement" value={fmtMoney(debtTotal, base)}
+              sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive — separate from income'} />
+          )}
+          {totalBalanceBase !== null && (
+            <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
+              sub={fxMissing.length ? `Overall balance, not filtered · excludes unconverted ${fxMissing.join(', ')}` : 'Overall balance — not affected by filters'} />
+          )}
+          {receivedTotal !== undefined && paidTotal !== undefined && (
+            <Stat label="Received (+) / Paid (−)"
+              value={`${fmtSignedMoney(receivedTotal, base, 'receive')} / ${fmtSignedMoney(paidTotal, base, 'payment')}`}
+              sub="All directions, transfers excluded" />
           )}
         </div>
       )}
 
-      {tab === 'accounts' && (
-        <>
-          <div className="row" style={{ marginBottom: 12 }}><span className="spacer" />
-            <AddButton label="Add account" onClick={() => setModal({ kind: 'account' })} /></div>
-          {!data.accounts.length && <div className="card"><Empty title="No accounts yet" hint="Add a bank, cash or wallet account to start." /></div>}
-          <div className="grid grid-3">
-            {data.accounts.map((a) => {
-              const bal = balances.get(a.id) || 0;
-              const inBase = convertToBase(bal, a.currency, base, rates);
-              return (
-                <div className="card" key={a.id}>
-                  <div className="row"><strong style={{ flex: 1 }}>{a.name}</strong>
-                    {a.archived && <span className="badge">Archived</span>}
-                    <RowActions onEdit={() => setModal({ kind: 'account', record: a })}
-                      onDelete={() => setDeleting({ table: 'accounts', record: a, label: a.name })} /></div>
-                  <p className="muted small">{a.kind} · {a.currency}</p>
-                  <p className={`stat-value ${toneOf(bal)}`} style={{ marginTop: 8 }}>{fmtMoney(bal, a.currency)}</p>
-                  <p className="muted small">{a.currency === base ? 'Base currency'
-                    : inBase === null ? `No ${a.currency} rate — add one in Settings` : `≈ ${fmtMoney(inBase, base)}`}</p>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
+      <Scrollable innerClassName="tabs" role="tablist" label="Finance sections">
+        {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}
+      </Scrollable>
 
-      {tab === 'transfers' && (
-        <div className="card">
-          <SectionHead title="Transfers" sub="Move money between your own accounts, including cross-currency."
-            action={<AddButton label="Add transfer" onClick={() => setModal({ kind: 'transfer' })} />} />
-          {!data.transfers.length && <Empty title="No transfers yet" />}
-          {!!data.transfers.length && (
-            <div className="table-wrap"><table>
-              <thead><tr><th>Date</th><th>From</th><th>To</th><th>Rate</th><th>Note</th><th aria-label="Actions" /></tr></thead>
-              <tbody>{data.transfers.map((t) => (
-                <tr key={t.id}><td>{t.occurred_on}</td>
-                  <td>{nameOf(data.accounts, t.from_account_id)} · {fmtMoney(t.from_amount, data.accounts.find((a) => a.id === t.from_account_id)?.currency || base)}</td>
-                  <td>{nameOf(data.accounts, t.to_account_id)} · {fmtMoney(t.to_amount, data.accounts.find((a) => a.id === t.to_account_id)?.currency || base)}</td>
-                  <td>{t.rate ?? '—'}</td><td className="muted">{t.note || ''}</td>
-                  <td><RowActions onEdit={() => setModal({ kind: 'transfer', record: t })}
-                    onDelete={() => setDeleting({ table: 'transfers', record: t, label: 'this transfer' })} /></td></tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </div>
-      )}
-
-      {tab === 'types' && (
-        <TypesManager ctx={ctx} setModal={setModal} setDeleting={setDeleting} />
-      )}
-
-      {tab === 'goals' && (
-        <GoalsDebts ctx={ctx} setModal={setModal} setDeleting={setDeleting} />
-      )}
-
-      {tab === 'calendar' && <FinanceCalendar ctx={ctx} />}
-      {tab === 'analytics' && <FinanceAnalytics ctx={ctx} />}
-
-      {modal?.kind === 'tx' && (
-        <FormModal title={modal.record ? 'Edit transaction' : 'Add transaction'} wide
-          initial={modal.record || { occurred_on: today(), direction: 'payment', currency: base, amount: '',
-            account_id: data.accounts[0]?.id || '', type_id: types[0]?.id || '', subtype_id: '', category_id: '', goal_id: '', debt_id: '', note: '' }}
-          onClose={() => setModal(null)}
-          onSubmit={(v) => save('transactions')(clean({ ...v, amount: Math.abs(num(v.amount)) }, ['amount']))}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Type"><select value={v.type_id} required onChange={(e) => {
-                const st = subtypesOf(e.target.value)[0];
-                set('type_id', e.target.value); set('subtype_id', st?.id || ''); set('category_id', '');
-                if (st?.default_direction) set('direction', st.default_direction);
-              }}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-              <Field label="Subtype"><select value={v.subtype_id || ''} onChange={(e) => {
-                const st = data.subtypes.find((s) => s.id === e.target.value);
-                set('subtype_id', e.target.value); set('category_id', '');
-                if (st?.default_direction) set('direction', st.default_direction);
-              }}><option value="">—</option>{subtypesOf(v.type_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-              <Field label="Category"><select value={v.category_id || ''} onChange={(e) => set('category_id', e.target.value)}>
-                <option value="">—</option>{categoriesOf(v.subtype_id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-              <Field label="Account"><select value={v.account_id || ''} required onChange={(e) => {
-                set('account_id', e.target.value);
-                const acc = data.accounts.find((a) => a.id === e.target.value);
-                if (acc) set('currency', acc.currency);
-              }}><option value="">Select account</option>{data.accounts.filter((a) => !a.archived).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
-              <Field label="Direction"><select value={v.direction} onChange={(e) => set('direction', e.target.value)}>
-                <option value="receive">Receive (+)</option><option value="payment">Payment (−)</option></select></Field>
-              <Field label="Amount"><NumericInput required value={v.amount} onChange={(x) => set('amount', x)} /></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency || base} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Date"><input type="date" required value={v.occurred_on} onChange={(e) => set('occurred_on', e.target.value)} /></Field>
-              <Field label="Goal (optional)"><select value={v.goal_id || ''} onChange={(e) => set('goal_id', e.target.value)}>
-                <option value="">—</option>{data.goals.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
-              <Field label="Debt (optional)"><select value={v.debt_id || ''} onChange={(e) => set('debt_id', e.target.value)}>
-                <option value="">—</option>{data.debts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
-              <Field label="Note" span><input value={v.note || ''} onChange={(e) => set('note', e.target.value)} /></Field>
-            </div>
-          )}
-        </FormModal>
-      )}
-
-      {modal?.kind === 'account' && (
-        <FormModal title={modal.record ? 'Edit account' : 'Add account'}
-          initial={modal.record || { name: '', kind: 'bank', currency: base, opening_balance: 0, archived: false }}
-          onClose={() => setModal(null)}
-          onSubmit={(v) => save('accounts')(clean(v, ['opening_balance']))}>
-          {(v, set) => (
-            <div className="form-grid">
-              <Field label="Name"><input required value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
-              <Field label="Kind"><select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
-                {ACCOUNT_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select></Field>
-              <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Opening balance"><NumericInput signed value={v.opening_balance} onChange={(x) => set('opening_balance', x)} /></Field>
-              <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
-                <option value="false">No</option><option value="true">Yes</option></select></Field>
-            </div>
-          )}
-        </FormModal>
-      )}
-
-      {modal?.kind === 'transfer' && (
-        <FormModal title={modal.record ? 'Edit transfer' : 'Add transfer'} wide
-          initial={modal.record || { occurred_on: today(), from_account_id: data.accounts[0]?.id || '', to_account_id: data.accounts[1]?.id || '', from_amount: '', to_amount: '', rate: '', note: '' }}
-          onClose={() => setModal(null)}
-          onSubmit={(v) => {
-            if (v.from_account_id === v.to_account_id) throw new Error('Choose two different accounts.');
-            return save('transfers')(clean(v, ['from_amount', 'to_amount', 'rate']));
-          }}>
-          {(v, set) => {
-            const fromAcc = data.accounts.find((a) => a.id === v.from_account_id);
-            const toAcc = data.accounts.find((a) => a.id === v.to_account_id);
-            const suggested = fromAcc && toAcc ? crossRate(fromAcc.currency, toAcc.currency, base, rates, v.occurred_on) : null;
-            return (
-              <div className="form-grid">
-                <Field label="From account"><select required value={v.from_account_id} onChange={(e) => set('from_account_id', e.target.value)}>
-                  {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
-                <Field label="To account"><select required value={v.to_account_id} onChange={(e) => set('to_account_id', e.target.value)}>
-                  {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
-                <Field label={`Amount sent (${fromAcc?.currency || ''})`}><input type="text" inputMode="decimal" required value={v.from_amount}
-                  onChange={(e) => { set('from_amount', e.target.value); if (suggested) { set('to_amount', Math.round(num(e.target.value) * suggested * 100) / 100); set('rate', suggested); } }} /></Field>
-                <Field label={`Amount received (${toAcc?.currency || ''})`}><input type="text" inputMode="decimal" required value={v.to_amount}
-                  onChange={(e) => { set('to_amount', e.target.value); if (num(v.from_amount)) set('rate', num(e.target.value) / num(v.from_amount)); }} /></Field>
-                <Field label="Rate (received ÷ sent)"><NumericInput value={v.rate ?? ''} onChange={(x) => set('rate', x)} /></Field>
-                <Field label="Date"><input type="date" required value={v.occurred_on} onChange={(e) => set('occurred_on', e.target.value)} /></Field>
-                <Field label="Note" span><input value={v.note || ''} onChange={(e) => set('note', e.target.value)} /></Field>
-                {suggested && fromAcc.currency !== toAcc.currency && (
-                  <p className="muted small field-span">Suggested rate from your exchange rates: 1 {fromAcc.currency} = {suggested.toFixed(4)} {toAcc.currency}. Adjust the received amount to the real bank rate.</p>
+      {tab === 'analytics' ? <FinanceAnalytics base={base} />
+        : tab === 'types' ? (
+          <>
+            <SectionHead title="Types & Subtypes"
+              sub="The same manager as in Settings — changes here apply everywhere."
+              action={go ? <button className="btn btn-ghost btn-sm" onClick={() => go('settings', 'types')}>Open in Settings</button> : null} />
+            <TypesManager onChanged={load} />
+          </>
+        ) : loading ? <Loading /> : (
+          <>
+            {tab === 'accounts' && (
+              <>
+                <SectionHead title="Accounts, wallets & cash" sub={`Balances include your recorded transactions and transfers. Foreign-currency balances also show their ${base} value.`} action={addBtn('accounts', 'Add account')} />
+                {data.accounts.length ? (
+                  <div className="grid grid-3">
+                    {data.accounts.map((a) => {
+                      const baseBal = accountBaseBalance(a);
+                      return (
+                        <div className="card" key={a.id}>
+                          <div className="row"><strong>{a.name}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
+                          <p className={`stat-value ${toneOf(a.balance ?? a.opening_balance)}`}>{fmtMoney(a.balance ?? a.opening_balance, a.currency)}</p>
+                          {a.currency !== base && (baseBal !== null
+                            ? <p className="muted small">≈ {fmtMoney(baseBal, base)} at the latest rate</p>
+                            : <p><span className="badge badge-pending fx-warning">No {a.currency} exchange rate — excluded from {base} totals, add a rate in Settings</span></p>)}
+                          <p className="muted small">Opening: {fmtMoney(a.opening_balance, a.currency)}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : <div className="card"><Empty title="No accounts yet" hint="Add a bank account, cash, or a crypto wallet to get started." /></div>}
+                {(summary?.total_balance_by_currency || totalBalanceBase !== null) && (
+                  <div className="card" style={{ marginTop: 16 }}>
+                    <h3>Total balance</h3>
+                    {totalBalanceBase !== null && (
+                      <div className="list-item"><span><strong>All accounts, in {base}</strong></span>
+                        <strong className={toneOf(totalBalanceBase)}>{fmtMoney(totalBalanceBase, base)}</strong></div>
+                    )}
+                    {Object.entries(summary?.total_balance_by_currency || {}).map(([c, v]) => {
+                      const converted = c === base ? null : convertToBase(v, c, base, rates, today());
+                      return (
+                        <div className="list-item" key={c}>
+                          <span>{c}{fxMissing.includes(c) && <span className="badge badge-pending fx-warning" style={{ marginLeft: 8 }}>rate missing — excluded from {base} total</span>}</span>
+                          <strong>{fmtMoney(v, c)}{converted !== null && <span className="muted small"> · ≈ {fmtMoney(converted, base)}</span>}</strong>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
-              </div>
-            );
-          }}
-        </FormModal>
-      )}
+              </>
+            )}
 
-      {(modal?.kind === 'type' || modal?.kind === 'subtype' || modal?.kind === 'category'
-        || modal?.kind === 'goal' || modal?.kind === 'debt') && (
-        <SimpleForm ctx={ctx} modal={modal} close={() => setModal(null)} save={save} />
-      )}
+            {tab === 'transactions' && (
+              <>
+                <SectionHead title={`Transactions — ${periodLabel}`}
+                  sub={`${countLabel(data.transactions.length, 'transaction')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
+                  action={addBtn('transactions', 'Add transaction')} />
+                {data.transactions.length ? (
+                  <>
+                  <Scrollable innerClassName="table-wrap" label="Transactions table"><table>
+                    <thead><tr><th>Date</th><th>Description</th><th>Type / Subtype / Category</th><th>Account</th><th>Direction</th><th>Amount</th><th /></tr></thead>
+                    <tbody>{data.transactions.slice(0, txLimit).map((t) => {
+                      const d = describeTransaction(t, data.hierarchy);
+                      return (
+                        <tr key={t.id}>
+                          <td className="date-cell">{fmtDate(t.date)}</td>
+                          <td>
+                            <strong>{t.description || '—'}</strong>
+                            {t.notes && <div className="muted small">{t.notes}</div>}
+                            {(t.goal_name || t.debt_name) && (
+                              <div className="muted small">{t.goal_name ? `Goal: ${t.goal_name}` : `Debt: ${t.debt_name}`}</div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="badge" style={{ borderColor: typeColor(d.type), color: typeColor(d.type) }}>{d.typeName}</span>
+                            <div className="small" style={{ marginTop: 4 }}>
+                              {[d.subtypeName, d.categoryName].filter(Boolean).join(' · ') || '—'}
+                            </div>
+                          </td>
+                          <td>{t.account_name || accountName(t.account_id)}</td>
+                          <td><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
+                          <td className={d.direction === 'receive' ? 'pos' : 'neg'}>
+                            <strong>{fmtSignedMoney(t.amount, t.currency || base, d.direction)}</strong>
+                            {(t.currency || base) !== base && (() => {
+                              const converted = convertedToBase({
+                                amount: t.amount, currency: t.currency, base,
+                                provided: firstDefined(t.amount_base, t.base_amount, t.converted_amount),
+                                fxMissing: t.fx_missing, missingCurrencies: fxMissing,
+                                rates, date: t.date,
+                              });
+                              return converted !== null
+                                ? <div className="muted small">≈ {fmtSignedMoney(converted, base, d.direction)}</div>
+                                : <div><span className="badge badge-pending fx-warning">no rate for {t.currency} — excluded from {base} totals</span></div>;
+                            })()}
+                          </td>
+                          <td>{rowActions('transactions', t)}</td>
+                        </tr>
+                      );
+                    })}
+                    </tbody></table></Scrollable>
+                  {data.transactions.length > txLimit && (
+                    <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+                      <button className="btn btn-ghost" onClick={() => setTxLimit((v) => v + 100)}>
+                        Show more ({Math.min(txLimit, data.transactions.length)} of {countLabel(data.transactions.length, 'transaction')} shown)
+                      </button>
+                    </div>
+                  )}
+                  </>
+                ) : <div className="card"><Empty title={activeFilterCount ? "No transactions match these filters" : "No transactions yet"} hint={activeFilterCount ? "Try removing a filter, or clear all filters to see everything." : "Record income, an expense, saving or a debt movement to get started."} /></div>}
+              </>
+            )}
 
+            {tab === 'transfers' && (
+              <>
+                <SectionHead title="Transfers" sub="Move money between your own accounts (Transfer → Internal Transfer). Transfers are never counted as income or expenses." action={addBtn('transfers', 'New transfer')} />
+                {filteredTransfers.length ? (
+                  <Scrollable innerClassName="table-wrap" label="Transfers table"><table>
+                    <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
+                    <tbody>{filteredTransfers.map((t) => (
+                      <tr key={t.id}><td className="date-cell">{fmtDate(t.date)}</td><td>{t.from_account_name || accountName(t.from_account_id)}</td><td>{t.to_account_name || accountName(t.to_account_id)}</td>
+                        <td>{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
+                        <td>{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}
+                          {t.to_amount != null && (
+                            <div className="muted small">→ {fmtMoney(t.to_amount, t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base)}
+                              {t.exchange_rate != null ? ` · rate ${fmtRate(t.exchange_rate)}` : ''}</div>
+                          )}</td>
+                        <td>{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td>{t.description || '—'}</td>
+                        <td>{rowActions('transfers', t)}</td></tr>))}
+                    </tbody></table></Scrollable>
+                ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to the Transfer type — clear the Type/Subtype filter or include Transfer to see them." : "Transfers between your accounts will appear here."} /></div>}
+              </>
+            )}
+
+            {tab === 'budgets' && (
+              <>
+                <SectionHead title={`Budgets — ${monthLabel(calendarMonth)}`}
+                  sub="Budgets now have their own view: expense, income, saving, investment, debt repayment, trading, category, monthly and yearly budgets with progress and status."
+                  action={go && (!modules || modules.budget !== false)
+                    ? <button className="btn btn-gold btn-sm" onClick={() => go('budgets')}>Open Budgets</button> : null} />
+                {budgetRows.length ? (
+                  <div className="grid grid-2">
+                    {budgetRows.map((b, i) => {
+                      const pct = b.progress != null
+                        ? (Math.abs(Number(b.progress)) <= 1 ? Number(b.progress) * 100 : Number(b.progress))
+                        : (b.planned > 0 ? (b.actual / b.planned) * 100 : 0);
+                      return (
+                        <div className="card budget-card" key={b.id || `${b.label}-${i}`}>
+                          <div className="row"><strong>{b.label}</strong>
+                            {b.kind && <span className="badge">{String(b.kind).replace(/_/g, ' ')}</span>}
+                            {b.status && <span className={`status-chip ${statusChipClass(b.status)}`}>{humanLabel(b.status)}</span>}
+                          </div>
+                          <p style={{ marginTop: 10 }}>
+                            <strong className={b.actual > b.planned && b.planned > 0 ? 'neg' : ''}>{fmtMoney(b.actual, base)}</strong>
+                            <span className="muted"> of {fmtMoney(b.planned, b.planned_base != null ? base : (b.currency || base))} planned</span>
+                          </p>
+                          <Progress value={b.actual} max={b.planned} />
+                          <p className="muted small" style={{ marginTop: 7 }}>
+                            {b.planned > 0 ? `${Math.round(clampPercent(pct))}% used · ` : ''}
+                            {b.actual > b.planned && b.planned > 0
+                              ? `Over by ${fmtMoney(b.actual - b.planned, base)}`
+                              : `${fmtMoney(Math.max(0, b.planned - b.actual), base)} remaining`}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="card"><Empty title="No budgets for this month"
+                    hint="Create expense, income, saving or category budgets in the Budgets view and track actual progress against them here." /></div>
+                )}
+                {go && (!modules || modules.budget !== false) && (
+                  <p className="muted small" style={{ marginTop: 14 }}>
+                    Creating and editing budgets happens in the{' '}
+                    <button type="button" className="link-btn" onClick={() => go('budgets')}>Budgets view</button>.
+                  </p>
+                )}
+              </>
+            )}
+
+            {tab === 'goals' && (
+              <>
+                <SectionHead title="Savings goals" action={addBtn('goals', 'Add goal')} />
+                {data.goals.length ? (
+                  <div className="grid grid-2">{data.goals.map((g) => (
+                    <div className="card" key={g.id}>
+                      <div className="row"><strong>{g.name}</strong><span className="spacer" />{rowActions('goals', g)}</div>
+                      <p style={{ marginTop: 10 }}><strong>{fmtMoney(g.current_amount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)}</span></p>
+                      <Progress value={g.current_amount} max={g.target_amount} />
+                      <p className="muted small" style={{ marginTop: 7 }}>
+                        {g.target_amount > 0 ? `${clampPercent((Number(g.current_amount) / Number(g.target_amount)) * 100).toFixed(0)}% saved` : ''}
+                        {g.target_date ? ` · target ${fmtDate(g.target_date)}` : ''}
+                      </p>
+                    </div>))}
+                  </div>
+                ) : <div className="card"><Empty title="No savings goals yet" hint="Set a target and track your progress toward it. Link Saving transactions to a goal when you record them." /></div>}
+              </>
+            )}
+
+            {tab === 'debts' && (
+              <>
+                <SectionHead title="Debts"
+                  sub="Borrowing adds money to your account; lending takes money out. Record a payment or a received repayment on each debt and the account and remaining amount update together."
+                  action={addBtn('debts', 'Add debt')} />
+                {data.debts.length ? (
+                  <div className="grid grid-2">{data.debts.map((d) => {
+                    const remainingRaw = d.remaining ?? (Number(d.amount) - Number(d.paid_amount || 0));
+                    const remaining = Math.max(0, Number(remainingRaw) || 0);
+                    const owedToMe = d.direction === 'owed_to_me' || d.direction === 'receivable';
+                    return (
+                      <div className="card debt-card" key={d.id}>
+                        <div className="debt-card-head">
+                          <strong>{d.name}</strong>
+                          <span className="spacer" />
+                          <span className={`badge ${owedToMe ? 'badge-receive' : 'badge-payment'}`}>
+                            {owedToMe ? 'Debt Owed To Me' : 'Debt I Owe'}
+                          </span>
+                        </div>
+                        <div className="debt-figures">
+                          <div className="debt-figure"><div className="stat-label">Amount</div><strong>{fmtMoney(d.amount, d.currency)}</strong></div>
+                          <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received' : 'Paid'}</div><strong>{fmtMoney(d.paid_amount || 0, d.currency)}</strong></div>
+                          <div className="debt-figure"><div className="stat-label">Remaining</div><strong>{fmtMoney(remaining, d.currency)}</strong></div>
+                        </div>
+                        <Progress value={d.paid_amount || 0} max={d.amount} />
+                        <p className="debt-meta">
+                          {d.applied_to_account
+                            ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || 'account'}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
+                            : d.record_only
+                              ? 'Record only — no account balance was changed.'
+                              : 'Not applied to an account yet — the balance has not changed.'}
+                          {d.due_date ? ` Due ${fmtDate(d.due_date)}.` : ''}
+                          {Number(remainingRaw) < 0 ? ` Overpaid by ${fmtMoney(Math.abs(Number(remainingRaw)), d.currency)}.` : ''}
+                          {d.notes ? ` ${d.notes}` : ''}
+                        </p>
+                        <div className="debt-actions">
+                          {!d.applied_to_account && (
+                            <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
+                              Apply to account
+                            </button>
+                          )}
+                          {remaining > 0 && (
+                            <button className={`btn ${d.applied_to_account ? 'btn-gold debt-primary' : ''}`}
+                              onClick={() => setDebtAction({ mode: 'pay', debt: d })}>
+                              {owedToMe ? 'Record received' : 'Record payment'}
+                            </button>
+                          )}
+                          <button className="btn btn-ghost" onClick={() => setEditing({ kind: 'debts', item: d })}>Edit</button>
+                          <button className="btn btn-ghost" onClick={() => setDeleting({ kind: 'debts', item: d })}>Delete</button>
+                        </div>
+                      </div>
+                    );
+                  })}</div>
+                ) : <div className="card"><Empty title="No debts recorded" hint="When you borrow money it is added to your account; when you lend money it is taken out — and the remaining amount is tracked here." /></div>}
+              </>
+            )}
+
+            {tab === 'calendar' && <CalendarView calendar={calendar} summary={summary} month={calendarMonth} base={base} />}
+          </>
+        )}
+
+      {editing && (
+        <FinanceForm kind={editing.kind} item={editing.item} data={data} month={calendarMonth} base={base} rates={rates}
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice('Saved.'); load(); }} />
+      )}
+      {debtAction && (
+        <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
+          onClose={() => setDebtAction(null)}
+          onSaved={(msg) => { setDebtAction(null); setNotice(msg); load(); }} />
+      )}
       {deleting && (
-        <ConfirmDelete name={deleting.label} onCancel={() => setDeleting(null)}
-          onConfirm={async () => { await db.remove(deleting.table, deleting.record.id); setDeleting(null); await reload(); }} />
+        <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}
+          note={deleting.kind === 'debts'
+            ? 'The money movements created for this debt (the amount received or lent, and its repayments) will also be removed, so account balances go back. Transactions you recorded yourself stay.'
+            : ''}
+          onCancel={() => setDeleting(null)} onConfirm={doDelete} />
       )}
     </div>
   );
 }
 
-function SimpleForm({ ctx, modal, close, save }) {
-  const { data, base } = ctx;
-  const kind = modal.kind;
-  const table = { type: 'transaction_types', subtype: 'subtypes', category: 'categories', goal: 'goals', debt: 'debts' }[kind];
-  const defaults = {
-    type: { name: '', system_key: '', archived: false, sort_order: data.transaction_types.length },
-    subtype: { name: '', type_id: modal.parentId || data.transaction_types[0]?.id || '', default_direction: 'payment', archived: false, sort_order: 0 },
-    category: { name: '', subtype_id: modal.parentId || data.subtypes[0]?.id || '', archived: false },
-    goal: { name: '', target_amount: '', currency: base, deadline: '', status: 'active' },
-    debt: { name: '', counterparty: '', kind: 'owe', amount: '', currency: base, due_date: '', status: 'active' },
-  }[kind];
+function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, subtypeIds, setSubtypeIds, activeFilterCount, clearFilters, openSheet }) {
+  const typeName = (id) => hierarchy.types.find((t) => String(t.id) === String(id))?.name || 'Type';
+  const subtypeLabel = (id) => {
+    const sub = hierarchy.subtypes.find((st) => String(st.id) === String(id));
+    if (!sub) return 'Subtype';
+    const parent = hierarchy.types.find((t) => String(t.id) === String(sub.type_id));
+    return parent ? `${parent.name} · ${sub.name}` : sub.name;
+  };
   return (
-    <FormModal title={`${modal.record ? 'Edit' : 'Add'} ${kind}`} initial={modal.record || defaults}
-      onClose={close}
-      onSubmit={(v) => save(table)(clean(v, ['sort_order', 'target_amount', 'amount']))}>
-      {(v, set) => (
-        <div className="form-grid">
-          <Field label="Name"><input required value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
-          {kind === 'type' && <>
-            <Field label="System key (income, expenses, saving, debt, transfer)"><input value={v.system_key || ''} onChange={(e) => set('system_key', e.target.value.toLowerCase())} /></Field>
-            <Field label="Sort order"><NumericInput value={v.sort_order ?? 0} onChange={(x) => set('sort_order', x)} /></Field>
-          </>}
-          {kind === 'subtype' && <>
-            <Field label="Type"><select value={v.type_id} onChange={(e) => set('type_id', e.target.value)}>
-              {data.transaction_types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-            <Field label="Default direction"><select value={v.default_direction} onChange={(e) => set('default_direction', e.target.value)}>
-              <option value="receive">Receive (+)</option><option value="payment">Payment (−)</option></select></Field>
-          </>}
-          {kind === 'category' && (
-            <Field label="Subtype"><select value={v.subtype_id} onChange={(e) => set('subtype_id', e.target.value)}>
-              {data.subtypes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+    <div className="card filter-bar" role="region" aria-label="Finance filters">
+      <div className="filter-bar-row">
+        <div className="filter-group">
+          <span className="filter-label">Period</span>
+          <div className="filter-period">
+            <button type="button" className={`filter-btn ${!month ? 'active' : ''}`} aria-pressed={!month} onClick={() => setMonth('')}>
+              All time
+            </button>
+            <MonthPicker value={month} ariaLabel="Choose a month"
+              onChange={(v) => setMonth(v || '')} />
+          </div>
+        </div>
+        <div className="filter-group">
+          <span className="filter-label">Type</span>
+          <button type="button" className={`filter-btn filter-select ${typeIds.length ? 'active' : ''}`} onClick={() => openSheet('type')} aria-haspopup="dialog">
+            {typeIds.length ? `${typeIds.length} selected` : 'All types'}<Icon name="chevronDown" size={14} />
+          </button>
+        </div>
+        <div className="filter-group">
+          <span className="filter-label">Subtype</span>
+          <button type="button" className={`filter-btn filter-select ${subtypeIds.length ? 'active' : ''}`} onClick={() => openSheet('subtype')} aria-haspopup="dialog">
+            {subtypeIds.length ? `${subtypeIds.length} selected` : 'All subtypes'}<Icon name="chevronDown" size={14} />
+          </button>
+        </div>
+        {activeFilterCount > 0 && (
+          <button type="button" className="btn btn-ghost filter-clear" onClick={clearFilters}>
+            Clear all filters
+          </button>
+        )}
+      </div>
+      {activeFilterCount === 0 ? (
+        <p className="filter-summary">No filters — showing everything. Choose a period, type or subtype only when you want to narrow the view.</p>
+      ) : (
+        <div className="filter-chips" aria-label="Active filters">
+          <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active:</span>
+          {month && (
+            <button type="button" className="filter-chip" onClick={() => setMonth('')} aria-label={`Remove period filter ${monthLabel(month)}`}>
+              {monthLabel(month)}<span aria-hidden="true">×</span>
+            </button>
           )}
-          {kind === 'goal' && <>
-            <Field label="Target amount"><NumericInput value={v.target_amount} onChange={(x) => set('target_amount', x)} /></Field>
-            <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
-            <Field label="Deadline"><input type="date" value={v.deadline || ''} onChange={(e) => set('deadline', e.target.value)} /></Field>
-            <Field label="Status"><select value={v.status} onChange={(e) => set('status', e.target.value)}>
-              {['active', 'reached', 'paused', 'cancelled'].map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-          </>}
-          {kind === 'debt' && <>
-            <Field label="Counterparty"><input value={v.counterparty || ''} onChange={(e) => set('counterparty', e.target.value)} /></Field>
-            <Field label="Kind"><select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
-              <option value="owe">Debt I owe</option><option value="owed">Debt owed to me</option></select></Field>
-            <Field label="Amount"><NumericInput required value={v.amount} onChange={(x) => set('amount', x)} /></Field>
-            <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
-            <Field label="Due date"><input type="date" value={v.due_date || ''} onChange={(e) => set('due_date', e.target.value)} /></Field>
-            <Field label="Status"><select value={v.status} onChange={(e) => set('status', e.target.value)}>
-              {['active', 'settled', 'overdue'].map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-          </>}
-          {(kind === 'type' || kind === 'subtype' || kind === 'category') && (
-            <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
-              <option value="false">No</option><option value="true">Yes</option></select></Field>
-          )}
+          {typeIds.map((id) => (
+            <button key={`t-${id}`} type="button" className="filter-chip"
+              onClick={() => { setTypeIds(typeIds.filter((x) => String(x) !== String(id))); }}
+              aria-label={`Remove type filter ${typeName(id)}`}>
+              {typeName(id)}<span aria-hidden="true">×</span>
+            </button>
+          ))}
+          {subtypeIds.map((id) => (
+            <button key={`s-${id}`} type="button" className="filter-chip"
+              onClick={() => setSubtypeIds(subtypeIds.filter((x) => String(x) !== String(id)))}
+              aria-label={`Remove subtype filter ${subtypeLabel(id)}`}>
+              {subtypeLabel(id)}<span aria-hidden="true">×</span>
+            </button>
+          ))}
         </div>
       )}
-    </FormModal>
+    </div>
   );
 }
 
-function TypesManager({ ctx, setModal, setDeleting }) {
-  const { data } = ctx;
+function FilterSheet({ kind, hierarchy, typeIds, setTypeIds, subtypeIds, setSubtypeIds, onClose }) {
+  const isType = kind === 'type';
+  const toggleType = (id) => {
+    const on = typeIds.map(String).includes(String(id));
+    const next = on ? typeIds.filter((x) => String(x) !== String(id)) : [...typeIds, id];
+    setTypeIds(next);
+    if (next.length) {
+      // Keep subtype choices consistent with the chosen types.
+      const allowed = new Set(hierarchy.subtypes
+        .filter((st) => next.map(String).includes(String(st.type_id))).map((st) => String(st.id)));
+      setSubtypeIds(subtypeIds.filter((x) => allowed.has(String(x))));
+    }
+  };
+  const toggleSubtype = (id) => {
+    const on = subtypeIds.map(String).includes(String(id));
+    setSubtypeIds(on ? subtypeIds.filter((x) => String(x) !== String(id)) : [...subtypeIds, id]);
+  };
+  const visibleTypes = hierarchy.types.filter((t) => !t.archived || typeIds.map(String).includes(String(t.id)));
+  const subtypeGroups = visibleTypes
+    .filter((t) => !typeIds.length || typeIds.map(String).includes(String(t.id)))
+    .map((t) => ({
+      type: t,
+      subs: hierarchy.subtypes.filter((st) => String(st.type_id) === String(t.id)
+        && (!st.archived || subtypeIds.map(String).includes(String(st.id)))),
+    }))
+    .filter((g) => g.subs.length);
+  const selectedCount = isType ? typeIds.length : subtypeIds.length;
   return (
-    <div className="card">
-      <SectionHead title="Types, subtypes & categories"
-        sub="Income (Fixed, Variable) · Expenses (Needed, Wanted) · Saving (Fixed, Variable) · Debt (Debt I Owe, Debt Owed To Me) · Transfer (Internal Transfer), each with Receive (+) / Payment (−)."
-        action={<AddButton label="Add type" onClick={() => setModal({ kind: 'type' })} />} />
-      {!data.transaction_types.length && <Empty title="No types yet" hint="Types are normally created automatically for a new account." />}
-      {data.transaction_types.map((t) => (
-        <div key={t.id} style={{ borderTop: '1px solid var(--border)', padding: '12px 0' }}>
-          <div className="row"><strong style={{ flex: 1 }}>{t.name} {t.system_key && <span className="badge">{t.system_key}</span>} {t.archived && <span className="badge">Archived</span>}</strong>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModal({ kind: 'subtype', parentId: t.id })}>Add subtype</button>
-            <RowActions onEdit={() => setModal({ kind: 'type', record: t })}
-              onDelete={() => setDeleting({ table: 'transaction_types', record: t, label: t.name })} /></div>
-          {data.subtypes.filter((s) => s.type_id === t.id).map((s) => (
-            <div key={s.id} style={{ marginLeft: 18, marginTop: 8 }}>
-              <div className="row"><span style={{ flex: 1 }}>{s.name} <span className={`badge badge-${s.default_direction}`}>{s.default_direction === 'receive' ? 'Receive (+)' : 'Payment (−)'}</span></span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModal({ kind: 'category', parentId: s.id })}>Add category</button>
-                <RowActions onEdit={() => setModal({ kind: 'subtype', record: s })}
-                  onDelete={() => setDeleting({ table: 'subtypes', record: s, label: s.name })} /></div>
-              <div className="row" style={{ marginLeft: 18, marginTop: 4 }}>
-                {data.categories.filter((c) => c.subtype_id === s.id).map((c) => (
-                  <span key={c.id} className="badge" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                    {c.name}
-                    <button type="button" className="link-btn" aria-label={`Edit ${c.name}`} onClick={() => setModal({ kind: 'category', record: c })}>edit</button>
-                    <button type="button" className="link-btn" aria-label={`Delete ${c.name}`} onClick={() => setDeleting({ table: 'categories', record: c, label: c.name })}>delete</button>
-                  </span>
-                ))}
-              </div>
+    <Modal title={isType ? 'Filter by type' : 'Filter by subtype'} onClose={onClose}>
+      <p className="muted small" style={{ marginTop: 0 }}>
+        {isType
+          ? 'Choose one or more types. Nothing selected means all types are shown.'
+          : 'Choose one or more subtypes. Nothing selected means all subtypes are shown.'}
+        {!isType && typeIds.length > 0 ? ' Showing subtypes of your selected types.' : ''}
+      </p>
+      <div className="filter-options">
+        {isType ? visibleTypes.map((t) => {
+          const on = typeIds.map(String).includes(String(t.id));
+          return (
+            <label key={t.id} className={`filter-option ${on ? 'active' : ''}`}>
+              <input type="checkbox" checked={on} onChange={() => toggleType(t.id)} />
+              <span className="filter-dot" style={{ background: typeColor(t) }} />
+              <span>{t.name}{t.archived ? ' (archived)' : ''}</span>
+            </label>
+          );
+        }) : subtypeGroups.map(({ type, subs }) => (
+          <div key={type.id} className="filter-group-block">
+            <div className="filter-group-title">
+              <span className="filter-dot" style={{ background: typeColor(type) }} />{type.name}
             </div>
-          ))}
+            {subs.map((st) => {
+              const on = subtypeIds.map(String).includes(String(st.id));
+              return (
+                <label key={st.id} className={`filter-option ${on ? 'active' : ''}`}>
+                  <input type="checkbox" checked={on} onChange={() => toggleSubtype(st.id)} />
+                  <span>{type.name} · {st.name}{st.archived ? ' (archived)' : ''}</span>
+                </label>
+              );
+            })}
+          </div>
+        ))}
+        {!isType && !subtypeGroups.length && (
+          <p className="muted small">No subtypes for the selected types yet — add them in Settings → Types &amp; Subtypes.</p>
+        )}
+      </div>
+      <div className="form-actions">
+        <button type="button" className="btn btn-ghost"
+          onClick={() => (isType ? (setTypeIds([]), setSubtypeIds([])) : setSubtypeIds([]))}>
+          {isType ? 'All types' : 'All subtypes'}
+        </button>
+        <button type="button" className="btn btn-gold" onClick={onClose}>
+          {selectedCount ? `Show ${selectedCount} selected` : 'Done'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+
+function CalendarView({ calendar, summary, month, base }) {
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const startOffset = (first.getDay() + 6) % 7; // Monday first
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const byDate = {};
+  (calendar?.days || []).forEach((d) => { byDate[String(d.date).slice(0, 10)] = d; });
+  const cells = [...Array(startOffset).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
+  const breakdown = normalizeBreakdown(summary?.by_category);
+
+  return (
+    <>
+      <SectionHead title={`Financial calendar — ${monthLabel(month)}`} sub="Daily income, expenses and net. Saving and debt movements are shown separately when present." />
+      <div className="card">
+        <div className="cal-grid">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div className="cal-head" key={d}>{d}</div>)}
+          {cells.map((day, i) => {
+            if (!day) return <div className="cal-day blank" key={`b${i}`} />;
+            const key = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const d = byDate[key];
+            const count = Array.isArray(d?.transactions) ? d.transactions.length : d?.transactions;
+            const saving = firstDefined(d?.saving, d?.savings);
+            const debt = d?.debt;
+            const hasAny = d && (Number(d.income) || Number(d.expense) || Number(saving) || Number(debt));
+            return (
+              <div className={`cal-day ${key === today() ? 'today' : ''}`} key={key}>
+                <div className="d">{day}</div>
+                {hasAny ? (
+                  <>
+                    {Number(d.income) > 0 && <span className="amt pos">+{fmtMoney(d.income, base)}</span>}
+                    {Number(d.expense) > 0 && <span className="amt neg">−{fmtMoney(d.expense, base)}</span>}
+                    {Number(saving) !== 0 && saving != null && <span className="amt accent">Saving {fmtMoney(saving, base)}</span>}
+                    {Number(debt) !== 0 && debt != null && <span className="amt gold">Debt {fmtMoney(Math.abs(Number(debt)), base)}</span>}
+                    <span className={`amt ${toneOf(d.net)}`}><strong>{fmtMoney(d.net, base)}</strong></span>
+                    {count ? <span className="amt muted">{countLabel(count, 'txn')}</span> : null}
+                  </>
+                ) : <span className="muted">·</span>}
+              </div>
+            );
+          })}
         </div>
+      </div>
+
+      <SectionHead title="Cash-flow analysis" sub="Monthly income vs expenses, with saving and debt movements shown separately." />
+      <CashFlowChart rows={normalizeDebtRows(summary?.cashflow || [])} base={base} />
+      {breakdown.length > 0 && (
+        <div className="card" style={{ marginTop: 16 }}><h3>By category — {monthLabel(month)}</h3>
+          {breakdown.map((c) => {
+            const raw = c.raw || {};
+            const path = [raw.type_name || c.type, raw.subtype_name, raw.direction ? directionLabel(raw.direction) : null]
+              .filter(Boolean).join(' · ');
+            return (
+              <div className="list-item" key={`${c.name}-${path}`}>
+                <span>{c.name}{path ? <span className="muted small"> · {path}</span> : null}</span>
+                <strong>{fmtMoney(c.value, base)}</strong>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function DirectionToggle({ value, onChange }) {
+  return (
+    <div className="segmented direction-toggle" role="group" aria-label="Direction">
+      {DIRECTIONS.map((d) => (
+        <button key={d.id} type="button" title={d.hint}
+          className={value === d.id ? `active dir-${d.id}` : ''}
+          aria-pressed={value === d.id} onClick={() => onChange(d.id)}>
+          {d.sign} {d.label}
+        </button>
       ))}
     </div>
   );
 }
 
-function GoalsDebts({ ctx, setModal, setDeleting }) {
-  const { data, base, rates } = ctx;
-  const goalSaved = (g) => data.transactions.filter((t) => t.goal_id === g.id)
-    .reduce((s, t) => s + (convertToBase(Math.abs(num(t.amount)), t.currency || base, g.currency, rates, t.occurred_on) || 0), 0);
-  const debtPaid = (d) => data.transactions.filter((t) => t.debt_id === d.id)
-    .reduce((s, t) => s + (convertToBase(Math.abs(num(t.amount)), t.currency || base, d.currency, rates, t.occurred_on) || 0), 0);
+function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSaved }) {
+  const isEdit = Boolean(item?.id);
+  const hierarchy = data.hierarchy || { types: [], subtypes: [], categories: data.categories };
+  // Transaction types exclude Transfer — transfers keep their own from/to form.
+  const txTypes = hierarchy.types.filter((t) => typeKeyOf(t) !== 'transfer');
+
+  const [form, setForm] = useState(() => {
+    const described = kind === 'transactions' && item ? describeTransaction(item, hierarchy) : null;
+    const defaultType = described?.type
+      || txTypes.find((t) => typeKeyOf(t) === 'expenses' && !t.archived)
+      || txTypes.find((t) => !t.archived) || txTypes[0];
+    const defaultSubtype = described?.subtype
+      || subtypesOf(hierarchy, defaultType?.id).find((s) => !s.archived)
+      || subtypesOf(hierarchy, defaultType?.id)[0];
+    return {
+      name: item?.name || '',
+      type: item?.type || (kind === 'accounts' ? 'bank' : 'expense'),
+      type_id: defaultType?.id ?? '',
+      subtype_id: defaultSubtype?.id ?? '',
+      direction: normalizeDirection(item?.direction) || described?.direction
+        || defaultDirection(defaultType, defaultSubtype),
+      goal_id: item?.goal_id || '',
+      debt_id: item?.debt_id || '',
+      currency: item?.currency || base, opening_balance: item?.opening_balance ?? 0,
+      account_id: item?.account_id || '', category_id: item?.category_id || '',
+      amount: item?.amount ?? '', date: (item?.date || item?.start_date || today()).slice(0, 10),
+      description: item?.description || '', notes: item?.notes || '',
+      from_account_id: item?.from_account_id || '',
+      to_account_id: item?.to_account_id || '',
+      fee: item?.fee ?? 0, month: item?.month || month, planned_amount: item?.planned_amount ?? '',
+      to_amount: item?.to_amount ?? '', exchange_rate: item?.exchange_rate ?? '',
+      target_amount: item?.target_amount ?? '', current_amount: item?.current_amount ?? 0,
+      target_date: (item?.target_date || '').slice(0, 10),
+      debt_direction: item?.direction && kind === 'debts' ? item.direction : 'owed_by_me',
+      paid_amount: item?.paid_amount ?? 0, due_date: (item?.due_date || '').slice(0, 10),
+      debt_apply: item ? Boolean(item.applied_to_account) : true,
+      debt_record_only: Boolean(item?.record_only),
+    };
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [toAmountTouched, setToAmountTouched] = useState(Boolean(item?.to_amount));
+  const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+
+  // Cross-currency transfers: suggest the received amount from the dated
+  // exchange rates in Settings (via base), until the user types their own.
+  const fromAccount = data.accounts.find((a) => String(a.id) === String(form.from_account_id));
+  const toAccount = data.accounts.find((a) => String(a.id) === String(form.to_account_id));
+  const fromCurrency = fromAccount?.currency || base;
+  const toCurrency = toAccount?.currency || base;
+  const crossCurrency = kind === 'transfers' && fromCurrency !== toCurrency;
+  const suggestedRate = crossCurrency
+    ? (crossRate(fromCurrency, toCurrency, base, rates, form.date)
+      ?? crossRate(fromCurrency, toCurrency, base, rates, null))
+    : null;
+  useEffect(() => {
+    if (!crossCurrency || toAmountTouched) return;
+    const amt = parseNumber(form.amount);
+    if (!Number.isFinite(amt) || amt <= 0 || !suggestedRate) return;
+    const toAmt = amt * suggestedRate;
+    setForm((f) => (parseNumber(f.to_amount) === toAmt && parseNumber(f.exchange_rate) === suggestedRate
+      ? f : { ...f, to_amount: String(Math.round(toAmt * 100) / 100), exchange_rate: String(suggestedRate) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [crossCurrency, toAmountTouched, form.amount, suggestedRate]);
+  const titles = { accounts: 'account', transactions: 'transaction', transfers: 'transfer', budgets: 'budget', goals: 'goal', debts: 'debt' };
+
+  const selectedType = hierarchy.types.find((t) => String(t.id) === String(form.type_id));
+  const selectedSubtype = hierarchy.subtypes.find((s) => String(s.id) === String(form.subtype_id));
+  const selectedTypeKey = typeKeyOf(selectedType);
+
+  function changeTxType(typeId) {
+    const type = hierarchy.types.find((t) => String(t.id) === String(typeId));
+    const sub = subtypesOf(hierarchy, typeId).find((s) => !s.archived) || subtypesOf(hierarchy, typeId)[0];
+    setForm({
+      ...form, type_id: typeId, subtype_id: sub?.id ?? '', category_id: '',
+      direction: defaultDirection(type, sub),
+      goal_id: typeKeyOf(type) === 'saving' ? form.goal_id : '',
+      debt_id: typeKeyOf(type) === 'debt' ? form.debt_id : '',
+    });
+  }
+  function changeSubtype(subtypeId) {
+    const sub = hierarchy.subtypes.find((s) => String(s.id) === String(subtypeId));
+    const cat = data.categories.find((c) => String(c.id) === String(form.category_id));
+    setForm({
+      ...form, subtype_id: subtypeId,
+      category_id: cat && cat.subtype_id != null && String(cat.subtype_id) !== String(subtypeId) ? '' : form.category_id,
+      direction: defaultDirection(selectedType, sub),
+    });
+  }
+
+  function payload() {
+    switch (kind) {
+      case 'accounts': return { name: form.name, type: form.type, currency: form.currency, opening_balance: parseNumber(form.opening_balance, 0) };
+      case 'transactions': return {
+        account_id: Number(form.account_id) || form.account_id,
+        type_id: idOrNull(form.type_id),
+        subtype_id: idOrNull(form.subtype_id),
+        category_id: form.category_id ? Number(form.category_id) || form.category_id : null,
+        type: legacyTypeOf(selectedTypeKey) || 'expense',
+        direction: form.direction,
+        goal_id: selectedTypeKey === 'saving' && form.goal_id ? Number(form.goal_id) || form.goal_id : null,
+        debt_id: selectedTypeKey === 'debt' && form.debt_id ? Number(form.debt_id) || form.debt_id : null,
+        amount: parseNumber(form.amount), currency: form.currency, date: form.date,
+        description: form.description, notes: form.notes,
+      };
+      case 'transfers': return {
+        from_account_id: Number(form.from_account_id) || form.from_account_id,
+        to_account_id: Number(form.to_account_id) || form.to_account_id,
+        category_id: form.category_id ? Number(form.category_id) || form.category_id : null,
+        amount: parseNumber(form.amount), fee: parseNumber(form.fee, 0), date: form.date,
+        description: form.description,
+        ...(crossCurrency ? {
+          to_amount: form.to_amount === '' ? null : parseNumber(form.to_amount),
+          exchange_rate: form.exchange_rate === '' ? null : parseNumber(form.exchange_rate),
+        } : {}),
+      };
+      case 'budgets': return { category_id: Number(form.category_id) || form.category_id, month: form.month, planned_amount: parseNumber(form.planned_amount), currency: form.currency };
+      case 'goals': return { name: form.name, target_amount: parseNumber(form.target_amount), current_amount: parseNumber(form.current_amount, 0), currency: form.currency, target_date: form.target_date || null };
+      case 'debts': return {
+        name: form.name, direction: form.debt_direction, amount: parseNumber(form.amount),
+        paid_amount: parseNumber(form.paid_amount, 0), currency: form.currency,
+        account_id: form.account_id ? Number(form.account_id) || form.account_id : null,
+        date: form.date || null,
+        apply_to_account: Boolean(form.debt_apply) && !form.debt_record_only,
+        record_only: Boolean(form.debt_record_only) || !form.debt_apply,
+        due_date: form.due_date || null, notes: form.notes,
+      };
+      default: return {};
+    }
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    if (['transactions', 'transfers', 'debts'].includes(kind)) {
+      const amountError = positiveAmountError(form.amount,
+        kind === 'debts' ? 'debt amount' : 'amount');
+      if (amountError) { setError(amountError); return; }
+    }
+    if (kind === 'transactions' && !form.account_id) {
+      setError('Choose the account this transaction belongs to.'); return;
+    }
+    if (kind === 'transfers' && (!form.from_account_id || !form.to_account_id)) {
+      setError('Choose both the account the money leaves and the account it goes to.'); return;
+    }
+    if (kind === 'transfers' && form.fee !== '' && !(parseNumber(form.fee, 0) >= 0)) {
+      setError('Enter the fee as zero or a positive amount — do not type a minus sign.'); return;
+    }
+    if (kind === 'goals') {
+      const targetError = positiveAmountError(form.target_amount, 'target amount');
+      if (targetError) { setError(targetError); return; }
+    }
+    if (kind === 'debts' && form.debt_apply && !form.debt_record_only && !form.account_id) {
+      setError('Choose the account the money went into or came out of — or tick “Record only”.'); return;
+    }
+    setBusy(true);
+    try {
+      if (kind === 'transfers' && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
+      if (crossCurrency && !(parseNumber(form.to_amount) > 0)) throw new Error(`Enter the amount received in ${toCurrency} for this cross-currency transfer.`);
+      await api(isEdit ? `/${kind}/${item.id}` : `/${kind}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
+      onSaved();
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+  }
+
+  const accountOptions = data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>);
+  const categorySelect = (list, placeholder, required = false) => (
+    <CategorySelect value={form.category_id} categories={list}
+      types={hierarchy.types} subtypes={hierarchy.subtypes}
+      placeholder={placeholder} required={required}
+      onChange={(v) => setForm({ ...form, category_id: v })} />
+  );
+  const typeByKey = (key) => hierarchy.types.find((t) => typeKeyOf(t) === key);
+  const txCategories = categoriesOf(hierarchy, selectedType, selectedSubtype);
+  const transferCategories = categoriesOf(hierarchy, typeByKey('transfer'), null);
+  const expenseCategories = categoriesOf(hierarchy, typeByKey('expenses'), null);
+
   return (
-    <div className="grid grid-2">
-      <div className="card">
-        <SectionHead title="Savings goals" action={<AddButton label="Add goal" onClick={() => setModal({ kind: 'goal' })} />} />
-        {!data.goals.length && <Empty title="No goals yet" />}
-        {data.goals.map((g) => {
-          const saved = goalSaved(g);
-          return (
-            <div key={g.id} style={{ marginBottom: 16 }}>
-              <div className="row"><strong style={{ flex: 1 }}>{g.name}</strong><span className="badge">{g.status}</span>
-                <RowActions onEdit={() => setModal({ kind: 'goal', record: g })}
-                  onDelete={() => setDeleting({ table: 'goals', record: g, label: g.name })} /></div>
-              <p className="muted small">{fmtMoney(saved, g.currency)} of {fmtMoney(g.target_amount, g.currency)}{g.deadline ? ` · by ${g.deadline}` : ''}</p>
-              <Progress value={saved} max={num(g.target_amount)} />
+    <Modal title={`${isEdit ? 'Edit' : 'Add'} ${titles[kind]}`} onClose={onClose} wide={kind === 'transactions'} dismissible={!busy}>
+      <form onSubmit={submit}>
+        <ErrorBox message={error} />
+        <div className="form-grid">
+          {['accounts', 'goals', 'debts'].includes(kind) && (
+            <Field label="Name"><input required value={form.name} onChange={set('name')} /></Field>
+          )}
+          {kind === 'accounts' && <>
+            <Field label="Type"><select value={form.type} onChange={set('type')}>{ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}</select></Field>
+            <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
+            <Field label="Opening balance"><NumericInput signed value={form.opening_balance} onChange={set('opening_balance')} /></Field>
+          </>}
+          {kind === 'transactions' && <>
+            <Field label="Type">
+              <select required value={form.type_id} onChange={(e) => changeTxType(e.target.value)}>
+                {txTypes.filter((t) => !t.archived || String(t.id) === String(form.type_id))
+                  .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Subtype">
+              <select value={form.subtype_id} onChange={(e) => changeSubtype(e.target.value)}>
+                {subtypesOf(hierarchy, form.type_id)
+                  .filter((s) => !s.archived || String(s.id) === String(form.subtype_id))
+                  .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {!subtypesOf(hierarchy, form.type_id).length && <option value="">No subtypes — add them in Settings → Types &amp; Subtypes</option>}
+              </select>
+            </Field>
+            <Field label="Category">
+{categorySelect(txCategories, 'No category')}
+            </Field>
+            <Field label="Direction">
+              <DirectionToggle value={form.direction} onChange={(d) => setForm({ ...form, direction: d })} />
+              <span className="muted small">
+                {form.direction === 'receive' ? 'Money comes into the account (+).' : 'Money leaves the account (−).'}
+                {' '}Defaults from the subtype — change it if this one is different.
+              </span>
+            </Field>
+            <Field label="Amount"><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
+            <Field label="Account"><select required value={form.account_id} onChange={(e) => {
+              const acc = data.accounts.find((a) => String(a.id) === String(e.target.value));
+              setForm({ ...form, account_id: e.target.value, currency: acc?.currency || form.currency });
+            }}><option value="">Choose account</option>{accountOptions}</select></Field>
+            {selectedTypeKey === 'saving' && (
+              <Field label="Savings goal (optional)">
+                <select value={form.goal_id} onChange={set('goal_id')}>
+                  <option value="">No goal</option>
+                  {data.goals.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                </select>
+                {!data.goals.length && <span className="muted small">No goals yet — add one under Goals to link saving to it.</span>}
+              </Field>
+            )}
+            {selectedTypeKey === 'debt' && (
+              <Field label="Debt (optional)">
+                <select value={form.debt_id} onChange={set('debt_id')}>
+                  <option value="">No debt</option>
+                  {data.debts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.direction === 'owed_to_me' ? 'Debt Owed To Me' : 'Debt I Owe'})
+                    </option>
+                  ))}
+                </select>
+                {!data.debts.length && <span className="muted small">No debts yet — add one under Debts to link this movement to it.</span>}
+              </Field>
+            )}
+            <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
+            <Field label="Date"><input required type="date" value={form.date} onChange={set('date')} /></Field>
+            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="What was this for?" /></Field>
+            <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
+            {!data.accounts.length && <p className="muted small field-span">Add an account first, then record transactions against it.</p>}
+            <p className="muted small field-span">
+              Moving money between your own accounts? Use the Transfers tab (Transfer → Internal Transfer) so it is never counted as income or an expense.
+            </p>
+          </>}
+          {kind === 'transfers' && <>
+            <Field label="From account"><select required value={form.from_account_id} onChange={set('from_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
+            <Field label="To account"><select required value={form.to_account_id} onChange={set('to_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
+            <Field label={`Amount sent (${fromCurrency})`}><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
+            {crossCurrency && <>
+              <Field label={`Amount received (${toCurrency})`}>
+                <NumericInput required min="0" value={form.to_amount}
+                  onChange={(e) => {
+                    setToAmountTouched(true);
+                    const toAmt = parseNumber(e); const amt = parseNumber(form.amount);
+                    setForm({ ...form, to_amount: e,
+                      exchange_rate: amt > 0 && toAmt > 0 ? String(toAmt / amt) : form.exchange_rate });
+                  }} />
+                <span className="muted small">
+                  {suggestedRate
+                    ? <>Suggested from your Settings exchange rates: 1 {fromCurrency} = {fmtRate(suggestedRate)} {toCurrency}. Edit it if the bank gave you a different amount.</>
+                    : <>No {fromCurrency}/{toCurrency} rate in Settings yet — type the exact {toCurrency} amount that arrived.</>}
+                </span>
+              </Field>
+              <Field label={`Exchange rate (1 ${fromCurrency} = ? ${toCurrency})`}>
+                <NumericInput min="0" value={form.exchange_rate}
+                  onChange={(e) => {
+                    setToAmountTouched(true);
+                    const r = parseNumber(e); const amt = parseNumber(form.amount);
+                    setForm({ ...form, exchange_rate: e,
+                      to_amount: amt > 0 && r > 0 ? String(Math.round(amt * r * 100) / 100) : form.to_amount });
+                  }} />
+                {parseNumber(form.amount) > 0 && parseNumber(form.to_amount) > 0 && (
+                  <span className="muted small">
+                    {fmtMoney(form.amount, fromCurrency)} → {fmtMoney(form.to_amount, toCurrency)}
+                  </span>
+                )}
+              </Field>
+            </>}
+            <Field label={`Fee (${fromCurrency})`}><NumericInput min="0" value={form.fee} onChange={set('fee')} /></Field>
+            <Field label="Date"><input required type="date" value={form.date} onChange={set('date')} /></Field>
+            <Field label="Transfer category">
+{categorySelect(transferCategories, 'No category')}
+            </Field>
+            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Monthly savings" /></Field>
+            {!transferCategories.some((c) => !c.archived) && (
+              <p className="muted small field-span">No transfer categories yet — create them in Settings → Types &amp; Subtypes → Transfer → Internal Transfer.</p>
+            )}
+          </>}
+          {kind === 'budgets' && <>
+            <Field label="Expense category">{categorySelect(expenseCategories, 'Choose expense category', true)}</Field>
+            <Field label="Month"><MonthPicker required value={form.month} onChange={(v) => set('month')(v)} ariaLabel="Month" /></Field>
+            <Field label="Planned amount"><NumericInput required min="0" value={form.planned_amount} onChange={set('planned_amount')} /></Field>
+            <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
+          </>}
+          {kind === 'goals' && <>
+            <Field label="Target amount"><NumericInput required min="0" value={form.target_amount} onChange={set('target_amount')} /></Field>
+            <Field label="Saved so far"><NumericInput min="0" value={form.current_amount} onChange={set('current_amount')} /></Field>
+            <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
+            <Field label="Target date"><input type="date" value={form.target_date} onChange={set('target_date')} /></Field>
+          </>}
+          {kind === 'debts' && <>
+            <Field label="Direction" span>
+              <div className="direction-choice" role="group" aria-label="Debt direction">
+                <button type="button" className={form.debt_direction === 'owed_by_me' ? 'active' : ''}
+                  onClick={() => setForm({ ...form, debt_direction: 'owed_by_me' })}>
+                  Debt I Owe<small>I received money</small>
+                </button>
+                <button type="button" className={form.debt_direction === 'owed_to_me' ? 'active' : ''}
+                  onClick={() => setForm({ ...form, debt_direction: 'owed_to_me' })}>
+                  Debt Owed To Me<small>I lent money</small>
+                </button>
+              </div>
+            </Field>
+            <Field label="Amount"><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
+            <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
+            <Field label={form.debt_direction === 'owed_to_me' ? 'Money came out of' : 'Money went into'}>
+              <select value={form.account_id} onChange={(e) => {
+                const acc = data.accounts.find((a) => String(a.id) === e.target.value);
+                setForm({ ...form, account_id: e.target.value, currency: !isEdit && acc ? acc.currency : form.currency });
+              }}>
+                <option value="">Choose account</option>{accountOptions}
+              </select>
+            </Field>
+            <Field label="Date"><input type="date" value={form.date} onChange={set('date')} /></Field>
+            <div className="field-span">
+              <label className="check-row">
+                <input type="checkbox" checked={Boolean(form.debt_apply) && !form.debt_record_only}
+                  onChange={(e) => setForm({ ...form, debt_apply: e.target.checked, debt_record_only: !e.target.checked })} />
+                {form.debt_direction === 'owed_to_me'
+                  ? 'Take the money out of the account'
+                  : 'Add the money to the account'}
+              </label>
+              <p className="muted small" style={{ marginTop: 6, lineHeight: 1.55 }}>
+                Untick for “record only” — the debt is tracked, but no account balance changes
+                (for old debts already included in your balance).
+              </p>
             </div>
-          );
-        })}
-      </div>
-      <div className="card">
-        <SectionHead title="Debts" sub="Remaining = amount − linked debt transactions."
-          action={<AddButton label="Add debt" onClick={() => setModal({ kind: 'debt' })} />} />
-        {!data.debts.length && <Empty title="No debts recorded" />}
-        {data.debts.map((d) => {
-          const paid = debtPaid(d);
-          const remaining = Math.max(0, num(d.amount) - paid);
-          return (
-            <div key={d.id} style={{ marginBottom: 16 }}>
-              <div className="row"><strong style={{ flex: 1 }}>{d.name}</strong>
-                <span className="badge">{d.kind === 'owe' ? 'I owe' : 'Owed to me'}</span><span className="badge">{d.status}</span>
-                <RowActions onEdit={() => setModal({ kind: 'debt', record: d })}
-                  onDelete={() => setDeleting({ table: 'debts', record: d, label: d.name })} /></div>
-              <p className="muted small">{d.counterparty ? `${d.counterparty} · ` : ''}Remaining {fmtMoney(remaining, d.currency)} of {fmtMoney(d.amount, d.currency)}{d.due_date ? ` · due ${d.due_date}` : ''}</p>
-              <Progress value={paid} max={num(d.amount)} />
+            <div className="alert alert-info debt-effect field-span" role="status">
+              {(() => {
+                const acc = data.accounts.find((a) => String(a.id) === String(form.account_id));
+                const amt = fmtMoney(parseNumber(form.amount, 0), form.currency);
+                const who = form.name || 'this person';
+                if (!form.debt_apply || form.debt_record_only) {
+                  return <>Record only: no account balance will change. Remaining will be {amt}.</>;
+                }
+                return form.debt_direction === 'owed_to_me'
+                  ? <>{amt} will be taken from <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {who} will owe you {amt}.</>
+                  : <>{amt} will be added to <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {amt}.</>;
+              })()}
             </div>
-          );
-        })}
-      </div>
-    </div>
+            {isEdit && (
+              <Field label="Already paid (before, no movement)">
+                <NumericInput min="0" value={form.paid_amount} onChange={set('paid_amount')} />
+              </Field>
+            )}
+            <Field label="Due date"><input type="date" value={form.due_date} onChange={set('due_date')} /></Field>
+            <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
+          </>}
+        </div>
+        <div className="form-actions">
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add'}</button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
-function FinanceCalendar({ ctx }) {
-  const { data, base, rates } = ctx;
-  const [month, setMonth] = useState(currentMonth());
-  const [y, m] = month.split('-').map(Number);
-  const daysInMonth = new Date(y, m, 0).getDate();
-  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
-  const spending = dailySpending(data.transactions, data.transaction_types, base, rates, month);
-  const maxSpend = Math.max(0, ...[...spending.values()].map((r) => r.amount));
-  const cells = [];
-  for (let i = 0; i < startOffset; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
-  const dayTx = (d) => data.transactions.filter((t) => t.occurred_on === `${month}-${String(d).padStart(2, '0')}`);
-  return (
-    <div className="stack">
-      <div className="card">
-        <div className="row" style={{ marginBottom: 12 }}>
-          <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}><Icon name="chevronLeft" size={16} /></button>
-          <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ maxWidth: 180 }} />
-          <button type="button" className="icon-btn" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}><Icon name="chevronRight" size={16} /></button>
-          <span className="spacer" /><strong>{monthLabel(month)}</strong>
-        </div>
-        <div className="cal-grid" style={{ marginBottom: 6 }}>
-          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="muted small" style={{ textAlign: 'center' }}>{d}</div>)}
-        </div>
-        <div className="cal-grid">
-          {cells.map((d, i) => d === null ? <div key={`x${i}`} /> : (
-            <div key={d} className={`cal-day ${`${month}-${String(d).padStart(2, '0')}` === today() ? 'today' : ''}`}>
-              <span className="small">{d}</span>
-              {dayTx(d).slice(0, 3).map((t) => (
-                <span key={t.id} className={`work-chip ${t.direction === 'receive' ? '' : 'absence'}`}>
-                  {fmtSignedMoney(t.amount, t.currency || base, t.direction)}
-                </span>))}
-              {dayTx(d).length > 3 && <span className="muted small">+{dayTx(d).length - 3} more</span>}
-            </div>))}
-        </div>
-      </div>
-      <div className="card">
-        <SectionHead title="Monthly spending heatmap"
-          sub={`Daily expenses in ${base}. Darker blue = more spent that day.`} />
-        <div className="heatmap">
-          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
-            const row = spending.get(d);
-            const intensity = row && maxSpend ? 0.12 + 0.78 * (row.amount / maxSpend) : 0;
-            return (
-              <div key={d} className={`heatmap-cell ${row ? 'has-spend' : ''}`}
-                title={row ? `${month}-${String(d).padStart(2, '0')}: ${fmtMoney(row.amount, base)}${row.missing.length ? ` (missing ${row.missing.join(', ')} rate)` : ''}` : `${month}-${String(d).padStart(2, '0')}: no expenses`}
-                style={row ? { background: `rgba(47,155,240,${intensity.toFixed(2)})` } : undefined}>
-                {d}
-              </div>);
-          })}
-        </div>
-        <p className="muted small" style={{ marginTop: 10 }}>
-          Total expenses this month: {fmtMoney([...spending.values()].reduce((s, r) => s + r.amount, 0), base)}
-          {[...spending.values()].some((r) => r.missing.length)
-            ? ' · some amounts excluded — missing exchange rate (never converted 1:1).' : ''}
-        </p>
-      </div>
-    </div>
-  );
-}
+/** Record a repayment, or apply an existing (legacy) debt to an account. */
+function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
+  const owedToMe = debt.direction === 'owed_to_me' || debt.direction === 'receivable';
+  const remaining = Math.max(0, Number(debt.remaining ?? (Number(debt.amount) - Number(debt.paid_amount || 0))) || 0);
+  const [form, setForm] = useState({
+    account_id: debt.account_id || '',
+    amount: remaining || '',
+    date: mode === 'apply' ? (debt.start_date || today()).slice(0, 10) : today(),
+    notes: '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+  const account = accounts.find((a) => String(a.id) === String(form.account_id));
+  const amount = mode === 'apply' ? Number(debt.amount) : parseNumber(form.amount, 0);
 
-function FinanceAnalytics({ ctx }) {
-  const { data, base, rates } = ctx;
-  const months = Array.from({ length: 12 }, (_, i) => addMonths(currentMonth(), i - 11));
-  const rows = monthlyFinance(data.transactions, data.transaction_types, base, rates, months);
-  const byType = data.transaction_types.map((t) => ({
-    name: t.name,
-    amount: data.transactions.filter((tx) => tx.type_id === t.id)
-      .reduce((s, tx) => s + Math.abs(convertToBase(num(tx.amount), tx.currency || base, base, rates, tx.occurred_on) || 0), 0),
-  })).filter((r) => r.amount > 0);
-  const byCategory = data.categories.map((c) => ({
-    name: c.name,
-    amount: data.transactions.filter((tx) => tx.category_id === c.id)
-      .reduce((s, tx) => s + Math.abs(convertToBase(num(tx.amount), tx.currency || base, base, rates, tx.occurred_on) || 0), 0),
-  })).filter((r) => r.amount > 0);
-  const debtRows = rows.filter((r) => r.debt > 0);
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    if (!form.account_id) { setError('Choose an account first.'); return; }
+    if (mode === 'pay') { const e2 = positiveAmountError(form.amount, 'amount'); if (e2) { setError(e2); return; } }
+    if (mode === 'pay' && amount > remaining + 0.005) {
+      setError(`That is more than the remaining ${fmtMoney(remaining, debt.currency)}.`); return;
+    }
+    setBusy(true);
+    try {
+      if (mode === 'apply') {
+        const res = await api(`/debts/${debt.id}/apply-to-account`, {
+          method: 'POST',
+          body: { account_id: Number(form.account_id) || form.account_id, date: form.date || null },
+        });
+        onSaved(res?.adopted_existing
+          ? `Linked to the movement you already recorded — nothing was counted twice. Remaining is still ${fmtMoney(remaining, debt.currency)}.`
+          : owedToMe
+            ? `${fmtMoney(amount, debt.currency)} taken from ${account?.name || 'the account'}. ${debt.name} owes you ${fmtMoney(remaining, debt.currency)}.`
+            : `${fmtMoney(amount, debt.currency)} added to ${account?.name || 'the account'}. You still owe ${fmtMoney(remaining, debt.currency)}.`);
+      } else {
+        await api(`/debts/${debt.id}/payments`, {
+          method: 'POST',
+          body: {
+            account_id: Number(form.account_id) || form.account_id,
+            amount, date: form.date || null, notes: form.notes,
+          },
+        });
+        onSaved(owedToMe
+          ? `${fmtMoney(amount, debt.currency)} received into ${account?.name || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`
+          : `${fmtMoney(amount, debt.currency)} paid from ${account?.name || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`);
+      }
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+  }
+
+  async function keepRecordOnly() {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      await api(`/debts/${debt.id}`, { method: 'PUT', body: { record_only: true } });
+      onSaved('Kept as record only — no account balance changed.');
+    } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
+  }
+
+  const title = mode === 'apply'
+    ? `Apply debt to account — ${debt.name}`
+    : owedToMe ? `Record received — ${debt.name}` : `Record payment — ${debt.name}`;
+
   return (
-    <div className="stack">
-      <div className="grid grid-2">
-        <CompositionChart rows={rows} base={base} title="Monthly composition" />
-        <NetAreaChart rows={rows} base={base} title="Net cash flow" />
-      </div>
-      <div className="grid grid-2">
-        <DonutChart rows={byType} base={base} title="By type" sub="All time, positive magnitudes." />
-        <RankedBars rows={byCategory} base={base} title="Top categories" />
-      </div>
-      <div className="card">
-        <SectionHead title="Debt movement" sub="Debt is always shown as a positive amount, split into paid and received — never as a negative bar." />
-        {!debtRows.length && <Empty title="No debt movement yet" />}
-        {!!debtRows.length && (
-          <div className="table-wrap"><table>
-            <thead><tr><th>Month</th><th>Debt paid</th><th>Debt received</th><th>Total movement</th></tr></thead>
-            <tbody>{debtRows.map((r) => (
-              <tr key={r.month}><td>{r.month}</td><td>{fmtMoney(r.debt_paid, base)}</td>
-                <td>{fmtMoney(r.debt_received, base)}</td><td><strong>{fmtMoney(r.debt, base)}</strong></td></tr>
-            ))}</tbody>
-          </table></div>
-        )}
-      </div>
-      <p className="muted small">Type keys in use: {[...new Set(data.transaction_types.map(typeKeyOf))].join(', ') || '—'}</p>
-    </div>
+    <Modal title={title} onClose={onClose} dismissible={!busy}>
+      <form onSubmit={submit}>
+        <ErrorBox message={error} />
+        <div className="form-grid">
+          {mode === 'pay' && (
+            <Field label={`Amount (${debt.currency})`}>
+              <NumericInput required min="0" value={form.amount} onChange={set('amount')} />
+            </Field>
+          )}
+          <Field label={mode === 'apply'
+            ? (owedToMe ? 'Money came out of' : 'Money went into')
+            : (owedToMe ? 'Received into' : 'Paid from')}>
+            <select required value={form.account_id} onChange={set('account_id')}>
+              <option value="">Choose account</option>
+              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
+            </select>
+          </Field>
+          <Field label="Date"><input type="date" value={form.date} onChange={set('date')} /></Field>
+          {mode === 'pay' && (
+            <Field label="Notes" span><input value={form.notes} onChange={set('notes')} placeholder="Optional" /></Field>
+          )}
+          <div className="alert alert-info debt-effect field-span" role="status">
+            {mode === 'apply'
+              ? owedToMe
+                ? <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. The remaining amount stays {fmtMoney(remaining, debt.currency)}.</>
+                : <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {fmtMoney(remaining, debt.currency)}.</>
+              : owedToMe
+                ? <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>
+                : <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>}
+          </div>
+          {!accounts.length && (
+            <p className="muted small field-span">Create an account first under Finance → Accounts, then come back here.</p>
+          )}
+        </div>
+        <div className="form-actions">
+          {mode === 'apply' && (
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={keepRecordOnly}>
+              Keep record only
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          <button className="btn btn-gold" disabled={busy || !accounts.length}>
+            {busy ? 'Saving…' : mode === 'apply' ? 'Apply to account' : owedToMe ? 'Record received' : 'Record payment'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

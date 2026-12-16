@@ -1,87 +1,372 @@
-import React, { useMemo } from 'react';
-import { Stat, Empty, Progress, SectionHead, toneOf } from '../components/ui.jsx';
-import { PageHead, FxWarning } from '../components/common.jsx';
-import { CashFlowChart, TrendArea, BudgetBars } from '../components/charts.jsx';
+import React, { useCallback, useEffect, useState } from 'react';
+import { CashFlowChart, CompositionChart, DonutChart, NetAreaChart, ProgressRing, TrendArea } from '../components/charts.jsx';
+import { directionLabel } from '../financeTypes.js';
+import { api, describeError } from '../api.js';
 import {
-  fmtMoney, fmtSignedMoney, currentMonth, monthLabel, addMonths, monthStart, monthEnd,
-  monthlyFinance, totalBalanceBase, actualForRecord, convertToBase, num,
-} from '../lib/money.js';
+  clampPercent, convertToBase, countLabel, currentMonth, debtMagnitude, debtSplitLabel,
+  equityChartRows, fmtHours, fmtMoney, fmtPct, fxExcludedNote, fxMissingOf, humanLabel,
+  monthLabel, normalizeBreakdown, normalizeDebtRows, overallTotals,
+  payloadNetPnlBase, statusChipClass, today,
+} from '../utils.js';
+import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
+import { SessionStrip } from './MarketClock.jsx';
 
-export default function Dashboard({ ctx, go }) {
-  const { data, base, rates } = ctx;
-  const month = currentMonth();
-  const months = useMemo(() => Array.from({ length: 6 }, (_, i) => addMonths(month, i - 5)), [month]);
-  const rows = useMemo(() => monthlyFinance(data.transactions, data.transaction_types, base, rates, months),
-    [data, base, rates, months]);
-  const thisMonth = rows.find((r) => r.month === month) || { income: 0, expenses: 0, saving: 0, debt: 0, net: 0 };
-  const balance = totalBalanceBase(data.accounts, data.transactions, data.transfers, base, rates);
+const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
+const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-  // Balance trend: cumulative net cash flow ending at today's balance.
-  const trend = useMemo(() => {
-    let running = balance.total - rows.reduce((s, r) => s + r.net, 0);
-    return rows.map((r) => { running += r.net; return { month: r.month, value: Math.round(running * 100) / 100 }; });
-  }, [rows, balance.total]);
+export default function Dashboard({ user, modules, go }) {
+  const [month, setMonth] = useState(currentMonth());
+  const [summary, setSummary] = useState(null);
+  const [analytics, setAnalytics] = useState(null);
+  const [budgetOverview, setBudgetOverview] = useState(null);
+  const [planOverview, setPlanOverview] = useState(null);
+  const [workSummary, setWorkSummary] = useState(null);
+  const [rates, setRates] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const base = summary?.base_currency || user?.base_currency || 'EUR';
 
-  const budgetRows = data.budgets.filter((b) => !b.archived).slice(0, 6).map((b) => {
-    const { actual } = actualForRecord(b, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates });
-    const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? 0; // missing rate: excluded, never 1:1
-    return { name: b.name, actual, planned };
-  });
-  const typeName = (id) => data.transaction_types.find((t) => t.id === id)?.name || '';
-  const accountName = (id) => data.accounts.find((a) => a.id === id)?.name || '';
+  const load = useCallback(async () => {
+    setLoading(true); setError('');
+    const jobs = [];
+    if (modules.finance) {
+      jobs.push(api(`/finance/summary?month=${month}`).then(setSummary).catch((e) => setError(describeError(e))));
+      jobs.push(api('/exchange-rates').then((r) => setRates(Array.isArray(r) ? r : (r?.rates || []))).catch(() => setRates([])));
+    }
+    if (modules.trading) jobs.push(api('/trades/analytics').then(setAnalytics).catch((e) => setError((p) => p || describeError(e))));
+    // v4 mini-widgets are best-effort: a missing/empty overview never breaks the dashboard.
+    if (modules.budget) jobs.push(api(`/budgets/overview?month=${month}`).then(setBudgetOverview).catch(() => setBudgetOverview(null)));
+    if (modules.planning) jobs.push(api(`/planning/overview?month=${month}`).then(setPlanOverview).catch(() => setPlanOverview(null)));
+    if (modules.work) jobs.push(api(`/work/summary?month=${month}`).then(setWorkSummary).catch(() => setWorkSummary(null)));
+    try { await Promise.all(jobs); } finally { setLoading(false); }
+  }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work]);
+  useEffect(() => { load(); }, [load]);
+
+  const balances = summary?.total_balance_by_currency
+    ? Object.entries(summary.total_balance_by_currency)
+    : [];
+  const convertedBalances = balances.map(([cur, amt]) => ({
+    currency: cur, native: Number(amt) || 0,
+    baseAmount: convertToBase(amt, cur, base, rates, today()),
+  }));
+  const totalBase = num(firstDefined(
+    summary?.total_balance_base, summary?.total_balance, summary?.net_worth, summary?.balance_base,
+  )) ?? (convertedBalances.length && convertedBalances.every((b) => b.baseAmount !== null)
+    ? convertedBalances.reduce((sum, b) => sum + b.baseAmount, 0) : null);
+  const fxMissing = fxMissingOf(summary);
+  const debtTotal = summary ? debtMagnitude(summary) : undefined;
+  const equity = equityChartRows(analytics?.equity_curve || []);
+  // Composition shares only make sense in one currency: convert to base first,
+  // dropping currencies with no rate (they are flagged in the warning above).
+  const compositionRows = convertedBalances
+    .filter((b) => b.baseAmount !== null)
+    .map((b) => ({ name: b.currency, value: Math.abs(b.baseAmount), amount: Math.abs(b.baseAmount) }))
+    .filter((r) => r.value > 0);
+  // Prefer backend-converted composition when provided (values already in base).
+  const compositionBase = (summary?.balance_composition || summary?.composition || [])
+    .filter((r) => !fxMissing.includes(r.currency || r.name))
+    .map((r) => ({ name: r.currency || r.name || '—', value: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)), amount: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)) }))
+    .filter((r) => r.value > 0);
+
+  const budgetRows = budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows || [];
+  // Overall (monthly/yearly) rows kept separate — never double-counted.
+  const sumRows = (rows, plannedKeys, actualKeys) => rows.length
+    ? overallTotals(rows.map((r) => ({
+      kind: r.kind,
+      planned: Number(firstDefined(...plannedKeys.map((k) => r[k]), 0)),
+      actual: Number(firstDefined(...actualKeys.map((k) => r[k]), 0)),
+    }))) : null;
+  const budgetSums = sumRows(budgetOverview?.by_kind?.length ? budgetOverview.by_kind : budgetRows.filter((b) => !b.archived),
+    ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
+  const budgetPlanned = num(firstDefined(budgetOverview?.total_planned, budgetOverview?.planned, budgetOverview?.totals?.planned)) ?? budgetSums?.planned ?? null;
+  const budgetActual = num(firstDefined(budgetOverview?.total_actual, budgetOverview?.actual, budgetOverview?.totals?.actual)) ?? budgetSums?.actual ?? null;
+  const planRows = planOverview?.plans || planOverview?.items || planOverview?.rows || [];
+  const planSums = sumRows(planOverview?.by_kind?.length ? planOverview.by_kind : planRows.filter((pl) => !pl.archived),
+    ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
+  const planPlanned = num(firstDefined(planOverview?.total_planned, planOverview?.planned, planOverview?.totals?.planned)) ?? planSums?.planned ?? null;
+  const planActual = num(firstDefined(planOverview?.total_actual, planOverview?.actual, planOverview?.totals?.actual)) ?? planSums?.actual ?? null;
+  const workHours = num(firstDefined(
+    workSummary?.month_totals?.hours, workSummary?.month_hours, workSummary?.hours_this_month,
+    workSummary?.total_hours, workSummary?.totals?.hours, workSummary?.hours,
+  ));
+  const workOvertime = num(firstDefined(
+    workSummary?.month_totals?.overtime_hours, workSummary?.overtime_hours,
+    workSummary?.overtime, workSummary?.totals?.overtime_hours,
+  ));
+  const hasWidgets = (modules.budget && budgetOverview) || (modules.planning && planOverview) || (modules.work && workSummary);
 
   return (
     <div>
-      <PageHead title="Dashboard" sub={`${monthLabel(month)} · all totals in ${base}`} />
-      <FxWarning missing={balance.missing} />
-      <div className="kpi-grid">
-        <Stat label={`Total balance (${base})`} value={fmtMoney(balance.total, base)} sub={`${data.accounts.filter((a) => !a.archived).length} active accounts`} tone={toneOf(balance.total)} />
-        <Stat label="Income this month" value={fmtMoney(thisMonth.income, base)} tone="pos" />
-        <Stat label="Expenses this month" value={fmtMoney(thisMonth.expenses, base)} tone="neg" />
-        <Stat label="Saving this month" value={fmtMoney(thisMonth.saving, base)} />
-        <Stat label="Debt movement" value={fmtMoney(thisMonth.debt, base)} sub={`Paid ${fmtMoney(thisMonth.debt_paid || 0, base)} · Received ${fmtMoney(thisMonth.debt_received || 0, base)}`} />
-        <Stat label="Net this month" value={fmtSignedMoney(thisMonth.net, base)} tone={toneOf(thisMonth.net)} />
+      <div className="page-head row">
+        <div><h2>Dashboard</h2><p>{`Welcome${user?.full_name ? `, ${user.full_name}` : ''}. Here is your money and trading at a glance — totals in ${base}.`}</p></div>
+        <span className="spacer" />
+        {modules.finance && <MonthPicker value={month} onChange={(v) => v && setMonth(v)} style={{ width: 'min(210px, 100%)' }} ariaLabel="Dashboard month" />}
       </div>
 
-      <div className="grid grid-2" style={{ marginTop: 14 }}>
-        <TrendArea rows={trend} base={base} title="Balance trend" sub="Estimated balance at each month end." plannedKey="value" actualKey="value" plannedName="Balance" actualName="Balance" />
-        <CashFlowChart rows={rows} base={base} title="Income vs expenses" sub="Last six months. Debt is shown as a positive movement." />
-      </div>
-
-      <div className="grid grid-2" style={{ marginTop: 14 }}>
-        <div className="card">
-          <SectionHead title="Recent transactions" action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
-          {!data.transactions.length && <Empty title="No transactions yet" hint="Add your first transaction in Finance." />}
-          {data.transactions.slice(0, 8).map((t) => (
-            <div className="list-item row" key={t.id}>
-              <div style={{ flex: 1 }}>
-                <strong>{typeName(t.type_id) || 'Transaction'}</strong>
-                <p className="muted small">{t.occurred_on} · {accountName(t.account_id)}{t.note ? ` · ${t.note}` : ''}</p>
-              </div>
-              <strong className={t.direction === 'receive' ? 'pos' : 'neg'}>{fmtSignedMoney(t.amount, t.currency || base, t.direction)}</strong>
-            </div>
-          ))}
+      <SessionStrip timezone={user?.timezone} />
+      <div style={{ height: 18 }} />
+      <ErrorBox message={error} onRetry={load} />
+      {fxMissing.length > 0 && (
+        <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
+          <span>
+            <strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
+            Amounts in {fxMissing.join(' and ')} cannot be converted into {base} yet, so {base} totals
+            may be incomplete. Add a dated rate in{' '}
+            <button type="button" className="link-btn" onClick={() => go('settings', 'exchange-rates')}>Settings → Exchange rates</button>{' '}
+            (1 {base} = ? {fxMissing[0]}).
+          </span>
         </div>
-        <div>
-          <BudgetBars rows={budgetRows} base={base} title="Budget snapshot" />
-          {!!data.budgets.length && (
-            <div className="card" style={{ marginTop: 12 }}>
-              {data.budgets.filter((b) => !b.archived).slice(0, 4).map((b) => {
-                const { actual } = actualForRecord(b, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates });
-                const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? 0; // missing rate: excluded, never 1:1
+      )}
+      {loading && <Loading />}
+
+      {!modules.finance && !modules.trading && !hasWidgets && !loading && (
+        <div className="card"><Empty title="No modules enabled" hint="An administrator has not enabled finance or trading for your account yet." /></div>
+      )}
+
+      {modules.finance && summary && (
+        <>
+          <div className="hero">
+            <div className="hero-grid">
+              <div>
+                <p className="hero-label">Total balance · {base}</p>
+                <p className="hero-balance">{totalBase !== null ? fmtMoney(totalBase, base) : '—'}</p>
+                <p className="hero-sub">{monthLabel(month)} · net {fmtMoney(summary.net, base)}
+                  {fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ' · all accounts converted to base currency'}</p>
+              </div>
+              {(() => {
+                const rows = normalizeDebtRows(summary.cashflow || []);
+                const vals = rows.map((r) => Number(r.net ?? ((r.income || 0) - (r.expense || 0))));
+                if (vals.length < 2) return null;
+                const min = Math.min(...vals, 0); const max = Math.max(...vals, 0);
+                const span = (max - min) || 1;
+                const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 150},${50 - ((v - min) / span) * 44}`).join(' ');
+                const zeroY = 50 - ((0 - min) / span) * 44;
                 return (
-                  <div key={b.id} style={{ marginBottom: 12 }}>
-                    <div className="row"><span style={{ flex: 1 }}>{b.name}</span>
-                      <span className="muted small">{fmtMoney(actual, base)} / {fmtMoney(planned, base)}</span></div>
-                    <Progress value={actual} max={planned} />
+                  <svg className="hero-spark" viewBox="0 0 150 56" preserveAspectRatio="none" role="img" aria-label="Monthly net cash-flow trend">
+                    <line x1="0" x2="150" y1={zeroY} y2={zeroY} stroke="rgba(100,116,139,.35)" strokeDasharray="3 4" />
+                    <polyline points={pts} fill="none" stroke="#35a2f5" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+                  </svg>
+                );
+              })()}
+            </div>
+            <div className="hero-chips">
+              <span className="hero-chip income"><i />Income {fmtMoney(summary.income, base)}</span>
+              <span className="hero-chip expense"><i />Expenses {fmtMoney(summary.expense, base)}</span>
+              <span className="hero-chip net"><i />Net {fmtMoney(summary.net, base)}</span>
+              {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
+                <span className="hero-chip saving"><i />Saving {fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}</span>
+              )}
+            </div>
+          </div>
+          <div className="quick-actions">
+            <button className="quick-action" onClick={() => go('finance')}>
+              <span className="qa-icon qa-finance"><Icon name="finance" size={20} /></span>Finance</button>
+            {modules.trading && (
+              <button className="quick-action" onClick={() => go('trading')}>
+                <span className="qa-icon qa-trading"><Icon name="trading" size={20} /></span>Trading</button>
+            )}
+            {modules.budget && (
+              <button className="quick-action" onClick={() => go('budgets')}>
+                <span className="qa-icon qa-budget"><Icon name="budget" size={20} /></span>Budgets</button>
+            )}
+            {modules.work && (
+              <button className="quick-action" onClick={() => go('work')}>
+                <span className="qa-icon qa-work"><Icon name="work" size={20} /></span>Work hours</button>
+            )}
+          </div>
+          <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
+            action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
+          {balances.length || totalBase !== null ? (
+            <>
+              <div className="kpi-grid">
+                {totalBase !== null && (
+                  <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBase, base)} tone={toneOf(totalBase)}
+                    sub={fxMissing.length ? `Excludes unconverted ${fxMissing.join(', ')}` : 'All accounts converted to base currency'} />
+                )}
+                {balances.map(([cur, amt]) => {
+                  const converted = cur === base ? null : convertToBase(amt, cur, base, rates, today());
+                  const excluded = cur !== base && (fxMissing.includes(cur) || converted === null);
+                  return (
+                    <Stat key={cur} label={cur === base ? `${cur} (base)` : cur} value={fmtMoney(amt, cur)} tone={toneOf(amt)}
+                      sub={excluded ? `No exchange rate — excluded from ${base} total`
+                        : converted !== null ? `≈ ${fmtMoney(converted, base)}` : undefined} />
+                  );
+                })}
+              </div>
+              {(compositionBase.length > 1 || compositionRows.length > 1) && (
+                <div style={{ marginTop: 16 }}>
+                  <DonutChart
+                    rows={compositionBase.length ? compositionBase : compositionRows}
+                    base={base}
+                    title="Balance composition"
+                    sub={`Share of your total balance by account currency, converted to ${base}.`}
+                    emptyTitle="No balances to chart yet" />
+                </div>
+              )}
+            </>
+          ) : <div className="card"><Empty title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
+
+          <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
+          <div className="kpi-grid">
+            <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
+            <Stat accent="expense" label="Expenses" value={fmtMoney(summary.expense, base)} tone="neg" />
+            <Stat accent="trading" label="Net" value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
+            {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
+              <Stat accent="saving" label="Saving movement" value={fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}
+                sub="Set aside — not an expense" />
+            )}
+            {debtTotal !== undefined && (
+              <Stat accent="debt" label="Debt movement" value={fmtMoney(debtTotal, base)}
+                sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive'} />
+            )}
+          </div>
+          <div className="grid grid-2" style={{ marginTop: 16 }}>
+            <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
+            <CompositionChart rows={normalizeDebtRows(summary.cashflow || [])} base={base}
+              title="Money composition"
+              sub="How each month is made up — saving and debt are positive movements, separate from income and expenses." />
+          </div>
+          {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).length > 0 && (
+            <div className="card" style={{ marginTop: 16 }}>
+              <h3>Spending by category — {monthLabel(month)}</h3>
+              {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).slice(0, 8).map((c) => {
+                const path = [c.raw?.type_name || c.type, c.raw?.subtype_name,
+                  c.raw?.direction ? directionLabel(c.raw.direction) : null].filter(Boolean).join(' · ');
+                return (
+                  <div className="list-item" key={`${c.name}-${path}`}>
+                    <span>{c.name}{path ? <span className="muted small"> · {path}</span> : null}</span>
+                    <strong>{fmtMoney(Math.abs(c.value), base)}</strong>
                   </div>
                 );
               })}
-              <p className="muted small">Period {monthStart(month)} – {monthEnd(month)} shown in Budgets.</p>
             </div>
           )}
-        </div>
-      </div>
+        </>
+      )}
+
+      {hasWidgets && (
+        <>
+          <SectionHead title="Budgets, planning & work" sub="This period at a glance." />
+          <div className="grid grid-3" >
+            {modules.budget && budgetOverview && (
+              <div className="card budget-card">
+                <div className="row"><h3 style={{ margin: 0 }}>Budgets</h3><span className="spacer" />
+                  <button className="btn btn-ghost btn-sm" onClick={() => go('budgets')}>Open</button></div>
+                {budgetPlanned !== null ? (
+                  <>
+                    <div className="progress-ring-wrap" style={{ marginTop: 12 }}>
+                      <ProgressRing value={budgetActual ?? 0} max={budgetPlanned} label="used" />
+                    </div>
+                    <p style={{ marginTop: 12 }}><strong>{fmtMoney(budgetActual ?? 0, base)}</strong>
+                      <span className="muted"> of {fmtMoney(budgetPlanned, base)} planned</span></p>
+                    <Progress value={budgetActual ?? 0} max={budgetPlanned} />
+                    <p className="muted small" style={{ marginTop: 7 }}>
+                      {budgetPlanned > 0 ? `${Math.round(clampPercent(((budgetActual ?? 0) / budgetPlanned) * 100))}% used` : ''}
+                      {budgetRows.length ? ` · ${countLabel(budgetRows.length, 'budget')}` : ''}
+                    </p>
+                  </>
+                ) : <p className="muted small" style={{ marginTop: 12 }}>{budgetRows.length ? countLabel(budgetRows.length, 'active budget') : 'No budgets yet — set one up to track planned vs actual.'}</p>}
+                {budgetRows.slice(0, 3).map((b, i) => (
+                  <div className="list-item" key={b.id || i}>
+                    <span>{b.name || b.category_name || humanLabel(b.kind, 'Budget')}
+                      {b.status && <span className={`status-chip ${statusChipClass(b.status)}`} style={{ marginLeft: 8 }}>{humanLabel(b.status)}</span>}</span>
+                    <strong>{fmtMoney(firstDefined(b.actual_amount, b.actual, 0), b.currency || base)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            {modules.planning && planOverview && (
+              <div className="card plan-card">
+                <div className="row"><h3 style={{ margin: 0 }}>Planning</h3><span className="spacer" />
+                  <button className="btn btn-ghost btn-sm" onClick={() => go('planning')}>Open</button></div>
+                {planPlanned !== null ? (
+                  <>
+                    <p style={{ marginTop: 12 }}><strong>{fmtMoney(planActual ?? 0, base)}</strong>
+                      <span className="muted"> actual of {fmtMoney(planPlanned, base)} planned</span></p>
+                    <Progress value={planActual ?? 0} max={planPlanned} />
+                    <p className="muted small" style={{ marginTop: 7 }}>
+                      Difference {fmtMoney((planActual ?? 0) - planPlanned, base)}
+                      {planRows.length ? ` · ${countLabel(planRows.length, 'plan')}` : ''}
+                    </p>
+                  </>
+                ) : <p className="muted small" style={{ marginTop: 12 }}>{planRows.length ? countLabel(planRows.length, 'active plan') : 'No plans yet — plan income, expenses and saving ahead.'}</p>}
+                {planRows.slice(0, 3).map((pl, i) => (
+                  <div className="list-item" key={pl.id || i}>
+                    <span>{pl.title || pl.name || humanLabel(pl.kind, 'Plan')}
+                      {pl.status && <span className={`status-chip ${statusChipClass(pl.status)}`} style={{ marginLeft: 8 }}>{humanLabel(pl.status)}</span>}</span>
+                    <strong>{fmtMoney(firstDefined(pl.planned_amount, pl.planned, 0), pl.currency || base)}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            {modules.work && workSummary && (
+              <div className="card">
+                <div className="row"><h3 style={{ margin: 0 }}>Work hours</h3><span className="spacer" />
+                  <button className="btn btn-ghost btn-sm" onClick={() => go('work')}>Open</button></div>
+                <p className="stat-value" style={{ marginTop: 12 }}>{workHours !== null ? fmtHours(workHours) : '—'}</p>
+                <p className="muted small">
+                  This month{workOvertime !== null ? ` · ${fmtHours(workOvertime)} overtime` : ''}
+                  {(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month) != null ? ` · ${countLabel(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month, 'work day')}` : ''}
+                </p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {(() => {
+        const trendRows = planOverview?.monthly || planOverview?.trend
+          || budgetOverview?.monthly || budgetOverview?.trend || [];
+        return trendRows.length > 1 ? (
+          <div style={{ marginTop: 16 }}>
+            <TrendArea rows={trendRows} base={base}
+              title="Planned vs actual trend" sub="Your plan against reality, month by month." />
+          </div>
+        ) : null;
+      })()}
+
+      {modules.trading && analytics && (
+        <>
+          <SectionHead title="Trading performance" sub={`PnL in ${analytics.base_currency || base}.`}
+            action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading')}>Open Trading</button>} />
+          {(() => {
+            const pnl = payloadNetPnlBase(analytics);
+            const pnlBase = analytics.base_currency || base;
+            const note = fxExcludedNote(pnl.fxMissing, pnl.excluded, pnlBase);
+            return (
+          <div className="grid grid-4">
+            <Stat accent="trading" label={`Net PnL · ${pnlBase}`}
+              value={pnl.value === null ? '—' : fmtMoney(pnl.value, pnlBase)}
+              tone={toneOf(pnl.value)}
+              sub={`${countLabel(analytics.closed_trades ?? 0, 'closed trade')} · ${analytics.open_trades ?? 0} open${note ? ` · ${note}` : ''}`} />
+            <Stat accent="saving" label="Win rate" value={fmtPct(analytics.win_rate)} sub={`${countLabel(analytics.wins ?? 0, 'win')} · ${countLabel(analytics.losses ?? 0, 'loss', 'losses')}`} />
+            <Stat accent="income" label="Profit factor" value={analytics.profit_factor == null ? '—' : Number(analytics.profit_factor).toFixed(2)} />
+            <Stat accent="expense" label="Max drawdown"
+              value={analytics.max_drawdown == null ? '—' : fmtMoney(-Math.abs(Number(analytics.max_drawdown) || 0), pnlBase)}
+              tone={Number(analytics.max_drawdown) > 0 ? 'neg' : ''} />
+          </div>
+            );
+          })()}
+          {fxMissingOf(analytics).length > 0 && (
+            <div className="alert alert-info fx-warning" role="alert" style={{ marginTop: 14 }}>
+              <span><strong>Exchange rate missing for {fxMissingOf(analytics).join(', ')}.</strong>{' '}
+                Trade PnL in those currencies is shown in its own currency in the journal and
+                excluded from {analytics.base_currency || base} totals — never converted 1:1.
+                Add a dated rate in Settings → Exchange rates.</span>
+            </div>
+          )}
+          <div style={{ marginTop: 16 }}>
+            <NetAreaChart
+              rows={equity}
+              base={analytics.base_currency || base}
+              title="Equity curve (cumulative PnL)"
+              sub="Cumulative profit and loss from closed trades."
+              emptyTitle="No closed trades yet"
+              emptyHint="Close a trade and your cumulative PnL curve will draw itself here."
+              minPoints={1} valueName="Cumulative PnL" />
+          </div>
+        </>
+      )}
     </div>
   );
 }
