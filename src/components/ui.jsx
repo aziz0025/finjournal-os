@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CURRENCIES } from '../lib/money.js';
 import { friendlyError as describeError } from '../lib/db.js';
+import { parseNumber, sanitizeNumericInput, toggleSign } from '../lib/numeric.js';
 
 const PATHS = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -39,6 +40,8 @@ const PATHS = {
   play: 'M7 4l13 8-13 8z',
   chevronLeft: 'M15 5l-7 7 7 7',
   chevronRight: 'M9 5l7 7-7 7',
+  chevronDown: 'M5 9l7 7 7-7',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 export function Icon({ name, size = 20 }) {
   return (
@@ -289,5 +292,85 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
         </button>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * NumericInput (v9.2) — the app-wide numeric field.
+ *
+ * type="text" + inputMode="decimal" (or "numeric" for integers) gives
+ * the simple iOS/Android number pad with a decimal separator. That pad
+ * has NO minus key on iOS, so `signed` fields render a small ± toggle
+ * button inside the field instead of forcing the full keyboard.
+ * A decimal comma is normalised to a dot as you type ("1,5" -> "1.5"),
+ * junk characters never enter the value, and onChange always receives
+ * the cleaned string — submit handlers parse it with parseNumber /
+ * numOrNull, so payloads stay real numbers.
+ */
+export function NumericInput({
+  value, onChange, signed = false, integer = false,
+  min, max, readOnly = false, disabled = false, className = '', ...rest
+}) {
+  const text = value === null || value === undefined ? '' : String(value);
+  const negative = text.startsWith('-');
+  // Minus always allowed through the pattern (v10.3): a typed -50 must
+  // reach submit validation for a friendly message, not be flipped to
+  // +50 or blocked by a cryptic browser pattern error.
+  const pattern = integer ? '-?[0-9]*' : '-?[0-9]*[.]?[0-9]*';
+  function handleChange(e) {
+    e.target.setCustomValidity('');
+    onChange?.(sanitizeNumericInput(e.target.value, { signed, integer }));
+  }
+  function handleBlur(e) {
+    const n = parseNumber(text);
+    if (!Number.isFinite(n)) {
+      if (text && text !== '-') e.target.setCustomValidity('Enter a number.');
+      if (text === '-' || text === '.' || text === '-.') onChange?.('');
+      return;
+    }
+    if (min !== undefined && n < Number(min)) {
+      e.target.setCustomValidity(n < 0 && Number(min) >= 0
+        ? 'Enter a positive amount greater than zero — do not type a minus sign; use the Direction (Receive + / Payment −) for the sign.'
+        : `Enter a value of at least ${min}.`);
+    } else if (max !== undefined && n > Number(max)) {
+      e.target.setCustomValidity(`Enter a value of at most ${max}.`);
+    } else {
+      e.target.setCustomValidity('');
+    }
+    // Canonical form on blur: "1,50" / "01.50" -> "1.5".
+    const canonical = String(integer ? Math.trunc(n) : n);
+    if (canonical !== text) onChange?.(canonical);
+  }
+  const input = (
+    <input
+      type="text"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      pattern={pattern}
+      autoComplete="off"
+      autoCorrect="off"
+      spellCheck={false}
+      value={text}
+      onChange={handleChange}
+      onBlur={handleBlur}
+      readOnly={readOnly}
+      disabled={disabled}
+      className={className || undefined}
+      {...rest}
+    />
+  );
+  if (!signed || readOnly || disabled) return input;
+  return (
+    <span className="numeric-input">
+      {input}
+      <button
+        type="button"
+        className={`numeric-sign ${negative ? 'is-negative' : ''}`}
+        aria-label={negative ? 'Make positive' : 'Make negative'}
+        aria-pressed={negative}
+        title="Toggle + / − sign"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onChange?.(toggleSign(text))}
+      >±</button>
+    </span>
   );
 }
