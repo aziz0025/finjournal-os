@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, Stat, Icon } from '../components/ui.jsx';
+import { Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, Stat, Icon , NumericInput } from '../components/ui.jsx';
 import { PageHead, FormModal, AddButton, RowActions, clean } from '../components/common.jsx';
 import { WorkHoursChart } from '../components/charts.jsx';
 import { db } from '../lib/db.js';
@@ -144,7 +144,7 @@ export function WorkHours({ ctx }) {
               {v.kind === 'shift' && <>
                 <Field label="Start"><input type="time" required value={String(v.start_time || '').slice(0, 5)} onChange={(e) => set('start_time', e.target.value)} /></Field>
                 <Field label="End"><input type="time" required value={String(v.end_time || '').slice(0, 5)} onChange={(e) => set('end_time', e.target.value)} /></Field>
-                <Field label="Break (minutes)"><input type="number" min="0" value={v.break_minutes ?? 0} onChange={(e) => set('break_minutes', e.target.value)} /></Field>
+                <Field label="Break (minutes)"><NumericInput value={v.break_minutes ?? 0} onChange={(x) => set('break_minutes', x)} /></Field>
                 <Field label="Shift name"><input value={v.shift_name || ''} onChange={(e) => set('shift_name', e.target.value)} placeholder="Morning / Night…" /></Field>
                 <Field label="Workplace"><input value={v.workplace || ''} onChange={(e) => set('workplace', e.target.value)} /></Field>
                 <p className="muted small field-span">Total: {fmtHours(entryHours(v))} (overnight shifts wrap past midnight)</p>
@@ -170,8 +170,8 @@ export function WorkHours({ ctx }) {
           }}>
           {(v, set) => (
             <div className="form-grid">
-              <Field label="Contract hours / week"><input type="number" step="any" min="0" required value={v.contract_hours_week} onChange={(e) => set('contract_hours_week', e.target.value)} /></Field>
-              <Field label="Hourly wage"><input type="number" step="any" min="0" value={v.hourly_wage ?? ''} onChange={(e) => set('hourly_wage', e.target.value)} /></Field>
+              <Field label="Contract hours / week"><NumericInput value={v.contract_hours_week} onChange={(x) => set('contract_hours_week', x)} /></Field>
+              <Field label="Hourly wage"><NumericInput value={v.hourly_wage ?? ''} onChange={(x) => set('hourly_wage', x)} /></Field>
               <Field label="Wage currency"><CurrencySelect value={v.currency || base} onChange={(c) => set('currency', c)} /></Field>
             </div>
           )}
@@ -206,7 +206,10 @@ function sessionState(s, now) {
   const isOpen = !weekend && mins >= s.open * 60 && mins < s.close * 60;
   const minsTo = isOpen ? s.close * 60 - mins
     : weekend ? null : (mins < s.open * 60 ? s.open * 60 - mins : 24 * 60 - mins + s.open * 60);
-  return { ...s, isOpen, minsTo, localTime: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
+  const progress = isOpen
+    ? Math.min(100, Math.max(0, ((mins - s.open * 60) / ((s.close - s.open) * 60)) * 100))
+    : 0;
+  return { ...s, isOpen, minsTo, progress, localTime: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}` };
 }
 const fmtCountdown = (mins) => (mins === null ? 'opens Monday'
   : `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`);
@@ -246,6 +249,11 @@ export function MarketClock() {
             <p className="session-time">{s.localTime}</p>
             <p className="small"><span className="muted">Session hours: </span>{String(s.open).padStart(2, '0')}:00 – {String(s.close).padStart(2, '0')}:00 local</p>
             <p className="small"><span className="muted">{s.isOpen ? 'Closes in: ' : 'Opens in: '}</span><strong>{fmtCountdown(s.minsTo)}</strong></p>
+            <div className="session-progress" role="progressbar" aria-valuenow={Math.round(s.progress)}
+              aria-valuemin="0" aria-valuemax="100" aria-label={`${s.name} session progress`}>
+              <div style={{ width: `${s.progress}%` }} />
+            </div>
+            <p className="muted small" style={{ marginTop: 6 }}>{s.isOpen ? `${Math.round(s.progress)}% of the session elapsed` : 'Session not started'}</p>
           </div>
         ))}
       </div>

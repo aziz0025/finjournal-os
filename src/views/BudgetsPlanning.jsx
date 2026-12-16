@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
-import { PageHead, FormModal, AddButton, RowActions, clean } from '../components/common.jsx';
+import { Field, Empty, ConfirmDelete, CurrencySelect, Progress, SectionHead, Stat, toneOf , NumericInput } from '../components/ui.jsx';
+import { PageHead, FormModal, AddButton, RowActions, clean, FxWarning } from '../components/common.jsx';
 import { BudgetBars, PlannedActualChart, VarianceChart } from '../components/charts.jsx';
 import { db } from '../lib/db.js';
 import {
@@ -41,7 +41,7 @@ function RecordForm({ ctx, table, record, close, amountField }) {
             if (e.target.value === 'yearly') { set('period_start', `${month.slice(0, 4)}-01-01`); set('period_end', `${month.slice(0, 4)}-12-31`); }
           }}>{PERIODS.map((p) => <option key={p} value={p}>{p}</option>)}</select></Field>
           <Field label={table === 'budgets' ? 'Budget amount' : 'Planned amount'}>
-            <input type="number" step="any" min="0" required value={v[amountField]} onChange={(e) => set(amountField, e.target.value)} /></Field>
+            <NumericInput value={v[amountField]} onChange={(x) => set(amountField, x)} /></Field>
           <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
           <Field label="Period start"><input type="date" required value={v.period_start} onChange={(e) => set('period_start', e.target.value)} /></Field>
           <Field label="Period end"><input type="date" required value={v.period_end} onChange={(e) => set('period_end', e.target.value)} /></Field>
@@ -58,11 +58,11 @@ function RecordForm({ ctx, table, record, close, amountField }) {
           <Field label="Debt (optional)"><select value={v.debt_id || ''} onChange={(e) => set('debt_id', e.target.value)}>
             <option value="">—</option>{data.debts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
           {table === 'budgets' && <>
-            <Field label="Alert threshold (%)"><input type="number" step="any" value={v.alert_threshold ?? 90} onChange={(e) => set('alert_threshold', e.target.value)} /></Field>
+            <Field label="Alert threshold (%)"><NumericInput value={v.alert_threshold ?? 90} onChange={(x) => set('alert_threshold', x)} /></Field>
             {v.kind === 'trading' && <>
-              <Field label="Max risk per trade (%)"><input type="number" step="any" value={v.max_risk_percent ?? ''} onChange={(e) => set('max_risk_percent', e.target.value)} /></Field>
-              <Field label="Daily loss limit"><input type="number" step="any" value={v.daily_loss_limit ?? ''} onChange={(e) => set('daily_loss_limit', e.target.value)} /></Field>
-              <Field label="Weekly loss limit"><input type="number" step="any" value={v.weekly_loss_limit ?? ''} onChange={(e) => set('weekly_loss_limit', e.target.value)} /></Field>
+              <Field label="Max risk per trade (%)"><NumericInput value={v.max_risk_percent ?? ''} onChange={(x) => set('max_risk_percent', x)} /></Field>
+              <Field label="Daily loss limit"><NumericInput value={v.daily_loss_limit ?? ''} onChange={(x) => set('daily_loss_limit', x)} /></Field>
+              <Field label="Weekly loss limit"><NumericInput value={v.weekly_loss_limit ?? ''} onChange={(x) => set('weekly_loss_limit', x)} /></Field>
             </>}
           </>}
           <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
@@ -78,12 +78,16 @@ function useRows(ctx, table, amountField) {
   return data[table].map((rec) => {
     const linked = table === 'plans'
       ? data.plan_links.filter((l) => l.plan_id === rec.id).map((l) => l.transaction_id) : [];
-    const { actual } = actualForRecord(rec, {
+    const { actual, missing } = actualForRecord(rec, {
       transactions: data.transactions, trades: data.trades,
       types: data.transaction_types, base, rates, linkedTxIds: linked,
     });
-    const planned = convertToBase(num(rec[amountField]), rec.currency || base, base, rates, rec.period_start) ?? num(rec[amountField]);
-    return { rec, actual, planned, difference: actual - planned, ...budgetStatus(actual, planned, rec.alert_threshold) };
+    const plannedRaw = convertToBase(num(rec[amountField]), rec.currency || base, base, rates, rec.period_start);
+    const plannedMissing = plannedRaw === null;
+    const planned = plannedMissing ? 0 : plannedRaw; // excluded from totals, flagged below — never 1:1
+    const allMissing = [...new Set([...(missing || []), ...(plannedMissing && rec.currency ? [rec.currency] : [])])];
+    return { rec, actual, planned, plannedMissing, missing: allMissing, linkedCount: linked.length,
+      difference: actual - planned, ...budgetStatus(actual, planned, rec.alert_threshold) };
   });
 }
 
@@ -120,6 +124,7 @@ export function Budgets({ ctx }) {
           <AddButton label="Add budget" onClick={() => setModal({})} />
         </span>} />
       {notice && <div className="alert alert-info" role="status">{notice}</div>}
+      <FxWarning missing={[...new Set(active.flatMap((r) => r.missing || []))]} />
       <div className="kpi-grid" style={{ marginBottom: 14 }}>
         <Stat label="Active budgets" value={active.length} />
         <Stat label="Planned (active)" value={fmtMoney(active.reduce((s, r) => s + r.planned, 0), base)} />
@@ -163,8 +168,14 @@ export function Planning({ ctx }) {
 
   return (
     <div>
-      <PageHead title="Planning" sub="Planned vs actual, matched automatically by kind, type and category in the period — or linked manually."
+      <PageHead title="Planning" sub="Planned vs actual. Linked transactions determine the actual; automatic matching applies only when a plan has no links."
         action={<AddButton label="Add plan" onClick={() => setModal({})} />} />
+      <FxWarning missing={[...new Set(active.flatMap((r) => r.missing || []))]} />
+      <div className="kpi-grid" style={{ marginBottom: 14 }}>
+        <Stat label="Planned (active)" value={fmtMoney(active.reduce((s2, r) => s2 + r.planned, 0), base)} />
+        <Stat label="Actual (active)" value={fmtMoney(active.reduce((s2, r) => s2 + r.actual, 0), base)} />
+        <Stat label="Difference" value={fmtMoney(active.reduce((s2, r) => s2 + r.difference, 0), base)} />
+      </div>
       <div className="grid grid-2">
         <PlannedActualChart rows={chartRows} base={base} />
         <VarianceChart rows={chartRows} base={base} />

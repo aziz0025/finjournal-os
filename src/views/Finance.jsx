@@ -1,18 +1,25 @@
 import React, { useMemo, useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
+import { Field, Empty, ConfirmDelete, CurrencySelect, Progress, SectionHead, Stat, toneOf, NumericInput, Icon } from '../components/ui.jsx';
 import { PageHead, FormModal, AddButton, RowActions, FxWarning, clean } from '../components/common.jsx';
 import { CompositionChart, DonutChart, RankedBars, NetAreaChart } from '../components/charts.jsx';
 import { db } from '../lib/db.js';
 import {
   fmtMoney, fmtSignedMoney, today, currentMonth, addMonths, monthlyFinance,
-  balancesByAccount, convertToBase, crossRate, num, typeKeyOf,
+  balancesByAccount, convertToBase, crossRate, num, typeKeyOf, dailySpending, monthLabel,
 } from '../lib/money.js';
 
 const ACCOUNT_KINDS = ['bank', 'cash', 'wallet', 'savings', 'investment', 'trading', 'other'];
 
-export default function Finance({ ctx }) {
+export default function Finance({ ctx, sub, onSubChange }) {
   const { data, base, rates, userId, reload } = ctx;
-  const [tab, setTab] = useState('transactions');
+  const TAB_KEYS = ['transactions', 'accounts', 'transfers', 'types', 'goals', 'calendar', 'analytics'];
+  const [tab, setTabState] = useState(TAB_KEYS.includes(sub) ? sub : 'transactions');
+  const setTab = (k) => { setTabState(k); onSubChange?.(k); };
+  // v11.1: filters default to NO filtering (all time, all Types/Subtypes)
+  const [filterMonth, setFilterMonth] = useState('');
+  const [filterYear, setFilterYear] = useState('');
+  const [filterTypes, setFilterTypes] = useState([]);
+  const [filterSubtypes, setFilterSubtypes] = useState([]);
   const [modal, setModal] = useState(null); // {kind, record?}
   const [deleting, setDeleting] = useState(null); // {table, record, label}
   const [search, setSearch] = useState('');
@@ -30,8 +37,13 @@ export default function Finance({ ctx }) {
     await reload();
   };
 
-  const txs = data.transactions.filter((t) => !search
-    || `${nameOf(types, t.type_id)} ${t.note || ''} ${nameOf(data.categories, t.category_id)}`.toLowerCase().includes(search.toLowerCase()));
+  const toggleIn = (list, setList, id) => setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const txs = data.transactions.filter((t) =>
+    (!filterMonth || String(t.occurred_on).slice(0, 7) === filterMonth)
+    && (!filterYear || String(t.occurred_on).slice(0, 4) === filterYear)
+    && (!filterTypes.length || filterTypes.includes(t.type_id))
+    && (!filterSubtypes.length || filterSubtypes.includes(t.subtype_id))
+    && (!search || `${nameOf(types, t.type_id)} ${t.note || ''} ${nameOf(data.categories, t.category_id)}`.toLowerCase().includes(search.toLowerCase())));
 
   return (
     <div>
@@ -39,16 +51,42 @@ export default function Finance({ ctx }) {
         action={tab === 'transactions' && <AddButton label="Add transaction" onClick={() => setModal({ kind: 'tx' })} />} />
       <div className="tabs" role="tablist">
         {[['transactions', 'Transactions'], ['accounts', 'Accounts'], ['transfers', 'Transfers'],
-          ['types', 'Types & categories'], ['goals', 'Goals & debts'], ['analytics', 'Analytics']].map(([k, label]) => (
+          ['types', 'Types & categories'], ['goals', 'Goals & debts'], ['calendar', 'Calendar'],
+          ['analytics', 'Analytics']].map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>{label}</button>
         ))}
       </div>
 
       {tab === 'transactions' && (
         <div className="card">
-          <div className="row" style={{ marginBottom: 10 }}>
-            <input placeholder="Search transactions…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 320 }} />
+          <div className="filter-bar">
+            <Field label="Month (blank = all time)"><input type="month" value={filterMonth}
+              onChange={(e) => { setFilterMonth(e.target.value); if (e.target.value) setFilterYear(''); }} /></Field>
+            <Field label="Year (blank = all)"><NumericInput integer value={filterYear}
+              onChange={(x) => { setFilterYear(x.slice(0, 4)); if (x) setFilterMonth(''); }} placeholder="2026" /></Field>
+            <Field label="Search"><input placeholder="Search transactions…" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>
+            {(filterMonth || filterYear || filterTypes.length > 0 || filterSubtypes.length > 0 || search) && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => {
+                setFilterMonth(''); setFilterYear(''); setFilterTypes([]); setFilterSubtypes([]); setSearch('');
+              }}>Clear filters</button>)}
             <span className="spacer" /><span className="muted small">{txs.length} transactions</span>
+          </div>
+          <div className="row" style={{ marginBottom: 8 }} aria-label="Filter by type">
+            <span className="muted small">Types:</span>
+            {types.map((t) => (
+              <label key={t.id} className={`check-chip ${filterTypes.includes(t.id) ? 'on' : ''}`}>
+                <input type="checkbox" checked={filterTypes.includes(t.id)}
+                  onChange={() => toggleIn(filterTypes, setFilterTypes, t.id)} /> {t.name}
+              </label>))}
+            {!filterTypes.length && <span className="muted small">(none selected = all)</span>}
+          </div>
+          <div className="row" style={{ marginBottom: 12 }} aria-label="Filter by subtype">
+            <span className="muted small">Subtypes:</span>
+            {data.subtypes.filter((st) => !st.archived && (!filterTypes.length || filterTypes.includes(st.type_id))).map((st) => (
+              <label key={st.id} className={`check-chip ${filterSubtypes.includes(st.id) ? 'on' : ''}`}>
+                <input type="checkbox" checked={filterSubtypes.includes(st.id)}
+                  onChange={() => toggleIn(filterSubtypes, setFilterSubtypes, st.id)} /> {st.name}
+              </label>))}
           </div>
           {!txs.length && <Empty title="No transactions yet" hint="Add income, expenses, saving or debt movements." />}
           {!!txs.length && (
@@ -126,6 +164,7 @@ export default function Finance({ ctx }) {
         <GoalsDebts ctx={ctx} setModal={setModal} setDeleting={setDeleting} />
       )}
 
+      {tab === 'calendar' && <FinanceCalendar ctx={ctx} />}
       {tab === 'analytics' && <FinanceAnalytics ctx={ctx} />}
 
       {modal?.kind === 'tx' && (
@@ -155,7 +194,7 @@ export default function Finance({ ctx }) {
               }}><option value="">Select account</option>{data.accounts.filter((a) => !a.archived).map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
               <Field label="Direction"><select value={v.direction} onChange={(e) => set('direction', e.target.value)}>
                 <option value="receive">Receive (+)</option><option value="payment">Payment (−)</option></select></Field>
-              <Field label="Amount"><input type="number" step="any" min="0" required value={v.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
+              <Field label="Amount"><NumericInput required value={v.amount} onChange={(x) => set('amount', x)} /></Field>
               <Field label="Currency"><CurrencySelect value={v.currency || base} onChange={(c) => set('currency', c)} /></Field>
               <Field label="Date"><input type="date" required value={v.occurred_on} onChange={(e) => set('occurred_on', e.target.value)} /></Field>
               <Field label="Goal (optional)"><select value={v.goal_id || ''} onChange={(e) => set('goal_id', e.target.value)}>
@@ -179,7 +218,7 @@ export default function Finance({ ctx }) {
               <Field label="Kind"><select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
                 {ACCOUNT_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</select></Field>
               <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
-              <Field label="Opening balance"><input type="number" step="any" value={v.opening_balance} onChange={(e) => set('opening_balance', e.target.value)} /></Field>
+              <Field label="Opening balance"><NumericInput signed value={v.opening_balance} onChange={(x) => set('opening_balance', x)} /></Field>
               <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
                 <option value="false">No</option><option value="true">Yes</option></select></Field>
             </div>
@@ -205,11 +244,11 @@ export default function Finance({ ctx }) {
                   {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
                 <Field label="To account"><select required value={v.to_account_id} onChange={(e) => set('to_account_id', e.target.value)}>
                   {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></Field>
-                <Field label={`Amount sent (${fromAcc?.currency || ''})`}><input type="number" step="any" min="0" required value={v.from_amount}
+                <Field label={`Amount sent (${fromAcc?.currency || ''})`}><input type="text" inputMode="decimal" required value={v.from_amount}
                   onChange={(e) => { set('from_amount', e.target.value); if (suggested) { set('to_amount', Math.round(num(e.target.value) * suggested * 100) / 100); set('rate', suggested); } }} /></Field>
-                <Field label={`Amount received (${toAcc?.currency || ''})`}><input type="number" step="any" min="0" required value={v.to_amount}
+                <Field label={`Amount received (${toAcc?.currency || ''})`}><input type="text" inputMode="decimal" required value={v.to_amount}
                   onChange={(e) => { set('to_amount', e.target.value); if (num(v.from_amount)) set('rate', num(e.target.value) / num(v.from_amount)); }} /></Field>
-                <Field label="Rate (received ÷ sent)"><input type="number" step="any" value={v.rate ?? ''} onChange={(e) => set('rate', e.target.value)} /></Field>
+                <Field label="Rate (received ÷ sent)"><NumericInput value={v.rate ?? ''} onChange={(x) => set('rate', x)} /></Field>
                 <Field label="Date"><input type="date" required value={v.occurred_on} onChange={(e) => set('occurred_on', e.target.value)} /></Field>
                 <Field label="Note" span><input value={v.note || ''} onChange={(e) => set('note', e.target.value)} /></Field>
                 {suggested && fromAcc.currency !== toAcc.currency && (
@@ -254,7 +293,7 @@ function SimpleForm({ ctx, modal, close, save }) {
           <Field label="Name"><input required value={v.name} onChange={(e) => set('name', e.target.value)} /></Field>
           {kind === 'type' && <>
             <Field label="System key (income, expenses, saving, debt, transfer)"><input value={v.system_key || ''} onChange={(e) => set('system_key', e.target.value.toLowerCase())} /></Field>
-            <Field label="Sort order"><input type="number" value={v.sort_order ?? 0} onChange={(e) => set('sort_order', e.target.value)} /></Field>
+            <Field label="Sort order"><NumericInput value={v.sort_order ?? 0} onChange={(x) => set('sort_order', x)} /></Field>
           </>}
           {kind === 'subtype' && <>
             <Field label="Type"><select value={v.type_id} onChange={(e) => set('type_id', e.target.value)}>
@@ -267,7 +306,7 @@ function SimpleForm({ ctx, modal, close, save }) {
               {data.subtypes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
           )}
           {kind === 'goal' && <>
-            <Field label="Target amount"><input type="number" step="any" min="0" required value={v.target_amount} onChange={(e) => set('target_amount', e.target.value)} /></Field>
+            <Field label="Target amount"><NumericInput value={v.target_amount} onChange={(x) => set('target_amount', x)} /></Field>
             <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
             <Field label="Deadline"><input type="date" value={v.deadline || ''} onChange={(e) => set('deadline', e.target.value)} /></Field>
             <Field label="Status"><select value={v.status} onChange={(e) => set('status', e.target.value)}>
@@ -277,7 +316,7 @@ function SimpleForm({ ctx, modal, close, save }) {
             <Field label="Counterparty"><input value={v.counterparty || ''} onChange={(e) => set('counterparty', e.target.value)} /></Field>
             <Field label="Kind"><select value={v.kind} onChange={(e) => set('kind', e.target.value)}>
               <option value="owe">Debt I owe</option><option value="owed">Debt owed to me</option></select></Field>
-            <Field label="Amount"><input type="number" step="any" min="0" required value={v.amount} onChange={(e) => set('amount', e.target.value)} /></Field>
+            <Field label="Amount"><NumericInput required value={v.amount} onChange={(x) => set('amount', x)} /></Field>
             <Field label="Currency"><CurrencySelect value={v.currency} onChange={(c) => set('currency', c)} /></Field>
             <Field label="Due date"><input type="date" value={v.due_date || ''} onChange={(e) => set('due_date', e.target.value)} /></Field>
             <Field label="Status"><select value={v.status} onChange={(e) => set('status', e.target.value)}>
@@ -372,6 +411,67 @@ function GoalsDebts({ ctx, setModal, setDeleting }) {
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function FinanceCalendar({ ctx }) {
+  const { data, base, rates } = ctx;
+  const [month, setMonth] = useState(currentMonth());
+  const [y, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const startOffset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const spending = dailySpending(data.transactions, data.transaction_types, base, rates, month);
+  const maxSpend = Math.max(0, ...[...spending.values()].map((r) => r.amount));
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  const dayTx = (d) => data.transactions.filter((t) => t.occurred_on === `${month}-${String(d).padStart(2, '0')}`);
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="row" style={{ marginBottom: 12 }}>
+          <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}><Icon name="chevronLeft" size={16} /></button>
+          <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} style={{ maxWidth: 180 }} />
+          <button type="button" className="icon-btn" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}><Icon name="chevronRight" size={16} /></button>
+          <span className="spacer" /><strong>{monthLabel(month)}</strong>
+        </div>
+        <div className="cal-grid" style={{ marginBottom: 6 }}>
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="muted small" style={{ textAlign: 'center' }}>{d}</div>)}
+        </div>
+        <div className="cal-grid">
+          {cells.map((d, i) => d === null ? <div key={`x${i}`} /> : (
+            <div key={d} className={`cal-day ${`${month}-${String(d).padStart(2, '0')}` === today() ? 'today' : ''}`}>
+              <span className="small">{d}</span>
+              {dayTx(d).slice(0, 3).map((t) => (
+                <span key={t.id} className={`work-chip ${t.direction === 'receive' ? '' : 'absence'}`}>
+                  {fmtSignedMoney(t.amount, t.currency || base, t.direction)}
+                </span>))}
+              {dayTx(d).length > 3 && <span className="muted small">+{dayTx(d).length - 3} more</span>}
+            </div>))}
+        </div>
+      </div>
+      <div className="card">
+        <SectionHead title="Monthly spending heatmap"
+          sub={`Daily expenses in ${base}. Darker blue = more spent that day.`} />
+        <div className="heatmap">
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
+            const row = spending.get(d);
+            const intensity = row && maxSpend ? 0.12 + 0.78 * (row.amount / maxSpend) : 0;
+            return (
+              <div key={d} className={`heatmap-cell ${row ? 'has-spend' : ''}`}
+                title={row ? `${month}-${String(d).padStart(2, '0')}: ${fmtMoney(row.amount, base)}${row.missing.length ? ` (missing ${row.missing.join(', ')} rate)` : ''}` : `${month}-${String(d).padStart(2, '0')}: no expenses`}
+                style={row ? { background: `rgba(47,155,240,${intensity.toFixed(2)})` } : undefined}>
+                {d}
+              </div>);
+          })}
+        </div>
+        <p className="muted small" style={{ marginTop: 10 }}>
+          Total expenses this month: {fmtMoney([...spending.values()].reduce((s, r) => s + r.amount, 0), base)}
+          {[...spending.values()].some((r) => r.missing.length)
+            ? ' · some amounts excluded — missing exchange rate (never converted 1:1).' : ''}
+        </p>
       </div>
     </div>
   );

@@ -9,7 +9,7 @@ function Shell({ title, sub, children }) {
     <div className="auth-wrap">
       <div className="auth-card">
         <div className="brand">
-          <div className="brand-mark">F</div>
+          <div className="brand-mark">FJ</div>
           <div><h1>FinJournal OS</h1><p>{EDITION}</p></div>
         </div>
         <h2>{title}</h2>
@@ -34,6 +34,9 @@ export function SetupScreen() {
           Both values are in your Supabase project under Settings → API. The anon key is
           public by design; row-level security protects every account.
         </p>
+        <button type="button" className="btn btn-ghost" onClick={() => {
+          window.localStorage.setItem('fj-demo', '1'); window.location.hash = '#/dashboard'; window.location.reload();
+        }}>Try the demo (sample data, no account)</button>
       </div>
     </Shell>
   );
@@ -159,6 +162,9 @@ export default function Auth() {
           <p><button type="button" className="link-btn" onClick={() => setMode('verify')}>I have a verification code</button></p>
         </>)}
         {mode !== 'signin' && <p><button type="button" className="link-btn" onClick={() => setMode('signin')}>Back to sign in</button></p>}
+        <p><button type="button" className="link-btn" onClick={() => {
+          window.localStorage.setItem('fj-demo', '1'); window.location.hash = '#/dashboard'; window.location.reload();
+        }}>Try the demo (sample data, no account)</button></p>
         {mode === 'verify' && <p>Did not receive it? <button type="button" className="link-btn" disabled={busy} onClick={resend}>Resend code</button></p>}
       </div>
     </Shell>

@@ -24,7 +24,7 @@ export default function Dashboard({ ctx, go }) {
 
   const budgetRows = data.budgets.filter((b) => !b.archived).slice(0, 6).map((b) => {
     const { actual } = actualForRecord(b, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates });
-    const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? num(b.amount);
+    const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? 0; // missing rate: excluded, never 1:1
     return { name: b.name, actual, planned };
   });
   const typeName = (id) => data.transaction_types.find((t) => t.id === id)?.name || '';
@@ -68,7 +68,7 @@ export default function Dashboard({ ctx, go }) {
             <div className="card" style={{ marginTop: 12 }}>
               {data.budgets.filter((b) => !b.archived).slice(0, 4).map((b) => {
                 const { actual } = actualForRecord(b, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates });
-                const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? num(b.amount);
+                const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start) ?? 0; // missing rate: excluded, never 1:1
                 return (
                   <div key={b.id} style={{ marginBottom: 12 }}>
                     <div className="row"><span style={{ flex: 1 }}>{b.name}</span>

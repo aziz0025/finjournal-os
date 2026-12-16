@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Empty, Loading, ErrorBox, SectionHead, Stat } from '../components/ui.jsx';
 import { PageHead } from '../components/common.jsx';
 import { db, friendlyError } from '../lib/db.js';
-import { fmtBytes, fmtDateTime, fmtMoney, monthlyFinance, tradeAnalytics } from '../lib/money.js';
+import { fmtBytes, fmtDateTime, fmtMoney, monthlyFinance, tradeAnalytics, today, addMonths, monthStart } from '../lib/money.js';
+import { offlineAnswer } from '../lib/offlineAi.js';
+import { Field } from '../components/ui.jsx';
 
 const MODULES = ['finance', 'budgets', 'planning', 'work', 'trading', 'ai', 'reports'];
 const isOnline = (p) => p.last_seen_at && (Date.now() - new Date(p.last_seen_at).getTime()) < 5 * 60 * 1000;
@@ -15,6 +17,9 @@ export function Admin({ ctx }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState(null);
+  const [auditFrom, setAuditFrom] = useState(monthStart(addMonths(today().slice(0, 7), -1)));
+  const [auditTo, setAuditTo] = useState(today());
+  const [auditAction, setAuditAction] = useState('');
 
   async function load() {
     setError('');
@@ -25,9 +30,13 @@ export function Admin({ ctx }) {
     db.rpc('project_stats').then(setStats).catch(() => setStats(null));
     db.rpc('user_storage_stats').then(setStorage).catch(() => setStorage(null));
     db.list('audit_log', { order: 'created_at', ascending: false })
-      .then((rows) => setAudit(rows.slice(0, 50))).catch(() => setAudit([]));
+      .then((rows) => setAudit(rows)).catch(() => setAudit([]));
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (ctx.demo) { setUsers([{ ...ctx.profile, last_seen_at: new Date().toISOString(), current_page: 'admin' }]); return; }
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* The schema deliberately gives admins NO direct update policy on other
      profiles (protect_profile_privileges trigger), so approve / reject /
@@ -123,14 +132,20 @@ export function Admin({ ctx }) {
       </div>
 
       <div className="card">
-        <SectionHead title="Audit log" sub="Latest 50 events." />
+        <SectionHead title="Audit log"
+          sub={`${audit.filter((a) => { const d = String(a.created_at).slice(0, 10); return (!auditFrom || d >= auditFrom) && (!auditTo || d <= auditTo) && (!auditAction || String(a.action).toLowerCase().includes(auditAction.toLowerCase())); }).length} events in the selected range (of ${audit.length} loaded).`} />
+        <div className="filter-bar">
+          <Field label="From"><input type="date" value={auditFrom} onChange={(e) => setAuditFrom(e.target.value)} /></Field>
+          <Field label="To"><input type="date" value={auditTo} onChange={(e) => setAuditTo(e.target.value)} /></Field>
+          <Field label="Action contains"><input value={auditAction} onChange={(e) => setAuditAction(e.target.value)} placeholder="approve, block…" /></Field>
+        </div>
         {!audit.length && <Empty title="No audit events yet" />}
         {!!audit.length && (
           <div className="table-wrap"><table>
             <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
-            <tbody>{audit.map((a) => (
+            <tbody>{audit.filter((a) => { const d = String(a.created_at).slice(0, 10); return (!auditFrom || d >= auditFrom) && (!auditTo || d <= auditTo) && (!auditAction || String(a.action).toLowerCase().includes(auditAction.toLowerCase())); }).slice(0, 200).map((a) => (
               <tr key={a.id}><td className="muted small">{fmtDateTime(a.created_at)}</td>
-                <td className="muted small">{users.find((u) => u.id === a.actor_id)?.email || a.actor_id || '—'}</td>
+                <td className="muted small">{a.actor_email || users.find((u) => u.id === a.actor_id)?.email || a.actor_id || '—'}</td>
                 <td>{a.action}</td>
                 <td className="muted small">{typeof a.details === 'string' ? a.details : JSON.stringify(a.details || {})}</td></tr>
             ))}</tbody>
@@ -145,11 +160,12 @@ export function AiAssistant({ ctx }) {
   const { data, base, rates } = ctx;
   const [messages, setMessages] = useState([{
     role: 'ai',
-    text: 'Ask me about your finances or trading. I only see a summary of your own data, and only when the AI Edge Function is configured.',
+    text: 'Ask me about your finances or trading. I answer from a summary of your own data — offline by default, so nothing is sent anywhere.',
   }]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+  const [apiKey, setApiKey] = useState(''); // session only, never stored
 
   function summary() {
     const rows = monthlyFinance(data.transactions, data.transaction_types, base, rates, []);
@@ -178,27 +194,55 @@ export function AiAssistant({ ctx }) {
     setMessages((m) => [...m, { role: 'user', text }]);
     setInput(''); setBusy(true);
     try {
-      const res = await db.invokeFn('ai-assistant', { question: text, message: text, summary: summary() });
-      if (res?.ok === false) throw new Error(res.message || 'The AI assistant is not set up.');
-      const reply = res?.answer || res?.reply || res?.message || res?.text || 'No reply was returned.';
+      let reply = null;
+      if (apiKey.trim()) {
+        // Optional: the user's own key, held in memory for this session
+        // only (never stored) and sent only to OpenAI with the summary.
+        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey.trim()}` },
+          body: JSON.stringify({
+            model: 'gpt-4o-mini',
+            messages: [
+              { role: 'system', content: `You are the FinJournal OS assistant. Answer only from this summary of the user's own data: ${JSON.stringify(summary())}. Debt is a positive movement, never negative.` },
+              { role: 'user', content: text },
+            ],
+          }),
+        });
+        if (!res.ok) throw new Error(`AI provider returned ${res.status}.`);
+        reply = (await res.json())?.choices?.[0]?.message?.content;
+      } else if (!ctx.demo) {
+        const res = await db.invokeFn('ai-assistant', { question: text, message: text, summary: summary() });
+        if (res?.ok === false) throw new Error(res.message || 'The AI assistant is not set up.');
+        reply = res?.answer || res?.reply || res?.message || res?.text;
+      }
+      if (!reply) throw new Error('offline');
       setMessages((m) => [...m, { role: 'ai', text: String(reply) }]);
-    } catch (err) {
+    } catch {
+      // Offline fallback always answers from the local summary.
       setUnavailable(true);
-      setMessages((m) => [...m, {
-        role: 'ai',
-        text: `The AI assistant is not available: ${friendlyError(err)} Your data summary was not sent anywhere else.`,
-      }]);
+      setMessages((m) => [...m, { role: 'ai', text: offlineAnswer(text, summary()) }]);
     } finally { setBusy(false); }
   }
 
   return (
     <div>
-      <PageHead title="AI Assistant" sub="Optional. Uses the ai-assistant Edge Function with a summary of your own data only." />
+      <PageHead title="AI Assistant" sub="Answers from a summary of your own data. Offline by default; optionally use the ai-assistant Edge Function or your own API key." />
       {unavailable && (
         <div className="alert alert-info" role="status">
-          AI is not configured on this project yet. Deploy the ai-assistant Edge Function to enable it — everything else works without it.
+          Answered offline from your local summary — no AI service was reached and nothing was sent anywhere.
         </div>
       )}
+      <div className="card" style={{ marginBottom: 14 }}>
+        <Field label="Optional OpenAI API key (this session only, never stored)">
+          <input type="password" value={apiKey} autoComplete="off" placeholder="Leave blank for offline answers"
+            onChange={(e) => setApiKey(e.target.value)} />
+        </Field>
+        <p className="muted small" style={{ marginTop: 8 }}>
+          With a key, your question and the summary below are sent to OpenAI. Without one,
+          answers are computed on this device.
+        </p>
+      </div>
       <div className="card">
         <div className="chat-log">
           {messages.map((m, i) => <div key={i} className={`msg msg-${m.role}`}>{m.text}</div>)}

@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Field, Empty, SectionHead, Stat, toneOf, Icon, ErrorBox } from '../components/ui.jsx';
+import { Field, Empty, SectionHead, Stat, toneOf, Icon, ErrorBox , NumericInput } from '../components/ui.jsx';
 import { PageHead, FxWarning } from '../components/common.jsx';
 import { CompositionChart, MonthlyBars, BreakdownChart } from '../components/charts.jsx';
 import { db, friendlyError } from '../lib/db.js';
+import { orderTypeOf, orderTypeLabel, closeResultLabel } from '../lib/tradingMeta.js';
 import {
   fmtMoney, fmtPct, currentMonth, monthStart, monthEnd, monthlyFinance,
-  tradeAnalytics, downloadCsv, inRange, convertToBase, num, APP_VERSION, EDITION,
+  tradeAnalytics, downloadCsv, inRange, convertToBase, num, APP_VERSION, EDITION, actualForRecord,
 } from '../lib/money.js';
 
 export default function Reports({ ctx }) {
@@ -53,6 +54,25 @@ export default function Reports({ ctx }) {
     trades: tradesInRange.filter((t) => String(t.closed_at).slice(0, 7) === m).length,
   }));
 
+  const budgetRows = data.budgets.filter((b) => !b.archived).map((b) => {
+    const { actual, missing } = actualForRecord(b, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates });
+    const planned = convertToBase(num(b.amount), b.currency || base, base, rates, b.period_start);
+    return { name: b.name, actual, planned, missing };
+  });
+  const planRows = data.plans.filter((pl) => !pl.archived).map((pl) => {
+    const linked = data.plan_links.filter((l) => l.plan_id === pl.id).map((l) => l.transaction_id);
+    const { actual, missing } = actualForRecord(pl, { transactions: data.transactions, trades: data.trades, types: data.transaction_types, base, rates, linkedTxIds: linked });
+    const planned = convertToBase(num(pl.planned_amount), pl.currency || base, base, rates, pl.period_start);
+    return { name: pl.name, actual, planned, missing };
+  });
+  const sumRows = (rows2) => ({
+    planned: rows2.reduce((s2, r) => s2 + (r.planned ?? 0), 0),
+    actual: rows2.reduce((s2, r) => s2 + r.actual, 0),
+    missing: [...new Set(rows2.flatMap((r) => [...(r.missing || []), ...(r.planned === null ? ['rate'] : [])]))],
+  });
+  const budgetTotals = sumRows(budgetRows);
+  const planTotals = sumRows(planRows);
+
   const summaryText = [
     `FinJournal OS report (${kind}) ${range[0]} to ${range[1]} — base currency ${base}`,
     kind !== 'trading' ? `Income ${fmtMoney(totals.income, base)} · Expenses ${fmtMoney(totals.expenses, base)} · Saving ${fmtMoney(totals.saving, base)} · Debt movement ${fmtMoney(totals.debt, base)} (paid ${fmtMoney(totals.debt_paid, base)}, received ${fmtMoney(totals.debt_received, base)}) · Net ${fmtMoney(totals.net, base)}` : '',
@@ -70,8 +90,10 @@ export default function Reports({ ctx }) {
         data.transaction_types.find((x) => x.id === t.type_id)?.name || '', t.direction, t.amount, t.currency, t.note || '']));
     }
     if (kind !== 'finance') {
-      out.push([], ['Instrument', 'Direction', 'Opened', 'Closed', 'Entry', 'Exit', 'Lot', 'PnL', 'Currency', 'Strategy', 'Session']);
-      tradesInRange.forEach((t) => out.push([t.instrument, t.direction, t.opened_at, t.closed_at,
+      out.push([], ['Budgets planned', budgetTotals.planned, 'Budgets actual', budgetTotals.actual]);
+      out.push(['Planning planned', planTotals.planned, 'Planning actual', planTotals.actual]);
+      out.push([], ['Instrument', 'Order type', 'Result', 'Opened', 'Closed', 'Entry', 'Exit', 'Lot', 'PnL', 'Currency', 'Strategy', 'Session']);
+      tradesInRange.forEach((t) => out.push([t.instrument, orderTypeLabel(orderTypeOf(t)), closeResultLabel(t), t.opened_at, t.closed_at,
         t.entry_price, t.exit_price, t.lot_size, t.pnl, t.currency, t.strategy || '', t.session || '']));
     }
     downloadCsv(`finjournal-report-${kind}-${range[0]}-${range[1]}.csv`, out);
@@ -106,7 +128,7 @@ export default function Reports({ ctx }) {
           <Field label="Range"><select value={rangeType} onChange={(e) => setRangeType(e.target.value)}>
             <option value="month">Month</option><option value="year">Year</option><option value="custom">Custom range</option></select></Field>
           {rangeType === 'month' && <Field label="Month"><input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} /></Field>}
-          {rangeType === 'year' && <Field label="Year"><input type="number" min="2000" max="2100" value={year} onChange={(e) => setYear(e.target.value)} /></Field>}
+          {rangeType === 'year' && <Field label="Year"><NumericInput integer value={year} onChange={(x) => setYear(x)} /></Field>}
           {rangeType === 'custom' && <>
             <Field label="From"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
             <Field label="To"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
@@ -115,7 +137,8 @@ export default function Reports({ ctx }) {
       </div>
       <ErrorBox message={error} />
       {notice && <div className="alert alert-ok no-print" role="status">{notice}</div>}
-      <FxWarning missing={analytics.missing} />
+      <FxWarning missing={[...new Set([...analytics.missing,
+        ...budgetRows.flatMap((r) => r.missing || []), ...planRows.flatMap((r) => r.missing || [])])]} />
 
       <div className="card print-block" style={{ marginBottom: 14 }}>
         <h3>FinJournal OS — {kind} report</h3>
@@ -156,6 +179,22 @@ export default function Reports({ ctx }) {
         </>
       )}
 
+      {kind !== 'trading' && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <SectionHead title="Budgets & planning summary"
+            sub="Active records. Missing-rate amounts are excluded, never converted 1:1." />
+          <div className="table-wrap"><table>
+            <thead><tr><th>Section</th><th>Planned</th><th>Actual</th><th>Difference</th></tr></thead>
+            <tbody>
+              <tr><td>Budgets</td><td>{fmtMoney(budgetTotals.planned, base)}</td><td>{fmtMoney(budgetTotals.actual, base)}</td>
+                <td className={toneOf(budgetTotals.actual - budgetTotals.planned)}>{fmtMoney(budgetTotals.actual - budgetTotals.planned, base)}</td></tr>
+              <tr><td>Planning</td><td>{fmtMoney(planTotals.planned, base)}</td><td>{fmtMoney(planTotals.actual, base)}</td>
+                <td className={toneOf(planTotals.actual - planTotals.planned)}>{fmtMoney(planTotals.actual - planTotals.planned, base)}</td></tr>
+            </tbody>
+          </table></div>
+        </div>
+      )}
+
       {kind !== 'finance' && (
         <>
           <div className="kpi-grid report-kpis" style={{ margin: '14px 0' }}>
@@ -175,9 +214,9 @@ export default function Reports({ ctx }) {
             {!tradesInRange.length && <Empty title="No closed trades in this period" />}
             {!!tradesInRange.length && (
               <div className="table-wrap"><table>
-                <thead><tr><th>Instrument</th><th>Direction</th><th>Closed</th><th>Entry → Exit</th><th>Lot</th><th>PnL</th><th>Strategy</th></tr></thead>
+                <thead><tr><th>Instrument</th><th>Order</th><th>Result</th><th>Closed</th><th>Entry → Exit</th><th>Lot</th><th>PnL</th><th>Strategy</th></tr></thead>
                 <tbody>{tradesInRange.map((t) => (
-                  <tr key={t.id}><td>{t.instrument}</td><td>{t.direction}</td>
+                  <tr key={t.id}><td>{t.instrument}</td><td>{orderTypeLabel(orderTypeOf(t))}</td><td>{closeResultLabel(t) || '—'}</td>
                     <td>{String(t.closed_at || '').slice(0, 10)}</td><td>{t.entry_price ?? '—'} → {t.exit_price ?? '—'}</td>
                     <td>{t.lot_size ?? '—'}</td><td className={toneOf(t.pnl)}>{fmtMoney(t.pnl, t.currency || base)}</td>
                     <td>{t.strategy || '—'}</td></tr>

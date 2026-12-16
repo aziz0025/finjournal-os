@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, ErrorBox, Icon } from '../components/ui.jsx';
+import { Field, Empty, ConfirmDelete, CurrencySelect, SectionHead, ErrorBox, Icon, NumericInput } from '../components/ui.jsx';
 import { PageHead, FormModal, AddButton, RowActions, clean } from '../components/common.jsx';
 import { db, friendlyError, USER_TABLES } from '../lib/db.js';
 import { supabase } from '../lib/supabase.js';
@@ -7,6 +7,7 @@ import {
   fmtRate, inverseRate, fmtBytes, fmtDateTime, today, TIMEZONES, browserTimezone,
   downloadText, APP_VERSION, EDITION, CURRENCIES,
 } from '../lib/money.js';
+import { DEFAULT_SYMBOLS, normalizeSymbols, symbolSpecLabel, symbolPayload } from '../lib/symbols.js';
 
 const MODULE_LABELS = { finance: 'Finance', budgets: 'Budgets', planning: 'Planning', work: 'Work Hours', trading: 'Trading', ai: 'AI Assistant', reports: 'Reports' };
 
@@ -51,6 +52,8 @@ export default function Settings({ ctx }) {
         )}
       </div>
 
+      <TradingSymbols ctx={ctx} setNotice={setNotice} setError={setError} />
+
       <MyBackup ctx={ctx} setNotice={setNotice} setError={setError} />
 
       <div className="card danger-card">
@@ -76,7 +79,7 @@ export default function Settings({ ctx }) {
               <Field label="Base currency"><CurrencySelect value={v.base_currency} onChange={(c) => set('base_currency', c)} /></Field>
               <Field label="Quote currency"><CurrencySelect value={v.quote_currency} onChange={(c) => set('quote_currency', c)} /></Field>
               <Field label={`Rate — 1 ${v.base_currency} = ? ${v.quote_currency}`}>
-                <input type="number" step="any" min="0" required value={v.rate} onChange={(e) => set('rate', e.target.value)} placeholder="1.0867" /></Field>
+                <NumericInput value={v.rate} onChange={(x) => set('rate', x)} placeholder="1.0867" /></Field>
               <Field label="Rate date"><input type="date" required value={v.rate_date} onChange={(e) => set('rate_date', e.target.value)} /></Field>
               {Number(v.rate) > 0 && (
                 <p className="muted small field-span">
@@ -118,6 +121,78 @@ function ProfileForm({ ctx, onDone, onError }) {
       </div>
       <div className="form-actions"><button type="submit" className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button></div>
     </form>
+  );
+}
+
+/* ---------------- Trading symbols (Settings-editable dropdown) ---------------- */
+function TradingSymbols({ ctx, setNotice, setError }) {
+  const { data, userId, reload } = ctx;
+  const [modal, setModal] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const own = normalizeSymbols(data.trading_symbols || []);
+  const missing = data.missing_tables?.includes('trading_symbols');
+  const shown = own.length ? own : DEFAULT_SYMBOLS;
+  async function seedDefaults() {
+    setError('');
+    try {
+      for (const sym of DEFAULT_SYMBOLS) {
+        await db.insert('trading_symbols', { ...symbolPayload(sym), user_id: userId });
+      }
+      setNotice('Default symbols added. Edit them any time.');
+      await reload();
+    } catch (err) { setError(friendlyError(err)); }
+  }
+  return (
+    <div className="card">
+      <SectionHead title="Trading symbols"
+        sub="Used by the trade form dropdown and the Trading tools. Pip value is per pip, per lot."
+        action={!missing && <AddButton label="Add symbol" onClick={() => setModal({})} />} />
+      {missing && <p className="muted">The trading_symbols table is not set up yet — built-in defaults are used.
+        Ask the administrator to run the latest upgrade SQL to edit symbols.</p>}
+      {!missing && !own.length && (
+        <div className="row" style={{ marginBottom: 12 }}>
+          <p className="muted small" style={{ flex: 1 }}>No symbols saved yet — built-in defaults are shown and used.</p>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={seedDefaults}>Add default symbols</button>
+        </div>)}
+      <div className="table-wrap"><table>
+        <thead><tr><th>Symbol</th><th>Spec</th><th>Archived</th><th aria-label="Actions" /></tr></thead>
+        <tbody>{shown.map((sym) => (
+          <tr key={sym.id || sym.name}><td><strong>{sym.name}</strong></td>
+            <td className="muted small">{symbolSpecLabel(sym)}</td>
+            <td>{sym.archived ? 'Yes' : 'No'}</td>
+            <td>{sym.id && <RowActions onEdit={() => setModal({ record: sym })}
+              onDelete={() => setDeleting(sym)} />}</td></tr>
+        ))}</tbody>
+      </table></div>
+      {modal && (
+        <FormModal title={modal.record ? 'Edit symbol' : 'Add symbol'}
+          initial={modal.record || { name: '', contract_size: '', pip_size: '', pip_value: '', digits: 2, currency: 'USD', archived: false, sort_order: own.length }}
+          onClose={() => setModal(null)}
+          onSubmit={async (v) => {
+            const row = symbolPayload(v);
+            if (!row.name) throw new Error('Enter a symbol name, e.g. XAUUSD.');
+            if (modal.record?.id) await db.update('trading_symbols', modal.record.id, row);
+            else await db.insert('trading_symbols', { ...row, user_id: userId });
+            await reload();
+          }}>
+          {(v, set) => (
+            <div className="form-grid">
+              <Field label="Symbol"><input required value={v.name} onChange={(e) => set('name', e.target.value.toUpperCase())} placeholder="XAUUSD" /></Field>
+              <Field label="Contract size"><NumericInput value={v.contract_size ?? ''} onChange={(x) => set('contract_size', x)} /></Field>
+              <Field label="Pip size"><NumericInput value={v.pip_size ?? ''} onChange={(x) => set('pip_size', x)} /></Field>
+              <Field label="Pip value (per lot)"><NumericInput value={v.pip_value ?? ''} onChange={(x) => set('pip_value', x)} /></Field>
+              <Field label="Digits"><NumericInput integer value={v.digits ?? ''} onChange={(x) => set('digits', x)} /></Field>
+              <Field label="Currency"><CurrencySelect value={v.currency || 'USD'} onChange={(c) => set('currency', c)} /></Field>
+              <Field label="Sort order"><NumericInput integer value={v.sort_order ?? 0} onChange={(x) => set('sort_order', x)} /></Field>
+              <Field label="Archived"><select value={String(Boolean(v.archived))} onChange={(e) => set('archived', e.target.value === 'true')}>
+                <option value="false">No</option><option value="true">Yes</option></select></Field>
+            </div>
+          )}
+        </FormModal>
+      )}
+      {deleting && <ConfirmDelete name={deleting.name} onCancel={() => setDeleting(null)}
+        onConfirm={async () => { await db.remove('trading_symbols', deleting.id); setDeleting(null); await reload(); }} />}
+    </div>
   );
 }
 
@@ -280,18 +355,22 @@ async function importBackup(ctx, backup) {
   const { userId } = ctx;
   const tables = backup.tables || {};
   // FK-safe delete order (children first), then insert parents first.
-  const deleteOrder = ['plan_links', 'trade_attachments', 'transactions', 'transfers',
-    'budgets', 'plans', 'work_entries', 'trades', 'categories', 'subtypes',
+  const deleteOrder = ['plan_links', 'trade_attachments', 'trading_cash_movements', 'transactions', 'transfers',
+    'budgets', 'plans', 'work_entries', 'trades', 'trading_accounts', 'trading_symbols', 'categories', 'subtypes',
     'transaction_types', 'goals', 'debts', 'accounts', 'exchange_rates'];
-  for (const t of deleteOrder) await db.removeWhere(t, { user_id: userId });
+  for (const t of deleteOrder) {
+    try { await db.removeWhere(t, { user_id: userId }); }
+    catch { /* optional v11.1 table not set up yet: skip, import the rest */ }
+  }
 
   const idMap = new Map();
   const remap = (v) => (v && idMap.has(v) ? idMap.get(v) : v);
   const insertOrder = ['accounts', 'transaction_types', 'subtypes', 'categories', 'goals', 'debts',
-    'transactions', 'transfers', 'budgets', 'plans', 'plan_links', 'work_entries', 'trades',
+    'transactions', 'transfers', 'budgets', 'plans', 'plan_links', 'work_entries',
+    'trading_accounts', 'trading_symbols', 'trading_cash_movements', 'trades',
     'trade_attachments', 'exchange_rates'];
   const fkFields = ['account_id', 'type_id', 'subtype_id', 'category_id', 'goal_id', 'debt_id',
-    'from_account_id', 'to_account_id', 'plan_id', 'transaction_id', 'trade_id'];
+    'from_account_id', 'to_account_id', 'plan_id', 'transaction_id', 'trade_id', 'trading_account_id'];
   for (const t of insertOrder) {
     const rows = Array.isArray(tables[t]) ? tables[t] : [];
     for (const original of rows) {
@@ -300,7 +379,12 @@ async function importBackup(ctx, backup) {
       // Attachment metadata only makes sense if its file still exists under
       // this user; skip rows pointing at another user's storage path.
       if (t === 'trade_attachments' && !String(rest.storage_path || '').startsWith(`${userId}/`)) continue;
-      const created = await db.insert(t, { ...rest, user_id: userId });
+      let created;
+      try { created = await db.insert(t, { ...rest, user_id: userId }); }
+      catch (err) {
+        if (['trading_accounts', 'trading_symbols', 'trading_cash_movements'].includes(t)) continue;
+        throw err;
+      }
       if (oldId && created?.id) idMap.set(oldId, created.id);
     }
   }
