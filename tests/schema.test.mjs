@@ -6,6 +6,9 @@
 //
 // Covers: fresh setup.sql run twice, legacy migrations 0001-0004 upgraded
 // with upgrade.sql twice (data preserved + legacy values backfilled),
+// v11.1 (0005) upgraded with the 0006 v11.2 delta twice (canonical
+// budget/plan/work vocabulary, email_verified, attachment order,
+// single-default trigger, heartbeat RPC, canonical CHECK constraints),
 // strict per-user RLS isolation, admin cannot read financial data,
 // pending users cannot write, cross-user FK references rejected,
 // profile privilege protection, audit trigger, storage folder policies,
@@ -34,6 +37,9 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8')
   .replace('create extension if not exists pgcrypto;', '-- pgcrypto (Supabase)');
 const SETUP = read('setup.sql');
 const UPGRADE = read('upgrade.sql');
+const UPGRADE_V112 = read('upgrade-v11.2.sql');
+const MIG_0005 = read('supabase/migrations/0005_v11_1.sql');
+const MIG_0006 = read('supabase/migrations/0006_v11_2.sql');
 const LEGACY = ['0001_schema.sql', '0002_rls.sql', '0003_storage_rpc.sql',
   '0004_status_flow_approved_rls.sql']
   .map((f) => read(`supabase/migrations/${f}`)).join('\n');
@@ -95,7 +101,7 @@ async function seedUsers(db) {
 async function behaviourChecks(db, label) {
   console.log(`-- behaviour (${label})`);
   let r = await one(db, `select value from public.app_meta where key='schema_version'`);
-  check('schema_version is 11.1.0', r.value === '11.1.0');
+  check('schema_version is 11.2.0', r.value === '11.2.0');
   r = await one(db, `select status from public.profiles where id='${PENDING}'`);
   check('unconfirmed user starts unverified', r.status === 'unverified');
   r = await one(db, `select count(*)::int c from public.transaction_types where user_id='${USER}' and is_system`);
@@ -151,7 +157,7 @@ async function behaviourChecks(db, label) {
   r = await one(db, `select count(*)::int c from public.accounts`);
   check('admin sees NO accounts', r.c === 0);
   r = await one(db, `select public.project_stats() as s`);
-  check('project_stats works for admin', r.s.schema_version === '11.1.0' && r.s.users.total === 4);
+  check('project_stats works for admin', r.s.schema_version === '11.2.0' && r.s.users.total === 4);
 
   await asUser(db, USER);
   await expectFail(db, 'project_stats denied for non-admin',
@@ -187,6 +193,40 @@ async function behaviourChecks(db, label) {
   r = await one(db, `select count(*)::int c from public.audit_log
                      where action='profile_updated' and target_user_id='${PENDING}'`);
   check('audit trigger recorded status change', r.c >= 1, `got ${r.c}`);
+
+  // v11.2 columns + heartbeat + single default (as USER, own data).
+  await asUser(db, USER);
+  r = await one(db, `select email_verified, modules from public.profiles where id='${USER}'`);
+  check('email_verified true for approved user', r.email_verified === true);
+  check('modules has budget+budgets synced',
+    r.modules.budget === r.modules.budgets && 'finance' in r.modules);
+  await db.exec(`select public.heartbeat('#/dashboard')`);
+  r = await one(db, `select current_page, last_seen_at is not null as seen
+                     from public.profiles where id='${USER}'`);
+  check('heartbeat records page + last_seen', r.current_page === '#/dashboard' && r.seen);
+  await expectFail(db, 'user cannot fake email_verified / change email',
+    `update public.profiles set email='evil@example.com' where id='${USER}'`);
+  await db.exec(`
+    insert into public.trading_accounts (id, user_id, broker_name, is_default)
+      values ('cccccccc-cccc-cccc-cccc-cccccccccccc', '${USER}', 'Second', true)
+      on conflict (id) do update set is_default = true;`);
+  r = await one(db, `select count(*)::int c from public.trading_accounts
+                     where user_id='${USER}' and is_default`);
+  check('exactly one default trading account', r.c === 1, `got ${r.c}`);
+  await expectFail(db, 'non-canonical budget kind rejected', `
+    insert into public.budgets (user_id, kind, period_type, month)
+    values ('${USER}', 'debt repayment', 'monthly', '2026-03')`);
+  await expectFail(db, 'non-canonical work kind rejected', `
+    insert into public.work_entries (user_id, kind) values ('${USER}', 'shift')`);
+  await expectFail(db, 'unpaid leave cannot be paid', `
+    insert into public.work_entries (user_id, kind, paid)
+    values ('${USER}', 'absence_unpaid', true)`);
+  await db.exec(`
+    insert into public.budgets (user_id, kind, period_type, month, amount)
+      values ('${USER}', 'debt_repayment', 'month', '2026-03', 100);
+    insert into public.work_entries (user_id, kind, paid)
+      values ('${USER}', 'absence_unpaid', false);`);
+  check('canonical budget/work rows accepted', true);
 
   // RLS enabled everywhere.
   r = await one(db, `select count(*)::int c from pg_class
@@ -234,6 +274,59 @@ console.log('== legacy upgrade (0001-0004, data, upgrade.sql x2)');
   r = await one(db, `select count(*)::int c from public.accounts where user_id='${USER}'`);
   check('existing data preserved', r.c === 1);
   await behaviourChecks(db, 'upgraded');
+  await db.close();
+}
+
+// --- Scenario C: v11.1 project upgraded with the 0006 delta twice --------
+console.log('== v11.1 -> v11.2 delta (0005, legacy vocab, 0006 x2, upgrade-v11.2.sql)');
+{
+  const db = new PGlite();
+  await db.exec(STUB);
+  await db.exec(MIG_0005);
+  await seedUsers(db);
+  // v11.1-shaped rows using legacy vocabulary the old frontend wrote.
+  await db.exec(`
+    insert into public.budgets (user_id, name, kind, period_type, period_start, amount)
+      values ('${USER}', 'Debt', 'debt repayment', 'monthly', '2026-03-01', 50),
+             ('${USER}', 'Food', 'expenses', 'yearly', '2026-01-01', 900);
+    insert into public.plans (user_id, name, kind, period_type, period_start, planned_amount)
+      values ('${USER}', 'Save', 'debt_repayment', 'monthly', '2026-03-01', 10);
+    insert into public.work_entries (user_id, kind, absence_type, paid)
+      values ('${USER}', 'shift', null, true),
+             ('${USER}', 'holiday', null, true),
+             ('${USER}', 'absence', 'unpaid', true);
+    insert into public.debts (user_id, name, direction, amount, record_only)
+      values ('${USER}', 'Record only', 'owed_by_me', 50, true);
+    update public.profiles set modules = '{"finance": false, "budgets": false}'::jsonb
+      where id = '${USER}';
+  `);
+  await db.exec(MIG_0006);
+  await db.exec(MIG_0006); // idempotent
+  check('0006 delta runs twice', true);
+  let r = await one(db, `select value from public.app_meta where key='schema_version'`);
+  check('delta sets schema_version 11.2.0', r.value === '11.2.0');
+  r = await one(db, `select string_agg(kind || '/' || period_type || '/' || month, ',' order by name) v
+                     from public.budgets where user_id='${USER}'`);
+  check('budget vocab canonicalised', r.v === 'debt_repayment/month/2026-03,expense/year/2026-01', r.v);
+  r = await one(db, `select kind, period_type from public.plans where user_id='${USER}'`);
+  check('plan vocab canonicalised', r.kind === 'debt' && r.period_type === 'month', JSON.stringify(r));
+  r = await one(db, `select string_agg(kind, ',' order by created_at, kind) v,
+                            bool_and(not paid or kind <> 'absence_unpaid') unpaid_ok
+                     from public.work_entries where user_id='${USER}'`);
+  check('work vocab canonicalised + unpaid forced', r.unpaid_ok &&
+    r.v.includes('work') && r.v.includes('holiday_public') &&
+    r.v.includes('absence_unpaid'), r.v);
+  r = await one(db, `select modules from public.profiles where id='${USER}'`);
+  check('modules backfilled, explicit false kept',
+    r.modules.finance === false && r.modules.budget === false &&
+    r.modules.budgets === false && r.modules.trading === true,
+    JSON.stringify(r.modules));
+  r = await one(db, `select applied_to_account from public.debts where user_id='${USER}'`);
+  check('record-only debt not applied', r.applied_to_account === false);
+  // The full paste file must also be a no-op on the upgraded project.
+  await db.exec(UPGRADE_V112);
+  check('upgrade-v11.2.sql runs on upgraded project', true);
+  await behaviourChecks(db, 'v11.2 delta');
   await db.close();
 }
 
