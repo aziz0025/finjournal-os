@@ -4409,7 +4409,9 @@ function emailSettingsPayload() {
     warnings: ['Email is sent by the send-email Edge Function. Its secrets '
       + '(SMTP_* or RESEND_API_KEY + EMAIL_FROM) are set in the Supabase '
       + 'Dashboard under Edge Functions → Secrets and cannot be read from '
-      + 'the browser. Use “Send test email” to check whether it works.'],
+      + 'the browser. Use “Send test email” to check whether it works. '
+      + 'SMTP must use port 465: Supabase Edge Functions block outbound '
+      + 'ports 25 and 587.'],
     hint: EMAIL_ERROR_HINTS.not_configured,
   };
 }
@@ -4422,6 +4424,13 @@ async function adminEmailTest(ctx) {
       || error.code === 'not_configured')) {
       fail(503, 'Email is not configured, so the test email could not be sent.', 'not_configured');
     }
+    // Surface the function's sanitized provider detail to the admin.
+    const detail = error?.data?.detail;
+    if (typeof detail === 'string' && detail.trim()) {
+      fail(error.status || 502,
+        `The test email could not be sent. Detail: ${detail.trim()}`,
+        error.code || 'send_failed');
+    }
     throw error;
   }
   if (result && result.ok === false) {
@@ -4429,7 +4438,9 @@ async function adminEmailTest(ctx) {
       fail(503, result.message || 'Email is not configured, so the test email could not be sent.',
         'not_configured');
     }
-    fail(502, result.message || 'The test email could not be sent.', result.error || 'send_failed');
+    fail(502, (result.message || 'The test email could not be sent.')
+      + (result.detail ? ` Detail: ${result.detail}` : ''),
+    result.error || 'send_failed');
   }
   return {
     ok: true,
