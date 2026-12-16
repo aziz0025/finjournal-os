@@ -72,3 +72,13 @@ Tick each box as you finish it. Full click-by-click details are in
 - [ ] Two-factor authentication on GitHub and Supabase accounts
 - [ ] I know free Supabase projects pause after ~1 week idle —
       unpause in the Dashboard if the app cannot connect
+
+## Upgrade to v11.1.0 (existing project)
+
+- [ ] Personal backup exported and kept off the site
+- [ ] Ran `upgrade.sql` in SQL Editor; `app_meta.schema_version` = 11.1.0
+- [ ] Redeployed all 4 Edge Functions from `edge-functions/` single files, Verify JWT ON
+- [ ] Secrets present: `ALLOWED_ORIGIN`, SMTP or Resend email secrets
+- [ ] Replaced GitHub repo files (incl. `.github/workflows/`), kept Actions secrets
+- [ ] Actions deploy green; site shows version 11.1.0; admin sign-in works
+- [ ] Test email received; Trading Accounts + Settings symbols open

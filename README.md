@@ -423,3 +423,43 @@ email. The app can never email an arbitrary address.
 
 *FinJournal OS — Supabase Edition. English-only interface.
 Your data is yours: export a personal backup any time.*
+
+---
+
+## Upgrade to v11.1.0 (existing GitHub + Supabase project)
+
+Your existing site, accounts, SMTP settings, 6-digit email templates and
+admin account stay as they are. Do the steps in this exact order, one
+at a time:
+
+1. **Back up first.** In the app: Settings → Personal backup →
+   export/download. Keep the file off the site.
+2. **Database:** Supabase Dashboard → **SQL Editor** → paste all of
+   `upgrade.sql` (or `upgrade-v11.1.sql`) → **Run**. It is safe to run
+   twice and does not delete data. Check: run
+   `select * from public.app_meta;` — `schema_version` must be `11.1.0`.
+3. **Edge Functions:** Supabase Dashboard → **Edge Functions** →
+   for each of `admin-actions`, `delete-account`, `send-email`,
+   `ai-assistant`: open it (or create it if missing), replace the code
+   with the matching single file from `edge-functions/`, keep
+   **Verify JWT ON**, Deploy. `admin-actions` already exists — just
+   replace its code. Set secrets if missing: `ALLOWED_ORIGIN`
+   (your GitHub Pages origin), SMTP secrets for email
+   (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`)
+   or Resend (`RESEND_API_KEY`, `EMAIL_FROM`). Never share the
+   service_role key or database password.
+4. **GitHub code:** replace the repository files with this package's
+   files (keep your Actions secrets `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` — do not delete them). Make sure the
+   hidden `.github/workflows/` folder is included. Push/upload to
+   `main`.
+5. **Deploy:** GitHub → **Actions** → wait for "Deploy to GitHub
+   Pages" to finish green.
+6. **Check:** open your site, sign in as admin, confirm version
+   **11.1.0** is shown, open Trading → Accounts and Settings →
+   Trading symbols, and send yourself a test email from Admin/Settings
+   if offered. If a banner says to run the latest upgrade SQL, step 2
+   did not finish — run it again.
+
+Data from the Ubuntu-server edition does **not** move automatically;
+use personal backup export/import per user if you want to copy data.
