@@ -73,12 +73,12 @@ Tick each box as you finish it. Full click-by-click details are in
 - [ ] I know free Supabase projects pause after ~1 week idle —
       unpause in the Dashboard if the app cannot connect
 
-## Upgrade to v11.1.0 (existing project)
+## Upgrade to v11.2.0 (existing project)
 
-- [ ] Personal backup exported and kept off the site
-- [ ] Ran `upgrade.sql` in SQL Editor; `app_meta.schema_version` = 11.1.0
-- [ ] Redeployed all 4 Edge Functions from `edge-functions/` single files, Verify JWT ON
+- [ ] Personal backup exported in the app and kept off the site
+- [ ] Ran `upgrade-v11.2.sql` in SQL Editor (Success); `app_meta.schema_version` = 11.2.0
+- [ ] Redeployed all 4 Edge Functions from `edge-functions/` single files (Ctrl+A, Ctrl+V, Verify JWT ON, Deploy): `admin-actions`, `delete-account`, `send-email`, `ai-assistant`
 - [ ] Secrets present: `ALLOWED_ORIGIN`, SMTP or Resend email secrets
-- [ ] Replaced GitHub repo files (incl. `.github/workflows/`), kept Actions secrets
-- [ ] Actions deploy green; site shows version 11.1.0; admin sign-in works
-- [ ] Test email received; Trading Accounts + Settings symbols open
+- [ ] Replaced changed GitHub repo files (incl. `.github/workflows/`), kept Actions secrets `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`
+- [ ] Actions deploy green; site hard-refreshed, shows version 11.2.0; admin sign-in works
+- [ ] Admin test email received; Trading → Accounts and Settings → Trading symbols open
