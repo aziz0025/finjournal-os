@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError, getToken, sendHeartbeat, setToken } from './api.js';
 import { APP_VERSION, sectionErrorCopy } from './utils.js';
+import { isStaff } from './roles.js';
 import { Icon, Loading, Modal } from './components/ui.jsx';
 import Auth from './views/Auth.jsx';
 import { hashFor, parseHash, routeFromLocation } from './routing.js';
@@ -152,7 +153,7 @@ export default function App() {
   }, [user, modules]);
 
   const nav = NAV.filter((n) =>
-    (!n.module || effectiveModules[n.module]) && (!n.adminOnly || user?.role === 'admin'));
+    (!n.module || effectiveModules[n.module]) && (!n.adminOnly || isStaff(user?.role)));
 
   // Presence heartbeat for the admin "online now" list: on navigation and
   // every 60s while signed in. Failures are silent (sendHeartbeat swallows).
@@ -244,7 +245,7 @@ export default function App() {
         {view === 'ai' && effectiveModules.ai && <AiAssistant />}
         {view === 'reports' && effectiveModules.reports && <Reports user={user} modules={effectiveModules} />}
         {view === 'settings' && <Settings user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('settings', sub)} onLogout={logout} onUserChange={(u) => setUser((prev) => ({ ...prev, ...u }))} />}
-        {view === 'admin' && user.role === 'admin' && <Admin currentUser={user} go={go} sub={route.sub} onSubChange={(sub) => go('admin', sub)} />}
+        {view === 'admin' && isStaff(user.role) && <Admin currentUser={user} go={go} sub={route.sub} onSubChange={(sub) => go('admin', sub)} />}
         </Suspense>
         </ViewErrorBoundary>
       </main>

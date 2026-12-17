@@ -45,6 +45,10 @@ import {
 import { buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText } from './lib/adapter-backup.js';
 import { buildReportPdfBlob } from './lib/adapter-pdf.js';
 import { applyRestoreDefaults, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
+import {
+  ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
+  canManageTarget, canDeleteTarget, canSetModules, canSetRole,
+} from './roles.js';
 
 /* ---------------- token / session presence ---------------- */
 
@@ -441,7 +445,7 @@ function serializeUser(profile, authUser = null) {
     email: profile.email,
     full_name: profile.name || '',
     name: profile.name || '',
-    role: profile.role || 'user',
+    role: ROLES.includes(profile.role) ? profile.role : 'user',
     status: profile.status || 'pending',
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
@@ -473,8 +477,13 @@ async function currentSession() {
   if (error) throw mapDbError(error, 401);
   return data?.session || null;
 }
-/** Authenticated context; enforces approved status like the server. */
-async function requireContext({ module = null, admin = false } = {}) {
+/**
+ * Authenticated context; enforces approved status like the server.
+ * Permission levels (v12.4.0 roles): admin = owner/admin, staff =
+ * owner/admin/manager/support, audit = owner/admin/manager. Module
+ * bypass is owner/admin only (ctx.isAdmin).
+ */
+async function requireContext({ module = null, admin = false, staff = false, audit = false } = {}) {
   const session = await currentSession();
   if (!session?.user) fail(401, STATUS_MESSAGES[401], 'unauthorized');
   storeSessionToken(session);
@@ -486,17 +495,28 @@ async function requireContext({ module = null, admin = false } = {}) {
       : STATUS_MESSAGES_AUTH[profile.status] || STATUS_MESSAGES[403];
     fail(403, message, profile.status, { status: profile.status });
   }
+  const role = ROLES.includes(profile.role) ? profile.role : 'user';
   const ctx = {
     user: session.user,
     profile,
+    role,
     baseCurrency: profile.base_currency || 'EUR',
     timezone: isValidTimeZone(profile.timezone) ? profile.timezone : 'Europe/Berlin',
     modules: normalizeModules(profile.modules),
-    isAdmin: profile.role === 'admin',
+    isOwner: role === 'owner',
+    isAdmin: isAdminLevel(role),
+    isStaff: isStaff(role),
+    canViewAudit: canViewAudit(role),
   };
   ctx.today = todayInTz(ctx.timezone);
   ctx.currentMonth = ctx.today.slice(0, 7);
-  if (admin && !ctx.isAdmin) fail(403, 'Administrator access is required.', 'admin_required');
+  if (admin && !ctx.isAdmin) {
+    fail(403, 'Owner or administrator access is required.', 'admin_required');
+  }
+  if (staff && !ctx.isStaff) fail(403, 'Staff access is required.', 'staff_required');
+  if (audit && !ctx.canViewAudit) {
+    fail(403, 'Owner, administrator or manager access is required.', 'audit_required');
+  }
   if (module && !ctx.isAdmin && ctx.modules[module] === false) {
     fail(403, `The ${module} module is not enabled for your account. `
       + 'Please contact the administrator.', 'module_disabled');
@@ -1050,6 +1070,11 @@ async function authChangePassword(body) {
 }
 async function authDeleteMe(body) {
   const ctx = await requireContext();
+  if (ctx.isOwner) {
+    validationError('You are the owner of this FinJournal OS. Transfer '
+      + 'ownership to another approved user first, then you can delete '
+      + 'your account.');
+  }
   if (body?.confirmation !== 'DELETE') {
     validationError('Please type DELETE exactly to confirm deleting your account.');
   }
@@ -1057,7 +1082,7 @@ async function authDeleteMe(body) {
   if (!(await reauthenticate(ctx, password))) {
     fail(401, 'Your password is incorrect.', 'invalid_credentials');
   }
-  await invokeEdge('delete-account', { confirm: 'DELETE' });
+  await invokeEdge('delete-account', { confirm: 'DELETE', password });
   await clearSession();
   return { message: 'Your account and all of your data have been permanently deleted.' };
 }
@@ -4212,97 +4237,128 @@ async function adminUsers(ctx, query) {
   profiles.sort(byCreated);
   return profiles.slice(offset, offset + limit).map((profile) => serializeUser(profile));
 }
-async function sendAdminEmail(kind, userId) {
-  try {
-    const result = await invokeEdge('send-email', { kind, user_id: userId });
-    return !(result && result.ok === false);
-  } catch {
-    return false;
-  }
-}
 async function adminUserPatch(ctx, id, body) {
   const target = await fetchProfile(id);
   if (!target) notFound();
   const isSelf = sameId(id, ctx.user.id);
+  const targetRole = ROLES.includes(target.role) ? target.role : 'user';
+  const targetVerified = target.email_verified ?? (target.status !== 'unverified');
   let emailSent = null;
+  const forbidden = (message) => fail(403, message, 'forbidden');
 
-  // Validate everything before applying (Edge calls are sequential).
+  // Validate everything before applying (Edge calls are sequential and
+  // the Edge Function enforces the same matrix; these pre-checks only
+  // give good errors). Unchanged fields are no-ops, so a form that
+  // sends the whole user object does not trip the matrix.
   let statusAction = null;
-  let emailKind = null;
+  let effectiveStatus = target.status;
   if (has(body, 'status') && !isBlank(body.status)) {
     const nextStatus = cleanEnum(body.status,
       ['unverified', 'pending', 'approved', 'blocked', 'rejected'], { label: 'Status' });
-    if (isSelf) validationError('You cannot change your own account status.');
-    const transitions = {
-      unverified: ['blocked', 'rejected'],
-      pending: ['approved', 'blocked', 'rejected'],
-      approved: ['blocked'],
-      blocked: ['approved'],
-      rejected: ['approved'],
-    };
-    if (nextStatus !== target.status
-      && !(transitions[target.status] || []).includes(nextStatus)) {
-      if (target.status === 'unverified' && nextStatus === 'approved') {
-        validationError('This user has not verified their email address yet and cannot be approved.');
-      }
-      validationError(`An account cannot move from ${target.status} to ${nextStatus}.`);
-    }
-    if (nextStatus === 'blocked' && target.role === 'admin' && target.status === 'approved') {
-      const profiles = await selectAll('profiles');
-      const approvedAdmins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
-      if (approvedAdmins.length <= 1) {
-        validationError('The only administrator cannot be blocked.');
-      }
-    }
     if (nextStatus !== target.status) {
+      if (isSelf) validationError('You cannot change your own account status.');
+      if (!canManageTarget(ctx.role, targetRole)) {
+        forbidden(targetRole === 'owner'
+          ? 'The owner account cannot be blocked or changed by anyone.'
+          : `A ${ROLE_LABELS[ctx.role]} cannot change the status of a ${ROLE_LABELS[targetRole]} account.`);
+      }
+      const transitions = {
+        unverified: ['blocked', 'rejected'],
+        pending: ['approved', 'blocked', 'rejected'],
+        approved: ['blocked'],
+        blocked: ['approved'],
+        rejected: ['approved'],
+      };
+      if (!(transitions[target.status] || []).includes(nextStatus)) {
+        if (target.status === 'unverified' && nextStatus === 'approved') {
+          validationError('This user has not verified their email address yet and cannot be approved.');
+        }
+        validationError(`An account cannot move from ${target.status} to ${nextStatus}.`);
+      }
+      if (nextStatus === 'blocked' && targetRole === 'admin'
+        && target.status === 'approved') {
+        const profiles = await selectAll('profiles');
+        const approvedAdmins = profiles.filter((x) => x.role === 'admin' && x.status === 'approved');
+        const hasOwner = profiles.some((x) => x.role === 'owner' && x.status === 'approved');
+        if (approvedAdmins.length <= 1 && !hasOwner) {
+          validationError('The only administrator cannot be blocked.');
+        }
+      }
+      effectiveStatus = nextStatus;
       if (nextStatus === 'approved') {
         statusAction = target.status === 'pending' ? 'approve' : 'activate';
-        emailKind = target.status === 'pending' ? 'approval' : 'activated';
-        if (target.status !== 'pending') emailKind = null; // server sends no unblock email
-      } else if (nextStatus === 'rejected') {
+      } else if (nextStatus === 'rejected' || target.status !== 'approved') {
+        // pending/unverified -> blocked/rejected is a rejection.
         statusAction = 'reject';
-        emailKind = 'rejection';
       } else {
-        // Server semantics: pending/unverified -> blocked is a rejection
-        // email; approved -> blocked is a blocked email.
         statusAction = 'block';
-        emailKind = target.status === 'approved' ? 'blocked' : 'rejection';
       }
     }
   }
   let roleAction = null;
   if (has(body, 'role') && !isBlank(body.role)) {
-    const nextRole = cleanEnum(body.role, ['user', 'admin'], { label: 'Role' });
-    if (isSelf && nextRole !== target.role) {
-      validationError('You cannot change your own role.');
+    const nextRole = cleanEnum(body.role, ROLES, { label: 'Role' });
+    if (nextRole !== targetRole) {
+      if (nextRole === 'owner') {
+        validationError('Ownership cannot be assigned as a role. '
+          + 'Use Transfer ownership instead.');
+      }
+      if (isSelf) validationError('You cannot change your own role.');
+      if (!canSetRole(ctx.role, targetRole, nextRole)) {
+        forbidden(targetRole === 'owner'
+          ? "The owner's role cannot be changed. Ownership moves only through Transfer ownership."
+          : `A ${ROLE_LABELS[ctx.role]} cannot assign the ${ROLE_LABELS[nextRole]} role to a ${ROLE_LABELS[targetRole]} account.`);
+      }
+      if (nextRole !== 'user'
+        && (effectiveStatus !== 'approved' || !targetVerified)) {
+        validationError('Only an approved, verified user can be given a '
+          + 'staff role (admin, manager or support).');
+      }
+      if (nextRole !== 'admin' && targetRole === 'admin'
+        && target.status === 'approved') {
+        const profiles = await selectAll('profiles');
+        const admins = profiles.filter((x) => x.role === 'admin' && x.status === 'approved');
+        const hasOwner = profiles.some((x) => x.role === 'owner' && x.status === 'approved');
+        if (admins.length <= 1 && !hasOwner) {
+          validationError('The only administrator cannot be demoted.');
+        }
+      }
+      roleAction = nextRole;
     }
-    if (nextRole === 'admin' && target.status !== 'approved') {
-      validationError('Only an approved, verified user can become an administrator.');
-    }
-    if (nextRole === 'user' && target.role === 'admin') {
-      const profiles = await selectAll('profiles');
-      const admins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
-      if (admins.length <= 1) validationError('The only administrator cannot be demoted.');
-    }
-    if (nextRole !== target.role) roleAction = nextRole;
   }
   let modulesUpdate = null;
   if (has(body, 'modules') && body.modules && typeof body.modules === 'object') {
-    const merged = { ...normalizeModules(target.modules) };
+    const current = normalizeModules(target.modules);
+    const merged = { ...current };
     for (const key of MODULE_KEYS) {
       const value = key === 'budget' ? (body.modules.budget ?? body.modules.budgets) : body.modules[key];
       if (value !== undefined) merged[key] = Boolean(value);
     }
     merged.budgets = merged.budget;
-    modulesUpdate = merged;
+    if (MODULE_KEYS.some((key) => merged[key] !== current[key])) {
+      if (!canSetModules(ctx.role, targetRole)) {
+        forbidden(targetRole === 'owner'
+          ? "The owner's module access cannot be restricted."
+          : isSelf
+            ? 'You cannot change your own module access.'
+            : 'Module access can only be changed by the owner or an admin, '
+              + "and an admin cannot change another admin's modules.");
+      }
+      modulesUpdate = merged;
+    }
   }
 
+  // The Edge Function emails the account notice itself; report its
+  // email_sent truthfully instead of sending a second notice.
   if (statusAction) {
-    await invokeEdge('admin-actions', { action: statusAction, user_id: id });
-    if (emailKind) emailSent = await sendAdminEmail(emailKind, id);
+    const result = await invokeEdge('admin-actions', { action: statusAction, user_id: id });
+    if (emailSent === null) emailSent = result?.email_sent ?? null;
   }
   if (roleAction) {
-    await invokeEdge('admin-actions', { action: 'set_role', user_id: id, role: roleAction });
+    const result = await invokeEdge('admin-actions', {
+      action: 'set_role', user_id: id, role: roleAction,
+    });
+    if (emailSent === null) emailSent = result?.email_sent ?? null;
   }
   if (modulesUpdate) {
     await invokeEdge('admin-actions', {
@@ -4319,16 +4375,57 @@ async function adminUserDelete(ctx, id, body) {
   if (sameId(id, ctx.user.id)) validationError('You cannot delete your own account here.');
   const target = await fetchProfile(id);
   if (!target) notFound();
-  if (target.role === 'admin' && target.status === 'approved') {
-    const profiles = await selectAll('profiles');
-    const admins = profiles.filter((p) => p.role === 'admin' && p.status === 'approved');
-    if (admins.length <= 1) validationError('The only administrator cannot be deleted.');
+  const targetRole = ROLES.includes(target.role) ? target.role : 'user';
+  if (!canDeleteTarget(ctx.role, targetRole)) {
+    fail(403, targetRole === 'owner'
+      ? 'The owner account cannot be deleted.'
+      : `A ${ROLE_LABELS[ctx.role]} cannot delete a ${ROLE_LABELS[targetRole]} account.`,
+    'forbidden');
   }
-  const result = await invokeEdge('admin-actions', { action: 'delete_user', user_id: id });
+  if (targetRole === 'admin' && target.status === 'approved') {
+    const profiles = await selectAll('profiles');
+    const admins = profiles.filter((x) => x.role === 'admin' && x.status === 'approved');
+    const hasOwner = profiles.some((x) => x.role === 'owner' && x.status === 'approved');
+    if (admins.length <= 1 && !hasOwner) {
+      validationError('The only administrator cannot be deleted.');
+    }
+  }
+  const result = await invokeEdge('admin-actions', {
+    action: 'delete_user', user_id: id, confirm: 'DELETE',
+  });
   return {
     message: `User ${target.email} and all of their data have been permanently deleted.`,
     deleted_user_id: id,
     warnings: result?.warnings || [],
+  };
+}
+
+async function adminTransferOwnership(ctx, body) {
+  if (!ctx.isOwner) {
+    fail(403, 'Only the owner can transfer ownership.', 'forbidden');
+  }
+  const userId = cleanId(body?.user_id ?? body?.id);
+  if (!userId) validationError('Choose the user who will become the new owner.');
+  if (sameId(userId, ctx.user.id)) {
+    validationError('You are already the owner of this FinJournal OS.');
+  }
+  const password = cleanPassword(body?.password ?? body?.current_password,
+    { label: 'Your current password' });
+  const target = await fetchProfile(userId);
+  if (!target) notFound();
+  const targetVerified = target.email_verified ?? (target.status !== 'unverified');
+  if (target.status !== 'approved' || !targetVerified) {
+    validationError('The new owner must be an approved, email-verified user.');
+  }
+  const result = await invokeEdge('admin-actions', {
+    action: 'transfer_ownership', user_id: userId, password,
+  });
+  const updated = await fetchProfile(userId);
+  return {
+    ...result,
+    message: `Ownership has been transferred to ${target.email}. `
+      + 'Your account is now an administrator.',
+    user: updated ? serializeUser(updated) : null,
   };
 }
 
@@ -5304,22 +5401,61 @@ async function route(method, pathname, query, body, formData, onProgress) {
   if (is('auth', 'me', 'password') && method === 'POST') return authChangePassword(body);
   if (is('auth', 'heartbeat') && method === 'POST') return authHeartbeat(body);
 
-  // Admin
+  // Admin (v12.4.0 roles): users + system are staff (owner/admin/
+  // manager/support), audit is owner/admin/manager, email settings/
+  // test + backups status are owner/admin. PATCH/DELETE enter at
+  // staff level and apply the per-target matrix inside, so manager/
+  // support get a precise refusal instead of a generic one.
   if (seg[0] === 'admin') {
-    const ctx = await requireContext({ admin: true });
-    if (is('admin', 'users') && method === 'GET') return adminUsers(ctx, query);
-    if (is('admin', 'users', '*') && ['PATCH', 'PUT'].includes(method)) return adminUserPatch(ctx, id(2), body);
-    if (is('admin', 'users', '*') && method === 'DELETE') return adminUserDelete(ctx, id(2), body);
-    if (is('admin', 'system') && method === 'GET') return adminSystem(ctx);
-    if (is('admin', 'email-settings') && method === 'GET') return adminEmailSettings();
-    if (is('admin', 'email-test') && method === 'POST') return adminEmailTest(ctx);
-    if (is('admin', 'audit-log') && method === 'GET') return adminAuditLog(ctx, query);
-    if (is('admin', 'backups') && method === 'GET') return adminBackupsStatus(ctx);
-    if (is('admin', 'backups') && method === 'POST') wholeServerBackupUnavailable();
-    if (is('admin', 'backups', 'preview-upload') && method === 'POST') wholeServerBackupUnavailable();
-    if (is('admin', 'backups', 'restore') && method === 'POST') wholeServerBackupUnavailable();
-    if (is('admin', 'backups', '*', 'preview') && method === 'POST') wholeServerBackupUnavailable();
-    if (is('admin', 'backups', '*', 'download') && method === 'GET') wholeServerBackupUnavailable();
+    if (is('admin', 'users') && method === 'GET') {
+      return adminUsers(await requireContext({ staff: true }), query);
+    }
+    if (is('admin', 'users', '*') && ['PATCH', 'PUT'].includes(method)) {
+      return adminUserPatch(await requireContext({ staff: true }), id(2), body);
+    }
+    if (is('admin', 'users', '*') && method === 'DELETE') {
+      return adminUserDelete(await requireContext({ staff: true }), id(2), body);
+    }
+    if (is('admin', 'transfer-ownership') && method === 'POST') {
+      return adminTransferOwnership(await requireContext({ admin: true }), body);
+    }
+    if (is('admin', 'system') && method === 'GET') {
+      return adminSystem(await requireContext({ staff: true }));
+    }
+    if (is('admin', 'email-settings') && method === 'GET') {
+      await requireContext({ admin: true });
+      return adminEmailSettings();
+    }
+    if (is('admin', 'email-test') && method === 'POST') {
+      return adminEmailTest(await requireContext({ admin: true }));
+    }
+    if (is('admin', 'audit-log') && method === 'GET') {
+      return adminAuditLog(await requireContext({ audit: true }), query);
+    }
+    if (is('admin', 'backups') && method === 'GET') {
+      return adminBackupsStatus(await requireContext({ admin: true }));
+    }
+    if (is('admin', 'backups') && method === 'POST') {
+      await requireContext({ admin: true });
+      wholeServerBackupUnavailable();
+    }
+    if (is('admin', 'backups', 'preview-upload') && method === 'POST') {
+      await requireContext({ admin: true });
+      wholeServerBackupUnavailable();
+    }
+    if (is('admin', 'backups', 'restore') && method === 'POST') {
+      await requireContext({ admin: true });
+      wholeServerBackupUnavailable();
+    }
+    if (is('admin', 'backups', '*', 'preview') && method === 'POST') {
+      await requireContext({ admin: true });
+      wholeServerBackupUnavailable();
+    }
+    if (is('admin', 'backups', '*', 'download') && method === 'GET') {
+      await requireContext({ admin: true });
+      wholeServerBackupUnavailable();
+    }
+    await requireContext({ staff: true });
     notFound();
   }
 
