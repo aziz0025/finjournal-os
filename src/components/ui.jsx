@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CURRENCIES, clampPercent, currentMonth, monthLabelLong } from '../utils.js';
+import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, monthLabelLong } from '../utils.js';
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
@@ -493,6 +493,39 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
       <input type="month" value={value || ''} required={required}
         aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}` : `${ariaLabel} (all time — tap to pick ${monthLabelLong(shown)} or another month)`}
         onChange={(e) => onChange(e.target.value)} />
+    </span>
+  );
+}
+
+
+/**
+ * DateInput (v12.2) — always dd/mm/yyyy, whatever the browser locale.
+ * Value/onChange stay ISO yyyy-mm-dd (storage unchanged). Typing is
+ * masked dd/mm/yyyy and validated as a real calendar date; the
+ * calendar button opens the native picker where available.
+ */
+export function DateInput({ value, onChange, required, ariaLabel = 'Date' }) {
+  const [text, setText] = useState(() => isoToDmy(value));
+  const nativeRef = useRef(null);
+  useEffect(() => { setText(isoToDmy(value)); }, [value]);
+  const invalid = text !== '' && !dmyToIso(text);
+  return (
+    <span className="date-input">
+      <input type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy"
+        aria-label={`${ariaLabel} (dd/mm/yyyy)`} required={required} value={text}
+        aria-invalid={invalid || undefined}
+        onChange={(e) => {
+          const masked = maskDmy(e.target.value);
+          setText(masked);
+          onChange(dmyToIso(masked));
+        }}
+        onBlur={() => { if (!dmyToIso(text)) setText(isoToDmy(value)); }} />
+      <button type="button" className="date-input-btn" aria-label={`Open calendar for ${ariaLabel}`}
+        onClick={() => { try { nativeRef.current?.showPicker(); } catch { nativeRef.current?.focus(); } }}>
+        <Icon name="calendar" size={16} />
+      </button>
+      <input ref={nativeRef} type="date" className="date-input-native" tabIndex={-1} aria-hidden="true"
+        value={value || ''} onChange={(e) => onChange(e.target.value)} />
     </span>
   );
 }
