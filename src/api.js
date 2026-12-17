@@ -44,6 +44,7 @@ import {
 } from './lib/compute.js';
 import { buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText } from './lib/adapter-backup.js';
 import { buildReportPdfBlob } from './lib/adapter-pdf.js';
+import { applyRestoreDefaults, restoreNaturalKey } from './lib/restore-sanitize.js';
 
 /* ---------------- token / session presence ---------------- */
 
@@ -5060,6 +5061,7 @@ async function replaceUserData(ctx, parsed) {
           for (const column of collection.columns) {
             values[collection.renames[column] || column] = settings[column] ?? null;
           }
+          applyRestoreDefaults('work_settings', values);
           const { error } = await supabase.from('work_settings')
             .upsert(values, { onConflict: 'user_id' });
           if (error) throw mapDbError(error);
@@ -5068,6 +5070,7 @@ async function replaceUserData(ctx, parsed) {
         continue;
       }
       const inserts = [];
+      const naturalKeys = new Map();
       for (const row of rows) {
         const newId = crypto.randomUUID();
         idMap.set(String(row.id), newId);
@@ -5109,6 +5112,15 @@ async function replaceUserData(ctx, parsed) {
           values.storage_path = path;
           values.size_bytes = bytes.length;
         }
+        applyRestoreDefaults(collection.table, values);
+        const naturalKey = restoreNaturalKey(collection.key, values);
+        if (naturalKey && naturalKeys.has(naturalKey)) {
+          // Duplicate on a natural unique key: keep the first row and
+          // point every later reference at it instead of failing.
+          idMap.set(String(row.id), naturalKeys.get(naturalKey));
+          continue;
+        }
+        if (naturalKey) naturalKeys.set(naturalKey, newId);
         inserts.push(values);
       }
       // Legacy screenshots become Screenshot attachments on their trade.
