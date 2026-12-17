@@ -16,7 +16,7 @@ export const RESTORE_DEFAULTS = {
   debts: { currency: 'EUR', status: 'open', paid_amount: 0, notes: '', record_only: false },
   categories: { archived: false, color: '#35a2f5', icon: '', sort_order: 0 },
   transactions: { currency: 'EUR', direction: 'payment', description: '', notes: '', note: '', debt_event: '' },
-  transfers: { fee: 0, description: '' },
+  transfers: { fee: 0, description: '', notes: '' },
   budgets: { currency: 'EUR', alert_threshold: 80, archived: false, notes: '' },
   plans: { currency: 'EUR', archived: false, notes: '' },
   trading_accounts: { broker_name: '', account_number: '', account_type: 'real', platform: '', server_name: '', currency: 'USD', leverage: 100, initial_balance: 0, notes: '', is_default: false, archived: false },
