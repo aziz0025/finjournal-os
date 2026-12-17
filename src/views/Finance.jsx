@@ -11,7 +11,7 @@ import {
   normalizeBreakdown, normalizeDebtRows, parseNumber, positiveAmountError,
   statusChipClass, today,
 } from '../utils.js';
-import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
 import FinanceAnalytics from './FinanceAnalytics.jsx';
@@ -498,7 +498,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
       {editing && (
         <FinanceForm kind={editing.kind} item={editing.item} data={data} month={calendarMonth} base={base} rates={rates}
-          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice('Saved.'); load(); }} />
+          onClose={() => setEditing(null)} onSaved={(stayOpen) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); load(); }} />
       )}
       {debtAction && (
         <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
@@ -782,6 +782,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     };
   });
   const [error, setError] = useState('');
+  const [savedMsg, setSavedMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [toAmountTouched, setToAmountTouched] = useState(Boolean(item?.to_amount));
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
@@ -898,12 +899,21 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     if (kind === 'debts' && form.debt_apply && !form.debt_record_only && !form.account_id) {
       setError('Choose the account the money went into or came out of — or tick “Record only”.'); return;
     }
+    if (['transactions', 'transfers'].includes(kind) && !form.date) { setError('Enter the date as dd/mm/yyyy.'); return; }
     setBusy(true);
     try {
       if (kind === 'transfers' && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
       if (crossCurrency && !(parseNumber(form.to_amount) > 0)) throw new Error(`Enter the amount received in ${toCurrency} for this cross-currency transfer.`);
       await api(isEdit ? `/${kind}/${item.id}` : `/${kind}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
-      onSaved();
+      if (kind === 'transactions' && !isEdit) {
+        // v12.2: stay open for the next entry — clear amount/description/
+        // notes, keep date, account, type, subtype, category, direction.
+        setForm((prev) => ({ ...prev, amount: '', description: '', notes: '' }));
+        setSavedMsg('Transaction saved. Add the next one.');
+        onSaved(true);
+      } else {
+        onSaved(false);
+      }
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
 
@@ -923,6 +933,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     <Modal title={`${isEdit ? 'Edit' : 'Add'} ${titles[kind]}`} onClose={onClose} wide={kind === 'transactions'} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
+        {savedMsg && <div className="alert alert-ok" role="status">{savedMsg}</div>}
         <div className="form-grid">
           {['accounts', 'goals', 'debts'].includes(kind) && (
             <Field label="Name"><input required value={form.name} onChange={set('name')} /></Field>
@@ -985,7 +996,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
               </Field>
             )}
             <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
-            <Field label="Date"><input required type="date" value={form.date} onChange={set('date')} /></Field>
+            <Field label="Date"><DateInput required value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
             <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Groceries, salary, rent" /></Field>
             <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
             {!data.accounts.length && <p className="muted small field-span">Add an account first, then record transactions against it.</p>}
@@ -1028,7 +1039,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
               </Field>
             </>}
             <Field label={`Fee (${fromCurrency})`}><NumericInput min="0" value={form.fee} onChange={set('fee')} /></Field>
-            <Field label="Date"><input required type="date" value={form.date} onChange={set('date')} /></Field>
+            <Field label="Date"><DateInput required value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
             <Field label="Transfer category">
 {categorySelect(transferCategories, 'No category')}
             </Field>
@@ -1047,7 +1058,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
             <Field label="Target amount"><NumericInput required min="0" value={form.target_amount} onChange={set('target_amount')} /></Field>
             <Field label="Saved so far"><NumericInput min="0" value={form.current_amount} onChange={set('current_amount')} /></Field>
             <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
-            <Field label="Target date"><input type="date" value={form.target_date} onChange={set('target_date')} /></Field>
+            <Field label="Target date"><DateInput value={form.target_date} onChange={(v) => setForm({ ...form, target_date: v })} ariaLabel="Target date" /></Field>
           </>}
           {kind === 'debts' && <>
             <Field label="Direction" span>
@@ -1072,7 +1083,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                 <option value="">Choose account</option>{accountOptions}
               </select>
             </Field>
-            <Field label="Date"><input type="date" value={form.date} onChange={set('date')} /></Field>
+            <Field label="Date"><DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
             <div className="field-span">
               <label className="check-row">
                 <input type="checkbox" checked={Boolean(form.debt_apply) && !form.debt_record_only}
@@ -1104,13 +1115,13 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                 <NumericInput min="0" value={form.paid_amount} onChange={set('paid_amount')} />
               </Field>
             )}
-            <Field label="Due date"><input type="date" value={form.due_date} onChange={set('due_date')} /></Field>
+            <Field label="Due date"><DateInput value={form.due_date} onChange={(v) => setForm({ ...form, due_date: v })} ariaLabel="Due date" /></Field>
             <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
           </>}
         </div>
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add'}</button>
+          <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : kind === 'transactions' ? 'Save and add another' : 'Add'}</button>
         </div>
       </form>
     </Modal>
@@ -1200,7 +1211,7 @@ function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
               {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
             </select>
           </Field>
-          <Field label="Date"><input type="date" value={form.date} onChange={set('date')} /></Field>
+          <Field label="Date"><DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
           {mode === 'pay' && (
             <Field label="Notes" span><input value={form.notes} onChange={set('notes')} placeholder="Optional" /></Field>
           )}
