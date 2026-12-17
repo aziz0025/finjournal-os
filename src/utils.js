@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '12.2.0';
+export const APP_VERSION = '12.2.1';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -229,31 +229,51 @@ export const monthLabelLong = (m) => {
   if (!y || !mo) return String(m);
   return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 };
-/** ISO yyyy-mm-dd -> dd/mm/yyyy (v12.2: one date format everywhere). */
+const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/** ISO yyyy-mm-dd -> dd/mmm/yyyy (e.g. 01/Jul/2025). */
 export const isoToDmy = (v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
-};
-/** dd/mm/yyyy -> ISO yyyy-mm-dd, or '' when not a real calendar date. */
-export const dmyToIso = (v) => {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || '').trim());
   if (!m) return '';
-  const [, dd, mm, yyyy] = m;
-  const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
-  const ok = d.getFullYear() === Number(yyyy) && d.getMonth() === Number(mm) - 1 && d.getDate() === Number(dd);
-  return ok ? `${yyyy}-${mm}-${dd}` : '';
+  const mon = MONTH_ABBR[Number(m[2]) - 1];
+  return mon ? `${m[3]}/${mon}/${m[1]}` : '';
 };
-/** While typing: keep digits only, insert slashes -> dd/mm/yyyy mask. */
+/** dd/mmm/yyyy (month name any case, or numeric dd/mm/yyyy) -> ISO, or '' if not a real date. */
+export const dmyToIso = (v) => {
+  const m = /^(\d{1,2})[\/\- ]([A-Za-z]{3,9}|\d{1,2})[\/\- ](\d{4})$/.exec(String(v || '').trim());
+  if (!m) return '';
+  const dd = Number(m[1]); const yyyy = Number(m[3]);
+  const mm = /^\d+$/.test(m[2]) ? Number(m[2])
+    : MONTH_ABBR.findIndex((a) => a.toLowerCase() === m[2].slice(0, 3).toLowerCase()) + 1;
+  if (!mm || mm < 1 || mm > 12) return '';
+  const d = new Date(yyyy, mm - 1, dd);
+  const ok = d.getFullYear() === yyyy && d.getMonth() === mm - 1 && d.getDate() === dd;
+  const pad = (n) => String(n).padStart(2, '0');
+  return ok ? `${yyyy}-${pad(mm)}-${pad(dd)}` : '';
+};
+/** While typing: keep dd/mmm/yyyy shape; numeric month converts once complete. */
 export const maskDmy = (v) => {
-  const digits = String(v || '').replace(/\D/g, '').slice(0, 8);
-  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+  const raw = String(v || '').replace(/[^0-9A-Za-z/]/g, '').slice(0, 11);
+  const parts = raw.split('/');
+  if (parts.length === 1) {
+    const d = parts[0].replace(/\D/g, '').slice(0, 8);
+    if (d.length <= 2) return d;
+    if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
+    const iso = dmyToIso(`${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`);
+    return iso ? isoToDmy(iso) : `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
+  }
+  const [dd, mon = '', yyyy = ''] = parts;
+  const monFmt = /^\d+$/.test(mon) && mon.length === 2 && yyyy
+    ? (MONTH_ABBR[Number(mon) - 1] || mon)
+    : (mon ? mon[0].toUpperCase() + mon.slice(1, 3).toLowerCase() : '');
+  return [dd.slice(0, 2), monFmt, yyyy.slice(0, 4)].filter((x, idx) => x !== '' || idx < parts.length - 1).join('/');
 };
 export const fmtDate = (v) => {
   if (!v) return '—';
   const dmy = isoToDmy(v);
   if (dmy) return dmy;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  return Number.isNaN(d.getTime()) ? String(v)
+    : `${String(d.getDate()).padStart(2, '0')}/${MONTH_ABBR[d.getMonth()]}/${d.getFullYear()}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';

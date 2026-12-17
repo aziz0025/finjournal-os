@@ -2225,7 +2225,7 @@ tbody tr:hover{background:var(--surface-2)}
   .journal-actions .btn{min-height:36px;padding:4px 4px;font-size:.8125rem}
 }
 
-/* DateInput dd/mm/yyyy (v12.2) */
+/* DateInput dd/mmm/yyyy (v12.2.1) */
 .date-input { position: relative; display: flex; align-items: center; }
 .date-input > input[type="text"] { flex: 1; padding-right: 44px; }
 .date-input-btn { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted, inherit); cursor: pointer; }
