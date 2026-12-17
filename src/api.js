@@ -44,7 +44,7 @@ import {
 } from './lib/compute.js';
 import { buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText } from './lib/adapter-backup.js';
 import { buildReportPdfBlob } from './lib/adapter-pdf.js';
-import { applyRestoreDefaults, restoreNaturalKey } from './lib/restore-sanitize.js';
+import { applyRestoreDefaults, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
 
 /* ---------------- token / session presence ---------------- */
 
@@ -237,14 +237,19 @@ function mapDbError(error, fallbackStatus = 500) {
   if (error instanceof ApiError) return error;
   const message = error.message || '';
   const code = error.code || '';
+  const detail = sanitizedDbDetail(error);
+  const suffix = detail ? ` (${detail})` : '';
   if (code === '23505' || /duplicate key|already exists/i.test(message)) {
-    return new ApiError(409, 'That already exists.', 'conflict', error);
+    return new ApiError(409, `That already exists.${suffix}`, 'conflict', error);
   }
   if (code === '23503' || /foreign key/i.test(message)) {
-    return new ApiError(422, 'A linked record could not be found.', 'invalid_reference', error);
+    return new ApiError(422, `A linked record could not be found.${suffix}`, 'invalid_reference', error);
   }
   if (code === '23514' || /check constraint/i.test(message)) {
-    return new ApiError(422, 'Please check the values you entered.', 'validation', error);
+    return new ApiError(422, `Please check the values you entered.${suffix}`, 'validation', error);
+  }
+  if (code === '23502' || /not-null/i.test(message)) {
+    return new ApiError(422, `A required value is missing.${suffix}`, 'validation', error);
   }
   if (code === '42501' || /row-level security|permission denied/i.test(message)) {
     return new ApiError(403, 'You do not have permission to do that.', 'forbidden', error);
@@ -5062,6 +5067,7 @@ async function replaceUserData(ctx, parsed) {
             values[collection.renames[column] || column] = settings[column] ?? null;
           }
           applyRestoreDefaults('work_settings', values);
+          sanitizeRestoreRow('work_settings', values);
           const { error } = await supabase.from('work_settings')
             .upsert(values, { onConflict: 'user_id' });
           if (error) throw mapDbError(error);
@@ -5113,6 +5119,7 @@ async function replaceUserData(ctx, parsed) {
           values.size_bytes = bytes.length;
         }
         applyRestoreDefaults(collection.table, values);
+        if (sanitizeRestoreRow(collection.key, values) === null) continue;
         const naturalKey = restoreNaturalKey(collection.key, values);
         if (naturalKey && naturalKeys.has(naturalKey)) {
           // Duplicate on a natural unique key: keep the first row and
@@ -5141,7 +5148,7 @@ async function replaceUserData(ctx, parsed) {
           inserts.push({
             id: crypto.randomUUID(), user_id: ctx.user.id, trade_id: tradeId,
             storage_path: path, file_name: cleanFilename(legacy.stored_name || `screenshot.${extension}`),
-            content_type: contentType, size_bytes: bytes.length, caption: 'Screenshot',
+            content_type: contentType, size_bytes: Math.min(bytes.length, 15728640), caption: 'Screenshot',
           });
         }
       }
