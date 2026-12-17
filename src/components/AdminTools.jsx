@@ -13,9 +13,11 @@ import { Empty, ErrorBox, Field, Icon, Loading, Scrollable } from './ui.jsx';
    whole-server backup/restore here — see BackupsCard below.
 
    Contracts (api adapter / Edge Functions, admin only):
-   GET  /admin/email-settings -> { configured, provider:
-          'resend'|'smtp'|null, from_address, sender_name,
-          missing: [secret names], last_test_at, last_test_ok }
+   GET  /admin/email-settings -> { configured: true|false|null
+          (null = status unknown, function unreachable/older),
+          provider: 'resend'|'smtp'|null, from_address, sender_name,
+          host, port, missing: [secret names], last_test_at,
+          last_test_ok }
    POST /admin/email-test {}  -> { sent_to, message }
    GET  /admin/backups        -> { platform: { plan,
           backups_available: bool|null, retention_days|null,
@@ -58,8 +60,11 @@ export function EmailSettingsCard({ adminEmail }) {
   const provider = settings?.provider || null;
   const rows = settings ? [
     ['Provider', provider === 'resend' ? 'Resend (HTTPS API)'
-      : provider === 'smtp' ? 'SMTP' : 'Not configured'],
+      : provider === 'smtp' ? 'SMTP'
+      : settings.configured === null ? 'Unknown' : 'Not configured'],
     ['From address', settings.from_address || '—'],
+    ...(settings.host ? [['Server', settings.port
+      ? `${settings.host}:${settings.port}` : settings.host]] : []),
     ...(settings.sender_name ? [['Sender name', settings.sender_name]] : []),
     ...(settings.last_test_at ? [[
       'Last test email',
@@ -83,7 +88,8 @@ export function EmailSettingsCard({ adminEmail }) {
         <span className="spacer" />
         {settings && (
           <span className={`badge ${settings.configured ? 'badge-open' : 'badge-pending'}`}>
-            {settings.configured ? 'Configured' : 'Not configured'}
+            {settings.configured ? 'Configured'
+              : settings.configured === null ? 'Status unknown' : 'Not configured'}
           </span>
         )}
       </div>
