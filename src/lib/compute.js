@@ -35,7 +35,7 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
-export const APP_VERSION = '12.0.0';
+export const APP_VERSION = '12.1.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -227,37 +227,37 @@ export function tzAbbreviation(instant, tz) {
 
 export const TYPE_STRUCTURE = [
   {
-    name: 'Income', key: 'income', color: '#22c55e', icon: '💵',
+    name: 'Income', key: 'income', color: '#34c795', icon: '+',
     subtypes: [
-      { name: 'Fixed', key: 'fixed', color: '#22c55e', icon: '💼', default_direction: 'receive' },
-      { name: 'Variable', key: 'variable', color: '#84cc16', icon: '📈', default_direction: 'receive' },
+      { name: 'Fixed', key: 'fixed', color: '#34c795', icon: '+', default_direction: 'receive' },
+      { name: 'Variable', key: 'variable', color: '#34c795', icon: '+', default_direction: 'receive' },
     ],
   },
   {
-    name: 'Expenses', key: 'expenses', color: '#f43f5e', icon: '🧾',
+    name: 'Expenses', key: 'expenses', color: '#f26d85', icon: '−',
     subtypes: [
-      { name: 'Needed', key: 'needed', color: '#f43f5e', icon: '🏠', default_direction: 'payment' },
-      { name: 'Wanted', key: 'wanted', color: '#fb923c', icon: '🎉', default_direction: 'payment' },
+      { name: 'Needed', key: 'needed', color: '#f26d85', icon: '−', default_direction: 'payment' },
+      { name: 'Wanted', key: 'wanted', color: '#f26d85', icon: '−', default_direction: 'payment' },
     ],
   },
   {
-    name: 'Saving', key: 'saving', color: '#14b8a6', icon: '🐖',
+    name: 'Saving', key: 'saving', color: '#35a2f5', icon: 'S',
     subtypes: [
-      { name: 'Fixed', key: 'fixed', color: '#14b8a6', icon: '🏦', default_direction: 'payment' },
-      { name: 'Variable', key: 'variable', color: '#2dd4bf', icon: '🌱', default_direction: 'payment' },
+      { name: 'Fixed', key: 'fixed', color: '#35a2f5', icon: 'S', default_direction: 'payment' },
+      { name: 'Variable', key: 'variable', color: '#35a2f5', icon: 'S', default_direction: 'payment' },
     ],
   },
   {
-    name: 'Debt', key: 'debt', color: '#f59e0b', icon: '🤝',
+    name: 'Debt', key: 'debt', color: '#64748b', icon: 'D',
     subtypes: [
-      { name: 'Debt I Owe', key: 'debt_i_owe', color: '#f59e0b', icon: '📤', default_direction: 'payment' },
-      { name: 'Debt Owed To Me', key: 'debt_owed_to_me', color: '#eab308', icon: '📥', default_direction: 'receive' },
+      { name: 'Debt I Owe', key: 'debt_i_owe', color: '#64748b', icon: 'D', default_direction: 'payment' },
+      { name: 'Debt Owed To Me', key: 'debt_owed_to_me', color: '#64748b', icon: 'D', default_direction: 'receive' },
     ],
   },
   {
-    name: 'Transfer', key: 'transfer', color: '#06b6d4', icon: '🔁',
+    name: 'Transfer', key: 'transfer', color: '#94a3b8', icon: '⇄',
     subtypes: [
-      { name: 'Internal Transfer', key: 'internal_transfer', color: '#06b6d4', icon: '🔁', default_direction: 'payment' },
+      { name: 'Internal Transfer', key: 'internal_transfer', color: '#94a3b8', icon: '⇄', default_direction: 'payment' },
     ],
   },
 ];
@@ -291,22 +291,22 @@ export function defaultSubtypeKey(legacyType, categoryName) {
 }
 
 export const DEFAULT_CATEGORIES = [
-  { name: 'Salary', type: 'income', color: '#22c55e', icon: '💼' },
-  { name: 'Business', type: 'income', color: '#84cc16', icon: '🏢' },
-  { name: 'Trading Profit', type: 'income', color: '#10b981', icon: '📈' },
-  { name: 'Other Income', type: 'income', color: '#65a30d', icon: '💵' },
-  { name: 'Housing', type: 'expense', color: '#f43f5e', icon: '🏠' },
-  { name: 'Groceries', type: 'expense', color: '#fb7185', icon: '🛒' },
-  { name: 'Transport', type: 'expense', color: '#f97316', icon: '🚌' },
-  { name: 'Utilities', type: 'expense', color: '#eab308', icon: '💡' },
-  { name: 'Healthcare', type: 'expense', color: '#ec4899', icon: '🏥' },
-  { name: 'Education', type: 'expense', color: '#8b5cf6', icon: '🎓' },
-  { name: 'Entertainment', type: 'expense', color: '#06b6d4', icon: '🎬' },
-  { name: 'Other Expense', type: 'expense', color: '#64748b', icon: '🧾' },
-  { name: 'Internal Transfer', type: 'transfer', color: '#06b6d4', icon: '🔁' },
-  { name: 'Savings Transfer', type: 'transfer', color: '#14b8a6', icon: '🐖' },
-  { name: 'Investment Transfer', type: 'transfer', color: '#3b82f6', icon: '📊' },
-  { name: 'Cash Transfer', type: 'transfer', color: '#f59e0b', icon: '💵' },
+  { name: 'Salary', type: 'income', color: '#34c795', icon: '+' },
+  { name: 'Business', type: 'income', color: '#34c795', icon: '+' },
+  { name: 'Trading Profit', type: 'income', color: '#34c795', icon: '+' },
+  { name: 'Other Income', type: 'income', color: '#34c795', icon: '+' },
+  { name: 'Housing', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Groceries', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Transport', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Utilities', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Healthcare', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Education', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Entertainment', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Other Expense', type: 'expense', color: '#f26d85', icon: '−' },
+  { name: 'Internal Transfer', type: 'transfer', color: '#94a3b8', icon: '⇄' },
+  { name: 'Savings Transfer', type: 'transfer', color: '#94a3b8', icon: '⇄' },
+  { name: 'Investment Transfer', type: 'transfer', color: '#94a3b8', icon: '⇄' },
+  { name: 'Cash Transfer', type: 'transfer', color: '#94a3b8', icon: '⇄' },
 ];
 
 /* ---------------- FX ---------------- */

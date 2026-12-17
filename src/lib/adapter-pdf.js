@@ -198,7 +198,8 @@ export function buildReportPdfBlob(report, appendixImages = []) {
     return objects.length; // 1-based object number
   };
   const fontRegular = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
-  const fontBold = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  // v12.1: weights 400-600 only — F2 is regular Helvetica; hierarchy from size.
+  const fontBold = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const pagesObjectNumber = 3 + pages.length * 2
     + pages.reduce((sum, p) => sum + p.images.length, 0);
   const pageObjectNumbers = [];
