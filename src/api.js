@@ -544,6 +544,7 @@ const mapTransfer = (row) => ({
   category_id: row.category_id, amount: num(row.from_amount),
   to_amount: numOrNull(row.to_amount), exchange_rate: numOrNull(row.rate),
   fee: num(row.fee), date: row.occurred_on, description: row.description || '',
+  notes: row.notes ?? row.note ?? '',
   created_at: row.created_at,
 });
 const mapGoal = (row) => ({
@@ -825,7 +826,7 @@ function serializeTransfer(transfer, accountsById) {
     from_currency: accountsById.get(String(transfer.from_account_id))?.currency || null,
     to_currency: accountsById.get(String(transfer.to_account_id))?.currency || null,
     fee: r8(transfer.fee), date: transfer.date,
-    description: transfer.description || '',
+    description: transfer.description || '', notes: transfer.notes || '',
     created_at: transfer.created_at || null,
   };
 }
@@ -1737,6 +1738,8 @@ async function validateTransfer(ctx, body, existing = null) {
       : existing?.date || ctx.today,
     description: has(body, 'description')
       ? cleanText(body.description, { max: 500 }) : existing?.description || '',
+    note: has(body, 'notes') || has(body, 'note')
+      ? cleanText(body.notes ?? body.note, { max: 20000 }) : existing?.notes || '',
   };
 }
 async function transfersList(ctx, query) {
@@ -4666,8 +4669,8 @@ const BACKUP_COLLECTIONS = [
     columns: ['account_id', 'category_id', 'type_id', 'subtype_id', 'type', 'direction', 'goal_id', 'debt_id', 'debt_event', 'amount', 'currency', 'date', 'description', 'notes'] },
   { key: 'transfers', table: 'transfers',
     fk: { from_account_id: 'accounts', to_account_id: 'accounts', category_id: 'categories' },
-    renames: { amount: 'from_amount', exchange_rate: 'rate', date: 'occurred_on' },
-    columns: ['from_account_id', 'to_account_id', 'category_id', 'amount', 'to_amount', 'exchange_rate', 'fee', 'date', 'description'] },
+    renames: { amount: 'from_amount', exchange_rate: 'rate', date: 'occurred_on', notes: 'note' },
+    columns: ['from_account_id', 'to_account_id', 'category_id', 'amount', 'to_amount', 'exchange_rate', 'fee', 'date', 'description', 'notes'] },
   { key: 'budgets', table: 'budgets',
     fk: { category_id: 'categories', type_id: 'transaction_types', subtype_id: 'subtypes', account_id: 'accounts', goal_id: 'goals', debt_id: 'debts' },
     renames: { planned_amount: 'amount', start_date: 'period_start', end_date: 'period_end' },
