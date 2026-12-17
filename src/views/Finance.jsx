@@ -899,7 +899,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     if (kind === 'debts' && form.debt_apply && !form.debt_record_only && !form.account_id) {
       setError('Choose the account the money went into or came out of — or tick “Record only”.'); return;
     }
-    if (['transactions', 'transfers'].includes(kind) && !form.date) { setError('Enter the date as dd/mm/yyyy.'); return; }
+    if (['transactions', 'transfers'].includes(kind) && !form.date) { setError('Enter the date as dd/mmm/yyyy (e.g. 01/Jul/2025).'); return; }
     setBusy(true);
     try {
       if (kind === 'transfers' && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
