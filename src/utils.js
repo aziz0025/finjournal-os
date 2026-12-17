@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '12.1.2';
+export const APP_VERSION = '12.2.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -229,10 +229,31 @@ export const monthLabelLong = (m) => {
   if (!y || !mo) return String(m);
   return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 };
+/** ISO yyyy-mm-dd -> dd/mm/yyyy (v12.2: one date format everywhere). */
+export const isoToDmy = (v) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+};
+/** dd/mm/yyyy -> ISO yyyy-mm-dd, or '' when not a real calendar date. */
+export const dmyToIso = (v) => {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v || '').trim());
+  if (!m) return '';
+  const [, dd, mm, yyyy] = m;
+  const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+  const ok = d.getFullYear() === Number(yyyy) && d.getMonth() === Number(mm) - 1 && d.getDate() === Number(dd);
+  return ok ? `${yyyy}-${mm}-${dd}` : '';
+};
+/** While typing: keep digits only, insert slashes -> dd/mm/yyyy mask. */
+export const maskDmy = (v) => {
+  const digits = String(v || '').replace(/\D/g, '').slice(0, 8);
+  return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4, 8)].filter(Boolean).join('/');
+};
 export const fmtDate = (v) => {
   if (!v) return '—';
+  const dmy = isoToDmy(v);
+  if (dmy) return dmy;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  return Number.isNaN(d.getTime()) ? String(v) : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
