@@ -98,7 +98,7 @@ export default function Dashboard({ user, modules, go }) {
   return (
     <div>
       <div className="page-head row">
-        <div><h2>Dashboard</h2><p>{`Welcome${user?.full_name ? `, ${user.full_name}` : ''}. Here is your money and trading at a glance — totals in ${base}.`}</p></div>
+        <div><h2>Dashboard</h2><p>{`Your money and trading at a glance — totals in ${base}.`}</p></div>
         <span className="spacer" />
         {modules.finance && <MonthPicker value={month} onChange={(v) => v && setMonth(v)} style={{ width: 'min(210px, 100%)' }} ariaLabel="Dashboard month" />}
       </div>

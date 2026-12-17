@@ -164,7 +164,7 @@ export default function Auth({ onLogin }) {
   }
 
   const headings = {
-    login: ['Welcome back', 'Sign in to your private journal. Your data is isolated per account.'],
+    login: ['Sign in', 'Sign in to your private journal. Your data is isolated per account.'],
     register: ['Create your account', 'Register, verify your email with the 6-digit code we send you, then wait for an administrator to approve your account.'],
     verify: ['Verify your email', `Enter the 6-digit code sent to ${email() || 'your email address'}. After verification, an administrator approves your account before you can sign in.`],
     forgot: ['Forgot your password?', 'Enter your account email and we will send a 6-digit recovery code to that address.'],
