@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '12.0.0';
+export const APP_VERSION = '12.1.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -736,10 +736,11 @@ export function chartTickInterval(count, maxTicks = 6) {
 export function chartDateLabel(value) {
   if (!value) return '';
   const s = String(value).slice(0, 10);
-  if (/^\d{4}-\d{2}$/.test(s)) return monthLabel(s).replace(/ (\d{4})$/, (_, y) => ` ’${y.slice(2)}`);
+  // "Sept" -> "Sep" so axis ticks keep one width (see shortMonthLabel).
+  if (/^\d{4}-\d{2}$/.test(s)) return monthLabel(s).replace('Sept', 'Sep').replace(/ (\d{4})$/, (_, y) => ` ’${y.slice(2)}`);
   const d = new Date(`${s}T00:00:00`);
   return Number.isNaN(d.getTime()) ? s
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep');
 }
 /** Equity-curve rows for NetAreaChart: keep real dates, not month slices. */
 export function equityChartRows(curve = []) {

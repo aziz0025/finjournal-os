@@ -56,7 +56,7 @@ class ViewErrorBoundary extends React.Component {
         <div className="empty">
           <p className="empty-title">{copy.title}</p>
           <p className="muted">{copy.body}</p>
-          <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+          <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
             <button className="btn btn-gold" onClick={this.retry}>{copy.retryLabel}</button>
             <button className="btn btn-ghost" onClick={() => window.location.reload()}>{copy.reloadLabel}</button>
           </div>
@@ -192,11 +192,11 @@ export default function App() {
           <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
           <h2>Cannot reach FinJournal OS</h2>
           <p className="muted" style={{ lineHeight: 1.6 }}>{checkError}</p>
-          <p className="muted small" style={{ lineHeight: 1.6, marginTop: 10 }}>
+          <p className="muted small" style={{ lineHeight: 1.6, marginTop: 12 }}>
             You are still signed in on this device. Once the connection is back,
             choose “Try again” — no need to enter your password.
           </p>
-          <div className="stack" style={{ marginTop: 18 }}>
+          <div className="stack" style={{ marginTop: 20 }}>
             <button className="btn btn-gold" onClick={() => setCheckAttempt((n) => n + 1)}>Try again</button>
             <button className="btn btn-ghost" onClick={() => { setCheckError(''); logout(); }}>Sign out instead</button>
           </div>
@@ -261,7 +261,7 @@ export default function App() {
         const tab = (n) => (
           <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
             aria-current={view === n.id ? 'page' : undefined}>
-            <Icon name={n.icon} size={21} /><span>{n.short || n.label}</span>
+            <Icon name={n.icon} size={18} /><span>{n.short || n.label}</span>
           </button>
         );
         const quickAdd = (targetView, action, targetSub = '') => {
@@ -273,22 +273,22 @@ export default function App() {
           } else go(targetView, targetSub);
         };
         const addActions = [
-          effectiveModules.finance && { label: 'Transaction', hint: 'Income, expense, saving, debt', icon: 'finance', cls: 'qa-finance', run: () => quickAdd('finance', 'transaction', 'transactions') },
-          effectiveModules.trading && { label: 'Trade', hint: 'Log a manual Forex trade', icon: 'trading', cls: 'qa-trading', run: () => quickAdd('trading', 'trade', 'journal') },
-          effectiveModules.budget && { label: 'Budget', hint: 'Plan a spending limit', icon: 'budget', cls: 'qa-budget', run: () => quickAdd('budgets', 'budget') },
-          effectiveModules.planning && { label: 'Plan', hint: 'Plan ahead, track actuals', icon: 'planning', cls: 'qa-budget', run: () => quickAdd('planning', 'plan') },
-          effectiveModules.work && { label: 'Work entry', hint: 'Shift, holiday or absence', icon: 'work', cls: 'qa-work', run: () => quickAdd('work', 'work') },
+          effectiveModules.finance && { label: 'Transaction', hint: 'Income, expense, saving, debt', icon: 'finance', run: () => quickAdd('finance', 'transaction', 'transactions') },
+          effectiveModules.trading && { label: 'Trade', hint: 'Log a manual Forex trade', icon: 'trading', run: () => quickAdd('trading', 'trade', 'journal') },
+          effectiveModules.budget && { label: 'Budget', hint: 'Plan a spending limit', icon: 'budget', run: () => quickAdd('budgets', 'budget') },
+          effectiveModules.planning && { label: 'Plan', hint: 'Plan ahead, track actuals', icon: 'planning', run: () => quickAdd('planning', 'plan') },
+          effectiveModules.work && { label: 'Work entry', hint: 'Shift, holiday or absence', icon: 'work', run: () => quickAdd('work', 'work') },
         ].filter(Boolean);
         return (
           <>
             <nav className="bottom-nav" aria-label="Main">
               {left.map(tab)}
               <button className="nav-add" onClick={() => setSheet('add')} aria-label="Quick add" aria-haspopup="dialog">
-                <span className="nav-add-circle"><Icon name="plus" size={26} /></span><span>Add</span>
+                <span className="nav-add-circle"><Icon name="plus" size={18} /></span><span>Add</span>
               </button>
               {right.map(tab)}
               <button className={rest.some((n) => n.id === view) ? 'active' : ''} onClick={() => setSheet('more')} aria-label="More sections" aria-haspopup="dialog">
-                <Icon name="more" size={21} /><span>More</span>
+                <Icon name="more" size={18} /><span>More</span>
               </button>
             </nav>
             {sheet === 'add' && (
@@ -296,7 +296,7 @@ export default function App() {
                 <div className="sheet-actions">
                   {addActions.map((a) => (
                     <button key={a.label} className="sheet-action" onClick={a.run}>
-                      <span className={`qa-icon ${a.cls}`}><Icon name={a.icon} size={20} /></span>
+                      <span className="qa-icon"><Icon name={a.icon} size={18} /></span>
                       <span>{a.label}<small>{a.hint}</small></span>
                     </button>
                   ))}
@@ -309,11 +309,11 @@ export default function App() {
                   {rest.map((n) => (
                     <button key={n.id} className={`more-item ${view === n.id ? 'active' : ''}`}
                       onClick={() => { setSheet(null); go(n.id); }} aria-current={view === n.id ? 'page' : undefined}>
-                      <span className="qa-icon"><Icon name={n.icon} size={19} /></span>{n.label}
+                      <span className="qa-icon"><Icon name={n.icon} size={18} /></span>{n.label}
                     </button>
                   ))}
                   <button className="more-item more-item-wide" onClick={() => { setSheet(null); logout(); }}>
-                    <span className="qa-icon"><Icon name="logout" size={19} /></span>Sign out
+                    <span className="qa-icon"><Icon name="logout" size={18} /></span>Sign out
                   </button>
                   <p className="app-version" style={{ textAlign: 'center' }}>FinJournal OS {APP_VERSION}</p>
                 </div>

@@ -14,15 +14,15 @@ import { api, asList } from './api.js';
  * Direction is always changeable per transaction.
  */
 export const SEEDED_TYPES = [
-  { key: 'income', name: 'Income', color: '#1f9d66', icon: '+', hint: 'Money coming in — salary, business, gifts…',
+  { key: 'income', name: 'Income', color: '#34c795', icon: '+', hint: 'Money coming in — salary, business, gifts…',
     subtypes: [{ key: 'fixed', name: 'Fixed', direction: 'receive' }, { key: 'variable', name: 'Variable', direction: 'receive' }] },
-  { key: 'expenses', name: 'Expenses', color: '#d64550', icon: '−', hint: 'Money going out — rent, food, bills…',
+  { key: 'expenses', name: 'Expenses', color: '#f26d85', icon: '−', hint: 'Money going out — rent, food, bills…',
     subtypes: [{ key: 'needed', name: 'Needed', direction: 'payment' }, { key: 'wanted', name: 'Wanted', direction: 'payment' }] },
-  { key: 'saving', name: 'Saving', color: '#60a5fa', icon: 'S', hint: 'Money set aside toward goals — shown separately, never as an expense.',
+  { key: 'saving', name: 'Saving', color: '#35a2f5', icon: 'S', hint: 'Money set aside toward goals — shown separately, never as an expense.',
     subtypes: [{ key: 'fixed', name: 'Fixed', direction: 'payment' }, { key: 'variable', name: 'Variable', direction: 'payment' }] },
   { key: 'debt', name: 'Debt', color: '#64748b', icon: 'D', hint: 'Borrowing, lending and repayments — shown separately from income and expenses.',
     subtypes: [{ key: 'debt-i-owe', name: 'Debt I Owe', direction: 'receive' }, { key: 'debt-owed-to-me', name: 'Debt Owed To Me', direction: 'payment' }] },
-  { key: 'transfer', name: 'Transfer', color: '#3b82f6', icon: '⇄', hint: 'Moving money between your own accounts — never counted as income or expense.',
+  { key: 'transfer', name: 'Transfer', color: '#94a3b8', icon: '⇄', hint: 'Moving money between your own accounts — never counted as income or expense.',
     subtypes: [{ key: 'internal-transfer', name: 'Internal Transfer', direction: 'payment' }] },
 ];
 
@@ -170,14 +170,14 @@ export function describeTransaction(t, hierarchy) {
 /** Colour for a type key/name (seeded palette, turquoise family). */
 export function typeColor(type) {
   if (type && typeof type === 'object' && type.color) return type.color;
-  return SEEDED_TYPES.find((t) => t.key === typeKeyOf(type))?.color || '#2563eb';
+  return SEEDED_TYPES.find((t) => t.key === typeKeyOf(type))?.color || '#35a2f5';
 }
 
 export const COLOR_SWATCHES = [
-  '#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#1d4ed8', '#0ea5e9',
-  '#1f9d66', '#d64550', '#64748b', '#94a3b8', '#334155', '#bfdbfe',
+  '#35a2f5', '#1e8ae0', '#34c795', '#f26d85',
+  '#e8ba57', '#64748b', '#94a3b8', '#334155',
 ];
-export const ICON_CHOICES = ['+', '−', '€', '$', '£', '%', 'S', 'D', '⇄', '★', '●', '◆'];
+export const ICON_CHOICES = ['+', '−', '€', '$', '£', '%', 'S', 'D', '⇄'];
 
 /**
  * Group categories for a dropdown by Type (then Subtype), deduped by id,
