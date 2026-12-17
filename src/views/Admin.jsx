@@ -3,6 +3,7 @@ import { api, asList, describeError } from '../api.js';
 import { fmtDate, humanLabel } from '../utils.js';
 import { CollapsibleSection, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionNav, Stat, useSections, useNotice } from '../components/ui.jsx';
 import SystemPanel from '../components/SystemPanel.jsx';
+import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES, assignableRoles, canDeleteTarget, canManageTarget, canSetModules, canSetRole, canViewAudit, isAdminLevel } from '../roles.js';
 import { AuditLogCard, BackupsCard, EmailSettingsCard } from '../components/AdminTools.jsx';
 
 const MODULES = [
@@ -19,6 +20,10 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   const [notice, setNotice] = useNotice();
   const [busyId, setBusyId] = useState(null);
   const [deleting, setDeleting] = useState(null); // user being deleted
+  const [transferring, setTransferring] = useState(null); // user receiving ownership
+  const [transferPassword, setTransferPassword] = useState('');
+  const [transferError, setTransferError] = useState('');
+  const actorRole = currentUser?.role || 'user';
   const [deleteText, setDeleteText] = useState('');
   const [deleteError, setDeleteError] = useState('');
 
@@ -51,6 +56,17 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   }
 
   const adminCount = users.filter((u) => u.role === 'admin').length;
+
+  async function transferOwnership() {
+    if (!transferring || !transferPassword) return;
+    setBusyId(transferring.id); setTransferError('');
+    try {
+      await api('/admin/transfer-ownership', { method: 'POST', body: { user_id: transferring.id, password: transferPassword } });
+      setNotice(`Ownership transferred to ${transferring.email}. You are now an Admin — please reload the page.`);
+      setTransferring(null); setTransferPassword('');
+      await load();
+    } catch (e) { setTransferError(describeError(e)); } finally { setBusyId(null); }
+  }
   const counts = {
     total: users.length,
     unverified: users.filter((u) => u.status === 'unverified' || u.email_verified === false).length,
@@ -60,15 +76,18 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   };
   // A user can be deleted unless it is you, or the last remaining admin.
   const canDelete = (u) =>
-    String(u.id) !== String(currentUser?.id) && !(u.role === 'admin' && adminCount <= 1);
+    String(u.id) !== String(currentUser?.id) && canDeleteTarget(actorRole, u.role || 'user');
 
-  const sections = [
+  const allSections = [
     { id: 'overview', label: 'Overview', keywords: 'project system supabase database storage online users status health' },
     { id: 'email', label: 'Email settings', keywords: 'email verification recovery test delivery resend sender' },
     { id: 'backups', label: 'Project backups', keywords: 'backup supabase platform database restore personal my backup' },
     { id: 'audit', label: 'Audit log', keywords: 'audit history events who did what login backup restore approval' },
     { id: 'users', label: 'Users', keywords: 'approve block activate modules roles pending registration' },
   ];
+  const sections = allSections.filter((secDef) => (
+    (secDef.id !== 'email' && secDef.id !== 'backups' || isAdminLevel(actorRole))
+    && (secDef.id !== 'audit' || canViewAudit(actorRole))));
   const sec = useSections(sections, {
     defaultOpen: ['overview', 'users'], activeId: sub, onActiveChange: onSubChange,
   });
@@ -78,7 +97,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
 
   return (
     <div>
-      <div className="page-head"><h2>Admin</h2><p>Approve users and control which modules each person can use. You never see other users&apos; financial data here.</p></div>
+      <div className="page-head"><h2>Admin</h2><p>Approve users and control which modules each person can use. You never see other users&apos; financial data here. Your role: <strong>{ROLE_LABELS[actorRole] || actorRole}</strong> — {ROLE_DESCRIPTIONS[actorRole]}</p></div>
       <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
         search={sec.search} onSearch={sec.setSearch} searchLabel="Search" />
       <ErrorBox message={error} onRetry={load} />
@@ -104,23 +123,33 @@ export default function Admin({ currentUser, sub, onSubChange }) {
           <SystemPanel />
           </CollapsibleSection>
 
-          <CollapsibleSection {...sectionProps('email')} title="Email settings"
+          {isAdminLevel(actorRole) && (<CollapsibleSection {...sectionProps('email')} title="Email settings"
             sub="Verification codes, password recovery, admin notifications and emailed reports — configured once here for the whole project.">
             <EmailSettingsCard adminEmail={currentUser?.email} />
-          </CollapsibleSection>
+          </CollapsibleSection>)}
 
-          <CollapsibleSection {...sectionProps('backups')} title="Project backups"
+          {isAdminLevel(actorRole) && (<CollapsibleSection {...sectionProps('backups')} title="Project backups"
             sub="Database backups are managed by Supabase for the whole project. Each person’s own “My backup” in Settings is a downloadable JSON copy of only their data and only ever affects their own account.">
             <BackupsCard />
-          </CollapsibleSection>
+          </CollapsibleSection>)}
 
-          <CollapsibleSection {...sectionProps('audit')} title="Audit log"
+          {canViewAudit(actorRole) && (<CollapsibleSection {...sectionProps('audit')} title="Audit log"
             sub="Backups, restores and account changes in this project, with who did them and when.">
             <AuditLogCard />
-          </CollapsibleSection>
+          </CollapsibleSection>)}
 
           <CollapsibleSection {...sectionProps('users')} title="Users"
             sub="New registrations first verify their email with a 6-digit code, then wait here for your approval. You also get an email notification for each account request.">
+          <div className="card" style={{ marginBottom: 12 }}>
+            <strong>Roles</strong>
+            <div className="stack" style={{ marginTop: 8 }}>
+              {ROLES.map((r) => (
+                <p className="muted small" key={r} style={{ lineHeight: 1.55, margin: 0 }}>
+                  <span className="badge">{ROLE_LABELS[r]}</span> {ROLE_DESCRIPTIONS[r]}
+                </p>
+              ))}
+            </div>
+          </div>
           {users.length ? (
             <div className="stack">
               {users.map((u) => {
@@ -133,7 +162,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         <strong>{u.full_name || '—'}</strong>
                         <div className="muted small" style={{ overflowWrap: 'anywhere' }} title={u.email}>{u.email}{u.created_at ? ` · joined ${fmtDate(u.created_at)}` : ''}</div>
                       </div>
-                      <span className="badge">{humanLabel(u.role || 'user')}</span>
+                      <span className="badge">{ROLE_LABELS[u.role] || humanLabel(u.role || 'user')}</span>
                       <span className={`badge badge-${u.status}`}>{statusLabel(u)}</span>
                       {u.email_verified != null && (
                         <span className={`badge ${u.email_verified ? 'badge-open' : 'badge-unverified'}`}>
@@ -141,16 +170,16 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         </span>
                       )}
                       <span className="spacer" />
-                      {u.status === 'pending' && !unverified && (
+                      {u.status === 'pending' && !unverified && canManageTarget(actorRole, u.role || 'user') && (
                         <>
                           <button className="btn btn-gold btn-sm" disabled={busyId === u.id} onClick={() => patch(u, { status: 'approved' }, `${u.email} approved.`)}>Approve</button>
                           <button className="btn btn-danger btn-sm" disabled={busyId === u.id} onClick={() => patch(u, { status: 'blocked' }, `${u.email} rejected and blocked.`)}>Reject</button>
                         </>
                       )}
-                      {['active', 'approved'].includes(u.status) && !isSelf && (
+                      {['active', 'approved'].includes(u.status) && !isSelf && canManageTarget(actorRole, u.role || 'user') && (
                         <button className="btn btn-danger btn-sm" disabled={busyId === u.id} onClick={() => patch(u, { status: 'blocked' }, `${u.email} blocked.`)}>Block</button>
                       )}
-                      {['blocked', 'rejected', 'disabled'].includes(u.status) && !unverified && (
+                      {['blocked', 'rejected', 'disabled'].includes(u.status) && !unverified && canManageTarget(actorRole, u.role || 'user') && (
                         <button className="btn btn-gold btn-sm" disabled={busyId === u.id} onClick={() => patch(u, { status: 'approved' }, `${u.email} activated.`)}>Activate</button>
                       )}
                       {canDelete(u) && (
@@ -173,7 +202,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         <div className="switch-row" key={key}>
                           <span className="small">{label}</span>
                           <span className="switch">
-                            <input type="checkbox" checked={['budget', 'planning', 'work'].includes(key) ? u.modules?.[key] !== false : Boolean(u.modules?.[key])} disabled={busyId === u.id}
+                            <input type="checkbox" checked={['budget', 'planning', 'work'].includes(key) ? u.modules?.[key] !== false : Boolean(u.modules?.[key])} disabled={busyId === u.id || !canSetModules(actorRole, u.role || 'user')}
                               aria-label={`${label} for ${u.email}`}
                               onChange={(e) => patch(u, { modules: { ...(u.modules || {}), [key]: e.target.checked } }, `${label} ${e.target.checked ? 'enabled' : 'disabled'} for ${u.email}.`)} />
                             <span className="switch-track" />
@@ -183,13 +212,25 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                     </div>
                     <div className="row" style={{ marginTop: 12 }}>
                       <span className="muted small">Role:</span>
-                      <select value={u.role || 'user'} disabled={busyId === u.id || isSelf} aria-label={`Role for ${u.email}`}
-                        onChange={(e) => patch(u, { role: e.target.value }, `${u.email} is now ${humanLabel(e.target.value)}.`)} style={{ width: 150, padding: '6px 10px' }}>
-                        <option value="user">User</option><option value="admin">Admin</option>
+                      <select value={u.role || 'user'} disabled={busyId === u.id || isSelf || !assignableRoles(actorRole).length || u.role === 'owner' || (actorRole === 'admin' && u.role === 'admin')} aria-label={`Role for ${u.email}`}
+                        onChange={(e) => { if (canSetRole(actorRole, u.role || 'user', e.target.value)) patch(u, { role: e.target.value }, `${u.email} is now ${ROLE_LABELS[e.target.value] || e.target.value}.`); }} style={{ width: 190, padding: '6px 10px' }}>
+                        {[...new Set([u.role || 'user', ...assignableRoles(actorRole)])].map((r) => (
+                          <option key={r} value={r}>{ROLE_LABELS[r] || r}</option>
+                        ))}
                       </select>
+                      {u.role === 'owner' && <span className="muted small">Owner (creator) — protected: nobody else can demote, block or delete this account.</span>}
+                      {actorRole === 'owner' && !isSelf && ['active', 'approved'].includes(u.status) && u.email_verified !== false && (
+                        <button className="btn btn-ghost btn-sm" disabled={busyId === u.id}
+                          onClick={() => { setTransferring(u); setTransferPassword(''); setTransferError(''); }}>
+                          Transfer ownership
+                        </button>
+                      )}
                       {isSelf && <span className="muted small">This is you — your own role and status cannot be changed here, and you cannot delete yourself here. Use Settings → Delete my account if you really mean it.</span>}
-                      {!isSelf && u.role === 'admin' && adminCount <= 1 && (
-                        <span className="muted small">The last admin cannot be deleted.</span>
+                      {!isSelf && actorRole === 'admin' && u.role === 'admin' && (
+                        <span className="muted small">Only the Owner can manage Admins.</span>
+                      )}
+                      {actorRole === 'support' && isSelf && (
+                        <span className="muted small">Support / Moderator is read-only.</span>
                       )}
                     </div>
                   </div>
@@ -199,6 +240,30 @@ export default function Admin({ currentUser, sub, onSubChange }) {
           ) : <div className="card"><Empty title="No users yet" hint="Registered users awaiting approval will appear here." /></div>}
           </CollapsibleSection>
         </>
+      )}
+
+      {transferring && (
+        <Modal title="Transfer ownership" dismissible={busyId !== transferring.id}
+          onClose={() => { if (busyId !== transferring.id) setTransferring(null); }}>
+          <p style={{ lineHeight: 1.6 }}>
+            Make <strong>{transferring.full_name || transferring.email}</strong> ({transferring.email}) the
+            new <strong>Owner</strong> of FinJournal OS? You will become an Admin and will no longer be
+            able to manage Admins or transfer ownership back. Enter your password to confirm.
+          </p>
+          <div style={{ marginTop: 16 }}>
+            <Field label="Your password">
+              <input type="password" value={transferPassword} autoComplete="current-password"
+                onChange={(e) => setTransferPassword(e.target.value)} />
+            </Field>
+          </div>
+          <ErrorBox message={transferError} />
+          <div className="form-actions">
+            <button className="btn btn-ghost" disabled={busyId === transferring.id} onClick={() => setTransferring(null)}>Cancel</button>
+            <button className="btn btn-gold" disabled={!transferPassword || busyId === transferring.id} onClick={transferOwnership}>
+              {busyId === transferring.id ? 'Transferring…' : 'Transfer ownership'}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {deleting && (

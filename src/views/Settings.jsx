@@ -12,7 +12,7 @@ import MyBackup from '../components/MyBackup.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
 
 export default function Settings({ user, modules, go, sub, onSubChange, onUserChange, onLogout }) {
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = user?.role === 'admin' || user?.role === 'owner';
   const financeEnabled = modules ? modules.finance : user?.modules?.finance !== false;
   const tradingEnabled = modules ? modules.trading : user?.modules?.trading !== false;
   const [form, setForm] = useState({
@@ -280,10 +280,14 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
                 administrator for a backup first if you might need your records.
               </p>
             </div>
+            {user?.role === 'owner' ? (
+              <p className="muted small" style={{ lineHeight: 1.55, maxWidth: 360 }}>You are the Owner (creator) of this app, so this account cannot be deleted. Transfer ownership first in Admin → Users, then delete the account if you still want to.</p>
+            ) : (
             <button className="btn btn-danger"
               onClick={() => { setDeletingAccount(true); setDeleteForm({ password: '', confirmation: '' }); setDeleteError(''); }}>
               Delete my account
             </button>
+            )}
           </div>
         </div>
       </CollapsibleSection>
