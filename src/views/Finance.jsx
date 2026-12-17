@@ -120,8 +120,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
   async function doDelete() {
     const { kind, item } = deleting;
+    const endpoint = item?.__transfer ? 'transfers' : kind;
     // Throws on failure: ConfirmDelete keeps the dialog open with the error.
-    await api(`/${kind}/${item.id}`, { method: 'DELETE' });
+    await api(`/${endpoint}/${item.id}`, { method: 'DELETE' });
     setDeleting(null);
     setNotice('Deleted.');
     load();
@@ -172,6 +173,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     if (subtypeIds.length && !subtypeIds.map(String).some((id) => internalIds.includes(id))) return [];
     return data.transfers.filter((t) => !month || String(t.date || '').startsWith(month));
   }, [data.transfers, data.hierarchy, month, typeIds, subtypeIds]);
+  // Transfers also appear in the Transactions list (Transfer → Internal
+  // Transfer) so they can be edited from there; they stay excluded from
+  // income/expense totals and keep their own from/to record.
+  const transactionRows = useMemo(() => [
+    ...data.transactions.map((t) => ({ ...t, __transfer: false })),
+    ...filteredTransfers.map((t) => ({ ...t, __transfer: true })),
+  ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
+  [data.transactions, filteredTransfers]);
   const receivedTotal = summary ? firstDefined(summary.received, summary.by_direction?.receive, summary.direction?.receive) : undefined;
   const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
@@ -292,14 +301,33 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             {tab === 'transactions' && (
               <>
                 <SectionHead title={`Transactions — ${periodLabel}`}
-                  sub={`${countLabel(data.transactions.length, 'transaction')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
+                  sub={`${countLabel(transactionRows.length, 'transaction')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
                   action={addBtn('transactions', 'Add transaction')} />
-                {data.transactions.length ? (
+                {transactionRows.length ? (
                   <>
                   <Scrollable innerClassName="table-wrap" label="Transactions table"><table>
                     <thead><tr><th>Date</th><th>Description</th><th>Type / Subtype / Category</th><th>Account</th><th>Direction</th><th>Amount</th><th /></tr></thead>
-                    <tbody>{data.transactions.slice(0, txLimit).map((t) => {
+                    <tbody>{transactionRows.slice(0, txLimit).map((t) => {
                       const d = describeTransaction(t, data.hierarchy);
+                      if (t.__transfer) {
+                        const fromCur = t.from_currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base;
+                        const toCur = t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base;
+                        return (
+                          <tr key={`transfer-${t.id}`}>
+                            <td className="date-cell">{fmtDate(t.date)}</td>
+                            <td><strong>{t.description || 'Internal transfer'}</strong>
+                              {t.notes && <div className="muted small">{t.notes}</div>}</td>
+                            <td><span className="badge">Transfer</span>
+                              <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${t.category_name || categoryName(t.category_id)}` : ''}</div></td>
+                            <td>{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
+                            <td><span className="badge">Transfer</span></td>
+                            <td><strong>{fmtMoney(t.amount, fromCur)}</strong>
+                              {t.to_amount != null && <div className="muted small">→ {fmtMoney(t.to_amount, toCur)}</div>}
+                              {Number(t.fee) > 0 && <div className="muted small">Fee {fmtMoney(t.fee, fromCur)}</div>}</td>
+                            <td>{rowActions('transactions', t)}</td>
+                          </tr>
+                        );
+                      }
                       return (
                         <tr key={t.id}>
                           <td className="date-cell">{fmtDate(t.date)}</td>
@@ -337,10 +365,10 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                       );
                     })}
                     </tbody></table></Scrollable>
-                  {data.transactions.length > txLimit && (
+                  {transactionRows.length > txLimit && (
                     <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
                       <button className="btn btn-ghost" onClick={() => setTxLimit((v) => v + 100)}>
-                        Show more ({Math.min(txLimit, data.transactions.length)} of {countLabel(data.transactions.length, 'transaction')} shown)
+                        Show more ({Math.min(txLimit, transactionRows.length)} of {countLabel(transactionRows.length, 'transaction')} shown)
                       </button>
                     </div>
                   )}
@@ -745,12 +773,15 @@ function DirectionToggle({ value, onChange }) {
 function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSaved }) {
   const isEdit = Boolean(item?.id);
   const hierarchy = data.hierarchy || { types: [], subtypes: [], categories: data.categories };
-  // Transaction types exclude Transfer — transfers keep their own from/to form.
-  const txTypes = hierarchy.types.filter((t) => typeKeyOf(t) !== 'transfer');
+  // All types incl. Transfer: choosing Transfer switches this same form to
+  // the from/to transfer fields and saves a real internal transfer.
+  const txTypes = hierarchy.types;
+  const editingTransfer = kind === 'transactions' && Boolean(item?.from_account_id);
 
   const [form, setForm] = useState(() => {
     const described = kind === 'transactions' && item ? describeTransaction(item, hierarchy) : null;
-    const defaultType = described?.type
+    const defaultType = (editingTransfer ? txTypes.find((t) => typeKeyOf(t) === 'transfer') : null)
+      || described?.type
       || txTypes.find((t) => typeKeyOf(t) === 'expenses' && !t.archived)
       || txTypes.find((t) => !t.archived) || txTypes[0];
     const defaultSubtype = described?.subtype
@@ -786,6 +817,10 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
   const [busy, setBusy] = useState(false);
   const [toAmountTouched, setToAmountTouched] = useState(Boolean(item?.to_amount));
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+  const selectedType = hierarchy.types.find((t) => String(t.id) === String(form.type_id));
+  const selectedSubtype = hierarchy.subtypes.find((s) => String(s.id) === String(form.subtype_id));
+  const selectedTypeKey = typeKeyOf(selectedType);
+  const transferMode = kind === 'transfers' || (kind === 'transactions' && selectedTypeKey === 'transfer');
 
   // Cross-currency transfers: suggest the received amount from the dated
   // exchange rates in Settings (via base), until the user types their own.
@@ -793,7 +828,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
   const toAccount = data.accounts.find((a) => String(a.id) === String(form.to_account_id));
   const fromCurrency = fromAccount?.currency || base;
   const toCurrency = toAccount?.currency || base;
-  const crossCurrency = kind === 'transfers' && fromCurrency !== toCurrency;
+  const crossCurrency = transferMode && fromCurrency !== toCurrency;
   const suggestedRate = crossCurrency
     ? (crossRate(fromCurrency, toCurrency, base, rates, form.date)
       ?? crossRate(fromCurrency, toCurrency, base, rates, null))
@@ -809,18 +844,17 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
   }, [crossCurrency, toAmountTouched, form.amount, suggestedRate]);
   const titles = { accounts: 'account', transactions: 'transaction', transfers: 'transfer', budgets: 'budget', goals: 'goal', debts: 'debt' };
 
-  const selectedType = hierarchy.types.find((t) => String(t.id) === String(form.type_id));
-  const selectedSubtype = hierarchy.subtypes.find((s) => String(s.id) === String(form.subtype_id));
-  const selectedTypeKey = typeKeyOf(selectedType);
-
   function changeTxType(typeId) {
     const type = hierarchy.types.find((t) => String(t.id) === String(typeId));
     const sub = subtypesOf(hierarchy, typeId).find((s) => !s.archived) || subtypesOf(hierarchy, typeId)[0];
+    const toTransfer = typeKeyOf(type) === 'transfer';
     setForm({
       ...form, type_id: typeId, subtype_id: sub?.id ?? '', category_id: '',
       direction: defaultDirection(type, sub),
       goal_id: typeKeyOf(type) === 'saving' ? form.goal_id : '',
       debt_id: typeKeyOf(type) === 'debt' ? form.debt_id : '',
+      from_account_id: toTransfer ? (form.from_account_id || form.account_id) : form.from_account_id,
+      account_id: toTransfer ? form.account_id : (form.account_id || form.from_account_id),
     });
   }
   function changeSubtype(subtypeId) {
@@ -833,10 +867,23 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     });
   }
 
+  function transferPayload() {
+    return {
+      from_account_id: Number(form.from_account_id) || form.from_account_id,
+      to_account_id: Number(form.to_account_id) || form.to_account_id,
+      category_id: form.category_id ? Number(form.category_id) || form.category_id : null,
+      amount: parseNumber(form.amount), fee: parseNumber(form.fee, 0), date: form.date,
+      description: form.description, notes: form.notes,
+      ...(crossCurrency ? {
+        to_amount: form.to_amount === '' ? null : parseNumber(form.to_amount),
+        exchange_rate: form.exchange_rate === '' ? null : parseNumber(form.exchange_rate),
+      } : { to_amount: null, exchange_rate: null }),
+    };
+  }
   function payload() {
     switch (kind) {
       case 'accounts': return { name: form.name, type: form.type, currency: form.currency, opening_balance: parseNumber(form.opening_balance, 0) };
-      case 'transactions': return {
+      case 'transactions': if (transferMode) return transferPayload(); return {
         account_id: Number(form.account_id) || form.account_id,
         type_id: idOrNull(form.type_id),
         subtype_id: idOrNull(form.subtype_id),
@@ -848,17 +895,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
         amount: parseNumber(form.amount), currency: form.currency, date: form.date,
         description: form.description, notes: form.notes,
       };
-      case 'transfers': return {
-        from_account_id: Number(form.from_account_id) || form.from_account_id,
-        to_account_id: Number(form.to_account_id) || form.to_account_id,
-        category_id: form.category_id ? Number(form.category_id) || form.category_id : null,
-        amount: parseNumber(form.amount), fee: parseNumber(form.fee, 0), date: form.date,
-        description: form.description,
-        ...(crossCurrency ? {
-          to_amount: form.to_amount === '' ? null : parseNumber(form.to_amount),
-          exchange_rate: form.exchange_rate === '' ? null : parseNumber(form.exchange_rate),
-        } : {}),
-      };
+      case 'transfers': return transferPayload();
       case 'budgets': return { category_id: Number(form.category_id) || form.category_id, month: form.month, planned_amount: parseNumber(form.planned_amount), currency: form.currency };
       case 'goals': return { name: form.name, target_amount: parseNumber(form.target_amount), current_amount: parseNumber(form.current_amount, 0), currency: form.currency, target_date: form.target_date || null };
       case 'debts': return {
@@ -883,13 +920,13 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
         kind === 'debts' ? 'debt amount' : 'amount');
       if (amountError) { setError(amountError); return; }
     }
-    if (kind === 'transactions' && !form.account_id) {
+    if (kind === 'transactions' && !transferMode && !form.account_id) {
       setError('Choose the account this transaction belongs to.'); return;
     }
-    if (kind === 'transfers' && (!form.from_account_id || !form.to_account_id)) {
+    if (transferMode && (!form.from_account_id || !form.to_account_id)) {
       setError('Choose both the account the money leaves and the account it goes to.'); return;
     }
-    if (kind === 'transfers' && form.fee !== '' && !(parseNumber(form.fee, 0) >= 0)) {
+    if (transferMode && form.fee !== '' && !(parseNumber(form.fee, 0) >= 0)) {
       setError('Enter the fee as zero or a positive amount — do not type a minus sign.'); return;
     }
     if (kind === 'goals') {
@@ -902,14 +939,16 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     if (['transactions', 'transfers'].includes(kind) && !form.date) { setError('Enter the date as dd/mmm/yyyy (e.g. 01/Jul/2025).'); return; }
     setBusy(true);
     try {
-      if (kind === 'transfers' && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
+      if (transferMode && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
       if (crossCurrency && !(parseNumber(form.to_amount) > 0)) throw new Error(`Enter the amount received in ${toCurrency} for this cross-currency transfer.`);
-      await api(isEdit ? `/${kind}/${item.id}` : `/${kind}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
+      const endpoint = transferMode ? 'transfers' : kind;
+      await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
       if (kind === 'transactions' && !isEdit) {
-        // v12.2: stay open for the next entry — clear amount/description/
-        // notes, keep date, account, type, subtype, category, direction.
-        setForm((prev) => ({ ...prev, amount: '', description: '', notes: '' }));
-        setSavedMsg('Transaction saved. Add the next one.');
+        // Stay open for the next entry — clear amount/description/notes
+        // (and transfer to_amount/fee), keep date and account(s)/type.
+        setForm((prev) => ({ ...prev, amount: '', to_amount: '', exchange_rate: '', fee: 0, description: '', notes: '' }));
+        setToAmountTouched(false);
+        setSavedMsg(transferMode ? 'Transfer saved. Add the next one.' : 'Transaction saved. Add the next one.');
         onSaved(true);
       } else {
         onSaved(false);
@@ -928,6 +967,52 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
   const txCategories = categoriesOf(hierarchy, selectedType, selectedSubtype);
   const transferCategories = categoriesOf(hierarchy, typeByKey('transfer'), null);
   const expenseCategories = categoriesOf(hierarchy, typeByKey('expenses'), null);
+
+  const transferFields = (<>
+            <Field label="From account"><select required value={form.from_account_id} onChange={set('from_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
+            <Field label="To account"><select required value={form.to_account_id} onChange={set('to_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
+            <Field label={`Amount sent (${fromCurrency})`}><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
+            {crossCurrency && <>
+              <Field label={`Amount received (${toCurrency})`}>
+                <NumericInput required min="0" value={form.to_amount}
+                  onChange={(e) => {
+                    setToAmountTouched(true);
+                    const toAmt = parseNumber(e); const amt = parseNumber(form.amount);
+                    setForm({ ...form, to_amount: e,
+                      exchange_rate: amt > 0 && toAmt > 0 ? String(toAmt / amt) : form.exchange_rate });
+                  }} />
+                <span className="muted small">
+                  {suggestedRate
+                    ? <>Suggested from your Settings exchange rates: 1 {fromCurrency} = {fmtRate(suggestedRate)} {toCurrency}. Edit it if the bank gave you a different amount.</>
+                    : <>No {fromCurrency}/{toCurrency} rate in Settings yet — type the exact {toCurrency} amount that arrived.</>}
+                </span>
+              </Field>
+              <Field label={`Exchange rate (1 ${fromCurrency} = ? ${toCurrency})`}>
+                <NumericInput min="0" value={form.exchange_rate}
+                  onChange={(e) => {
+                    setToAmountTouched(true);
+                    const r = parseNumber(e); const amt = parseNumber(form.amount);
+                    setForm({ ...form, exchange_rate: e,
+                      to_amount: amt > 0 && r > 0 ? String(Math.round(amt * r * 100) / 100) : form.to_amount });
+                  }} />
+                {parseNumber(form.amount) > 0 && parseNumber(form.to_amount) > 0 && (
+                  <span className="muted small">
+                    {fmtMoney(form.amount, fromCurrency)} → {fmtMoney(form.to_amount, toCurrency)}
+                  </span>
+                )}
+              </Field>
+            </>}
+            <Field label={`Fee (${fromCurrency})`}><NumericInput min="0" value={form.fee} onChange={set('fee')} /></Field>
+            <Field label="Date"><DateInput required value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
+            <Field label="Transfer category">
+{categorySelect(transferCategories, 'No category')}
+            </Field>
+            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Monthly savings" /></Field>
+            <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
+            {!transferCategories.some((c) => !c.archived) && (
+              <p className="muted small field-span">No transfer categories yet — create them in Settings → Types &amp; Subtypes → Transfer → Internal Transfer.</p>
+            )}
+          </>);
 
   return (
     <Modal title={`${isEdit ? 'Edit' : 'Add'} ${titles[kind]}`} onClose={onClose} wide={kind === 'transactions'} dismissible={!busy}>
@@ -958,6 +1043,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                 {!subtypesOf(hierarchy, form.type_id).length && <option value="">No subtypes — add them in Settings → Types &amp; Subtypes</option>}
               </select>
             </Field>
+            {transferMode ? transferFields : <>
             <Field label="Category">
 {categorySelect(txCategories, 'No category')}
             </Field>
@@ -1000,54 +1086,9 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
             <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Groceries, salary, rent" /></Field>
             <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
             {!data.accounts.length && <p className="muted small field-span">Add an account first, then record transactions against it.</p>}
-            <p className="muted small field-span">
-              Moving money between your own accounts? Use the Transfers tab (Transfer → Internal Transfer) so it is never counted as income or an expense.
-            </p>
-          </>}
-          {kind === 'transfers' && <>
-            <Field label="From account"><select required value={form.from_account_id} onChange={set('from_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
-            <Field label="To account"><select required value={form.to_account_id} onChange={set('to_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
-            <Field label={`Amount sent (${fromCurrency})`}><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
-            {crossCurrency && <>
-              <Field label={`Amount received (${toCurrency})`}>
-                <NumericInput required min="0" value={form.to_amount}
-                  onChange={(e) => {
-                    setToAmountTouched(true);
-                    const toAmt = parseNumber(e); const amt = parseNumber(form.amount);
-                    setForm({ ...form, to_amount: e,
-                      exchange_rate: amt > 0 && toAmt > 0 ? String(toAmt / amt) : form.exchange_rate });
-                  }} />
-                <span className="muted small">
-                  {suggestedRate
-                    ? <>Suggested from your Settings exchange rates: 1 {fromCurrency} = {fmtRate(suggestedRate)} {toCurrency}. Edit it if the bank gave you a different amount.</>
-                    : <>No {fromCurrency}/{toCurrency} rate in Settings yet — type the exact {toCurrency} amount that arrived.</>}
-                </span>
-              </Field>
-              <Field label={`Exchange rate (1 ${fromCurrency} = ? ${toCurrency})`}>
-                <NumericInput min="0" value={form.exchange_rate}
-                  onChange={(e) => {
-                    setToAmountTouched(true);
-                    const r = parseNumber(e); const amt = parseNumber(form.amount);
-                    setForm({ ...form, exchange_rate: e,
-                      to_amount: amt > 0 && r > 0 ? String(Math.round(amt * r * 100) / 100) : form.to_amount });
-                  }} />
-                {parseNumber(form.amount) > 0 && parseNumber(form.to_amount) > 0 && (
-                  <span className="muted small">
-                    {fmtMoney(form.amount, fromCurrency)} → {fmtMoney(form.to_amount, toCurrency)}
-                  </span>
-                )}
-              </Field>
             </>}
-            <Field label={`Fee (${fromCurrency})`}><NumericInput min="0" value={form.fee} onChange={set('fee')} /></Field>
-            <Field label="Date"><DateInput required value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
-            <Field label="Transfer category">
-{categorySelect(transferCategories, 'No category')}
-            </Field>
-            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Monthly savings" /></Field>
-            {!transferCategories.some((c) => !c.archived) && (
-              <p className="muted small field-span">No transfer categories yet — create them in Settings → Types &amp; Subtypes → Transfer → Internal Transfer.</p>
-            )}
           </>}
+          {kind === 'transfers' && transferFields}
           {kind === 'budgets' && <>
             <Field label="Expense category">{categorySelect(expenseCategories, 'Choose expense category', true)}</Field>
             <Field label="Month"><MonthPicker required value={form.month} onChange={(v) => set('month')(v)} ariaLabel="Month" /></Field>
