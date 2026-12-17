@@ -499,7 +499,7 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
 
 
 /**
- * DateInput (v12.2.1) — always dd/mmm/yyyy (01/Jul/2025).
+ * DateInput (v12.3.0) — always dd/mmm/yyyy (01/Jul/2025).
  * Value/onChange stay ISO yyyy-mm-dd (storage unchanged). Typing
  * accepts month abbreviations (any case) or numeric dd/mm/yyyy; the
  * calendar button opens the native picker where available.
