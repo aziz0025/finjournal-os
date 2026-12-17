@@ -499,9 +499,9 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
 
 
 /**
- * DateInput (v12.2) — always dd/mm/yyyy, whatever the browser locale.
- * Value/onChange stay ISO yyyy-mm-dd (storage unchanged). Typing is
- * masked dd/mm/yyyy and validated as a real calendar date; the
+ * DateInput (v12.2.1) — always dd/mmm/yyyy (01/Jul/2025).
+ * Value/onChange stay ISO yyyy-mm-dd (storage unchanged). Typing
+ * accepts month abbreviations (any case) or numeric dd/mm/yyyy; the
  * calendar button opens the native picker where available.
  */
 export function DateInput({ value, onChange, required, ariaLabel = 'Date' }) {
@@ -511,8 +511,8 @@ export function DateInput({ value, onChange, required, ariaLabel = 'Date' }) {
   const invalid = text !== '' && !dmyToIso(text);
   return (
     <span className="date-input">
-      <input type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy"
-        aria-label={`${ariaLabel} (dd/mm/yyyy)`} required={required} value={text}
+      <input type="text" inputMode="text" autoComplete="off" placeholder="dd/mmm/yyyy"
+        aria-label={`${ariaLabel} (dd/mmm/yyyy)`} required={required} value={text}
         aria-invalid={invalid || undefined}
         onChange={(e) => {
           const masked = maskDmy(e.target.value);
