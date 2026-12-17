@@ -4395,24 +4395,59 @@ async function adminAuditLog(ctx, query) {
   };
 }
 
-function emailSettingsPayload() {
-  // Edge Function secrets cannot be read from the browser; report the
-  // honest unknown state instead of pretending email is configured.
+function emailSettingsUnknownPayload() {
+  // Fallback only: the send-email function could not be asked (older
+  // deployed version without kind:"status", or it is unreachable).
+  // configured:null means UNKNOWN -- the card must not claim
+  // "Not configured" or list secrets as missing on this evidence.
   return {
-    provider: 'smtp',
+    provider: null,
     configured: null,
-    host: null, port: null, user: null, from_address: null,
-    tls: true, ssl: false, timeout: null,
+    host: null, port: null, user: null, from_address: null, sender_name: null,
+    tls: null, ssl: false, timeout: null,
     password_set: null, api_key_set: null,
-    missing: ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'SMTP_FROM',
-      'or RESEND_API_KEY + EMAIL_FROM'],
-    warnings: ['Email is sent by the send-email Edge Function. Its secrets '
-      + '(SMTP_* or RESEND_API_KEY + EMAIL_FROM) are set in the Supabase '
-      + 'Dashboard under Edge Functions → Secrets and cannot be read from '
-      + 'the browser. Use “Send test email” to check whether it works. '
+    missing: [],
+    warnings: ['Email status could not be read from the send-email Edge '
+      + 'Function. Its secrets (SMTP_* or RESEND_API_KEY + EMAIL_FROM) are '
+      + 'set in the Supabase Dashboard under Edge Functions → Secrets. '
+      + 'Use “Send test email” to check whether sending works. '
       + 'SMTP must use port 465: Supabase Edge Functions block outbound '
       + 'ports 25 and 587.'],
-    hint: EMAIL_ERROR_HINTS.not_configured,
+    hint: null,
+  };
+}
+async function adminEmailSettings() {
+  // Ask the function itself: it alone can see the Edge Function
+  // secrets, and kind:"status" returns only non-secret facts
+  // (configured/provider/from/host/port, booleans for password/key).
+  let result;
+  try {
+    result = await invokeEdge('send-email', { kind: 'status' });
+  } catch {
+    return emailSettingsUnknownPayload();
+  }
+  if (!result || result.ok !== true || typeof result.configured !== 'boolean') {
+    return emailSettingsUnknownPayload();
+  }
+  const configured = result.configured;
+  return {
+    provider: result.provider || null,
+    configured,
+    host: result.host || null,
+    port: result.port ?? null,
+    user: null, // never reported by the function (not needed to display)
+    from_address: result.from_address || null,
+    sender_name: result.sender_name || null,
+    tls: result.tls ?? null, ssl: false, timeout: null,
+    password_set: result.password_set ?? null,
+    api_key_set: result.api_key_set ?? null,
+    missing: configured ? [] : (Array.isArray(result.missing) ? result.missing : []),
+    warnings: configured ? [] : ['Email is sent by the send-email Edge '
+      + 'Function. Set its secrets (SMTP_* or RESEND_API_KEY + EMAIL_FROM) '
+      + 'in the Supabase Dashboard under Edge Functions → Secrets. '
+      + 'SMTP must use port 465: Supabase Edge Functions block outbound '
+      + 'ports 25 and 587.'],
+    hint: configured ? null : EMAIL_ERROR_HINTS.not_configured,
   };
 }
 async function adminEmailTest(ctx) {
@@ -4517,7 +4552,7 @@ async function adminSystem(ctx) {
     },
     email_configured: null,
     email_provider: null,
-    email_warnings: emailSettingsPayload().warnings,
+    email_warnings: emailSettingsUnknownPayload().warnings,
     ollama_url_configured: false,
     ollama_model: null,
     project: {
@@ -5254,7 +5289,7 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('admin', 'users', '*') && ['PATCH', 'PUT'].includes(method)) return adminUserPatch(ctx, id(2), body);
     if (is('admin', 'users', '*') && method === 'DELETE') return adminUserDelete(ctx, id(2), body);
     if (is('admin', 'system') && method === 'GET') return adminSystem(ctx);
-    if (is('admin', 'email-settings') && method === 'GET') return emailSettingsPayload();
+    if (is('admin', 'email-settings') && method === 'GET') return adminEmailSettings();
     if (is('admin', 'email-test') && method === 'POST') return adminEmailTest(ctx);
     if (is('admin', 'audit-log') && method === 'GET') return adminAuditLog(ctx, query);
     if (is('admin', 'backups') && method === 'GET') return adminBackupsStatus(ctx);
