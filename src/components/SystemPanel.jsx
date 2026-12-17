@@ -258,7 +258,7 @@ export default function SystemPanel() {
                     <span style={{ minWidth: 0 }}>
                       <strong>{u.name || u.email}</strong>
                       {u.name && <span className="muted small"> · {u.email}</span>}
-                      {u.role === 'admin' && <span className="badge" style={{ marginLeft: 8 }}>admin</span>}
+                      {u.role && u.role !== 'user' && <span className="badge" style={{ marginLeft: 8 }}>{u.role}</span>}
                     </span>
                     <span className="muted small">
                       {u.last_page ? `${u.last_page} · ` : ''}seen {relativeTime(u.last_seen_at)}
