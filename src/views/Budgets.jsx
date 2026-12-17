@@ -10,17 +10,17 @@ import {
 import { BudgetBars, ProgressRing, TrendArea } from '../components/charts.jsx';
 
 export const BUDGET_KINDS = [
-  { id: 'expense', label: 'Expense', icon: 'wallet', color: '#d64550', hint: 'A spending limit to stay under.' },
-  { id: 'income', label: 'Income', icon: 'budget', color: '#1f9d66', hint: 'Expected income to reach.' },
-  { id: 'saving', label: 'Saving', icon: 'target', color: '#60a5fa', hint: 'Money to set aside.' },
-  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#2563eb', hint: 'Money to invest.' },
+  { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'A spending limit to stay under.' },
+  { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Expected income to reach.' },
+  { id: 'saving', label: 'Saving', icon: 'target', color: '#35a2f5', hint: 'Money to set aside.' },
+  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#94a3b8', hint: 'Money to invest.' },
   { id: 'debt_repayment', label: 'Debt repayment', icon: 'refresh', color: '#64748b', hint: 'Repayments to make — shown as a positive amount.' },
-  { id: 'trading', label: 'Trading', icon: 'trading', color: '#1d4ed8', hint: 'Trading capital with risk limits.' },
-  { id: 'category', label: 'Category', icon: 'finance', color: '#3b82f6', hint: 'A limit for one category.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#93c5fd', hint: 'An overall monthly budget.' },
-  { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#bfdbfe', hint: 'An overall yearly budget.' },
+  { id: 'trading', label: 'Trading', icon: 'trading', color: '#a7b6ca', hint: 'Trading capital with risk limits.' },
+  { id: 'category', label: 'Category', icon: 'finance', color: '#64748b', hint: 'A limit for one category.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#a7b6ca', hint: 'An overall monthly budget.' },
+  { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly budget.' },
 ];
-const kindOf = (id) => BUDGET_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Budget'), icon: 'budget', color: '#2563eb' };
+const kindOf = (id) => BUDGET_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Budget'), icon: 'budget', color: '#94a3b8' };
 const STATUS = {
   on_track: { label: 'On track', cls: 'status-on-track' },
   near_limit: { label: 'Near limit', cls: 'status-near' },
@@ -197,7 +197,7 @@ export default function Budgets({ user }) {
         </div>
       )}
 
-      <div className="row no-print" style={{ marginBottom: 18 }}>
+      <div className="row no-print" style={{ marginBottom: 20 }}>
         <button className="btn btn-gold" onClick={() => setEditing(null)}><Icon name="plus" size={16} />New budget</button>
         <button className="btn" disabled={busy} onClick={copyPrevious}>
           <Icon name="refresh" size={16} />Copy from {monthLabel(shiftMonth(month, -1))}
@@ -258,7 +258,7 @@ export default function Budgets({ user }) {
           </div>
 
           {kindsPresent.length > 1 && (
-            <Scrollable className="no-print" innerClassName="tabs" role="tablist" label="Filter by kind" style={{ marginTop: 22 }}>
+            <Scrollable className="no-print" innerClassName="tabs" role="tablist" label="Filter by kind" style={{ marginTop: 24 }}>
               <button role="tab" aria-selected={kindFilter === 'all'} className={kindFilter === 'all' ? 'active' : ''} onClick={() => setKindFilter('all')}>All kinds</button>
               {kindsPresent.map((k) => (
                 <button key={k.id} role="tab" aria-selected={kindFilter === k.id}
@@ -268,7 +268,7 @@ export default function Budgets({ user }) {
           )}
 
           {!visible.length ? (
-            <div className="card" style={{ marginTop: 18 }}>
+            <div className="card" style={{ marginTop: 20 }}>
               <Empty title={budgets.length ? 'No budgets match this filter' : `No budgets for ${monthLabel(month)} yet`}
                 hint={budgets.length ? 'Try another kind, or show archived budgets.' : 'Create your first budget, or copy last month’s budgets with one click.'} />
               {!budgets.length && (

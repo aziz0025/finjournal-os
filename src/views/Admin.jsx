@@ -80,7 +80,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
     <div>
       <div className="page-head"><h2>Admin</h2><p>Approve users and control which modules each person can use. You never see other users&apos; financial data here.</p></div>
       <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
-        search={sec.search} onSearch={sec.setSearch} searchLabel="Search admin…" />
+        search={sec.search} onSearch={sec.setSearch} searchLabel="Search" />
       <ErrorBox message={error} onRetry={load} />
       {notice && <div className="alert alert-ok" role="status">{notice}</div>}
       {sec.search && !sec.visibleSections.length && (
@@ -137,7 +137,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                       <span className={`badge badge-${u.status}`}>{statusLabel(u)}</span>
                       {u.email_verified != null && (
                         <span className={`badge ${u.email_verified ? 'badge-open' : 'badge-unverified'}`}>
-                          {u.email_verified ? <><Icon name="check" size={13} /> Email verified</> : <><Icon name="x" size={13} /> Email not verified</>}
+                          {u.email_verified ? <><Icon name="check" size={16} /> Email verified</> : <><Icon name="x" size={16} /> Email not verified</>}
                         </span>
                       )}
                       <span className="spacer" />
@@ -161,14 +161,14 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                       )}
                     </div>
                     {unverified && (
-                      <p className="muted small" style={{ marginTop: 10, lineHeight: 1.55 }}>
+                      <p className="muted small" style={{ marginTop: 12, lineHeight: 1.55 }}>
                         This person registered but has not entered the 6-digit verification code
                         emailed to them yet, so the account cannot be approved. Ask them to check
                         their inbox (and spam folder) or use “Resend code” on the sign-in screen.
                         If no email arrives, check Email settings above (Admin → Email settings) and send a test email.
                       </p>
                     )}
-                    <div className="grid grid-4" style={{ marginTop: 14 }}>
+                    <div className="grid grid-4" style={{ marginTop: 16 }}>
                       {MODULES.map(([key, label]) => (
                         <div className="switch-row" key={key}>
                           <span className="small">{label}</span>
@@ -181,7 +181,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         </div>
                       ))}
                     </div>
-                    <div className="row" style={{ marginTop: 10 }}>
+                    <div className="row" style={{ marginTop: 12 }}>
                       <span className="muted small">Role:</span>
                       <select value={u.role || 'user'} disabled={busyId === u.id || isSelf} aria-label={`Role for ${u.email}`}
                         onChange={(e) => patch(u, { role: e.target.value }, `${u.email} is now ${humanLabel(e.target.value)}.`)} style={{ width: 150, padding: '6px 10px' }}>

@@ -11,16 +11,16 @@ import {
 import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../components/charts.jsx';
 
 export const PLAN_KINDS = [
-  { id: 'income', label: 'Income', icon: 'budget', color: '#1f9d66', hint: 'Income you expect to receive.' },
-  { id: 'expense', label: 'Expense', icon: 'wallet', color: '#d64550', hint: 'Spending you plan for.' },
-  { id: 'saving', label: 'Saving', icon: 'target', color: '#60a5fa', hint: 'Money you will set aside.' },
-  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#2563eb', hint: 'Money you will invest.' },
+  { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Income you expect to receive.' },
+  { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'Spending you plan for.' },
+  { id: 'saving', label: 'Saving', icon: 'target', color: '#35a2f5', hint: 'Money you will set aside.' },
+  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#94a3b8', hint: 'Money you will invest.' },
   { id: 'debt', label: 'Debt', icon: 'refresh', color: '#64748b', hint: 'Debt paid or received — always a positive amount.' },
-  { id: 'trading', label: 'Trading', icon: 'trading', color: '#1d4ed8', hint: 'Trading result you aim for.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#93c5fd', hint: 'An overall monthly plan.' },
-  { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#bfdbfe', hint: 'An overall yearly plan.' },
+  { id: 'trading', label: 'Trading', icon: 'trading', color: '#a7b6ca', hint: 'Trading result you aim for.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#a7b6ca', hint: 'An overall monthly plan.' },
+  { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly plan.' },
 ];
-const kindOf = (id) => PLAN_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Plan'), icon: 'planning', color: '#2563eb' };
+const kindOf = (id) => PLAN_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Plan'), icon: 'planning', color: '#94a3b8' };
 const STATUS = {
   planned: { label: 'Planned', cls: 'status-planned' },
   in_progress: { label: 'In progress', cls: 'status-progress' },
@@ -184,7 +184,7 @@ export default function Planning({ user }) {
         </div>
       )}
 
-      <div className="row no-print" style={{ marginBottom: 18 }}>
+      <div className="row no-print" style={{ marginBottom: 20 }}>
         <button className="btn btn-gold" onClick={() => setEditing(null)}><Icon name="plus" size={16} />New plan</button>
         <button className="btn" disabled={busy} onClick={copyNext}>
           <Icon name="refresh" size={16} />Copy to {monthLabel(shiftMonth(month, 1))}
@@ -237,7 +237,7 @@ export default function Planning({ user }) {
                 <Empty title="No adherence data yet" hint="Link transactions to plans, or record activity in planned categories, and adherence will appear here." />
               )}
               {byKind.length > 0 && (
-                <div className="table-wrap table-plain" style={{ marginTop: 14 }}>
+                <div className="table-wrap table-plain" style={{ marginTop: 16 }}>
                   <table className="table-compact plan-kind-table">
                     <thead><tr><th>Kind</th><th>Planned</th><th>Actual</th><th>Difference</th><th>Progress</th></tr></thead>
                     <tbody>
@@ -263,7 +263,7 @@ export default function Planning({ user }) {
           </div>
 
           {kindsPresent.length > 1 && (
-            <Scrollable className="no-print" innerClassName="tabs" role="tablist" label="Filter by kind" style={{ marginTop: 22 }}>
+            <Scrollable className="no-print" innerClassName="tabs" role="tablist" label="Filter by kind" style={{ marginTop: 24 }}>
               <button role="tab" aria-selected={kindFilter === 'all'} className={kindFilter === 'all' ? 'active' : ''} onClick={() => setKindFilter('all')}>All kinds</button>
               {kindsPresent.map((k) => (
                 <button key={k.id} role="tab" aria-selected={kindFilter === k.id}
@@ -273,7 +273,7 @@ export default function Planning({ user }) {
           )}
 
           {!visible.length ? (
-            <div className="card" style={{ marginTop: 18 }}>
+            <div className="card" style={{ marginTop: 20 }}>
               <Empty title={plans.length ? 'No plans match this filter' : `No plans for ${monthLabel(month)} yet`}
                 hint={plans.length ? 'Try another kind, or show archived plans.' : 'Plan what should happen this month, then link real transactions to watch actual catch up with planned.'} />
               {!plans.length && (
@@ -341,7 +341,7 @@ export default function Planning({ user }) {
                       {p.notes && <p className="muted small plan-notes">{p.notes}</p>}
                       <div className="plan-card-actions no-print">
                         <button className="btn btn-ghost btn-sm" onClick={() => setLinking(p)}>
-                          <Icon name="planning" size={14} />Link transactions
+                          <Icon name="planning" size={16} />Link transactions
                         </button>
                         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(p)}>Edit</button>
                         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => toggleArchive(p)}>
@@ -553,7 +553,7 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
 
   return (
     <Modal wide title={`Link transactions — ${plan.title}`} onClose={onClose} dismissible={!busy}>
-      <p className="muted" style={{ marginBottom: 14, lineHeight: 1.55 }}>
+      <p className="muted" style={{ marginBottom: 16, lineHeight: 1.55 }}>
         Choose the real transactions that count toward this plan. While any transaction is
         linked, the plan’s actual amount is exactly the linked total — auto-matched activity
         is not added on top. Clear every link to return to the auto-matched actual.
@@ -563,7 +563,7 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
       <ErrorBox message={error} />
       <div className="row" style={{ marginBottom: 12 }}>
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search description, category, date…" aria-label="Search transactions" style={{ flex: '1 1 200px', minWidth: 'min(200px, 100%)' }} />
+          placeholder="Search" aria-label="Search transactions" style={{ flex: '1 1 200px', minWidth: 'min(200px, 100%)' }} />
         <button type="button" className="btn btn-ghost btn-sm"
           onClick={() => setSelected(new Set([...selected, ...visible.map((t) => String(t.id))]))}>Select visible</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>

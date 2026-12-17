@@ -338,7 +338,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     })}
                     </tbody></table></Scrollable>
                   {data.transactions.length > txLimit && (
-                    <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+                    <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
                       <button className="btn btn-ghost" onClick={() => setTxLimit((v) => v + 100)}>
                         Show more ({Math.min(txLimit, data.transactions.length)} of {countLabel(data.transactions.length, 'transaction')} shown)
                       </button>
@@ -388,12 +388,12 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                             {b.kind && <span className="badge">{String(b.kind).replace(/_/g, ' ')}</span>}
                             {b.status && <span className={`status-chip ${statusChipClass(b.status)}`}>{humanLabel(b.status)}</span>}
                           </div>
-                          <p style={{ marginTop: 10 }}>
+                          <p style={{ marginTop: 12 }}>
                             <strong className={b.actual > b.planned && b.planned > 0 ? 'neg' : ''}>{fmtMoney(b.actual, base)}</strong>
                             <span className="muted"> of {fmtMoney(b.planned, b.planned_base != null ? base : (b.currency || base))} planned</span>
                           </p>
                           <Progress value={b.actual} max={b.planned} />
-                          <p className="muted small" style={{ marginTop: 7 }}>
+                          <p className="muted small" style={{ marginTop: 8 }}>
                             {b.planned > 0 ? `${Math.round(clampPercent(pct))}% used · ` : ''}
                             {b.actual > b.planned && b.planned > 0
                               ? `Over by ${fmtMoney(b.actual - b.planned, base)}`
@@ -408,7 +408,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     hint="Create expense, income, saving or category budgets in the Budgets view and track actual progress against them here." /></div>
                 )}
                 {go && (!modules || modules.budget !== false) && (
-                  <p className="muted small" style={{ marginTop: 14 }}>
+                  <p className="muted small" style={{ marginTop: 16 }}>
                     Creating and editing budgets happens in the{' '}
                     <button type="button" className="link-btn" onClick={() => go('budgets')}>Budgets view</button>.
                   </p>
@@ -423,9 +423,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   <div className="grid grid-2">{data.goals.map((g) => (
                     <div className="card" key={g.id}>
                       <div className="row"><strong>{g.name}</strong><span className="spacer" />{rowActions('goals', g)}</div>
-                      <p style={{ marginTop: 10 }}><strong>{fmtMoney(g.current_amount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)}</span></p>
+                      <p style={{ marginTop: 12 }}><strong>{fmtMoney(g.current_amount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)}</span></p>
                       <Progress value={g.current_amount} max={g.target_amount} />
-                      <p className="muted small" style={{ marginTop: 7 }}>
+                      <p className="muted small" style={{ marginTop: 8 }}>
                         {g.target_amount > 0 ? `${clampPercent((Number(g.current_amount) / Number(g.target_amount)) * 100).toFixed(0)}% saved` : ''}
                         {g.target_date ? ` · target ${fmtDate(g.target_date)}` : ''}
                       </p>
@@ -540,13 +540,13 @@ function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, sub
         <div className="filter-group">
           <span className="filter-label">Type</span>
           <button type="button" className={`filter-btn filter-select ${typeIds.length ? 'active' : ''}`} onClick={() => openSheet('type')} aria-haspopup="dialog">
-            {typeIds.length ? `${typeIds.length} selected` : 'All types'}<Icon name="chevronDown" size={14} />
+            {typeIds.length ? `${typeIds.length} selected` : 'All types'}<Icon name="chevronDown" size={16} />
           </button>
         </div>
         <div className="filter-group">
           <span className="filter-label">Subtype</span>
           <button type="button" className={`filter-btn filter-select ${subtypeIds.length ? 'active' : ''}`} onClick={() => openSheet('subtype')} aria-haspopup="dialog">
-            {subtypeIds.length ? `${subtypeIds.length} selected` : 'All subtypes'}<Icon name="chevronDown" size={14} />
+            {subtypeIds.length ? `${subtypeIds.length} selected` : 'All subtypes'}<Icon name="chevronDown" size={16} />
           </button>
         </div>
         {activeFilterCount > 0 && (
@@ -986,7 +986,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
             )}
             <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
             <Field label="Date"><input required type="date" value={form.date} onChange={set('date')} /></Field>
-            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="What was this for?" /></Field>
+            <Field label="Description" span><input value={form.description} onChange={set('description')} placeholder="e.g. Groceries, salary, rent" /></Field>
             <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} /></Field>
             {!data.accounts.length && <p className="muted small field-span">Add an account first, then record transactions against it.</p>}
             <p className="muted small field-span">
@@ -1081,7 +1081,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                   ? 'Take the money out of the account'
                   : 'Add the money to the account'}
               </label>
-              <p className="muted small" style={{ marginTop: 6, lineHeight: 1.55 }}>
+              <p className="muted small" style={{ marginTop: 8, lineHeight: 1.55 }}>
                 Untick for “record only” — the debt is tracked, but no account balance changes
                 (for old debts already included in your balance).
               </p>

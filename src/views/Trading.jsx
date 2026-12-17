@@ -47,7 +47,7 @@ function CloseResultBadges({ result, closeReason }) {
     .filter(Boolean).join(' · ');
   return (
     <span title={combined} aria-label={combined}
-      style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+      style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}>
       {closeReason && (
         <span className={`badge badge-close badge-close-${closeReason}`}>
           {closeReasonLabel(closeReason)}
@@ -349,7 +349,7 @@ export default function Trading({ user, sub, onSubChange }) {
           <SectionHead title="Trade journal" />
           <div className="card journal-filters">
             <Field label="Search">
-              <input placeholder="Instrument, strategy, session…" value={filter}
+              <input placeholder="Search" value={filter}
                 onChange={(e) => setFilter(e.target.value)} />
             </Field>
             <Field label="Account">
@@ -519,7 +519,7 @@ export default function Trading({ user, sub, onSubChange }) {
               })}
             </div>
             {shownAll.length > shown.length && (
-              <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
+              <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>
                 <button className="btn btn-ghost" onClick={() => setJournalLimit((v) => v + 100)}>
                   Show more ({shown.length} of {countLabel(shownAll.length, 'trade')} shown)
                 </button>
@@ -680,7 +680,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], timezone,
       onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <p className="muted small" style={{ marginBottom: 14, lineHeight: 1.55 }}>
+        <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
           {action === 'activate'
             ? `The pending ${orderTypeLabel(orderTypeOf(trade))} order becomes an open trade. Adjust the fill price/time if they differ from the trigger.`
             : 'Record the close. How it closed (Take Profit / Stop Loss / Manual Close) is separate from the result (Win / Loss / Break-even), which follows the profit/loss you enter.'}
@@ -1009,7 +1009,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
             <span>Instrument</span>
             {symbols.length > 6 && (
               <input value={symbolSearch} onChange={(e) => setSymbolSearch(e.target.value)}
-                placeholder="Search symbols…" aria-label="Search symbols" autoComplete="off" />
+                placeholder="Search" aria-label="Search symbols" autoComplete="off" />
             )}
             <select value={symbolChoice} onChange={(e) => chooseSymbol(e.target.value)}
               aria-label="Instrument">
@@ -1099,7 +1099,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           <div className="field">
             <span>Risk : reward (auto)</span>
             <input readOnly value={rr === null ? '' : `${rr.toFixed(2)}R`}
-              placeholder="Needs entry, stop loss & take profit" aria-label="Risk to reward" />
+              placeholder="—" aria-label="Risk to reward" />
             {rr !== null && effectiveRisk !== null && rr > 0 && (
               <span className="muted small">
                 Potential profit ≈ {fmtMoney(rr * effectiveRisk, form.currency)} for{' '}
@@ -1112,8 +1112,8 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           </div>
           {(status === 'open' || status === 'closed') && (
             <>
-              <Field label="MAE (max adverse excursion)"><NumericInput signed value={form.mae} onChange={set('mae')} placeholder="Worst move against you" /></Field>
-              <Field label="MFE (max favourable excursion)"><NumericInput signed value={form.mfe} onChange={set('mfe')} placeholder="Best move in your favour" /></Field>
+              <Field label="MAE (max adverse excursion)"><NumericInput signed value={form.mae} onChange={set('mae')} placeholder="0.00" /></Field>
+              <Field label="MFE (max favourable excursion)"><NumericInput signed value={form.mfe} onChange={set('mfe')} placeholder="0.00" /></Field>
             </>
           )}
           {status === 'closed' && (
@@ -1158,7 +1158,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           {status === 'open' && (
             <Field label="Floating profit / loss (optional)">
               <NumericInput signed value={form.open_profit_loss}
-                onChange={set('open_profit_loss')} placeholder="Current open PnL, e.g. 35 or -12" />
+                onChange={set('open_profit_loss')} placeholder="e.g. 35 or -12" />
             </Field>
           )}
           {status === 'cancelled' && (
@@ -1222,12 +1222,12 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
             </div>
           )}
           <Field label="Emotions" span>
-            <input list="emotions-list" value={form.emotions} onChange={set('emotions')} placeholder="How did you feel?" />
+            <input list="emotions-list" value={form.emotions} onChange={set('emotions')} placeholder="e.g. Calm, rushed, confident" />
             <datalist id="emotions-list">{EMOTIONS.map((e) => <option key={e} value={e} />)}</datalist>
           </Field>
-          <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} placeholder="Setup, execution, lessons learned…" /></Field>
+          <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} placeholder="Setup and lessons" /></Field>
         </div>
-        <div style={{ marginTop: 14 }}>
+        <div style={{ marginTop: 16 }}>
           <Suspense fallback={<p className="muted small">Loading attachments…</p>}>
             <AttachmentsPanel tradeId={savedId} queue={queue} setQueue={setQueue}
               onChanged={onAttachmentsChanged} />

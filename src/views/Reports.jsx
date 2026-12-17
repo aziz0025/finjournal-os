@@ -378,10 +378,10 @@ export default function Reports({ user, modules }) {
             <div className="fj-print-brand">
               <div>
                 <div className="fj-print-wordmark">FinJournal OS</div>
-                <div className="fj-print-brandsub">PERSONAL FINANCE &amp; TRADING JOURNAL</div>
+                <div className="fj-print-brandsub">Personal finance &amp; trading journal</div>
               </div>
               <div className="fj-print-doclabel">
-                <div>FINANCIAL REPORT</div>
+                <div>Financial report</div>
                 <div className="fj-print-docperiod">{periodLabel}</div>
               </div>
             </div>
@@ -395,17 +395,17 @@ export default function Reports({ user, modules }) {
             </p>
             <table className="fj-print-meta"><tbody>
               <tr>
-                <th>PREPARED FOR</th>
+                <th>Prepared for</th>
                 <td>{report.prepared_for?.name || report.generated_for?.name || user?.full_name || '—'}
                   {(report.prepared_for?.email || report.generated_for?.email || user?.email)
                     ? ` (${report.prepared_for?.email || report.generated_for?.email || user.email})` : ''}</td>
-                <th>BASE CURRENCY</th><td>{base}</td>
+                <th>Base currency</th><td>{base}</td>
               </tr>
               <tr>
-                <th>PERIOD</th>
+                <th>Period</th>
                 <td>{report.period?.start && report.period?.end
                   ? `${fmtDate(report.period.start)} – ${fmtDate(report.period.end)}` : periodLabel}</td>
-                <th>GENERATED</th>
+                <th>Generated</th>
                 <td>{report.generated_at_label || fmtDate(today())}</td>
               </tr>
             </tbody></table>
@@ -413,7 +413,7 @@ export default function Reports({ user, modules }) {
           <div className="report-preview-head print-block no-print">
             <div>
               <h2>{scope === 'combined' ? 'Combined' : scope === 'finance' ? 'Finance' : 'Trading'} report — {periodLabel}</h2>
-              <p className="muted" style={{ marginTop: 5 }}>
+              <p className="muted" style={{ marginTop: 4 }}>
                 {report.period?.start && report.period?.end
                   ? `${fmtDate(report.period.start)} – ${fmtDate(report.period.end)} · ` : ''}
                 Prepared for {report.generated_for?.name || user?.full_name || 'you'}
@@ -732,59 +732,59 @@ export default function Reports({ user, modules }) {
  * Formal print document styles, scoped to .fj-doc inside this view only
  * (styles.css is owned by the design workstream). On paper the preview
  * becomes an official document matching the server PDF: wordmark header
- * block with a turquoise rule, meta ledger, section rules, shaded table
+ * block with a blue rule, meta ledger, section rules, shaded table
  * headers, zebra rows, right-aligned amounts, formal KPI boxes and a
  * footer line. Screen rendering is unchanged apart from the appendix.
  */
 const FJ_REPORT_CSS = `
 .fj-print-head{display:none}
-.fj-attach-toggle{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-size:.92rem;line-height:1.5}
-.fj-attach-toggle input{margin-top:3px;width:16px;height:16px;accent-color:#0e7c86;flex:none}
-.fj-appendix{margin-top:22px}
-.fj-appendix-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:14px}
+.fj-attach-toggle{display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:.9375rem;line-height:1.5}
+.fj-attach-toggle input{margin-top:4px;width:16px;height:16px;accent-color:#1468b4;flex:none}
+.fj-appendix{margin-top:24px}
+.fj-appendix-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px}
 .fj-appendix figure{margin:0;border:1px solid var(--border,#d7e3e3);border-radius:4px;padding:8px}
 .fj-appendix img{width:100%;height:auto;display:block;border-radius:2px}
-.fj-appendix figcaption{text-align:center;font-size:.82rem;color:var(--muted,#5b6b76);margin-top:7px}
+.fj-appendix figcaption{text-align:center;font-size:.8125rem;color:var(--muted,#5b6b76);margin-top:8px}
 .fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#5b6b76);font-size:.88rem}
-.fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:22px;padding-top:8px;border-top:1px solid var(--border,#d7e3e3);font-size:.82rem;color:var(--muted,#5b6b76)}
+.fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#d7e3e3);font-size:.8125rem;color:var(--muted,#5b6b76)}
 @media print{
-  .fj-doc{color:#16232c;font-size:10.5pt;line-height:1.45}
+  .fj-doc{color:#16232c;font-size:11pt;line-height:1.45}
   .fj-print-head{display:block;margin-bottom:16px}
-  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.4px solid #0e7c86;padding-bottom:7px}
-  .fj-print-wordmark{font-size:14pt;font-weight:700;color:#0b5563;line-height:1.15}
-  .fj-print-brandsub{font-size:7pt;letter-spacing:.14em;color:#8a99a3;margin-top:2px}
-  .fj-print-doclabel{text-align:right;font-size:8pt;font-weight:700;letter-spacing:.12em;color:#5b6b76}
-  .fj-print-docperiod{font-size:10pt;font-weight:400;letter-spacing:0;color:#16232c;margin-top:2px}
-  .fj-print-title{font-size:21pt;line-height:1.2;color:#16232c;margin:12px 0 2px}
+  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.4px solid #1468b4;padding-bottom:8px}
+  .fj-print-wordmark{font-size:14pt;font-weight:600;color:#123a5f;line-height:1.15}
+  .fj-print-brandsub{font-size:8pt;letter-spacing:.01em;color:#8a99a3;margin-top:4px}
+  .fj-print-doclabel{text-align:right;font-size:8pt;font-weight:600;letter-spacing:.01em;color:#5b6b76}
+  .fj-print-docperiod{font-size:10pt;font-weight:400;letter-spacing:0;color:#16232c;margin-top:4px}
+  .fj-print-title{font-size:20pt;line-height:1.2;color:#16232c;margin:12px 0 2px}
   .fj-print-subtitle{color:#5b6b76;font-size:10pt;margin:0 0 10px}
   .fj-print-meta{width:100%;border-collapse:collapse;font-size:9pt}
-  .fj-print-meta th{text-align:left;font-size:7.5pt;letter-spacing:.08em;color:#8a99a3;background:none;padding:5px 8px 5px 0;border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;white-space:nowrap}
+  .fj-print-meta th{text-align:left;font-size:8pt;letter-spacing:.01em;color:#8a99a3;background:none;padding:5px 8px 5px 0;border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;white-space:nowrap}
   .fj-print-meta td{padding:5px 16px 5px 0;border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;color:#16232c}
-  .fj-doc .section-head{border-bottom:1.2px solid #0e7c86;padding-bottom:5px;margin:20px 0 11px;break-after:avoid;page-break-after:avoid}
+  .fj-doc .section-head{border-bottom:1.2px solid #1468b4;padding-bottom:4px;margin:20px 0 12px;break-after:avoid;page-break-after:avoid}
   .fj-doc .section-head h2{font-size:13pt;color:#16232c;margin:0}
   .fj-doc .section-head p{color:#5b6b76;font-size:9pt;margin:3px 0 0}
-  .fj-doc h3{color:#0b5563;font-size:11pt;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
+  .fj-doc h3{color:#123a5f;font-size:11pt;margin:12px 0 8px;break-after:avoid;page-break-after:avoid}
   .fj-doc .card{border:none!important;padding:0!important;background:#fff!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto}
   .fj-doc .table-wrap{border:none!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto;overflow:visible}
-  .fj-doc table{width:100%;border-collapse:collapse;font-size:9.5pt}
+  .fj-doc table{width:100%;border-collapse:collapse;font-size:10pt}
   .fj-doc thead{display:table-header-group}
-  .fj-doc th{background:#0f4c4c!important;color:#fff!important;text-align:left;font-size:9pt;padding:6px 8px;border:.5px solid #d7e3e3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc th{background:#123a5f!important;color:#fff!important;text-align:left;font-size:9pt;padding:6px 8px;border:.5px solid #d7e3e3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc td{padding:5px 8px;border:.5px solid #d7e3e3;color:#16232c;font-variant-numeric:tabular-nums}
   .fj-doc th:not(:first-child),.fj-doc td:not(:first-child){text-align:right}
   .fj-doc tbody tr:nth-child(even){background:#f2f7f7!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc tr{break-inside:avoid;page-break-inside:avoid}
   .fj-doc .stat{border:1px solid #d7e3e3!important;border-radius:2px!important;background:#fff!important;padding:10px 12px;break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .stat-label{text-transform:uppercase;letter-spacing:.07em;font-size:7.5pt;color:#5b6b76}
+  .fj-doc .stat-label{text-transform:none;letter-spacing:.01em;font-size:8pt;color:#5b6b76}
   .fj-doc .stat-value{color:#16232c;font-size:14pt;font-variant-numeric:tabular-nums}
-  .fj-doc .stat-sub{color:#5b6b76;font-size:8.5pt}
+  .fj-doc .stat-sub{color:#5b6b76;font-size:9pt}
   .fj-doc .badge{border-radius:2px}
   .fj-doc .chart-box,.fj-doc .chart-box-sm,.fj-doc .chart-box-lg{break-inside:avoid;page-break-inside:avoid}
   .fj-appendix{break-before:page;page-break-before:always;margin-top:0}
   .fj-appendix-empty{break-before:auto;page-break-before:auto;margin-top:20px}
   .fj-appendix-grid{grid-template-columns:1fr 1fr;gap:12px}
   .fj-appendix figure{border:1px solid #d7e3e3;border-radius:0;padding:8px;break-inside:avoid;page-break-inside:avoid}
-  .fj-appendix figcaption{color:#5b6b76;font-size:8.5pt}
-  .fj-doc-footer{border-top:.5px solid #d7e3e3;color:#5b6b76;font-size:8.5pt;margin-top:20px}
+  .fj-appendix figcaption{color:#5b6b76;font-size:9pt}
+  .fj-doc-footer{border-top:.5px solid #d7e3e3;color:#5b6b76;font-size:9pt;margin-top:20px}
 }
 `;
 

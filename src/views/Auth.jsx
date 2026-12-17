@@ -189,9 +189,9 @@ export default function Auth({ onLogin }) {
           <h2>Your money and trading, precisely organised.</h2>
           <p>Personal finance, budgets, planning, work hours and a manual Forex journal — one private workspace for you, family and friends.</p>
           <div className="auth-points">
-            <div className="auth-point"><span className="qa-icon"><Icon name="finance" size={19} /></span><span><strong>Finance in every currency</strong><span>Accounts, cash flow, debts and reports converted to your base currency.</span></span></div>
-            <div className="auth-point"><span className="qa-icon"><Icon name="trading" size={19} /></span><span><strong>Manual trading journal</strong><span>Accounts, trades, analytics and risk tools — no broker connection, ever.</span></span></div>
-            <div className="auth-point"><span className="qa-icon"><Icon name="admin" size={19} /></span><span><strong>Private by design</strong><span>Hosted on Supabase, with strict per-user data isolation.</span></span></div>
+            <div className="auth-point"><span className="qa-icon"><Icon name="finance" size={18} /></span><span><strong>Finance in every currency</strong><span>Accounts, cash flow, debts and reports converted to your base currency.</span></span></div>
+            <div className="auth-point"><span className="qa-icon"><Icon name="trading" size={18} /></span><span><strong>Manual trading journal</strong><span>Accounts, trades, analytics and risk tools — no broker connection, ever.</span></span></div>
+            <div className="auth-point"><span className="qa-icon"><Icon name="admin" size={18} /></span><span><strong>Private by design</strong><span>Hosted on Supabase, with strict per-user data isolation.</span></span></div>
           </div>
           <p className="auth-side-foot">Registration is verified by email and approved by an administrator. Only you can see your own financial data.</p>
         </aside>
@@ -235,7 +235,7 @@ export default function Auth({ onLogin }) {
                   onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000" aria-describedby="verify-hint" />
               </Field>
-              <p className="muted small" id="verify-hint" style={{ marginTop: -6, lineHeight: 1.55 }}>
+              <p className="muted small" id="verify-hint" style={{ marginTop: -8, lineHeight: 1.55 }}>
                 The code was sent to {email() || 'your account email'} — check the spam folder too.
                 It expires soon; request a new one below if it no longer works.
                 {emailSent === false && ' If no email arrives, the email settings may need fixing — please contact your administrator.'}
@@ -250,7 +250,7 @@ export default function Auth({ onLogin }) {
                   onChange={(e) => setReset({ ...reset, code: e.target.value.replace(/\D/g, '').slice(0, 6) })}
                   placeholder="000000" aria-describedby="code-hint" />
               </Field>
-              <p className="muted small" id="code-hint" style={{ marginTop: -6 }}>
+              <p className="muted small" id="code-hint" style={{ marginTop: -8 }}>
                 The code was sent to {form.email || 'your account email'}. It expires soon — request a new one below if it no longer works.
               </p>
               <Field label="New password"><input required type="password" autoComplete="new-password" value={reset.new_password} onChange={setR('new_password')} placeholder="At least 8 characters" /></Field>

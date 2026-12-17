@@ -70,7 +70,7 @@ export default function AiAssistant() {
                 but it never changes your records and it is not financial advice —
                 you always make the final decision.
               </p>
-              <p className="muted" style={{ marginBottom: 10 }}>No conversation yet. Try one of these:</p>
+              <p className="muted" style={{ marginBottom: 12 }}>No conversation yet. Try one of these:</p>
               <div className="row">{SUGGESTIONS.map((s) => <button key={s} className="btn btn-ghost btn-sm" onClick={() => send(s)}>{s}</button>)}</div>
             </div>
           )}
@@ -78,7 +78,7 @@ export default function AiAssistant() {
             <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}`}>
               {m.role === 'ai' ? <AiText text={m.text} /> : m.text}
               {m.role === 'ai' && m.source && (
-                <div style={{ marginTop: 9 }}>
+                <div style={{ marginTop: 8 }}>
                   <span className="badge">{['offline', 'fallback'].includes(m.source) ? 'Offline summary' : 'AI summary'}</span>
                 </div>
               )}
@@ -87,7 +87,7 @@ export default function AiAssistant() {
           {busy && <div className="msg msg-ai"><span className="muted">Thinking…</span></div>}
         </div>
         <div className="chat-input">
-          <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask about your money or trading…"
+          <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask a question"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Message" />
           <button className="btn btn-gold" disabled={busy || !input.trim()} onClick={() => send()}>Send</button>
         </div>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError, setToken } from '../api.js';
-import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, fmtDate, fmtMoney, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
+import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, chartDateLabel, fmtDate, fmtMoney, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
 import { CollapsibleSection, ConfirmDelete, CurrencySelect, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
 import {
   CH, tick, tooltipStyle, ChartCard, LineChart, Line, XAxis, YAxis,
@@ -117,7 +117,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
     <div>
       <div className="page-head"><h2>Settings</h2><p>Your profile, currency, timezone, types and account. Jump to a section or search — long lists stay collapsed until you open them.</p></div>
       <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
-        search={sec.search} onSearch={sec.setSearch} searchLabel="Search settings…" />
+        search={sec.search} onSearch={sec.setSearch} searchLabel="Search" />
       <ErrorBox message={error} />
       {notice && <div className="alert alert-ok" role="status">{notice}</div>}
       {sec.search && !sec.visibleSections.length && (
@@ -225,10 +225,10 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
             </p>
             <div className="row">
               <button type="button" className="btn" onClick={() => go?.('admin', 'email')}>
-                <Icon name="mail" size={15} />Email settings in Admin
+                <Icon name="mail" size={16} />Email settings in Admin
               </button>
               <button type="button" className="btn" onClick={() => go?.('admin', 'backups')}>
-                <Icon name="archive" size={15} />Project backups in Admin
+                <Icon name="archive" size={16} />Project backups in Admin
               </button>
             </div>
           </div>
@@ -367,7 +367,7 @@ function ExchangeRates({ base, pendingBase }) {
 
   const chartRows = useMemo(() => (grouped.find(([c]) => c === currency)?.[1] || [])
     .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    .map((r) => ({ label: fmtDate(r.date), date: r.date, rate: Number(r.rate) })), [grouped, currency]);
+    .map((r) => ({ label: chartDateLabel(r.date), tooltipLabel: fmtDate(r.date), date: r.date, rate: Number(r.rate) })), [grouped, currency]);
 
   function startEdit(row) {
     setEditing(row);
@@ -464,10 +464,12 @@ function ExchangeRates({ base, pendingBase }) {
           emptyHint={`Add at least two dated ${currency} rates and the movement will chart here.`}>
           <LineChart data={chartRows} margin={{ top: 6, right: 12, left: 4, bottom: 0 }}>
             <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
-            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={36} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
+              interval="preserveStartEnd" minTickGap={16} padding={{ left: 16, right: 16 }} />
             <YAxis tick={tick} axisLine={false} tickLine={false} width={64}
               domain={['auto', 'auto']} tickFormatter={(v) => fmtRate(v)} />
             <Tooltip contentStyle={tooltipStyle}
+              labelFormatter={(v, payload) => payload?.[0]?.payload?.tooltipLabel || v}
               formatter={(v) => [`1 ${serverBase} = ${fmtRate(v)} ${currency} · 1 ${currency} = ${fmtRate(inverseRate(v))} ${serverBase}`, 'Rate']} />
             {hasRate && <ReferenceLine y={rateNum} stroke={CH.planned} strokeDasharray="4 4" />}
             <Line type="monotone" dataKey="rate" name="Rate" stroke={CH.blue} strokeWidth={2.4}

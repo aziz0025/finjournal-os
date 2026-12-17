@@ -104,7 +104,7 @@ export default function Dashboard({ user, modules, go }) {
       </div>
 
       <SessionStrip timezone={user?.timezone} />
-      <div style={{ height: 18 }} />
+      <div style={{ height: 16 }} />
       <ErrorBox message={error} onRetry={load} />
       {fxMissing.length > 0 && (
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
@@ -143,8 +143,10 @@ export default function Dashboard({ user, modules, go }) {
                 const zeroY = 50 - ((0 - min) / span) * 44;
                 return (
                   <svg className="hero-spark" viewBox="0 0 150 56" preserveAspectRatio="none" role="img" aria-label="Monthly net cash-flow trend">
-                    <line x1="0" x2="150" y1={zeroY} y2={zeroY} stroke="rgba(100,116,139,.35)" strokeDasharray="3 4" />
-                    <polyline points={pts} fill="none" stroke="#35a2f5" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+                    <polygon points={`0,${zeroY} ${pts} 150,${zeroY}`} fill="rgba(53,162,245,.14)" />
+                    <line x1="0" x2="150" y1={zeroY} y2={zeroY} stroke="rgba(127,146,171,.4)" strokeDasharray="3 4" />
+                    <polyline points={pts} fill="none" stroke="#35a2f5" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                    <circle cx="150" cy={50 - ((vals[vals.length - 1] - min) / span) * 44} r="3" fill="#35a2f5" />
                   </svg>
                 );
               })()}
@@ -160,18 +162,18 @@ export default function Dashboard({ user, modules, go }) {
           </div>
           <div className="quick-actions">
             <button className="quick-action" onClick={() => go('finance')}>
-              <span className="qa-icon qa-finance"><Icon name="finance" size={20} /></span>Finance</button>
+              <span className="qa-icon"><Icon name="finance" size={18} /></span>Finance</button>
             {modules.trading && (
               <button className="quick-action" onClick={() => go('trading')}>
-                <span className="qa-icon qa-trading"><Icon name="trading" size={20} /></span>Trading</button>
+                <span className="qa-icon"><Icon name="trading" size={18} /></span>Trading</button>
             )}
             {modules.budget && (
               <button className="quick-action" onClick={() => go('budgets')}>
-                <span className="qa-icon qa-budget"><Icon name="budget" size={20} /></span>Budgets</button>
+                <span className="qa-icon"><Icon name="budget" size={18} /></span>Budgets</button>
             )}
             {modules.work && (
               <button className="quick-action" onClick={() => go('work')}>
-                <span className="qa-icon qa-work"><Icon name="work" size={20} /></span>Work hours</button>
+                <span className="qa-icon"><Icon name="work" size={18} /></span>Work hours</button>
             )}
           </div>
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
@@ -220,7 +222,7 @@ export default function Dashboard({ user, modules, go }) {
                 sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive'} />
             )}
           </div>
-          <div className="grid grid-2" style={{ marginTop: 16 }}>
+          <div className="dash-main-grid" style={{ marginTop: 16 }}>
             <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
             <CompositionChart rows={normalizeDebtRows(summary.cashflow || [])} base={base}
               title="Money composition"
@@ -247,7 +249,7 @@ export default function Dashboard({ user, modules, go }) {
       {hasWidgets && (
         <>
           <SectionHead title="Budgets, planning & work" sub="This period at a glance." />
-          <div className="grid grid-3" >
+          <div className="dash-widgets">
             {modules.budget && budgetOverview && (
               <div className="card budget-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Budgets</h3><span className="spacer" />
@@ -260,7 +262,7 @@ export default function Dashboard({ user, modules, go }) {
                     <p style={{ marginTop: 12 }}><strong>{fmtMoney(budgetActual ?? 0, base)}</strong>
                       <span className="muted"> of {fmtMoney(budgetPlanned, base)} planned</span></p>
                     <Progress value={budgetActual ?? 0} max={budgetPlanned} />
-                    <p className="muted small" style={{ marginTop: 7 }}>
+                    <p className="muted small" style={{ marginTop: 8 }}>
                       {budgetPlanned > 0 ? `${Math.round(clampPercent(((budgetActual ?? 0) / budgetPlanned) * 100))}% used` : ''}
                       {budgetRows.length ? ` · ${countLabel(budgetRows.length, 'budget')}` : ''}
                     </p>
@@ -284,7 +286,7 @@ export default function Dashboard({ user, modules, go }) {
                     <p style={{ marginTop: 12 }}><strong>{fmtMoney(planActual ?? 0, base)}</strong>
                       <span className="muted"> actual of {fmtMoney(planPlanned, base)} planned</span></p>
                     <Progress value={planActual ?? 0} max={planPlanned} />
-                    <p className="muted small" style={{ marginTop: 7 }}>
+                    <p className="muted small" style={{ marginTop: 8 }}>
                       Difference {fmtMoney((planActual ?? 0) - planPlanned, base)}
                       {planRows.length ? ` · ${countLabel(planRows.length, 'plan')}` : ''}
                     </p>
@@ -334,7 +336,7 @@ export default function Dashboard({ user, modules, go }) {
             const pnlBase = analytics.base_currency || base;
             const note = fxExcludedNote(pnl.fxMissing, pnl.excluded, pnlBase);
             return (
-          <div className="grid grid-4">
+          <div className="dash-trading-stats">
             <Stat accent="trading" label={`Net PnL · ${pnlBase}`}
               value={pnl.value === null ? '—' : fmtMoney(pnl.value, pnlBase)}
               tone={toneOf(pnl.value)}
@@ -348,7 +350,7 @@ export default function Dashboard({ user, modules, go }) {
             );
           })()}
           {fxMissingOf(analytics).length > 0 && (
-            <div className="alert alert-info fx-warning" role="alert" style={{ marginTop: 14 }}>
+            <div className="alert alert-info fx-warning" role="alert" style={{ marginTop: 16 }}>
               <span><strong>Exchange rate missing for {fxMissingOf(analytics).join(', ')}.</strong>{' '}
                 Trade PnL in those currencies is shown in its own currency in the journal and
                 excluded from {analytics.base_currency || base} totals — never converted 1:1.

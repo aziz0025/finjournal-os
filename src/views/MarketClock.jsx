@@ -120,7 +120,7 @@ export default function MarketClock({ user }) {
             {(data.sessions || []).map((s) => (
               <div className={`card session-card ${s.is_open ? 'is-open' : ''}`} key={s.name}>
                 <div className="row"><span className={`dot ${s.is_open ? 'dot-open' : 'dot-closed'}`} /><strong>{s.name}</strong><span className="spacer" /><span className={`badge ${s.is_open ? 'badge-open' : 'badge-closed'}`}>{s.is_open ? 'Open' : 'Closed'}</span></div>
-                <p className="muted small" style={{ marginTop: 6 }}>{s.city}{s.timezone ? ` · ${s.timezone}` : ''}</p>
+                <p className="muted small" style={{ marginTop: 8 }}>{s.city}{s.timezone ? ` · ${s.timezone}` : ''}</p>
                 <p className="session-time">{s.timezone ? timeInZone(now, s.timezone) : timeInZone(now, tz)}</p>
                 <p className="muted small">{s.timezone ? dateInZone(now, s.timezone) : ''} local</p>
                 {(() => {
@@ -135,7 +135,7 @@ export default function MarketClock({ user }) {
                     </div>
                   );
                 })()}
-                <div className="stack" style={{ gap: 4, marginTop: 14 }}>
+                <div className="stack" style={{ gap: 4, marginTop: 16 }}>
                   <p className="small"><span className="muted">Session hours: </span>{s.open_local || '—'} – {s.close_local || '—'}</p>
                   <p className="small"><span className="muted">{s.is_open ? 'Closes in: ' : 'Opens in: '}</span><strong>{countdown(s.is_open ? s.closes_at_utc : s.opens_at_utc, now)}</strong></p>
                 </div>

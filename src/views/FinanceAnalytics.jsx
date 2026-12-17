@@ -132,7 +132,7 @@ export default function FinanceAnalytics({ base: baseProp }) {
             );
           })()}
 
-          <div className="grid grid-2" style={{ marginTop: 16 }}>
+          <div className="chart-pair" style={{ marginTop: 16 }}>
             <CompositionChart rows={monthly} base={base}
               title="Money composition"
               sub={`How each month is made up in ${base} — saving and debt are positive movements, separate from income and expenses.`} />
@@ -142,7 +142,7 @@ export default function FinanceAnalytics({ base: baseProp }) {
               emptyHint="Categorise your expenses and the ranking will appear here." />
           </div>
 
-          <div className="grid grid-2" style={{ marginTop: 16 }}>
+          <div className="chart-pair" style={{ marginTop: 16 }}>
             <NetAreaChart rows={monthly} base={base} />
             <NetAreaChart
               rows={[...balance.reduce((acc, pt) => {
@@ -157,7 +157,7 @@ export default function FinanceAnalytics({ base: baseProp }) {
               minPoints={2} valueName="Balance" />
           </div>
 
-          <div className="grid grid-2" style={{ marginTop: 16 }}>
+          <div className="chart-pair" style={{ marginTop: 16 }}>
             <PlannedActualChart rows={budget} base={base} title="Budget vs actual"
               sub="Planned against real spending per budget. Full budget management lives in the Budgets view."
               emptyTitle="No budgets yet"

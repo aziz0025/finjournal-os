@@ -6,11 +6,11 @@ import {
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
 
 export const ENTRY_TYPES = [
-  { id: 'work', label: 'Work', color: '#2563eb', cls: 'entry-work' },
-  { id: 'holiday_public', label: 'Public holiday', color: '#93c5fd', cls: 'entry-holiday-public' },
-  { id: 'holiday_personal', label: 'Personal holiday', color: '#60a5fa', cls: 'entry-holiday-personal' },
+  { id: 'work', label: 'Work', color: '#35a2f5', cls: 'entry-work' },
+  { id: 'holiday_public', label: 'Public holiday', color: '#a7b6ca', cls: 'entry-holiday-public' },
+  { id: 'holiday_personal', label: 'Personal holiday', color: '#35a2f5', cls: 'entry-holiday-personal' },
   { id: 'absence_sick', label: 'Sick leave', color: '#94a3b8', cls: 'entry-sick' },
-  { id: 'absence_vacation', label: 'Vacation', color: '#3b82f6', cls: 'entry-vacation' },
+  { id: 'absence_vacation', label: 'Vacation', color: '#64748b', cls: 'entry-vacation' },
   { id: 'absence_unpaid', label: 'Unpaid leave', color: '#64748b', cls: 'entry-unpaid' },
   { id: 'absence_other', label: 'Other absence', color: '#94a3b8', cls: 'entry-other' },
 ];
@@ -204,7 +204,7 @@ export default function WorkHours({ user }) {
           <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>Dismiss</button></div>
       )}
 
-      <div className="row no-print" style={{ marginBottom: 18 }}>
+      <div className="row no-print" style={{ marginBottom: 20 }}>
         <button className="btn btn-gold" onClick={() => setEditing({ date: today(), item: null })}>
           <Icon name="plus" size={16} />Add entry
         </button>
@@ -377,7 +377,7 @@ export default function WorkHours({ user }) {
             </div>
 
             {report ? (
-              <div style={{ marginTop: 18 }}>
+              <div style={{ marginTop: 20 }}>
                 {reportTotalRows.length > 0 && (
                   <div className="kpi-grid" style={{ marginBottom: 16 }}>
                     {reportTotalRows.map(([k, v]) => (
@@ -410,7 +410,7 @@ export default function WorkHours({ user }) {
                 )}
               </div>
             ) : (
-              <p className="muted no-print" style={{ marginTop: 14 }}>
+              <p className="muted no-print" style={{ marginTop: 16 }}>
                 Pick a range and load the report to see totals here before printing or downloading.
               </p>
             )}
@@ -420,7 +420,7 @@ export default function WorkHours({ user }) {
 
       {dayChoice && (
         <Modal title={fmtDate(dayChoice.date)} onClose={() => setDayChoice(null)}>
-          <div className="stack" style={{ gap: 10 }}>
+          <div className="stack" style={{ gap: 12 }}>
             {dayChoice.entries.map((e) => (
               <button key={e.id} type="button" className="day-choice-row"
                 onClick={() => { setEditing({ date: dayChoice.date, item: e }); setDayChoice(null); }}>
@@ -432,7 +432,7 @@ export default function WorkHours({ user }) {
                       .filter(Boolean).join(' · ') || 'Tap to edit'}
                   </span>
                 </span>
-                <span className="muted row">Edit<Icon name="chevronRight" size={14} /></span>
+                <span className="muted row">Edit<Icon name="chevronRight" size={16} /></span>
               </button>
             ))}
             <button type="button" className="btn btn-gold"
@@ -526,10 +526,10 @@ function EntryForm({ date, item, onClose, onSaved }) {
             <input value={form.shift_name || ''} onChange={set('shift_name')} placeholder="e.g. Morning, Night, Late" />
           </Field>
           <Field label="Workplace" span>
-            <input value={form.workplace || ''} onChange={set('workplace')} placeholder="Where you worked (optional)" />
+            <input value={form.workplace || ''} onChange={set('workplace')} placeholder="Optional" />
           </Field>
           <Field label="Notes" span>
-            <textarea value={form.notes || ''} onChange={set('notes')} placeholder="Anything worth remembering about this day" />
+            <textarea value={form.notes || ''} onChange={set('notes')} placeholder="Optional note" />
           </Field>
           <label className="check-row field-span">
             <input type="checkbox" checked={!isUnpaid && !!form.paid} disabled={isUnpaid}
@@ -603,7 +603,7 @@ function SettingsForm({ settings, base, onClose, onSaved }) {
             <CurrencySelect value={form.wage_currency || base} onChange={(v) => setForm({ ...form, wage_currency: v })} />
           </Field>
         </div>
-        <p className="muted small" style={{ marginTop: 14, lineHeight: 1.55 }}>
+        <p className="muted small" style={{ marginTop: 16, lineHeight: 1.55 }}>
           Hours beyond the daily threshold count as overtime. The hourly wage is used only to estimate earnings.
         </p>
         <div className="form-actions">
