@@ -62,3 +62,366 @@ export function restoreNaturalKey(collectionKey, values) {
       return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// CHECK-constraint sanitising (v12.1.2).
+//
+// Ubuntu has almost no DB CHECK constraints, so a personal backup can
+// legitimately contain values Supabase rejects with 23514: account type
+// 'savings' (Ubuntu Finance UI) vs accounts_kind_v112_check, trading
+// account_type 'Real'/'Cent'/'ECN' (Ubuntu tradingMeta) vs
+// account_type in (real,demo,prop,other), legacy session labels with a
+// hyphen instead of an en dash, 'planned'/'long'/'short' trade aliases,
+// negative/zero amounts and prices, out-of-range work/budget numbers,
+// unsupported currencies, invalid months, period_end < period_start,
+// closed_at < opened_at, absence_unpaid with paid=true, and so on.
+// Map/clamp every such value to the Supabase vocabulary instead of
+// failing the whole restore. Returns null for the two rows that cannot
+// be represented at all (transfer to the same account, FX rate with
+// base == quote or rate <= 0); the caller skips those rows.
+
+export const RESTORE_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
+const SESSIONS = ['Sydney', 'Tokyo', 'London', 'New York',
+  'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
+  'Off-hours', 'Overlap', 'Other'];
+
+const numOr = (v, fallback = null) => {
+  if (v === null || v === undefined || v === '') return fallback;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : fallback;
+};
+const clamp = (v, min, max, fallback = null) => {
+  const n = numOr(v, fallback);
+  if (n === null) return null;
+  return Math.min(max, Math.max(min, n));
+};
+const atLeast = (v, min, fallback = null) => clamp(v, min, Number.MAX_SAFE_INTEGER, fallback);
+// Nullable columns: a negative legacy value means "not recorded", not 0.
+const atLeastOrNull = (v) => { const n = numOr(v, null); return n === null || n < 0 ? null : n; };
+const intIn = (v, min, max, fallback) => {
+  const n = clamp(v, min, max, fallback);
+  return n === null ? fallback : Math.round(n);
+};
+const boolOr = (v, fallback = false) => {
+  if (typeof v === 'boolean') return v;
+  if (v === 1 || v === '1' || v === 'true') return true;
+  if (v === 0 || v === '0' || v === 'false') return false;
+  return fallback;
+};
+const key = (v) => String(v ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+const pick = (v, allowed, aliases, fallback) => {
+  const k = key(v);
+  if (allowed.includes(k)) return k;
+  if (aliases && Object.hasOwn(aliases, k)) return aliases[k];
+  return fallback;
+};
+const currency = (v, fallback) => {
+  const c = String(v ?? '').trim().toUpperCase();
+  return RESTORE_CURRENCIES.includes(c) ? c : fallback;
+};
+const validDate = (v) => {
+  if (!v) return null;
+  const s = String(v).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? null : s;
+};
+const validMonth = (v, periodStart) => {
+  const s = String(v ?? '').trim();
+  if (/^(19|20|21|22)\d{2}-(0[1-9]|1[0-2])$/.test(s)) return s;
+  const fromStart = validDate(periodStart);
+  return fromStart ? fromStart.slice(0, 7) : null;
+};
+const validYear = (v, month) => {
+  const y = intIn(v, 1900, 2200, null);
+  if (y !== null && Number(v) >= 1900 && Number(v) <= 2200) return y;
+  return month ? Number(month.slice(0, 4)) : null;
+};
+function fixPeriod(values) {
+  values.period_start = validDate(values.period_start);
+  values.period_end = validDate(values.period_end);
+  if (values.period_start && values.period_end
+    && values.period_end < values.period_start) {
+    [values.period_start, values.period_end] = [values.period_end, values.period_start];
+  }
+}
+function sessionLabel(v, fallback) {
+  if (v === null || v === undefined || String(v).trim() === '') return fallback;
+  const raw = String(v).trim().replace(/\s+/g, ' ');
+  const canonical = SESSIONS.find((s) => s.toLowerCase() === raw.toLowerCase());
+  if (canonical) return canonical;
+  // Hyphen / slash / "and" variants of the overlap labels, legacy names.
+  const squashed = raw.toLowerCase().replace(/[-–—/]/g, ' ').replace(/\s+/g, ' ');
+  const bySquashed = {
+    'sydney tokyo overlap': 'Sydney–Tokyo overlap',
+    'tokyo london overlap': 'Tokyo–London overlap',
+    'london new york overlap': 'London–New York overlap',
+    'new york': 'New York', ny: 'New York', asia: 'Tokyo', asian: 'Tokyo',
+    europe: 'London', european: 'London', us: 'New York', american: 'New York',
+    'off hours': 'Off-hours', off: 'Off-hours', closed: 'Off-hours',
+    overlap: 'Overlap', other: 'Other',
+  };
+  return bySquashed[squashed] || fallback;
+}
+
+/** Sanitise one restore row (DB column names) for Supabase CHECKs. */
+export function sanitizeRestoreRow(collectionKey, values) {
+  if (!values || typeof values !== 'object') return values;
+  switch (collectionKey) {
+    case 'transaction_types':
+    case 'subtypes':
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      values.archived = boolOr(values.archived);
+      values.is_system = boolOr(values.is_system);
+      if (collectionKey === 'subtypes') {
+        values.default_direction = pick(values.default_direction,
+          ['receive', 'payment'],
+          { in: 'receive', credit: 'receive', '+': 'receive', out: 'payment', debit: 'payment', '-': 'payment' },
+          'payment');
+      }
+      break;
+    case 'accounts':
+      // Ubuntu Finance UI also offers 'savings'; Supabase check does not.
+      values.kind = pick(values.kind, ['bank', 'wallet', 'cash', 'crypto', 'other'],
+        { savings: 'other', checking: 'bank', current: 'bank', credit: 'other',
+          credit_card: 'other', loan: 'other', investment: 'other', trading: 'other',
+          e_wallet: 'wallet', ewallet: 'wallet' }, 'bank');
+      values.currency = currency(values.currency, 'EUR');
+      values.opening_balance = numOr(values.opening_balance, 0);
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      values.archived = boolOr(values.archived);
+      values.is_default = boolOr(values.is_default);
+      break;
+    case 'goals':
+      values.target_amount = atLeast(values.target_amount, 0, 0);
+      values.current_amount = atLeast(values.current_amount, 0, 0);
+      values.currency = currency(values.currency, 'EUR');
+      values.deadline = validDate(values.deadline);
+      values.status = pick(values.status, ['active', 'completed', 'archived'],
+        { complete: 'completed', done: 'completed', achieved: 'completed' }, 'active');
+      values.archived = boolOr(values.archived);
+      break;
+    case 'debts':
+      values.direction = pick(values.direction, ['owed_by_me', 'owed_to_me'],
+        { owe: 'owed_by_me', i_owe: 'owed_by_me', debt_i_owe: 'owed_by_me',
+          owed: 'owed_to_me', owed_me: 'owed_to_me', debt_owed_to_me: 'owed_to_me' },
+        'owed_by_me');
+      values.kind = values.direction === 'owed_to_me' ? 'owed' : 'owe';
+      values.amount = atLeast(values.amount, 0, 0);
+      values.paid_amount = atLeast(values.paid_amount, 0, 0);
+      values.currency = currency(values.currency, 'EUR');
+      values.due_date = validDate(values.due_date);
+      values.start_date = validDate(values.start_date);
+      values.record_only = boolOr(values.record_only);
+      if (!values.status) values.status = 'open';
+      break;
+    case 'categories':
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      values.archived = boolOr(values.archived);
+      break;
+    case 'transactions': {
+      const amount = numOr(values.amount, 0);
+      values.amount = amount === 0 ? 0.01 : Math.abs(amount);
+      values.direction = pick(values.direction, ['receive', 'payment'],
+        { in: 'receive', credit: 'receive', income: 'receive', '+': 'receive',
+          out: 'payment', debit: 'payment', expense: 'payment', '-': 'payment' },
+        'payment');
+      values.debt_event = pick(values.debt_event, ['', 'opening', 'settlement'],
+        { open: 'opening', settle: 'settlement', repayment: 'settlement', none: '' }, '');
+      values.currency = currency(values.currency, 'EUR');
+      values.occurred_on = validDate(values.occurred_on)
+        || new Date().toISOString().slice(0, 10);
+      break;
+    }
+    case 'transfers': {
+      if (values.from_account_id && values.from_account_id === values.to_account_id) return null;
+      const from = numOr(values.from_amount, 0);
+      values.from_amount = from === 0 ? 0.01 : Math.abs(from);
+      const to = numOr(values.to_amount, null);
+      values.to_amount = to !== null && to > 0 ? to : null;
+      const rate = numOr(values.rate, null);
+      values.rate = rate !== null && rate > 0 ? rate : null;
+      values.fee = atLeast(values.fee, 0, 0);
+      values.occurred_on = validDate(values.occurred_on)
+        || new Date().toISOString().slice(0, 10);
+      break;
+    }
+    case 'budgets':
+      values.kind = pick(values.kind,
+        ['expense', 'income', 'saving', 'investment', 'debt_repayment', 'trading', 'category', 'monthly', 'yearly'],
+        { expenses: 'expense', savings: 'saving', investments: 'investment',
+          debt: 'debt_repayment', categories: 'category', month: 'monthly', year: 'yearly' },
+        'monthly');
+      values.period_type = pick(values.period_type, ['month', 'year', 'custom'],
+        { monthly: 'month', yearly: 'year' }, 'month');
+      fixPeriod(values);
+      values.month = validMonth(values.month, values.period_start);
+      values.year = validYear(values.year, values.month);
+      values.amount = atLeast(values.amount, 0, 0);
+      values.capital_amount = atLeastOrNull(values.capital_amount);
+      values.alert_threshold = atLeast(values.alert_threshold, 0, 80);
+      values.max_risk_percent = clamp(values.max_risk_percent, 0, 100, null);
+      values.daily_loss_limit = atLeastOrNull(values.daily_loss_limit);
+      values.weekly_loss_limit = atLeastOrNull(values.weekly_loss_limit);
+      values.currency = currency(values.currency, 'EUR');
+      values.archived = boolOr(values.archived);
+      break;
+    case 'plans':
+      values.kind = pick(values.kind,
+        ['income', 'expense', 'saving', 'investment', 'debt', 'trading', 'monthly', 'yearly'],
+        { expenses: 'expense', savings: 'saving', investments: 'investment',
+          debt_repayment: 'debt', category: 'monthly', month: 'monthly', year: 'yearly' },
+        'monthly');
+      values.period_type = pick(values.period_type, ['month', 'year', 'custom'],
+        { monthly: 'month', yearly: 'year' }, 'month');
+      fixPeriod(values);
+      values.month = validMonth(values.month, values.period_start);
+      values.year = validYear(values.year, values.month);
+      values.planned_amount = atLeast(values.planned_amount, 0, 0);
+      values.currency = currency(values.currency, 'EUR');
+      values.archived = boolOr(values.archived);
+      break;
+    case 'trading_accounts':
+      // Ubuntu tradingMeta: Real/Demo/Cent/Standard/ECN/Pro/custom text.
+      values.account_type = pick(values.account_type, ['real', 'demo', 'prop', 'other'],
+        { cent: 'other', standard: 'other', ecn: 'other', pro: 'other', custom: 'other' },
+        'other');
+      values.leverage = numOr(values.leverage, 0) > 0
+        ? intIn(values.leverage, 1, 100000, 100) : 100;
+      values.currency = String(values.currency || 'USD').trim().toUpperCase() || 'USD';
+      values.initial_balance = numOr(values.initial_balance, 0);
+      values.is_default = boolOr(values.is_default);
+      values.archived = boolOr(values.archived);
+      break;
+    case 'trading_cash_movements':
+      values.kind = pick(values.kind, ['deposit', 'withdrawal', 'bonus', 'fee', 'adjustment'],
+        { in: 'deposit', out: 'withdrawal', withdraw: 'withdrawal', charge: 'fee' },
+        'deposit');
+      values.amount = numOr(values.amount, 0);
+      values.occurred_on = validDate(values.occurred_on)
+        || new Date().toISOString().slice(0, 10);
+      break;
+    case 'trading_symbols': {
+      values.name = String(values.name || '').trim() || 'UNKNOWN';
+      const contract = numOr(values.contract_size, null);
+      values.contract_size = contract !== null && contract > 0 ? contract : 100000;
+      const pip = numOr(values.pip_size, null);
+      values.pip_size = pip !== null && pip > 0 ? pip : 0.0001;
+      values.pip_value_per_lot = atLeastOrNull(values.pip_value_per_lot);
+      values.digits = intIn(values.digits, 0, 10, 5);
+      const cur = String(values.currency || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+      values.currency = /^[A-Z]{3,10}$/.test(cur) ? cur : 'USD';
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      values.archived = boolOr(values.archived);
+      break;
+    }
+    case 'trades': {
+      values.order_type = pick(values.order_type,
+        ['buy', 'buy_limit', 'buy_stop', 'sell', 'sell_limit', 'sell_stop'], {},
+        null);
+      values.direction = pick(values.direction, ['buy', 'sell'],
+        { long: 'buy', short: 'sell' },
+        values.order_type ? (values.order_type.startsWith('sell') ? 'sell' : 'buy') : 'buy');
+      if (!values.order_type) values.order_type = values.direction;
+      values.status = pick(values.status, ['pending', 'open', 'closed', 'cancelled'],
+        { planned: 'pending', canceled: 'cancelled', cancel: 'cancelled' },
+        numOr(values.pnl, null) === null ? 'open' : 'closed');
+      values.result = pick(values.result, ['win', 'loss', 'break_even', 'cancel'],
+        { won: 'win', lost: 'loss', breakeven: 'break_even', break_even_: 'break_even',
+          cancelled: 'cancel', canceled: 'cancel' },
+        values.status === 'cancelled' ? 'cancel' : null);
+      values.close_reason = pick(values.close_reason,
+        ['take_profit', 'stop_loss', 'manual_close'],
+        { tp: 'take_profit', sl: 'stop_loss', manual: 'manual_close',
+          takeprofit: 'take_profit', stoploss: 'stop_loss' }, null);
+      const entry = numOr(values.entry_price, null);
+      values.entry_price = entry !== null && entry > 0 ? entry : null;
+      for (const col of ['exit_price', 'stop_loss', 'take_profit']) {
+        const n = numOr(values[col], null);
+        values[col] = n === null ? null : Math.abs(n);
+      }
+      const lot = numOr(values.lot_size, null);
+      values.lot_size = lot !== null && lot > 0 ? lot : 0.01;
+      values.risk_amount = atLeastOrNull(values.risk_amount);
+      values.risk_percent = atLeastOrNull(values.risk_percent);
+      values.mae = atLeastOrNull(values.mae);
+      values.mfe = atLeastOrNull(values.mfe);
+      values.pnl = numOr(values.pnl, null);
+      values.open_pnl = numOr(values.open_pnl, null);
+      values.commission = numOr(values.commission, null);
+      values.swap = numOr(values.swap, null);
+      values.session = sessionLabel(values.session, 'Other');
+      values.close_session = sessionLabel(values.close_session, null);
+      values.currency = String(values.currency || 'USD').trim().toUpperCase() || 'USD';
+      values.risk_auto = boolOr(values.risk_auto, true);
+      values.session_auto = boolOr(values.session_auto, true);
+      const opened = values.opened_at ? Date.parse(values.opened_at) : NaN;
+      const closed = values.closed_at ? Date.parse(values.closed_at) : NaN;
+      if (Number.isNaN(opened)) values.opened_at = null;
+      if (Number.isNaN(closed)) values.closed_at = null;
+      if (!Number.isNaN(opened) && !Number.isNaN(closed) && closed < opened) {
+        [values.opened_at, values.closed_at] = [values.closed_at, values.opened_at];
+      }
+      break;
+    }
+    case 'trade_attachments':
+      values.size_bytes = intIn(values.size_bytes, 0, 15728640, 0);
+      break;
+    case 'exchange_rates': {
+      values.base_currency = currency(values.base_currency, null);
+      values.quote_currency = currency(values.quote_currency, null);
+      const rate = numOr(values.rate, null);
+      if (!values.base_currency || !values.quote_currency
+        || values.base_currency === values.quote_currency
+        || rate === null || rate <= 0) return null;
+      values.rate = rate;
+      values.rate_date = validDate(values.rate_date)
+        || new Date().toISOString().slice(0, 10);
+      break;
+    }
+    case 'work_entries':
+      values.kind = pick(values.kind,
+        ['work', 'holiday_public', 'holiday_personal', 'absence_sick',
+          'absence_vacation', 'absence_unpaid', 'absence_other'],
+        { shift: 'work', holiday: 'holiday_public', absence: 'absence_other',
+          sick: 'absence_sick', vacation: 'absence_vacation', unpaid: 'absence_unpaid' },
+        'work');
+      values.break_minutes = intIn(values.break_minutes, 0, 1440, 0);
+      values.paid = values.kind === 'absence_unpaid' ? false : boolOr(values.paid, true);
+      values.work_date = validDate(values.work_date)
+        || new Date().toISOString().slice(0, 10);
+      break;
+    case 'work_settings':
+      values.contract_hours_week = clamp(values.contract_hours_week, 0, 168, 40);
+      values.contract_hours_month = clamp(values.contract_hours_month, 0, 744, 173.33);
+      values.daily_overtime_threshold_hours = clamp(
+        values.daily_overtime_threshold_hours, 0, 24, 8);
+      values.hourly_wage = atLeastOrNull(values.hourly_wage);
+      values.currency = currency(values.currency, 'EUR');
+      break;
+    default:
+      break;
+  }
+  return values;
+}
+
+/**
+ * Sanitised DB error detail safe to show the restoring user: SQLSTATE,
+ * relation and constraint/column names only. PostgREST `details` (the
+ * failing row, i.e. the user's own financial data) is never included.
+ */
+export function sanitizedDbDetail(error) {
+  if (!error) return '';
+  const code = String(error.code || '').trim();
+  const message = String(error.message || '');
+  const parts = [];
+  if (/^\d{5}$/.test(code)) parts.push(code);
+  const relation = message.match(/relation "([a-z_]+)"/i)?.[1]
+    || message.match(/table "([a-z_]+)"/i)?.[1];
+  const constraint = message.match(/constraint "([a-z0-9_]+)"/i)?.[1];
+  const column = message.match(/column "([a-z_]+)"/i)?.[1];
+  if (relation) parts.push(`table ${relation}`);
+  if (constraint) parts.push(`constraint ${constraint}`);
+  if (column) parts.push(`column ${column}`);
+  return parts.join(', ');
+}
