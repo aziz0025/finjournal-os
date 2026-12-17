@@ -1841,3 +1841,146 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .ai-text p+p,.ai-text p+ul,.ai-text ul+p{margin-top:8px}
 .ai-text ul{margin:0;padding-left:18px}
 .ai-text li+li{margin-top:3px}
+
+/* ================================================================
+   v12 — unslop polish pass (light slop: direction from the brand)
+   Direction: exact, calm, ledger-like. World: a trading desk at
+   night. Moment: the balance figure and the cash-flow chart carry
+   the colour; chrome stays quiet. Signature: the blue session
+   tick on the active nav row, stat cards and the hero.
+   Adapted from unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
+   ================================================================ */
+:root{
+  --bg:#0a0f18; --bg-raised:#0d1320; --surface:#101827; --surface-2:#152033;
+  --surface-3:#1a2942; --inset:#0b111d;
+  --border:#1c2a42; --border-strong:#2a3d5e; --border-hover:#38507a;
+  --text:#edf2f9; --muted:#a7b6ca; --faint:#7f92ab;
+  --violet:#8ea3c0; --violet-soft:rgba(142,163,192,.13);
+  --radius:12px; --radius-sm:8px; --radius-xs:6px;
+  --shadow:none;
+  --gap:12px;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+}
+body{letter-spacing:0}
+strong{font-weight:600}
+h1,h2,h3,h4{font-weight:600;letter-spacing:-.01em}
+
+/* Sentence-case labels, no tracked uppercase */
+.stat-label,.hero-label,th,.chart-donut-center span,.progress-ring-center span,
+.cal-head,.plan-figures span,.filter-label,.acct-balance>span:first-child,
+.acct-mini span,.tool-result-label,.nav-group-label,.heat-cell .heat-month,
+.work-today-tag,.debt-figure .stat-label{
+  text-transform:none;letter-spacing:.01em;font-weight:500;font-size:.8rem;color:var(--faint)}
+.nav-group-label{font-size:.78rem;padding:24px 10px 8px}
+.nav-group-label:first-of-type{padding-top:4px}
+.progress-ring-center span{font-size:.68rem}
+.work-today-tag{font-size:.72rem;border-radius:6px}
+
+/* Hierarchy from size and colour, weights 400-600 */
+.page-head{margin-bottom:24px}
+.page-head h2{font-size:1.5rem;font-weight:600;letter-spacing:-.02em}
+.section-head{margin:32px 0 12px}
+.section-head h2{font-size:1.05rem;font-weight:600}
+.card h3{font-size:.95rem;font-weight:600}
+.brand h1{font-weight:600}
+.brand-mark{font-weight:600;box-shadow:none}
+.stat-value{font-size:1.5rem;font-weight:600;letter-spacing:-.02em;margin:4px 0 2px}
+.mini-stat-value{font-weight:600}
+.hero-balance{font-weight:600;letter-spacing:-.025em}
+.session-time{font-weight:600;font-family:var(--mono);letter-spacing:-.02em}
+.acct-balance strong,.system-big,.chart-donut-center strong,
+.heat-cell .heat-value,.empty-title,.modal-head h3{font-weight:600}
+.auth-side h2,.auth-card h2{font-weight:600}
+.code-input{font-weight:600;font-family:var(--mono)}
+.app-version,.auth-version{font-family:var(--mono);font-size:.72rem}
+
+/* Quiet chrome: nav rows 36px, active = surface step + session tick */
+.sidebar{padding:20px 12px 16px}
+.nav button{min-height:36px;padding:8px 10px;gap:10px;font-weight:500;
+  transition:color .15s var(--ease),background .15s var(--ease)}
+.nav button svg{width:18px;height:18px;stroke-width:1.5}
+.nav button.active{background:var(--surface-2);border-color:var(--border);font-weight:500}
+.nav button.active::before{left:-12px;top:8px;bottom:8px;width:2px;border-radius:0 2px 2px 0}
+.user-avatar{font-weight:600}
+
+/* Hero: the one moment, ledger tick signature */
+.hero{position:relative;padding:24px;margin-bottom:16px}
+.hero::before{content:"";position:absolute;left:0;top:24px;bottom:24px;width:2px;
+  border-radius:0 2px 2px 0;background:var(--blue)}
+.hero-chips{margin-top:16px;padding-top:16px}
+.hero-chip{border-radius:8px;padding:4px 12px;font-weight:500}
+.hero-chip strong{font-weight:600}
+.stat{padding:16px 20px;min-height:104px}
+.stat::before{width:2px;top:16px;bottom:16px;border-radius:0 2px 2px 0}
+
+/* Buttons & controls: one radius, no coloured shadow, press = scale */
+.btn{padding:8px 16px;border-radius:8px;font-weight:500;
+  transition:background .15s var(--ease),border-color .15s var(--ease),transform .12s var(--ease)}
+.btn:active{transform:scale(.98)}
+.btn-primary,.btn-gold{font-weight:500;box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+.btn-sm{border-radius:8px;padding:4px 12px}
+.icon-btn{border-radius:8px}
+input,select,textarea{border-radius:8px;padding:8px 12px}
+.field{gap:8px}
+.field>span{font-weight:500}
+.tabs,.segmented{border-radius:10px;padding:4px}
+.tabs button,.segmented button{border-radius:6px;font-weight:500;padding:8px 16px}
+.tabs button.active,.segmented button.active{box-shadow:none}
+.section-nav-chip,.filter-chip{border-radius:8px}
+.badge,.status-chip{font-weight:500}
+.quick-action{padding:16px 8px;font-weight:500;box-shadow:none;
+  transition:border-color .15s var(--ease),background .15s var(--ease),transform .12s var(--ease)}
+.quick-action:active{transform:scale(.98)}
+.qa-icon{background:var(--surface-2);border-color:var(--border);border-radius:8px}
+.empty-art{background:var(--surface-2);border-color:var(--border);border-radius:12px}
+.plan-kind-icon,.cat-icon{border-radius:8px}
+.tool-chip{border-radius:8px;font-weight:500}
+.tool-chip.active{font-weight:500}
+
+/* Tables: quiet head, aligned tabular numbers */
+th{padding:8px 12px}
+td{padding:8px 12px}
+tbody tr:hover{background:var(--surface-2)}
+
+/* Charts: muted grid, one accent leads */
+.recharts-cartesian-grid line{stroke:var(--border)}
+.recharts-cartesian-axis-tick text{fill:var(--faint);font-size:12px}
+.chart-tooltip{border-radius:8px;padding:12px}
+.chart-legend{margin-top:12px;padding-top:12px}
+
+/* Motion restraint: no animated layout properties */
+.progress-fill,.mini-bar-fill,.tool-bar,.progress-ring-arc{transition:none}
+.progress{height:6px}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  .btn:active,.quick-action:active{transform:none}
+}
+
+/* Nested radius + spacing rhythm */
+.mini-stat,.plan-figures,.debt-figure,.acct-balance,.acct-mini,.tool-result,
+.trade-card-field,.attach-panel,.drop-zone,.filter-bar{border-radius:8px}
+.filter-bar{padding:16px}
+.modal{border-radius:16px}
+.modal-head{padding:20px 24px 12px}
+.modal-body{padding:16px 24px 24px}
+.modal .form-actions{margin:20px -24px -24px;padding:12px 24px}
+.auth-card{padding:40px}
+.session-card.is-open{box-shadow:inset 0 0 0 1px rgba(52,199,149,.35)}
+.strip-item{border-radius:8px;padding:8px 12px}
+.cal-day{border-radius:8px;padding:8px}
+.msg{border-radius:12px;padding:12px 16px}
+@media(max-width:640px){
+  .main{padding:20px 16px calc(104px + env(safe-area-inset-bottom))}
+  .hero{padding:20px}
+  .hero::before{top:20px;bottom:20px}
+  .stat{padding:16px;min-height:0}
+  .grid,.kpi-grid,.stack{gap:12px}
+  .bottom-nav{padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+  .bottom-nav .nav-add .nav-add-circle{box-shadow:none}
+  .modal-head{padding:16px 16px 12px}
+  .modal-body{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  .modal .form-actions{margin:16px -16px calc(-16px - env(safe-area-inset-bottom));
+    padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+  .auth-card{padding:28px 24px}
+}
