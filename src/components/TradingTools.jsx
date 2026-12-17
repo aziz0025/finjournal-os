@@ -509,12 +509,12 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </div>
           </div>
           {sizing.errors.length > 0 && (
-            <div className="alert alert-info" role="status" style={{ marginTop: 14, marginBottom: 0 }}>
+            <div className="alert alert-info" role="status" style={{ marginTop: 16, marginBottom: 0 }}>
               <span>{sizing.errors[0]}</span>
             </div>
           )}
           {sizing.warnings.map((w) => (
-            <div key={w} className="alert alert-info" role="status" style={{ marginTop: 10, marginBottom: 0 }}>
+            <div key={w} className="alert alert-info" role="status" style={{ marginTop: 12, marginBottom: 0 }}>
               <span>{w}</span>
             </div>
           ))}
@@ -567,7 +567,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </div>
           ))}
           {rr.targets.length > 0 ? (
-            <div className="table-wrap" style={{ marginTop: 14 }}>
+            <div className="table-wrap" style={{ marginTop: 16 }}>
               <table>
                 <thead><tr><th>Target</th><th>RR</th><th>Profit (full)</th><th>Break-even win rate</th><th>Partial</th></tr></thead>
                 <tbody>
@@ -585,7 +585,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </div>
           ) : <p className="muted small" style={{ marginTop: 12 }}>Enter a take profit to see RR.</p>}
           {rr.partialPlan && (
-            <p className="muted small" style={{ marginTop: 10 }}>
+            <p className="muted small" style={{ marginTop: 12 }}>
               Partial plan locks in <strong className="pos">{money(rr.partialPlan.weightedProfit, quote)}</strong>{' '}
               ({rr.partialPlan.weightedRR.toFixed(2)}R) across {rr.partialPlan.closedPct}% closed. {rr.partialPlan.note}
             </p>
@@ -599,7 +599,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label="Lots (blank = calculated)" value={form.pipLots} onChange={set('pipLots')} min="0" />
             <NumField label="Leverage (1 : x)" value={form.leverage} onChange={set('leverage')} min="1" integer />
           </div>
-          <div className="tool-results" style={{ marginTop: 14 }}>
+          <div className="tool-results" style={{ marginTop: 16 }}>
             <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${form.pipSize}`} />
             <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={money(pip.total, quote)} tone="pos"
               sub={pipLotsIsFallback ? 'per 1 lot — enter lots or size a position above' : undefined} />
@@ -659,7 +659,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 expAvgWin: journalStats.avgWin.toFixed(2),
                 expAvgLoss: journalStats.avgLoss.toFixed(2),
               }))}>
-              <Icon name="analytics" size={15} />
+              <Icon name="analytics" size={16} />
               Use my journal{journalStats.trades ? ` (${journalStats.trades} closed trades)` : ''}
             </button>
           )}
@@ -670,7 +670,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <Result label="Payoff ratio" value={exp.payoffRatio ? `${exp.payoffRatio.toFixed(2)} : 1` : '—'}
               sub={`break-even win rate ${pct(exp.breakEvenWinRate)}`} />
           </div>
-          <div className="tool-results" style={{ marginTop: 14 }}>
+          <div className="tool-results" style={{ marginTop: 16 }}>
             <Result hero label="Expectancy / trade" value={money(exp.expectancy, baseCurrency)}
               tone={exp.expectancy > 0 ? 'pos' : exp.expectancy < 0 ? 'neg' : ''}
               sub={`${exp.expectancyR.toFixed(3)}R per trade`} />
@@ -697,7 +697,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               <NumField label="Months" value={form.growthMonths} onChange={set('growthMonths')} min="0" integer />
               <NumField label={`Monthly deposit (${baseCurrency})`} value={form.growthDeposit} onChange={set('growthDeposit')} min="0" />
             </div>
-            <div className="tool-results" style={{ marginTop: 14 }}>
+            <div className="tool-results" style={{ marginTop: 16 }}>
               <Result hero label="Projected balance" value={money(growth.endBalance, baseCurrency)} tone="pos" />
               <Result label="You put in" value={money(growth.startBalance + growth.totalDeposits, baseCurrency)}
                 sub={`deposits ${money(growth.totalDeposits, baseCurrency)}`} />
@@ -822,10 +822,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               </div>
               <Field label="Plan notes" span>
                 <textarea value={form.planNotes} onChange={(e) => set('planNotes')(e.target.value)}
-                  placeholder="Invalidation, news, what would make you skip this trade…" />
+                  placeholder="Invalidation and skip reasons" />
               </Field>
             </div>
-            <div className="tool-results" style={{ marginTop: 14 }} aria-live="polite">
+            <div className="tool-results" style={{ marginTop: 16 }} aria-live="polite">
               <Result hero label="Planned lot size" value={planSizing.lots ? fmtNum(planSizing.lots, 2) : '0.00'}
                 sub={`risk ${money(planSizing.actualRisk, form.planCurrency)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
               <Result label="Risk : reward" value={planRr.rr ? `${planRr.rr.toFixed(2)}R` : '—'}
@@ -836,13 +836,13 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 sub={`at 1:${form.leverage || 1}`} />
             </div>
             {planPreset.quoteCurrency !== form.planCurrency && (
-              <p className="muted small" style={{ marginTop: 10 }}>
+              <p className="muted small" style={{ marginTop: 12 }}>
                 Note: {form.planSymbol} amounts are calculated in {planPreset.quoteCurrency};
                 the saved risk amount uses the currency selected above — convert first if they differ.
               </p>
             )}
             {planSizing.warnings.map((w) => (
-              <div key={w} className="alert alert-info" role="status" style={{ marginTop: 10, marginBottom: 0 }}>
+              <div key={w} className="alert alert-info" role="status" style={{ marginTop: 12, marginBottom: 0 }}>
                 <span>{w}</span>
               </div>
             ))}
@@ -873,7 +873,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               <Icon name="plus" size={16} />
               {planBusy ? 'Saving pending order…' : 'Save as pending order'}
             </button>
-            <p className="muted small" style={{ marginTop: 10 }}>
+            <p className="muted small" style={{ marginTop: 12 }}>
               Saved to the Trade journal as a pending {orderTypeLabel(form.planOrderType || 'buy_limit')}
               {' '}order with your lot size, risk amount and this checklist in the notes.
               Activate it there when it fills. Nothing is placed with any broker.

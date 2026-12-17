@@ -181,7 +181,7 @@ function AttachmentThumb({ tradeId, att, onOpen }) {
     return (
       <button type="button" className="attach-thumb-btn" onClick={onOpen}
         aria-label={`Open PDF ${att.filename || ''}`}>
-        <span className="attach-pdf"><Icon name="file" size={26} />PDF</span>
+        <span className="attach-pdf"><Icon name="file" size={18} />PDF</span>
       </button>
     );
   }
@@ -191,7 +191,7 @@ function AttachmentThumb({ tradeId, att, onOpen }) {
       {url && !imgError
         ? <img className="attach-thumb" src={url} alt={att.caption || att.filename || 'Trade attachment'}
             loading="lazy" onError={() => setImgError(true)} />
-        : <span className="attach-file"><Icon name="image" size={24} /></span>}
+        : <span className="attach-file"><Icon name="image" size={18} /></span>}
     </button>
   );
 }
@@ -208,7 +208,7 @@ export function AttachmentStrip({ trade, onOpen }) {
       ))}
       <button type="button" className="attach-count" onClick={() => onOpen(trade)}
         title={`${count} attachment${count === 1 ? '' : 's'} — open gallery`}>
-        <Icon name="paperclip" size={13} />{count}
+        <Icon name="paperclip" size={16} />{count}
       </button>
     </span>
   );
@@ -218,7 +218,7 @@ function StripThumb({ tradeId, att, onOpen }) {
   if (isPdf(att) || !url) {
     return (
       <button type="button" className="attach-count" onClick={onOpen} title={att.filename || 'PDF attachment'}>
-        <Icon name="file" size={13} />{isPdf(att) ? 'PDF' : '…'}
+        <Icon name="file" size={16} />{isPdf(att) ? 'PDF' : '…'}
       </button>
     );
   }
@@ -277,12 +277,12 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
         </div>
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
           onClick={async () => { setBusy(true); try { await downloadAttachment(tradeId, att); } catch (e) { setError(describeError(e)); } finally { setBusy(false); } }}>
-          <Icon name="download" size={15} />Download
+          <Icon name="download" size={16} />Download
         </button>
         {onDelete && !confirmingDelete && (
           <button type="button" className="btn btn-danger btn-sm" disabled={busy}
             onClick={() => setConfirmingDelete(true)}>
-            <Icon name="trash" size={15} />Delete
+            <Icon name="trash" size={16} />Delete
           </button>
         )}
         {onDelete && confirmingDelete && (
@@ -308,7 +308,7 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
       {error && <div className="alert alert-error" role="alert" style={{ maxWidth: 1100, margin: '12px auto 0', width: '100%' }}>{error}</div>}
       <div className="lightbox-stage">
         <button type="button" className="lightbox-nav" aria-label="Previous attachment"
-          disabled={index <= 0} onClick={() => onIndex(index - 1)}><Icon name="chevronLeft" size={22} /></button>
+          disabled={index <= 0} onClick={() => onIndex(index - 1)}><Icon name="chevronLeft" size={18} /></button>
         {isPdf(att)
           ? (pdfUrl
             ? <iframe className="lightbox-pdf" src={pdfUrl} title={att.filename || 'PDF attachment'} />
@@ -320,7 +320,7 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
               ? <p className="muted">This image could not be loaded. Try Download above, or close and reopen the viewer.</p>
               : <p className="muted">Loading image…</p>)}
         <button type="button" className="lightbox-nav" aria-label="Next attachment"
-          disabled={index >= items.length - 1} onClick={() => onIndex(index + 1)}><Icon name="chevronRight" size={22} /></button>
+          disabled={index >= items.length - 1} onClick={() => onIndex(index + 1)}><Icon name="chevronRight" size={18} /></button>
       </div>
       {att.caption && <div className="lightbox-foot"><span className="attach-caption">{att.caption}</span></div>}
     </div>,
@@ -543,7 +543,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
               {item.previewUrl
                 ? <img className="attach-thumb" src={item.previewUrl} alt={item.file.name} loading="lazy" decoding="async" />
                 : <span className={isPdf(item.file) ? 'attach-pdf' : 'attach-file'}>
-                    <Icon name="file" size={26} />{isPdf(item.file) ? 'PDF' : ''}
+                    <Icon name="file" size={18} />{isPdf(item.file) ? 'PDF' : ''}
                   </span>}
               <div className="attach-meta">
                 <span className="attach-name" title={item.file.name}>{item.file.name}</span>

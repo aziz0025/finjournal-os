@@ -107,7 +107,7 @@ export function EmailSettingsCard({ adminEmail }) {
             </div>
           )}
           {missing.length > 0 && (
-            <div className="alert alert-error" role="alert" style={{ marginTop: 14, marginBottom: 0 }}>
+            <div className="alert alert-error" role="alert" style={{ marginTop: 16, marginBottom: 0 }}>
               <span>
                 Missing in the Supabase project: <strong>{missing.join(', ')}</strong>. Add them
                 as Edge Function secrets (Supabase Dashboard → Edge Functions → Secrets),
@@ -118,16 +118,16 @@ export function EmailSettingsCard({ adminEmail }) {
           )}
           {testResult && (
             <div className={`alert ${testResult.ok ? 'alert-ok' : 'alert-error'}`} role="status"
-              style={{ marginTop: 14, marginBottom: 0 }}>
+              style={{ marginTop: 16, marginBottom: 0 }}>
               <span>{testResult.text}</span>
             </div>
           )}
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn btn-gold btn-sm" disabled={testing} onClick={sendTest}>
-              <Icon name="mail" size={15} />{testing ? 'Sending test email…' : 'Send test email'}
+              <Icon name="mail" size={16} />{testing ? 'Sending test email…' : 'Send test email'}
             </button>
             <button className="btn btn-ghost btn-sm" disabled={loading} onClick={load}>
-              <Icon name="refresh" size={15} />Refresh
+              <Icon name="refresh" size={16} />Refresh
             </button>
             <span className="muted small">
               The test goes to your admin account email{adminEmail ? ` (${adminEmail})` : ''}.
@@ -187,7 +187,7 @@ export function BackupsCard() {
       {loading ? <Loading label="Loading backups…" /> : (
         <>
           <ErrorBox message={error} onRetry={load} />
-          <div className="grid grid-3" style={{ marginTop: 6 }}>
+          <div className="grid grid-3" style={{ marginTop: 8 }}>
             <div className="mini-stat">
               <p className="stat-label">Last platform backup</p>
               <p className="mini-stat-value">
@@ -219,7 +219,7 @@ export function BackupsCard() {
             </div>
           </div>
 
-          <p className="muted small" style={{ lineHeight: 1.6, marginTop: 14 }}>
+          <p className="muted small" style={{ lineHeight: 1.6, marginTop: 16 }}>
             For a copy you control, download your own “My backup” from Settings regularly
             and keep it away from this site, and remind each user to do the same — a
             platform restore replaces the whole project database, while a personal
@@ -227,7 +227,7 @@ export function BackupsCard() {
           </p>
           <div className="row" style={{ marginTop: 16 }}>
             <button className="btn btn-ghost btn-sm" disabled={loading} onClick={load}>
-              <Icon name="refresh" size={15} />Refresh
+              <Icon name="refresh" size={16} />Refresh
             </button>
           </div>
         </>
@@ -351,7 +351,7 @@ export function AuditLogCard() {
         <span className="spacer" />
         <button className="btn btn-ghost btn-sm" disabled={loading}
           onClick={() => load(eventType, page)}>
-          <Icon name="refresh" size={15} />Refresh
+          <Icon name="refresh" size={16} />Refresh
         </button>
       </div>
 
@@ -403,7 +403,7 @@ export function AuditLogCard() {
                             </span>
                             {group.count > 1 && (
                               <>
-                                <span className="badge badge-pending" style={{ marginLeft: 6 }}>
+                                <span className="badge badge-pending" style={{ marginLeft: 8 }}>
                                   ×{group.count} repeated
                                 </span>
                                 <button type="button" className="btn btn-ghost btn-sm audit-expand"
@@ -453,11 +453,11 @@ export function AuditLogCard() {
                 <span className="row">
                   <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 0}
                     onClick={() => setPage((p) => Math.max(0, p - 1))}>
-                    <Icon name="chevronLeft" size={15} />Newer
+                    <Icon name="chevronLeft" size={16} />Newer
                   </button>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={page >= pages - 1}
                     onClick={() => setPage((p) => Math.min(pages - 1, p + 1))}>
-                    Older<Icon name="chevronRight" size={15} />
+                    Older<Icon name="chevronRight" size={16} />
                   </button>
                 </span>
               </div>

@@ -147,10 +147,10 @@ export default function SystemPanel() {
             </span>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaused((p) => !p)}
               aria-pressed={paused}>
-              <Icon name={paused ? 'play' : 'pause'} size={14} />{paused ? 'Resume' : 'Pause'}
+              <Icon name={paused ? 'play' : 'pause'} size={16} />{paused ? 'Resume' : 'Pause'}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={load} disabled={refreshing}>
-              <Icon name="refresh" size={14} />{refreshing ? 'Refreshing…' : 'Refresh now'}
+              <Icon name="refresh" size={16} />{refreshing ? 'Refreshing…' : 'Refresh now'}
             </button>
           </span>
         )} />
@@ -209,7 +209,7 @@ export default function SystemPanel() {
 
             <div className="card system-card">
               <h3>Supabase project</h3>
-              <p className="muted small" style={{ marginTop: 2 }}>
+              <p className="muted small" style={{ marginTop: 4 }}>
                 Managed by Supabase — there is no server to maintain here.
                 Host CPU, memory and disk are not exposed by the platform.
               </p>
@@ -246,7 +246,7 @@ export default function SystemPanel() {
           <SectionHead title="Users online"
             sub={`${countLabel(users.total ?? perUser.length, 'account')} · ${users.approved ?? '—'} approved · ${users.pending ?? 0} pending · ${users.blocked ?? 0} blocked`} />
           <div className="card">
-            <p style={{ marginBottom: 10 }}>
+            <p style={{ marginBottom: 12 }}>
               <span className="online-dot" />{' '}
               <strong>{users.online_count ?? online.length} online now</strong>
               <span className="muted small"> — active in the last few minutes</span>
@@ -307,13 +307,13 @@ export default function SystemPanel() {
           {Array.isArray(data.notes) && data.notes.length > 0 && (
             <div className="card" style={{ marginTop: 12 }}>
               <h3>Notes</h3>
-              <ul className="system-notes" style={{ margin: 0, paddingLeft: 18 }}>
+              <ul className="system-notes" style={{ margin: 0, paddingLeft: 20 }}>
                 {data.notes.map((n, i) => <li key={i}>{String(n)}</li>)}
               </ul>
             </div>
           )}
           {data.generated_at && (
-            <p className="system-updated" style={{ marginTop: 10 }}>
+            <p className="system-updated" style={{ marginTop: 12 }}>
               Project report generated {fmtDateTime(data.generated_at)}.
             </p>
           )}

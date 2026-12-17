@@ -10,7 +10,7 @@ const PATHS = {
   finance: 'M3 7a2 2 0 012-2h13a1 1 0 011 1v2H6a2 2 0 000 4h14v6a1 1 0 01-1 1H5a2 2 0 01-2-2z',
   trading: 'M4 19V5M4 15l5-6 4 3 7-8',
   clock: 'M12 21a9 9 0 110-18 9 9 0 010 18zM12 7v5l3 2',
-  ai: 'M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z',
+  ai: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
   reports: 'M6 3h9l4 4v14H6zM9 17v-5M12 17V9M15 17v-8',
   settings: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 3h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 002 1.2L10 21h4l.5-2.6a7 7 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
   admin: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
@@ -54,16 +54,15 @@ const PATHS = {
   eyeOff: 'M4 4l16 16M9.9 5.9A9.5 9.5 0 0112 5.5c6.5 0 10 6.5 10 6.5a17.6 17.6 0 01-3.2 3.7M6 8.2A16.9 16.9 0 002 12s3.5 6.5 10 6.5c1.2 0 2.3-.2 3.3-.6',
   copy: 'M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
-  spark: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',
 };
 /**
  * The single icon set for the whole app: inline SVG, 24x24 viewBox,
  * one stroke width, round caps/joins, currentColor. Decorative by
  * default — the control around it carries the accessible name.
  */
-export function Icon({ name, size = 20, className }) {
+export function Icon({ name, size = 16, className }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={className}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={className}>
       <path d={PATHS[name] || PATHS.dashboard} />
     </svg>
   );
@@ -351,11 +350,11 @@ export function Empty({ title, hint, action, icon }) {
   return (
     <div className="empty">
       {icon
-        ? <div className="empty-art" aria-hidden="true"><Icon name={icon} size={28} /></div>
+        ? <div className="empty-art" aria-hidden="true"><Icon name={icon} size={18} /></div>
         : <div className="empty-art" aria-hidden="true"><span /><span /><span /><span /></div>}
       <p className="empty-title">{title}</p>
       {hint && <p className="muted">{hint}</p>}
-      {action && <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>{action}</div>}
+      {action && <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>{action}</div>}
     </div>
   );
 }
@@ -554,8 +553,8 @@ export function Scrollable({ className = '', innerClassName = '', children, labe
         onScroll={update} role={role || (label ? 'region' : undefined)} aria-label={label}>
         {children}
       </div>
-      <span className="scroll-hint scroll-hint-left" aria-hidden="true"><Icon name="chevronLeft" size={15} /></span>
-      <span className="scroll-hint scroll-hint-right" aria-hidden="true"><Icon name="chevronRight" size={15} /></span>
+      <span className="scroll-hint scroll-hint-left" aria-hidden="true"><Icon name="chevronLeft" size={16} /></span>
+      <span className="scroll-hint scroll-hint-right" aria-hidden="true"><Icon name="chevronRight" size={16} /></span>
     </div>
   );
 }
@@ -566,7 +565,7 @@ export function Scrollable({ className = '', innerClassName = '', children, labe
  * group and scrolls to it — it never touches location.hash (the hash
  * belongs to the router), so back/refresh keep working.
  */
-export function SectionNav({ sections, activeId, onSelect, search, onSearch, searchLabel = 'Search sections' }) {
+export function SectionNav({ sections, activeId, onSelect, search, onSearch, searchLabel = 'Search' }) {
   return (
     <div className="section-nav-wrap no-print">
       <Scrollable innerClassName="section-nav" label="Sections on this page">

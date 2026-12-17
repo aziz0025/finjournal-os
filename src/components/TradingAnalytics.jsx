@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import {
-  clampPercent, countLabel, equityChartRows, fmtDate, fmtMoney, fmtPct,
+  chartDateLabel, clampPercent, countLabel, equityChartRows, fmtDate, fmtMoney, fmtPct,
   fxExcludedNote, fxMissingOf, normalizeBreakdown, payloadNetPnlBase,
   streakDisplay, streakLabel, tradeFxMissing, tradePnlBase,
 } from '../utils.js';
@@ -53,7 +53,8 @@ function MiniBars({ title, sub, rows, base, emptyHint }) {
 export default function TradingAnalytics({ analytics, trades, base }) {
   const equity = equityChartRows(analytics?.equity_curve || []);
   const drawdown = (analytics?.drawdown_curve || []).map((p) => ({
-    label: fmtDate(p.date), value: -Math.abs(Number(p.drawdown ?? p.value ?? 0)),
+    label: chartDateLabel(p.date), tooltipLabel: fmtDate(p.date),
+    value: -Math.abs(Number(p.drawdown ?? p.value ?? 0)),
   }));
   const monthlyPnl = analytics?.monthly_pnl || analytics?.monthly || [];
   const winLoss = analytics?.win_loss || {
@@ -265,15 +266,18 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           sub={`Cumulative profit and loss from closed trades, in ${base}.`} />
       </div>
 
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
+      <div className="chart-pair" style={{ marginTop: 16 }}>
         <ChartCard title="Drawdown" sub="How far below the equity peak you were, trade by trade."
           empty={!drawdown.length ? 'No drawdown data yet' : null}
           emptyHint="Drawdown appears once you have closed trades with a peak to fall from.">
           <AreaChart data={drawdown} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
             <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
-            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} minTickGap={40} />
+            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
+              interval="preserveStartEnd" minTickGap={16} padding={{ left: 16, right: 16 }} />
             <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={axisMoney(base)} width={76} />
-            <Tooltip contentStyle={tooltipStyle} formatter={(v) => [fmtMoney(Math.abs(v), base), 'Drawdown']} />
+            <Tooltip contentStyle={tooltipStyle}
+              labelFormatter={(v, payload) => payload?.[0]?.payload?.tooltipLabel || v}
+              formatter={(v) => [fmtMoney(Math.abs(v), base), 'Drawdown']} />
             <ReferenceLine y={0} stroke={CH.axis} />
             <Area type="monotone" dataKey="value" name="Drawdown" stroke={CH.red} strokeWidth={2.2} fill="rgba(239,97,124,.14)" dot={false} activeDot={{ r: 5 }} />
           </AreaChart>
@@ -282,13 +286,13 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           sub="Net profit or loss per month, with trade counts." />
       </div>
 
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
+      <div className="chart-pair" style={{ marginTop: 16 }}>
         <div>
           <DonutChart rows={winLossRows} base="" title="Wins, losses & breakeven"
             sub="Share of closed trades by outcome — cancelled trades are excluded from win rate."
             emptyTitle="No closed trades yet" emptyHint="Close trades to see your win/loss balance." />
           {winLossRows.length > 0 && (
-            <p className="muted small" style={{ marginTop: 10 }}>
+            <p className="muted small" style={{ marginTop: 12 }}>
               {Number(winLoss.wins || 0)} wins · {Number(winLoss.losses || 0)} losses · {Number(winLoss.breakeven || 0)} breakeven
               {analytics?.win_rate != null ? ` · ${fmtPct(analytics.win_rate)} win rate` : ''}
             </p>
@@ -299,7 +303,8 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           emptyHint="Log trades with stop loss, risk amount or RR so R can be calculated.">
           <BarChart data={extra.rrRows} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
             <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
-            <XAxis dataKey="bucket" tick={tick} axisLine={false} tickLine={false} interval={0} />
+            <XAxis dataKey="bucket" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
+              interval="preserveStartEnd" minTickGap={16} padding={{ left: 8, right: 8 }} />
             <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={44} />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,99,235,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
             <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]} maxBarSize={44}>
@@ -315,7 +320,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         <BreakdownChart title="PnL by session" rows={normalizeBreakdown(analytics?.by_session)} base={base} />
       </div>
 
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
+      <div className="chart-pair" style={{ marginTop: 16 }}>
         <MiniBars title="PnL by hour" sub="When you open trades — spot your best and worst hours."
           rows={extra.byHour} base={base}
           emptyHint="Close trades to see performance by hour of day." />

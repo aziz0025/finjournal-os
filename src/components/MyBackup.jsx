@@ -283,14 +283,14 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
           <CountsTable counts={previewCounts} />
 
           {warnings.length > 0 && (
-            <div className="alert alert-warn" role="alert" style={{ marginTop: 14 }}>
+            <div className="alert alert-warn" role="alert" style={{ marginTop: 16 }}>
               <span>{warnings.map((w, i) => <span key={i} style={{ display: 'block' }}>{String(w)}</span>)}</span>
             </div>
           )}
 
           {blocked ? (
             <>
-              <div className="alert alert-error" role="alert" style={{ marginTop: 14 }}>
+              <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>
                 <span>
                   <strong>This backup belongs to a different account</strong>
                   {preview.owner_email ? <> ({preview.owner_email})</> : null}, so it cannot be
@@ -323,7 +323,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
               {error && (
                 <>
                   <ErrorBox message={error} />
-                  <p className="muted small" style={{ lineHeight: 1.55, marginTop: -6 }}>
+                  <p className="muted small" style={{ lineHeight: 1.55, marginTop: -8 }}>
                     The restore did not complete, and your existing data was not replaced.
                     Check your password and try again.
                   </p>
@@ -357,7 +357,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
           </div>
           <CountsTable counts={result.restored_counts || result.counts} />
           {safety && (safety.filename || safety.label) && (
-            <p style={{ lineHeight: 1.6, marginTop: 14 }}>
+            <p style={{ lineHeight: 1.6, marginTop: 16 }}>
               A safety backup of the data from before this restore was saved
               {safety.label ? <> as <strong>{safety.label}</strong></> : null}
               {safety.filename ? <> (<span className="backup-filename">{safety.filename}</span>)</> : null}.
@@ -500,11 +500,11 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                   </Field>
                 </div>
                 <button className="btn btn-gold" disabled={creating}>
-                  <Icon name="archive" size={15} />
+                  <Icon name="archive" size={16} />
                   {creating ? 'Creating my backup…' : 'Create my backup now'}
                 </button>
                 <button type="button" className="btn btn-ghost btn-sm" disabled={loading} onClick={load}>
-                  <Icon name="refresh" size={15} />Refresh
+                  <Icon name="refresh" size={16} />Refresh
                 </button>
               </div>
             </form>
@@ -517,7 +517,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                       <strong className="small">{b.label || 'My backup'}</strong>
                       <SourceBadge source={b.source} />
                     </span>
-                    <span className="muted small" style={{ display: 'block', marginTop: 3, lineHeight: 1.5 }}>
+                    <span className="muted small" style={{ display: 'block', marginTop: 4, lineHeight: 1.5 }}>
                       {fmtDateTime(b.created_at)} · {fmtBytes(b.size_bytes)}
                       {b.app_version ? ` · app ${b.app_version}` : ''}
                       {countsSummary(b.counts) ? <><br />{countsSummary(b.counts)}</> : null}
@@ -527,7 +527,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                   <span className="row backup-item-actions">
                     <button className="btn btn-ghost btn-sm" disabled={downloading === b.filename}
                       onClick={() => download(b)}>
-                      <Icon name="download" size={14} />
+                      <Icon name="download" size={16} />
                       {downloading === b.filename ? 'Downloading…' : 'Download'}
                     </button>
                     <button className="btn btn-ghost btn-sm"
@@ -535,7 +535,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                       Restore
                     </button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(b)}>
-                      <Icon name="trash" size={14} />Delete
+                      <Icon name="trash" size={16} />Delete
                     </button>
                   </span>
                 </div>

@@ -159,7 +159,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                 </p>
                 {a.notes && (
                   <p className="muted small acct-notes">
-                    <span className="stat-label" style={{ display: 'block', marginBottom: 2 }}>Notes</span>
+                    <span className="stat-label" style={{ display: 'block', marginBottom: 4 }}>Notes</span>
                     {a.notes}
                   </p>
                 )}
@@ -298,14 +298,14 @@ function AccountForm({ item, baseCurrency, onClose, onSaved }) {
       onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <p className="muted small" style={{ marginBottom: 14, lineHeight: 1.55 }}>
+        <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
           A manual record for your journal. Platform and server are labels only —
           nothing connects to MetaTrader or your broker, and no trading
           password is ever asked for.
         </p>
         <div className="form-grid">
           <Field label="Broker"><input required value={form.broker_name} onChange={set('broker_name')} placeholder="e.g. your broker's name" /></Field>
-          <Field label="Account number"><input value={form.account_number} onChange={set('account_number')} placeholder="e.g. 12345678" /></Field>
+          <Field label="Account number"><input value={form.account_number} onChange={set('account_number')} placeholder="Optional" /></Field>
           <Field label="Account type">
             <select value={form.account_type} onChange={set('account_type')}>
               {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
@@ -339,14 +339,14 @@ function AccountForm({ item, baseCurrency, onClose, onSaved }) {
           )}
           <Field label={`Initial balance (${form.currency})`}>
             <NumericInput signed value={form.initial_balance}
-              onChange={set('initial_balance')} placeholder="Starting balance before movements" />
+              onChange={set('initial_balance')} placeholder="0.00" />
           </Field>
           <Field label="Notes" span>
             <textarea value={form.notes} onChange={set('notes')}
-              placeholder="Anything to remember about this account…" />
+              placeholder="Optional note" />
           </Field>
         </div>
-        <label className="check-row" style={{ marginTop: 14 }}>
+        <label className="check-row" style={{ marginTop: 16 }}>
           <input type="checkbox" checked={form.is_default}
             onChange={(e) => setForm({ ...form, is_default: e.target.checked })} />
           Set as default account (labelled in account lists; the planner preselects it — the trade form still asks you to choose)
@@ -421,7 +421,7 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
 
   return (
     <Modal title={`Movements — ${accountLabel(account)}`} wide onClose={onClose}>
-      <p className="muted small" style={{ marginBottom: 14, lineHeight: 1.55 }}>
+      <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
         Deposits, withdrawals, bonuses, fees and adjustments you record by hand.
         They update this account's balance and growth. Amounts are in {ccy};
         only adjustments may be negative.
@@ -448,7 +448,7 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
               placeholder="Optional" />
           </Field>
         </div>
-        <div className="form-actions" style={{ marginTop: 14 }}>
+        <div className="form-actions" style={{ marginTop: 16 }}>
           {editing && (
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={resetForm}>
               Cancel edit
@@ -460,7 +460,7 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
         </div>
       </form>
 
-      <div style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 20 }}>
         {movements === null ? <Loading label="Loading movements…" />
           : movements.length ? (
             <div className="table-wrap"><table className="acct-movements-table">

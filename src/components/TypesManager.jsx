@@ -63,7 +63,7 @@ export default function TypesManager({ onChanged, compact = false }) {
           method: 'PUT',
           body: {
             name: item.name, type: item.type || 'expense', subtype_id: item.subtype_id ?? null,
-            parent_id: item.parent_id ?? null, color: item.color || '#2563eb', icon: item.icon || '',
+            parent_id: item.parent_id ?? null, color: item.color || '#35a2f5', icon: item.icon || '',
             archived: !item.archived,
           },
         });
@@ -94,7 +94,7 @@ export default function TypesManager({ onChanged, compact = false }) {
     <span className="type-actions">
       <button className="btn btn-ghost btn-sm" disabled={busyId === `${kind}-${item.id}` || hierarchy?.synthetic}
         onClick={() => toggleArchive(kind, item)} title={item.archived ? `Restore ${label}` : `Archive ${label}`}>
-        <Icon name="archive" size={14} />{item.archived ? 'Restore' : 'Archive'}
+        <Icon name="archive" size={16} />{item.archived ? 'Restore' : 'Archive'}
       </button>
       <button className="btn btn-ghost btn-sm" disabled={hierarchy?.synthetic}
         onClick={() => setEditing({ kind, item })}>Edit</button>
@@ -107,7 +107,7 @@ export default function TypesManager({ onChanged, compact = false }) {
 
   return (
     <div>
-      <div className="row" style={{ marginBottom: 14 }}>
+      <div className="row" style={{ marginBottom: 16 }}>
         <p className="muted small" style={{ flex: '1 1 320px', lineHeight: 1.55 }}>
           Every transaction is filed as <strong style={{ color: 'var(--text)' }}>Type → Subtype → Category</strong>,
           with a direction: <span className="pos"><strong>Receive (+)</strong></span> or{' '}
@@ -127,7 +127,7 @@ export default function TypesManager({ onChanged, compact = false }) {
         </button>
         <button className="btn btn-gold btn-sm" disabled={hierarchy?.synthetic}
           onClick={() => setEditing({ kind: 'type', item: null })}>
-          <Icon name="plus" size={15} />Add type
+          <Icon name="plus" size={16} />Add type
         </button>
       </div>
 
@@ -151,8 +151,8 @@ export default function TypesManager({ onChanged, compact = false }) {
                     {type.icon || type.name?.trim()?.[0]?.toUpperCase() || '?'}
                   </span>
                   <div style={{ minWidth: 0 }}>
-                    <strong style={{ fontSize: '1.05rem' }}>{type.name}</strong>
-                    <div className="row" style={{ gap: 6, marginTop: 4 }}>
+                    <strong style={{ fontSize: '1rem' }}>{type.name}</strong>
+                    <div className="row" style={{ gap: 8, marginTop: 4 }}>
                       <span className="badge">{countLabel(subs.length, 'subtype')}</span>
                       <span className="badge">{countLabel(catCount, 'category', 'categories')}</span>
                       {type.archived && <span className="badge badge-archived">archived</span>}
@@ -162,7 +162,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                   <button type="button" className="btn btn-ghost btn-sm type-collapse-btn"
                     aria-expanded={!collapsedTypes.has(String(type.id))}
                     onClick={() => toggleType(type.id)}>
-                    <Icon name={collapsedTypes.has(String(type.id)) ? 'chevronDown' : 'chevronUp'} size={15} />
+                    <Icon name={collapsedTypes.has(String(type.id)) ? 'chevronDown' : 'chevronUp'} size={16} />
                     {collapsedTypes.has(String(type.id)) ? 'Show subtypes' : 'Hide subtypes'}
                   </button>
                   {actions('type', type, 'type')}
@@ -181,7 +181,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                           </span>
                           <div style={{ minWidth: 0 }}>
                             <strong>{sub.name}</strong>
-                            <div className="row" style={{ gap: 6, marginTop: 3 }}>
+                            <div className="row" style={{ gap: 8, marginTop: 4 }}>
                               <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>
                                 {directionLabel(dir)} by default
                               </span>
@@ -211,7 +211,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                         <div style={{ margin: '8px 0 2px 46px' }}>
                           <button className="btn btn-ghost btn-sm" disabled={hierarchy?.synthetic}
                             onClick={() => setEditing({ kind: 'category', item: null, presetTypeId: type.id, presetSubtypeId: sub.id })}>
-                            <Icon name="plus" size={14} />Add category
+                            <Icon name="plus" size={16} />Add category
                           </button>
                         </div>
                       </div>
@@ -225,7 +225,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                   {unassigned.length > 0 && (
                     <div className="subtype-block">
                       <strong className="small">Not in a subtype yet</strong>
-                      <p className="muted small" style={{ marginTop: 3 }}>
+                      <p className="muted small" style={{ marginTop: 4 }}>
                         Older categories — edit one and choose a subtype to file it properly.
                       </p>
                       {unassigned.map((c) => (
@@ -244,10 +244,10 @@ export default function TypesManager({ onChanged, compact = false }) {
                   )}
                 </div>
 
-                <div className="row" style={{ marginTop: 14 }}>
+                <div className="row" style={{ marginTop: 16 }}>
                   <button className="btn btn-sm" disabled={hierarchy?.synthetic}
                     onClick={() => setEditing({ kind: 'subtype', item: null, presetTypeId: type.id })}>
-                    <Icon name="plus" size={14} />Add subtype
+                    <Icon name="plus" size={16} />Add subtype
                   </button>
                 </div>
               </div>
@@ -256,7 +256,7 @@ export default function TypesManager({ onChanged, compact = false }) {
         </div>
       )}
 
-      <p className="muted small" style={{ marginTop: 14, lineHeight: 1.55 }}>
+      <p className="muted small" style={{ marginTop: 16, lineHeight: 1.55 }}>
         Archiving hides a type, subtype or category from pickers without deleting its history.
         Deleting is permanent and may be refused while subtypes, categories or transactions
         still use it — archive instead if you only want it out of the way.
@@ -301,7 +301,7 @@ function ColourIconFields({ form, setForm }) {
               className={`swatch ${form.color === c ? 'active' : ''}`}
               style={{ background: c }} onClick={() => setForm({ ...form, color: c })} />
           ))}
-          <input type="color" value={form.color || '#2563eb'} aria-label="Custom colour"
+          <input type="color" value={form.color || '#35a2f5'} aria-label="Custom colour"
             onChange={(e) => setForm({ ...form, color: e.target.value })}
             style={{ width: 44, height: 34, padding: 3 }} />
         </div>
@@ -339,7 +339,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
       name: item?.name || '',
       type_id: typeId,
       subtype_id: subtypeId,
-      color: item?.color || parentSub?.color || parentType?.color || '#2563eb',
+      color: item?.color || parentSub?.color || parentType?.color || '#35a2f5',
       icon: item?.icon || '',
       archived: Boolean(item?.archived),
       default_direction: normalizeDirection(item?.default_direction ?? item?.direction)
@@ -372,13 +372,13 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
     setBusy(true); setError('');
     try {
       if (kind === 'type') {
-        const body = { name: form.name.trim(), color: form.color || '#2563eb', icon: form.icon.trim(), archived: form.archived };
+        const body = { name: form.name.trim(), color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived };
         if (isEdit) await api(`/finance/types/${item.id}`, { method: 'PATCH', body });
         else await api('/finance/types', { method: 'POST', body });
       } else if (kind === 'subtype') {
         const body = {
           name: form.name.trim(), type_id: Number(form.type_id) || form.type_id,
-          color: form.color || '#2563eb', icon: form.icon.trim(), archived: form.archived,
+          color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived,
           default_direction: form.default_direction, direction: form.default_direction,
         };
         if (isEdit) await api(`/finance/subtypes/${item.id}`, { method: 'PATCH', body });
@@ -390,7 +390,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
           type: legacyTypeOf(typeKeyOf(type)) || 'expense',
           subtype_id: form.subtype_id ? (Number(form.subtype_id) || form.subtype_id) : null,
           parent_id: item?.parent_id ?? null,
-          color: form.color || '#2563eb', icon: form.icon.trim(), archived: form.archived,
+          color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived,
         };
         if (isEdit) await api(`/categories/${item.id}`, { method: 'PUT', body });
         else await api('/categories', { method: 'POST', body });
