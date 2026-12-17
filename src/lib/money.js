@@ -9,7 +9,7 @@
    Legacy rows shaped {currency, rate, date} (rate = quote per 1 base of the
    profile) are also understood when a profile base is supplied. */
 
-export const APP_VERSION = '12.2.0';
+export const APP_VERSION = '12.2.1';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -97,8 +97,12 @@ export function monthLabel(m) {
 }
 export const fmtDate = (v) => {
   if (!v) return '—';
-  const d = new Date(String(v).length <= 10 ? `${v}T00:00:00` : v);
-  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  if (m && MONTHS[Number(m[2]) - 1]) return `${m[3]}/${MONTHS[Number(m[2]) - 1]}/${m[1]}`;
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? String(v)
+    : `${String(d.getDate()).padStart(2, '0')}/${MONTHS[d.getMonth()]}/${d.getFullYear()}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
