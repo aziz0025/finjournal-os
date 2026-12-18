@@ -1087,6 +1087,21 @@ function executiveCards(report, base) {
         );
       }
     }
+    const shopping = report.shopping;
+    if (shopping) {
+      cards.push(
+        { label: 'Shopping lists', value: String(shopping.lists_count ?? shopping.lists?.length ?? 0) },
+        {
+          label: 'Shopping items checked',
+          value: `${shopping.checked_items ?? 0} of ${shopping.total_items ?? 0}`,
+        },
+        {
+          label: 'Shopping items remaining',
+          value: String(shopping.remaining_items ?? 0),
+          sub: `${fmtPct(shopping.progress_percent)} checked`,
+        },
+      );
+    }
     const totals = report.work?.totals;
     if (totals) {
       cards.push(
@@ -1701,6 +1716,89 @@ function workSection(layout, work, number) {
   layout.flushPending();
 }
 
+function shoppingSection(layout, shopping, number) {
+  // Checklist only (v13.4.0): item-count progress, quantity and unit
+  // per item -- no prices and no money totals anywhere.
+  const lists = shopping.lists || shopping.shopping_lists || [];
+  layout.defer((l) => l.heading(number, 'Shopping'));
+  layout.block((l) => { const layout = l;
+  layout.kpiCards([
+    { label: 'Shopping lists', value: String(shopping.lists_count ?? lists.length) },
+    {
+      label: 'Items checked',
+      value: `${shopping.checked_items ?? 0} of ${shopping.total_items ?? 0}`,
+    },
+    { label: 'Items remaining', value: String(shopping.remaining_items ?? 0) },
+    { label: 'Progress', value: fmtPct(shopping.progress_percent) },
+  ], 4);
+  });
+  if (!lists.length) {
+    layout.block((l) => {
+      l.paragraph('No shopping lists in this period.', { color: INK });
+    });
+    layout.flushPending();
+    return;
+  }
+  for (const list of lists) {
+    const items = list.items || [];
+    layout.block((l) => { const layout = l;
+    const meta = [list.date ? formatReportDate(list.date) : null, list.store || null]
+      .filter(Boolean).join(' - ');
+    layout.subheading(
+      `${list.name || 'Shopping list'}${meta ? ` (${meta})` : ''} - `
+      + `${list.checked_items ?? 0} of ${list.total_items ?? items.length} checked, `
+      + `${list.remaining_items ?? 0} remaining`, 50);
+    if (!items.length) {
+      layout.paragraph('No items on this list.', { color: INK });
+      return;
+    }
+    layout.table(
+      ['Item', 'Quantity', 'Unit', 'Category', 'Checked'],
+      items.map((item) => [
+        {
+          text: item.note ? `${item.name} (${item.note})` : (item.name || '-'),
+          bold: true,
+        },
+        fmtNum(item.quantity, Number.isInteger(Number(item.quantity)) ? 0 : 2),
+        item.unit || '-',
+        item.category || '-',
+        item.checked
+          ? { text: 'Checked', color: POS, bold: true }
+          : { text: 'Remaining', color: WARN, bold: true },
+      ]),
+      [0.4, 0.14, 0.14, 0.18, 0.14],
+      {
+        align: ['left', 'right', 'left', 'left', 'left'],
+        totals: ['Total', String(items.length), '', '',
+          `${list.checked_items ?? 0} checked`],
+      },
+    );
+    });
+  }
+  const byCategory = (shopping.by_category || [])
+    .filter((row) => row.total_items);
+  if (byCategory.length) {
+    layout.block((l) => { const layout = l;
+    layout.subheading('By category', 62);
+    layout.table(
+      ['Category', 'Items', 'Checked', 'Remaining'],
+      byCategory.map((row) => [
+        row.name, String(row.total_items ?? 0),
+        String(row.checked_items ?? 0), String(row.remaining_items ?? 0),
+      ]),
+      [0.4, 0.2, 0.2, 0.2],
+      {
+        align: ['left', 'right', 'right', 'right'],
+        totals: ['Total', String(shopping.total_items ?? 0),
+          String(shopping.checked_items ?? 0),
+          String(shopping.remaining_items ?? 0)],
+      },
+    );
+    });
+  }
+  layout.flushPending();
+}
+
 /* ------------------------------------------------------------ appendix */
 function appendix(layout, images, number) {
   // v13.0: heading + note are kept with the first photo block (or
@@ -1776,6 +1874,7 @@ function renderReportLayout(report, appendixImages, base, scopeTitle, density) {
     budgetLikeSection(layout, report.planning, base, ++number, 'Planning', 'plans');
   }
   if (report.work) workSection(layout, report.work, ++number);
+  if (report.shopping) shoppingSection(layout, report.shopping, ++number);
   if (!number && !cards.length) {
     layout.paragraph('No data is available for this report period.', { color: INK });
   }
@@ -1973,6 +2072,13 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   if (report.planning) {
     rows.push(['Planning planned / actual',
       `${money(report.planning.planned)} / ${money(report.planning.actual)}`]);
+  }
+  if (report.shopping) {
+    const shopping = report.shopping;
+    rows.push(['Shopping items checked / remaining',
+      `${shopping.checked_items ?? 0} of ${shopping.total_items ?? 0} checked, `
+      + `${shopping.remaining_items ?? 0} remaining `
+      + `(${shopping.lists_count ?? shopping.lists?.length ?? 0} lists)`]);
   }
   if (report.work?.totals) {
     const totals = report.work.totals;

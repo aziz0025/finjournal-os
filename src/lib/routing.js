@@ -8,7 +8,7 @@
  */
 
 export const VIEW_IDS = [
-  'dashboard', 'finance', 'budgets', 'planning', 'work', 'trading',
+  'dashboard', 'finance', 'budgets', 'planning', 'work', 'shopping', 'trading',
   'clock', 'ai', 'reports', 'settings', 'admin',
 ];
 

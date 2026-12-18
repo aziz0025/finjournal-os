@@ -25,6 +25,8 @@ export const RESTORE_DEFAULTS = {
   trades: { status: 'closed', currency: 'USD', risk_auto: true, session_auto: true, emotions: '', source: 'manual' },
   exchange_rates: { note: '' },
   work_entries: { break_minutes: 0, kind: 'work', paid: true },
+  shopping_lists: { name: '', store: '', notes: '' },
+  shopping_items: { name: '', quantity: 1, unit: '', category: '', note: '', checked: false, sort_order: 0 },
   work_settings: { contract_hours_week: 40, contract_hours_month: 173.33, daily_overtime_threshold_hours: 8, currency: 'EUR' },
 };
 
@@ -62,6 +64,8 @@ export const RESTORE_TABLE_COLUMNS = {
   trade_attachments: ['id','user_id','trade_id','file_name','storage_path','content_type','size_bytes','caption','label'],
   exchange_rates: ['id','user_id','quote_currency','base_currency','rate','rate_date','note'],
   work_entries: ['id','user_id','work_date','start_time','end_time','break_minutes','kind','absence_type','shift_name','workplace','note','paid'],
+  shopping_lists: ['id','user_id','name','list_date','store','notes'],
+  shopping_items: ['id','user_id','list_id','name','quantity','unit','category','note','checked','checked_at','sort_order'],
   work_settings: ['user_id','contract_hours_week','contract_hours_month','daily_overtime_threshold_hours','hourly_wage','currency'],
 };
 
@@ -576,6 +580,30 @@ export function sanitizeRestoreRow(collectionKey, values) {
       values.work_date = validDate(values.work_date)
         || new Date().toISOString().slice(0, 10);
       break;
+    case 'shopping_lists':
+      values.name = String(values.name || '').trim() || 'Shopping list';
+      values.list_date = validDate(values.list_date);
+      values.store = String(values.store || '');
+      values.notes = String(values.notes || '');
+      break;
+    case 'shopping_items': {
+      // An item whose list is not in the backup cannot be restored.
+      if (!values.list_id) return null;
+      values.name = String(values.name || '').trim() || 'Item';
+      const qty = numOr(values.quantity, 1);
+      values.quantity = qty > 0 ? Math.min(qty, 1000000) : 1;
+      values.unit = String(values.unit || '');
+      values.category = String(values.category || '');
+      values.note = String(values.note || '');
+      values.checked = boolOr(values.checked);
+      // checked_at must be a real timestamp, and only when checked
+      // (the table CHECK enforces the same rule).
+      const checkedAt = values.checked_at ? Date.parse(values.checked_at) : NaN;
+      values.checked_at = values.checked && !Number.isNaN(checkedAt)
+        ? new Date(checkedAt).toISOString() : null;
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      break;
+    }
     case 'work_settings':
       values.contract_hours_week = clamp(values.contract_hours_week, 0, 168, 40);
       values.contract_hours_month = clamp(values.contract_hours_month, 0, 744, 173.33);
