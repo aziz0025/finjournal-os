@@ -174,7 +174,8 @@ const FILL_COLORS = {
   income: CH.income, expense: CH.expense, saving: CH.saving, debt: CH.debt,
   // Debt received is a distinct slate step from saving (SLATE[300])
   // so report print CSS can recolour each series unambiguously:
-  // saving -> #2080DF, debt received/paid/movement -> #DF8F20.
+  // saving -> #2080DF at 40%, debt received/paid/movement ->
+  // #DF8F20 at 40% (report print palette, v13.3).
   debtPaid: SLATE[600], debtReceived: SLATE[400],
   pos: CH.green, neg: CH.red, actual: CH.actual, over: CH.over, near: CH.near,
   planned: CH.planned, under: CH.blue, regular: CH.blue, overtime: SLATE[400],
