@@ -16,7 +16,7 @@ export const RESTORE_DEFAULTS = {
   debts: { currency: 'EUR', status: 'open', paid_amount: 0, notes: '', record_only: false },
   categories: { archived: false, color: '#35a2f5', icon: '', sort_order: 0 },
   transactions: { currency: 'EUR', direction: 'payment', description: '', notes: '', note: '', debt_event: '' },
-  transfers: { fee: 0, description: '', notes: '' },
+  transfers: { fee: 0, description: '', note: '' },
   budgets: { currency: 'EUR', alert_threshold: 80, archived: false, notes: '' },
   plans: { currency: 'EUR', archived: false, notes: '' },
   trading_accounts: { broker_name: '', account_number: '', account_type: 'real', platform: '', server_name: '', currency: 'USD', leverage: 100, initial_balance: 0, notes: '', is_default: false, archived: false },
@@ -36,6 +36,45 @@ export function applyRestoreDefaults(table, values) {
     }
   }
   return values;
+}
+
+
+// Live-schema columns per restore table (setup.sql). Restore values are
+// pruned to these before insert so a stray key (e.g. transfers.notes,
+// where the column is `note`) can never fail the whole restore with
+// PostgREST PGRST204 "column not found in the schema cache".
+export const RESTORE_TABLE_COLUMNS = {
+  transaction_types: ['id','user_id','name','system_key','color','icon','archived','sort_order','is_system'],
+  subtypes: ['id','user_id','type_id','name','system_key','color','icon','archived','sort_order','is_system','default_direction'],
+  accounts: ['id','user_id','name','kind','currency','opening_balance','archived','color','icon','notes','sort_order','is_default'],
+  goals: ['id','user_id','name','target_amount','current_amount','currency','deadline','status','notes','color','icon','archived'],
+  debts: ['id','user_id','name','counterparty','direction','kind','amount','paid_amount','currency','due_date','notes','account_id','start_date','record_only','opening_transaction_id','status'],
+  categories: ['id','user_id','name','type_key','subtype_id','parent_id','color','icon','archived','sort_order'],
+  transactions: ['id','user_id','account_id','category_id','type_id','subtype_id','type_key','direction','goal_id','debt_id','debt_event','amount','currency','occurred_on','description','notes','note'],
+  transfers: ['id','user_id','from_account_id','to_account_id','category_id','from_amount','to_amount','rate','fee','occurred_on','description','note'],
+  budgets: ['id','user_id','category_id','month','amount','currency','kind','name','period_type','year','period_start','period_end','type_id','subtype_id','account_id','goal_id','debt_id','archived','notes','alert_threshold','capital_amount','max_risk_percent','daily_loss_limit','weekly_loss_limit'],
+  plans: ['id','user_id','kind','name','period_type','month','year','period_start','period_end','planned_amount','currency','type_id','subtype_id','category_id','account_id','notes','archived'],
+  plan_links: ['id','user_id','plan_id','transaction_id'],
+  trading_accounts: ['id','user_id','broker_name','account_number','account_type','platform','server_name','currency','leverage','initial_balance','notes','is_default','archived'],
+  trading_cash_movements: ['id','user_id','trading_account_id','kind','amount','occurred_on','note'],
+  trading_symbols: ['id','user_id','name','contract_size','pip_size','pip_value_per_lot','digits','currency','archived','sort_order'],
+  trades: ['id','user_id','trading_account_id','instrument','symbol_id','risk_auto','session_auto','direction','order_type','entry_price','exit_price','stop_loss','take_profit','lot_size','risk_amount','risk_percent','pnl','open_pnl','status','result','close_reason','mae','mfe','currency','strategy','session','close_session','opened_at','closed_at','notes','emotions','source','commission','swap'],
+  trade_attachments: ['id','user_id','trade_id','file_name','storage_path','content_type','size_bytes','caption','label'],
+  exchange_rates: ['id','user_id','quote_currency','base_currency','rate','rate_date','note'],
+  work_entries: ['id','user_id','work_date','start_time','end_time','break_minutes','kind','absence_type','shift_name','workplace','note','paid'],
+  work_settings: ['user_id','contract_hours_week','contract_hours_month','daily_overtime_threshold_hours','hourly_wage','currency'],
+};
+
+/** Drop keys that are not columns of the live table. Returns removed keys. */
+export function pruneRestoreValues(table, values) {
+  const allowed = RESTORE_TABLE_COLUMNS[table];
+  if (!allowed || !values) return [];
+  const keep = new Set(allowed);
+  const removed = [];
+  for (const key of Object.keys(values)) {
+    if (!keep.has(key)) { removed.push(key); delete values[key]; }
+  }
+  return removed;
 }
 
 const normalizeSymbol = (name) => String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -418,13 +457,16 @@ export function sanitizedDbDetail(error) {
   const code = String(error.code || '').trim();
   const message = String(error.message || '');
   const parts = [];
-  if (/^\d{5}$/.test(code)) parts.push(code);
+  if (/^\d{5}$/.test(code) || /^PGRST\d+$/.test(code)) parts.push(code);
   const relation = message.match(/relation "([a-z_]+)"/i)?.[1]
-    || message.match(/table "([a-z_]+)"/i)?.[1];
+    || message.match(/table "([a-z_]+)"/i)?.[1]
+    || message.match(/'[a-z_]+' column of '([a-z_]+)'/i)?.[1];
   const constraint = message.match(/constraint "([a-z0-9_]+)"/i)?.[1];
-  const column = message.match(/column "([a-z_]+)"/i)?.[1];
-  if (relation) parts.push(`table ${relation}`);
+  const column = message.match(/column "([a-z_]+)"/i)?.[1]
+    || message.match(/find the '([a-z_]+)' column/i)?.[1];
+  if (relation && column) parts.push(`${relation}.${column}`);
+  else if (relation) parts.push(`table ${relation}`);
+  else if (column) parts.push(`column ${column}`);
   if (constraint) parts.push(`constraint ${constraint}`);
-  if (column) parts.push(`column ${column}`);
   return parts.join(', ');
 }
