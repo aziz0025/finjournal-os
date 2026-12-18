@@ -14,7 +14,7 @@ import {
 import {
   INSTRUMENT_PRESETS, SMC_CHECKLIST, checklistScore, compoundGrowth,
   consecutiveLosses, drawdownRecovery, expectancy, marginRequired,
-  pipValue, positionSize, presetFor, riskReward,
+  pipMoves, pipValue, positionSize, presetFor, riskReward,
 } from '../tradingTools.js';
 
 /**
@@ -299,12 +299,12 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   // instead of a blank/zero 50- and 100-pip move.
   const pipLots = pipLotsInput > 0 ? pipLotsInput : 1;
   const pipLotsIsFallback = !(pipLotsInput > 0);
-  const pip = pipValue({ contractSize: effContractSize, pipSize: effPipSize, lots: pipLots });
-  // 50/100-pip moves must never render blank: fall back to the
-  // per-lot value if the lots-scaled total is not a positive number.
-  const pipTotal = Number.isFinite(pip.total) && pip.total > 0 ? pip.total : pip.perLot;
-  const pipMove50 = pipTotal * 50;
-  const pipMove100 = pipTotal * 100;
+  // pipMoves derives move100 as exactly 2 x move50 from one cleaned
+  // total (per-lot fallback when lots scale to zero), so neither
+  // value can render blank while the other shows a number.
+  const pip = pipMoves({ contractSize: effContractSize, pipSize: effPipSize, lots: pipLots });
+  const pipMove50 = pip.move50;
+  const pipMove100 = pip.move100;
   const margin = marginRequired({
     entry: n(form.entry), lots: pipLots,
     contractSize: effContractSize, leverage: n(form.leverage),
