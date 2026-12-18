@@ -9,7 +9,7 @@
    Legacy rows shaped {currency, rate, date} (rate = quote per 1 base of the
    profile) are also understood when a profile base is supplied. */
 
-export const APP_VERSION = '12.5.2';
+export const APP_VERSION = '12.6.0';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -445,11 +445,14 @@ export function workTotals(entries, contractHoursWeek) {
 
 /* ---------------- CSV ---------------- */
 export function toCsv(rows) {
+  // UTF-8 BOM + CRLF + quoting + formula-injection guard (v12.6).
   const esc = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    let s = v === null || v === undefined ? '' : String(v);
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  return (rows || []).map((r) => r.map(esc).join(',')).join('\r\n');
+  const lines = (rows || []).map((r) => r.map(esc).join(','));
+  return lines.length ? `\uFEFF${lines.join('\r\n')}\r\n` : '';
 }
 export function downloadText(filename, text, type = 'text/csv;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([text], { type }));
