@@ -985,10 +985,10 @@ td .muted,td strong{overflow-wrap:anywhere}
 /* ---------- Print: formal report on paper ---------- */
 @media print{
   @page{size:A4 portrait;margin:14mm 12mm 16mm;
-    @bottom-left{content:"FinJournal OS — private report";
-      font-family:Inter,system-ui,sans-serif;font-size:9pt;color:#64748b}
+    @bottom-left{content:"FinJournal OS | Confidential Financial Report";
+      font-family:Inter,system-ui,sans-serif;font-size:8.5pt;color:#64748B}
     @bottom-right{content:"Page " counter(page) " of " counter(pages);
-      font-family:Inter,system-ui,sans-serif;font-size:9pt;color:#64748b}}
+      font-family:Inter,system-ui,sans-serif;font-size:8.5pt;font-weight:600;color:#102B46}}
   html,body{height:auto!important;background:#fff!important}
   body{color:#0f172a;font-size:11pt;line-height:1.5}
   .sidebar,.bottom-nav,.no-print,.tabs,.btn,.modal-backdrop,.report-controls,.icon-btn,
@@ -2295,4 +2295,47 @@ tbody tr:hover{background:var(--surface-2)}
   h2,h3,.section-head{break-after:avoid;page-break-after:avoid}
   p{orphans:3;widows:3}
   img{max-width:100%!important;height:auto}
+}
+
+/* ================================================================
+   v12.7 — PDF/print visual redesign (institutional palette:
+   Navy #102B46, Secondary #1E527C, Emerald #19B68B, white/#F0F4F7,
+   text #202C39/#64748B, border #DCE5EC, pos #16A37A, neg #D9535D,
+   warn #D99A36). Print-only; screen design is unchanged. The
+   report-specific rules live in Reports.jsx (.fj-doc); these are
+   the generic print rules every page shares.
+   ================================================================ */
+@media print{
+  html,body{background:#fff!important;color-scheme:light}
+  body{color:#202C39;font-variant-numeric:tabular-nums}
+  :root{--bg:#ffffff;--bg-raised:#ffffff;--text:#202C39;--muted:#64748B;--faint:#64748B;--border:#DCE5EC;
+    --border-strong:#DCE5EC;--surface:#ffffff;--surface-2:#F0F4F7;
+    --surface-3:#F0F4F7;--inset:#F0F4F7}
+  .section-head{border-bottom:1px solid #DCE5EC}
+  .section-head h2,.page-head h2{color:#102B46}
+  .muted,.section-head p,.page-head p,.card .card-sub{color:#64748B}
+  .pos{color:#16A37A!important}.neg{color:#D9535D!important}
+  .gold,.accent{color:#1E527C}
+  .card,.table-wrap,.stat,.mini-stat{border-color:#DCE5EC;color:#202C39}
+  .stat-label{color:#64748B}
+  .stat-value,.mini-stat-value{color:#102B46}
+  th{background:#102B46!important;color:#fff!important;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  th,td{border-bottom:1px solid #DCE5EC}
+  tbody tr:nth-child(even){background:#F0F4F7!important;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .badge,.status-chip{background:#F0F4F7;color:#1E527C;border-color:#DCE5EC}
+  .empty{color:#64748B}.empty-title{color:#102B46}
+  .chart-legend{color:#202C39}
+  .recharts-cartesian-axis-tick text,.recharts-text{fill:#64748B!important}
+  .recharts-legend-item-text,.recharts-legend-item-text span{color:#202C39!important}
+  .chart-legend-name{color:#202C39}
+  .chart-donut-center strong{color:#102B46}
+  .list-item{border-bottom:1px solid #DCE5EC}
+  .plan-figures{background:#F0F4F7;border-color:#DCE5EC}
+  .progress,.storage-bar{border-color:#DCE5EC;background:#F0F4F7}
+  a{color:#1E527C}
+  /* No blank or footer-only trailing page from empty blocks. */
+  .report-preview>*:last-child{margin-bottom:0!important}
+  .fj-doc-footer{display:none!important}
 }
