@@ -2500,3 +2500,13 @@ tbody tr:hover{background:var(--surface-2)}
   .statement-import-controls{grid-template-columns:minmax(0,1fr)}
   .statement-import-select .btn{flex:1 1 calc(50% - 8px);min-height:44px}
 }
+
+/* ---------- Delete all transactions (v13.6.1) ---------- */
+.bulk-delete-backup{flex-wrap:wrap;margin-bottom:4px}
+.bulk-delete-transfers{margin-top:0}
+.bulk-delete-preview{margin-top:20px}
+.bulk-delete-table{min-width:640px}
+.bulk-delete-table td,.bulk-delete-table th{white-space:nowrap}
+@media (max-width:640px){
+  .bulk-delete-backup .btn{flex:1 1 calc(50% - 8px);min-height:44px}
+}

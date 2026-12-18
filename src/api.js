@@ -62,6 +62,10 @@ import {
   templateListName,
 } from './lib/shopping.js';
 import {
+  bulkDeleteCountsMatch, bulkDeletePreview, normalizeBulkDeleteScope,
+  transactionInBulkScope, transferInBulkScope,
+} from './lib/bulk-delete.js';
+import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
 } from './roles.js';
@@ -413,7 +417,7 @@ async function invokeEdge(name, body) {
   return data;
 }
 async function audit(action, details = {}) {
-  try { await supabase.rpc('log_audit', { action, details }); } catch { /* best-effort */ }
+  try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }
 }
 
 /* ---------------- validation helpers ---------------- */
@@ -1899,6 +1903,213 @@ async function transferDelete(ctx, id) {
   await getOwned(ctx, 'transfers', id);
   await deleteRows('transfers', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
   return { message: 'Transfer deleted.', id };
+}
+
+/* ---------------- finance: delete all transactions (v13.6.1) ----------------
+ *
+ * Scope: all accounts, or one owned account. Transfers are separate
+ * and only deleted when explicitly included (default off); with an
+ * account scope a transfer counts when the account is either side.
+ * No new SQL/RPC: each table is removed with ONE PostgREST delete
+ * statement filtered by user_id (plus account), which Postgres runs
+ * atomically — either that statement deletes its rows or none.
+ * Planning links point at transactions with ON DELETE CASCADE and a
+ * debt's opening_transaction_id with ON DELETE SET NULL (setup.sql),
+ * so plans/debts survive; goal current_amount / debt paid_amount are
+ * reversed exactly like single-transaction delete does. The preview
+ * counts are rechecked before anything is deleted, the account
+ * password is re-entered, and partial failures (e.g. transactions
+ * gone but the transfers statement failed) are reported exactly.
+ */
+/** One atomic delete statement, exact deleted count from PostgREST. */
+async function deleteRowsCounted(table, build) {
+  let query = supabase.from(table).delete({ count: 'exact' });
+  if (build) query = build(query);
+  const { error, count } = await query;
+  if (error) throw mapDbError(error);
+  return count ?? 0;
+}
+async function bulkDeleteLoad(ctx, accountId, includeTransfers) {
+  const scope = normalizeBulkDeleteScope(accountId);
+  // A scoped account must be the user's own (404 otherwise); use the
+  // database row's id in filters, never the raw request value.
+  const account = scope ? mapAccount(await getOwned(ctx, 'accounts', scope)) : null;
+  const [transactions, transfers, accounts, planLinks] = await Promise.all([
+    loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
+    ownRows(ctx, 'plan_links'),
+  ]);
+  const preview = bulkDeletePreview({
+    transactions, transfers, accounts, planLinks,
+    accountId: account?.id ?? null, includeTransfers,
+  });
+  return {
+    account, preview,
+    scopedTransactions: transactions
+      .filter((tx) => transactionInBulkScope(tx, account?.id ?? null)),
+    scopedTransfers: transfers
+      .filter((t) => transferInBulkScope(t, account?.id ?? null)),
+  };
+}
+
+async function transactionsBulkDeletePreview(ctx, query) {
+  const includeTransfers = truthy(query.get('include_transfers'));
+  const { account, preview } = await bulkDeleteLoad(
+    ctx, query.get('account_id'), includeTransfers);
+  return { ...preview, account_name: account?.name || null };
+}
+
+async function transactionsBulkDelete(ctx, body) {
+  if (body?.confirmation !== 'DELETE') {
+    validationError('Please type DELETE exactly to confirm deleting these transactions.');
+  }
+  const includeTransfers = body?.include_transfers === true;
+  const { account, preview, scopedTransactions } = await bulkDeleteLoad(
+    ctx, body?.account_id, includeTransfers);
+  const expected = {
+    transaction_count: body?.expected_transaction_count,
+    transfer_count: body?.expected_transfer_count,
+  };
+  if (!bulkDeleteCountsMatch(preview, expected)) {
+    fail(409, 'The numbers changed since the preview was shown, so nothing '
+      + 'was deleted. Please review the updated preview and confirm again.',
+    'preview_changed', { preview: { ...preview, account_name: account?.name || null } });
+  }
+  if (preview.total_to_delete === 0) {
+    validationError('There is nothing to delete in the selected scope.');
+  }
+  const password = cleanPassword(body?.password);
+  if (!(await reauthenticate(ctx, password))) {
+    fail(401, 'Your password is incorrect. Nothing was deleted.', 'invalid_credentials');
+  }
+
+  // Goal/debt effects of the scoped transactions, aggregated so each
+  // goal/debt is adjusted once — the same reversal single delete does.
+  const fx = await fxFor(ctx);
+  const [goalRows, debtRows] = await Promise.all([
+    ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
+  ]);
+  const goalsById = new Map(goalRows.map((row) => [String(row.id), mapGoal(row)]));
+  const debtsById = new Map(debtRows.map((row) => [String(row.id), mapDebt(row)]));
+  const goalDeltas = new Map();
+  const debtDeltas = new Map();
+  const openingDebtIds = new Set();
+  for (const tx of scopedTransactions) {
+    if (tx.goal_id && goalsById.has(String(tx.goal_id))) {
+      const delta = goalContribution(tx, goalsById.get(String(tx.goal_id)), fx);
+      if (delta !== 0) goalDeltas.set(String(tx.goal_id), (goalDeltas.get(String(tx.goal_id)) || 0) + delta);
+    }
+    if (tx.debt_id && debtsById.has(String(tx.debt_id))) {
+      if (tx.debt_event === 'opening') openingDebtIds.add(String(tx.debt_id));
+      const delta = debtContribution(tx, debtsById.get(String(tx.debt_id)), fx);
+      if (delta !== 0) debtDeltas.set(String(tx.debt_id), (debtDeltas.get(String(tx.debt_id)) || 0) + delta);
+    }
+  }
+
+  // One atomic statement per table, own rows only (user_id + RLS).
+  let deletedTransactions;
+  try {
+    deletedTransactions = await deleteRowsCounted('transactions', (q) => {
+      const own = q.eq('user_id', ctx.user.id);
+      return account ? own.eq('account_id', account.id) : own;
+    });
+  } catch (error) {
+    fail(error?.status || 500,
+      `Nothing was deleted. ${describeError(error)}`, error?.code || null);
+  }
+
+  const warnings = [];
+  let deletedTransfers = 0;
+  if (includeTransfers) {
+    try {
+      deletedTransfers = await deleteRowsCounted('transfers', (q) => {
+        const own = q.eq('user_id', ctx.user.id);
+        return account
+          ? own.or(`from_account_id.eq.${account.id},to_account_id.eq.${account.id}`)
+          : own;
+      });
+    } catch (error) {
+      warnings.push(`${deletedTransactions} transaction(s) were deleted, but the `
+        + `transfers could not be deleted: ${describeError(error)}`);
+    }
+  }
+
+  // Reverse stored goal/debt amounts now that the transactions are
+  // gone; a failure here is reported, never hidden.
+  for (const [goalId, delta] of goalDeltas) {
+    try {
+      const goal = goalsById.get(goalId);
+      await unwrap(supabase.from('goals')
+        .update({ current_amount: r8(goal.current_amount - delta) })
+        .eq('id', goal.id).eq('user_id', ctx.user.id));
+    } catch (error) {
+      warnings.push(`A savings goal amount could not be adjusted back: ${describeError(error)}`);
+    }
+  }
+  for (const [debtId, delta] of debtDeltas) {
+    try {
+      const debt = debtsById.get(debtId);
+      await unwrap(supabase.from('debts')
+        .update({ paid_amount: r8(debt.paid_amount - delta) })
+        .eq('id', debt.id).eq('user_id', ctx.user.id));
+    } catch (error) {
+      warnings.push(`A debt paid amount could not be adjusted back: ${describeError(error)}`);
+    }
+  }
+  // Debts whose opening transaction was deleted become record-only,
+  // exactly as when that transaction is deleted on its own. (The FK
+  // already nulled opening_transaction_id; this sets the flag.)
+  const openingIds = [...openingDebtIds];
+  for (let i = 0; i < openingIds.length; i += 100) {
+    try {
+      await unwrap(supabase.from('debts')
+        .update({ opening_transaction_id: null, record_only: true })
+        .eq('user_id', ctx.user.id)
+        .in('id', openingIds.slice(i, i + 100)));
+    } catch (error) {
+      warnings.push(`A debt could not be marked record-only: ${describeError(error)}`);
+    }
+  }
+
+  const changedNote = deletedTransactions !== preview.transactions.count
+    || (includeTransfers && deletedTransfers !== preview.transfers.count
+      && !warnings.length)
+    ? ' The count changed since the preview, so the exact deleted '
+      + 'numbers above are what was removed.'
+    : '';
+  await audit('transactions.bulk_deleted', {
+    account_id: account?.id || null,
+    account_name: account?.name || null,
+    include_transfers: includeTransfers,
+    deleted_transactions: deletedTransactions,
+    deleted_transfers: deletedTransfers,
+    preview_transaction_count: preview.transactions.count,
+    preview_transfer_count: preview.transfers.count,
+    date_min: preview.transactions.date_min,
+    date_max: preview.transactions.date_max,
+    planning_links_removed: preview.transactions.planning_link_count,
+    partial: warnings.length > 0,
+    warnings,
+  });
+  const result = {
+    deleted_transactions: deletedTransactions,
+    deleted_transfers: deletedTransfers,
+    account_id: account?.id || null,
+    account_name: account?.name || null,
+    include_transfers: includeTransfers,
+    preview,
+    warnings,
+  };
+  if (warnings.length) {
+    fail(500, `Partly done: deleted ${deletedTransactions} transaction(s)`
+      + `${includeTransfers ? ` and ${deletedTransfers} transfer(s)` : ''}. `
+      + warnings.join(' '), 'bulk_delete_partial', result);
+  }
+  return {
+    ...result,
+    message: `Deleted ${deletedTransactions} transaction(s)`
+      + `${includeTransfers ? ` and ${deletedTransfers} transfer(s)` : ''}.`
+      + changedNote,
+  };
 }
 
 /* ---------------- finance: goals & debts ---------------- */
@@ -6468,6 +6679,12 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('finance', 'analytics') && method === 'GET') return financeAnalytics(ctx, query);
     if (is('transactions') && method === 'GET') return transactionsList(ctx, query);
     if (is('transactions') && method === 'POST') return transactionCreate(ctx, body);
+    if (is('transactions', 'bulk-delete-preview') && method === 'GET') {
+      return transactionsBulkDeletePreview(ctx, query);
+    }
+    if (is('transactions', 'bulk-delete') && method === 'POST') {
+      return transactionsBulkDelete(ctx, body);
+    }
     if (is('transactions', '*') && ['PUT', 'PATCH'].includes(method)) return transactionUpdate(ctx, id(1), body);
     if (is('transactions', '*') && method === 'DELETE') return transactionDelete(ctx, id(1));
     if (is('transfers') && method === 'GET') return transfersList(ctx, query);
