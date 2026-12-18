@@ -7,7 +7,7 @@ import {
   subtypeOptions,
 } from '../utils.js';
 import {
-  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../components/charts.jsx';
 
 export const PLAN_KINDS = [
@@ -447,8 +447,8 @@ function PlanForm({ item, month, base, pickers, onClose, onSaved }) {
             <Field label="Year"><NumericInput integer required min="2000" max="2100" value={form.year || ''} onChange={set('year')} /></Field>
           )}
           {form.period_type === 'custom' && (<>
-            <Field label="Start date"><input type="date" required value={form.start_date || ''} onChange={set('start_date')} /></Field>
-            <Field label="End date"><input type="date" required value={form.end_date || ''} onChange={set('end_date')} /></Field>
+            <Field label="Start date"><DateInput required value={form.start_date || ''} max={form.end_date || undefined} ariaLabel="Start date" onChange={set('start_date')} /></Field>
+            <Field label="End date"><DateInput required value={form.end_date || ''} min={form.start_date || undefined} ariaLabel="End date" onChange={set('end_date')} /></Field>
           </>)}
           <Field label="Planned amount">
             <NumericInput required min="0" value={form.planned_amount} onChange={set('planned_amount')} placeholder="0.00" />

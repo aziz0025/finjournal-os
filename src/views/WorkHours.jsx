@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, apiBlob, asList, describeError, saveBlob } from '../api.js';
 import { currentMonth, fmtDate, fmtMoney, monthLabel, parseNumber, today } from '../utils.js';
 import {
-  ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+  ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
 
 export const ENTRY_TYPES = [
@@ -359,10 +359,10 @@ export default function WorkHours({ user }) {
               </div>
             </div>
             <div className="report-control-row no-print">
-              <Field label="From"><input type="date" value={reportRange.start}
-                onChange={(e) => setReportRange({ ...reportRange, start: e.target.value })} /></Field>
-              <Field label="To"><input type="date" value={reportRange.end}
-                onChange={(e) => setReportRange({ ...reportRange, end: e.target.value })} /></Field>
+              <Field label="From"><DateInput value={reportRange.start} max={reportRange.end || undefined} ariaLabel="Report from date"
+                onChange={(v) => setReportRange({ ...reportRange, start: v })} /></Field>
+              <Field label="To"><DateInput value={reportRange.end} min={reportRange.start || undefined} ariaLabel="Report to date"
+                onChange={(v) => setReportRange({ ...reportRange, end: v })} /></Field>
               <div className="report-actions">
                 <button className="btn" disabled={reportBusy || !reportRange.start || !reportRange.end} onClick={loadReport}>
                   {reportBusy ? 'Working…' : 'Load report'}
@@ -503,7 +503,7 @@ function EntryForm({ date, item, onClose, onSaved }) {
       <form onSubmit={submit}>
         <ErrorBox message={error} />
         <div className="form-grid">
-          <Field label="Date"><input type="date" required value={form.date} onChange={set('date')} /></Field>
+          <Field label="Date"><DateInput required value={form.date} ariaLabel="Entry date" onChange={set('date')} /></Field>
           <Field label="Entry type">
             <select value={form.entry_type} onChange={(e) => setForm({
               ...form, entry_type: e.target.value,
@@ -514,10 +514,10 @@ function EntryForm({ date, item, onClose, onSaved }) {
             </select>
           </Field>
           <Field label={isWork ? 'Start time' : 'Start time (optional)'}>
-            <input type="time" required={isWork} value={form.start_time || ''} onChange={set('start_time')} />
+            <TimeInput required={isWork} value={form.start_time || ''} ariaLabel="Start time" onChange={set('start_time')} />
           </Field>
           <Field label={isWork ? 'End time' : 'End time (optional)'}>
-            <input type="time" required={isWork} value={form.end_time || ''} onChange={set('end_time')} />
+            <TimeInput required={isWork} value={form.end_time || ''} ariaLabel="End time" onChange={set('end_time')} />
           </Field>
           <Field label="Break (minutes)">
             <NumericInput integer min="0" value={form.break_minutes ?? ''} onChange={set('break_minutes')} />

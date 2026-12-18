@@ -16,7 +16,7 @@ import {
   derivedResult, directionOfOrderType, matchesResultFilter, orderTypeLabel,
   orderTypeOf, resultLabel, resultOf, statusLabel, tradeStatusOf,
 } from '../tradingMeta.js';
-import { ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
+import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
@@ -533,7 +533,7 @@ export default function Trading({ user, sub, onSubChange }) {
       {editing && <TradeForm item={editing.item} accounts={accounts} symbols={symbols}
         symbolsError={symbolsError} symbolsLoaded={symbolsLoaded} timezone={user?.timezone || browserTimezone()} base={base}
         onClose={() => setEditing(null)}
-        onSaved={() => { setEditing(null); setNotice('Trade saved.'); load(true); }}
+        onSaved={async () => { await load(true); setEditing(null); setNotice('Trade saved.'); }}
         onAttachmentsChanged={() => load(true)} />}
       {transition && (
         <TransitionModal trade={transition.trade} action={transition.action} base={base}
@@ -565,8 +565,19 @@ export default function Trading({ user, sub, onSubChange }) {
       )}
       {deleting && <ConfirmDelete name={`${deleting.instrument} trade`} onCancel={() => setDeleting(null)}
         onConfirm={async () => {
-          await api(`/trades/${deleting.id}`, { method: 'DELETE' });
-          setDeleting(null); setNotice('Trade deleted.'); load(true);
+          const target = deleting;
+          const previousTrades = trades;
+          const previousJournal = journalTrades;
+          setTrades((list) => list.filter((t) => String(t.id) !== String(target.id)));
+          setJournalTrades((list) => list.filter((t) => String(t.id) !== String(target.id)));
+          try {
+            await api(`/trades/${target.id}`, { method: 'DELETE' });
+            await load(true); // refetch before claiming success
+            setDeleting(null); setNotice('Trade deleted.');
+          } catch (e) {
+            setTrades(previousTrades); setJournalTrades(previousJournal);
+            throw e;
+          }
         }} />}
       {gallery && (
         <Suspense fallback={null}>
@@ -688,12 +699,12 @@ function TransitionModal({ trade, action, base, account, symbols = [], timezone,
         <div className="form-grid">
           {action === 'activate' ? (
             <>
-              <Field label="Opened at"><input type="datetime-local" value={form.opened_at} onChange={set('opened_at')} /></Field>
+              <Field label="Opened at"><DateTimeInput value={form.opened_at} ariaLabel="Opened at" onChange={set('opened_at')} /></Field>
               <Field label="Entry (fill) price"><NumericInput value={form.entry_price} onChange={set('entry_price')} /></Field>
             </>
           ) : (
             <>
-              <Field label="Closed at"><input type="datetime-local" value={form.closed_at} onChange={set('closed_at')} /></Field>
+              <Field label="Closed at"><DateTimeInput value={form.closed_at} ariaLabel="Closed at" onChange={set('closed_at')} /></Field>
               <Field label="Exit price"><NumericInput value={form.exit_price} onChange={set('exit_price')} /></Field>
               <Field label={pnlCurrencyLabel(trade, account, base)}>
                 <NumericInput signed value={form.profit_loss}
@@ -979,7 +990,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
         onAttachmentsChanged?.();
         return;
       }
-      onSaved();
+      await onSaved();
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
 
@@ -1175,7 +1186,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           </Field>
           <Field label="Strategy"><input value={form.strategy} onChange={set('strategy')} placeholder="Breakout, pullback, SMC…" /></Field>
           <Field label={status === 'pending' ? 'Planned at' : status === 'cancelled' ? 'Recorded at' : 'Opened at'}>
-            <input type="datetime-local" value={form.opened_at} onChange={set('opened_at')} />
+            <DateTimeInput value={form.opened_at} ariaLabel="Opened at" onChange={set('opened_at')} />
             <span className="muted small">Time in your timezone ({tz}).</span>
           </Field>
           <div className="field">
@@ -1207,7 +1218,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           </div>
           {status === 'closed' && (
             <Field label="Closed at">
-              <input type="datetime-local" value={form.closed_at} onChange={set('closed_at')} />
+              <DateTimeInput value={form.closed_at} ariaLabel="Closed at" onChange={set('closed_at')} />
               <span className="muted small">Time in your timezone ({tz}).</span>
             </Field>
           )}

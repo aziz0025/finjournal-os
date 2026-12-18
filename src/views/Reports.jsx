@@ -9,7 +9,7 @@ import {
   reportTradeStatus,
   statusChipClass, today, tradeFxMissing, tradePnlBase, tradeStatusCounts, TRADE_STATUS_LABELS,
 } from '../utils.js';
-import { Empty, ErrorBox, Field, Icon, Loading, MonthPicker, SectionHead, Stat, toneOf, NumericInput, useNotice } from '../components/ui.jsx';
+import { DateInput, Empty, ErrorBox, Field, Icon, Loading, MonthPicker, SectionHead, Stat, toneOf, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart, DonutChart, MonthlyBars, BreakdownChart } from '../components/charts.jsx';
 
 const SCOPES = [
@@ -316,8 +316,8 @@ export default function Reports({ user, modules }) {
           )}
           {period === 'custom' && (
             <>
-              <Field label="From"><input type="date" value={start} max={end || undefined} onChange={(e) => setStart(e.target.value)} /></Field>
-              <Field label="To"><input type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} /></Field>
+              <Field label="From"><DateInput value={start} max={end || undefined} ariaLabel="Report from date" onChange={setStart} /></Field>
+              <Field label="To"><DateInput value={end} min={start || undefined} ariaLabel="Report to date" onChange={setEnd} /></Field>
             </>
           )}
         </div>

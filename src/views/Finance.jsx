@@ -700,7 +700,7 @@ function CalendarView({ calendar, summary, month, base }) {
   const byDate = {};
   (calendar?.days || []).forEach((d) => { byDate[String(d.date).slice(0, 10)] = d; });
   const cells = [...Array(startOffset).fill(null), ...Array.from({ length: daysInMonth }, (_, i) => i + 1)];
-  const breakdown = normalizeBreakdown(summary?.by_category);
+  const breakdown = normalizeBreakdown(calendar?.by_category);
 
   return (
     <>
@@ -943,7 +943,8 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       if (crossCurrency && !(parseNumber(form.to_amount) > 0)) throw new Error(`Enter the amount received in ${toCurrency} for this cross-currency transfer.`);
       const endpoint = transferMode ? 'transfers' : kind;
       await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
-      if (kind === 'transactions' && !isEdit) {
+      const stayOpen = e.nativeEvent?.submitter?.value === 'another';
+      if (kind === 'transactions' && !isEdit && stayOpen) {
         // Stay open for the next entry — clear amount/description/notes
         // (and transfer to_amount/fee), keep date and account(s)/type.
         setForm((prev) => ({ ...prev, amount: '', to_amount: '', exchange_rate: '', fee: 0, description: '', notes: '' }));
@@ -1162,7 +1163,12 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
         </div>
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : kind === 'transactions' ? 'Save and add another' : 'Add'}</button>
+          {kind === 'transactions' && !isEdit ? (<>
+            <button type="submit" name="save-action" value="close" className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+            <button type="submit" name="save-action" value="another" className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save and add another'}</button>
+          </>) : (
+            <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add'}</button>
+          )}
         </div>
       </form>
     </Modal>

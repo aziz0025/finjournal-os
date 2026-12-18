@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError, setToken } from '../api.js';
 import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, chartDateLabel, fmtDate, fmtMoney, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
-import { CollapsibleSection, ConfirmDelete, CurrencySelect, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
+import { CollapsibleSection, ConfirmDelete, CurrencySelect, DateInput, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
 import {
   CH, tick, tooltipStyle, ChartCard, LineChart, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, ReferenceLine,
@@ -447,7 +447,7 @@ function ExchangeRates({ base, pendingBase }) {
                 </span>
               </Field>
               <Field label="Date this rate applies from">
-                <input required type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                <DateInput required value={form.date} ariaLabel="Exchange rate date" onChange={(v) => setForm({ ...form, date: v })} />
                 <span className="muted small">Used for transactions on this date and later, until a newer rate for {currency} takes over.</span>
               </Field>
               <Field label="Note (optional)">

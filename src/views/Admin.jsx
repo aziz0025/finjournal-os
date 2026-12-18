@@ -26,6 +26,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   const actorRole = currentUser?.role || 'user';
   const [deleteText, setDeleteText] = useState('');
   const [deleteError, setDeleteError] = useState('');
+  const [systemRefresh, setSystemRefresh] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
@@ -47,12 +48,19 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   async function deleteUser() {
     if (!deleting || deleteText !== 'DELETE') return;
     setBusyId(deleting.id); setDeleteError('');
+    const previous = users;
+    const target = deleting;
+    setUsers((list) => list.filter((u) => u.id !== target.id)); // optimistic
     try {
-      await api(`/admin/users/${deleting.id}`, { method: 'DELETE', body: { confirmation: 'DELETE' } });
-      setUsers((list) => list.filter((u) => u.id !== deleting.id));
-      setNotice(`${deleting.email} and all of their data were permanently deleted.`);
+      await api(`/admin/users/${target.id}`, { method: 'DELETE', body: { confirmation: 'DELETE' } });
+      await load(); // refetch before claiming success
+      setSystemRefresh((n) => n + 1);
       setDeleting(null); setDeleteText('');
-    } catch (e) { setDeleteError(describeError(e)); } finally { setBusyId(null); }
+      setNotice(`${target.email} and all of their data were permanently deleted.`);
+    } catch (e) {
+      setUsers(previous);
+      setDeleteError(describeError(e));
+    } finally { setBusyId(null); }
   }
 
   const adminCount = users.filter((u) => u.role === 'admin').length;
@@ -120,7 +128,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
             <Stat accent="expense" label="Blocked" value={counts.blocked} tone={counts.blocked ? 'neg' : ''} />
           </div>
 
-          <SystemPanel />
+          <SystemPanel refreshKey={systemRefresh} />
           </CollapsibleSection>
 
           {isAdminLevel(actorRole) && (<CollapsibleSection {...sectionProps('email')} title="Email settings"
@@ -197,7 +205,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         If no email arrives, check Email settings above (Admin → Email settings) and send a test email.
                       </p>
                     )}
-                    <div className="grid grid-4" style={{ marginTop: 16 }}>
+                    <div className="module-toggle-grid">
                       {MODULES.map(([key, label]) => (
                         <div className="switch-row" key={key}>
                           <span className="small">{label}</span>
