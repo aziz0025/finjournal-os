@@ -51,7 +51,11 @@ import {
 import {
   buildReportPdfBlob, buildReportEmail, formatReportDate as fmtReportDate,
 } from './lib/adapter-pdf.js';
-import { applyRestoreDefaults, pruneRestoreValues, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
+import {
+  applyRestoreDefaults, dropRestorePayloadColumn, pruneRestoreValues,
+  restoreNaturalKey, runWithPgrst204Retry, sanitizeRestoreRow,
+  sanitizedDbDetail,
+} from './lib/restore-sanitize.js';
 import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
@@ -270,7 +274,9 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === '42501' || /row-level security|permission denied/i.test(message)) {
     return new ApiError(403, 'You do not have permission to do that.', 'forbidden', error);
   }
-  if (code === 'PGRST204' || /could not find the '[a-z_]+' column/i.test(message)) {
+  if (code === 'PGRST204' || /could not find the '[a-z0-9_]+' column/i.test(message)) {
+    // suffix carries the specific table.column (sanitizedDbDetail),
+    // e.g. "(PGRST204, transfers.notes)" -- never a generic failure.
     return new ApiError(422, `The backup contains a field the database does not have.${suffix}`, 'schema_mismatch', error);
   }
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
@@ -325,6 +331,47 @@ async function insertRows(table, valuesList) {
 }
 async function updateRow(table, id, values) {
   return unwrap(supabase.from(table).update(values).eq('id', id).select('*').single());
+}
+/**
+ * One restore write (insert / upsert / update, single payload) with
+ * PGRST204 self-healing (v13.3.3): if the live schema rejects a
+ * column, drop exactly that column and retry, bounded, preserving
+ * every other value (see runWithPgrst204Retry). `run(payload)` must
+ * build a fresh Supabase query per call. A final failure is thrown
+ * through mapDbError, naming the specific table.column.
+ */
+async function restoreWrite(table, payload, run) {
+  const { data, error } = await runWithPgrst204Retry(table, payload, run);
+  if (error) throw mapDbError(error);
+  return data;
+}
+/**
+ * Bulk restore insert (a backup collection, including legacy
+ * screenshot attachments riding in the trade_attachments batch) with
+ * the same PGRST204 self-healing per 500-row batch. Columns learned
+ * to be absent live are dropped from later batches up front, so each
+ * missing column costs one rejected attempt per collection, not one
+ * per batch.
+ */
+async function insertRestoreRows(table, valuesList) {
+  if (!valuesList.length) return [];
+  const inserted = [];
+  const learnedDrops = [];
+  for (let i = 0; i < valuesList.length; i += 500) {
+    let batch = valuesList.slice(i, i + 500);
+    for (const column of learnedDrops) {
+      batch = dropRestorePayloadColumn(batch, column).payload;
+    }
+    const { data, error, droppedColumns } = await runWithPgrst204Retry(
+      table, batch,
+      (current) => supabase.from(table).insert(current).select('*'));
+    if (error) throw mapDbError(error);
+    for (const column of droppedColumns) {
+      if (!learnedDrops.includes(column)) learnedDrops.push(column);
+    }
+    inserted.push(...(data || []));
+  }
+  return inserted;
 }
 /**
  * Delete rows and verify something was actually deleted. RLS silently
@@ -5134,11 +5181,20 @@ async function createPersonalBackup(ctx, { label = '', source = 'manual', protec
   if (uploadError) throw mapDbError(uploadError);
   let row;
   try {
-    row = await insertRow('personal_backups', {
+    // Adaptive PGRST204 retry: this insert is also the restore
+    // safety snapshot, and a live personal_backups table missing a
+    // newer metadata column (app_version / checksum / counts / ...)
+    // must not block the snapshot -- drop that column and retry.
+    const payload = {
       user_id: ctx.user.id, file_name: filename, storage_path: storagePath,
       label: cleanLabel, size_bytes: archive.length, counts, source,
       app_version: APP_VERSION, checksum: manifest.data_sha256,
-    });
+    };
+    const inserted = await restoreWrite('personal_backups', payload,
+      (current) => supabase.from('personal_backups')
+        .insert(current).select('*').single());
+    // Keep the summary complete even if a metadata column was dropped.
+    row = { ...payload, ...(inserted || {}) };
   } catch (error) {
     await supabase.storage.from('personal-backups').remove([storagePath]).catch(() => {});
     throw error;
@@ -5445,11 +5501,15 @@ async function replaceUserData(ctx, parsed) {
   const oldAttachments = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment);
   const oldPaths = oldAttachments.map((a) => a.storage_path).filter(Boolean);
   try {
-    // Null self/circular references first.
-    await unwrap(supabase.from('categories').update({ parent_id: null })
-      .eq('user_id', ctx.user.id));
-    await unwrap(supabase.from('debts').update({ opening_transaction_id: null })
-      .eq('user_id', ctx.user.id));
+    // Null self/circular references first. Adaptive PGRST204 retry:
+    // if that column is absent live there is nothing to null, so the
+    // update drops it and becomes a no-op instead of failing.
+    await restoreWrite('categories', { parent_id: null },
+      (current) => supabase.from('categories').update(current)
+        .eq('user_id', ctx.user.id));
+    await restoreWrite('debts', { opening_transaction_id: null },
+      (current) => supabase.from('debts').update(current)
+        .eq('user_id', ctx.user.id));
     for (const collection of [...BACKUP_COLLECTIONS].reverse()) {
       if (collection.key === 'work_settings') continue;
       await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id), { expect: 0 });
@@ -5471,9 +5531,9 @@ async function replaceUserData(ctx, parsed) {
           applyRestoreDefaults('work_settings', values);
           sanitizeRestoreRow('work_settings', values);
           pruneRestoreValues('work_settings', values);
-          const { error } = await supabase.from('work_settings')
-            .upsert(values, { onConflict: 'user_id' });
-          if (error) throw mapDbError(error);
+          await restoreWrite('work_settings', values,
+            (current) => supabase.from('work_settings')
+              .upsert(current, { onConflict: 'user_id' }));
         }
         restoredCounts[collection.key] = rows.length;
         continue;
@@ -5535,6 +5595,8 @@ async function replaceUserData(ctx, parsed) {
         inserts.push(values);
       }
       // Legacy screenshots become Screenshot attachments on their trade.
+      // They ride in the same inserts batch below, so the adaptive
+      // PGRST204 insert covers legacy attachment payloads too.
       if (collection.key === 'trade_attachments') {
         for (const legacy of parsed.legacy_screenshots) {
           const bytes = attachmentBytesFor(parsed, legacy.archive_name);
@@ -5556,7 +5618,7 @@ async function replaceUserData(ctx, parsed) {
           });
         }
       }
-      await insertRows(collection.table, inserts);
+      await insertRestoreRows(collection.table, inserts);
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
@@ -5564,8 +5626,11 @@ async function replaceUserData(ctx, parsed) {
     const openingTxs = (await ownRows(ctx, 'transactions'))
       .filter((tx) => tx.debt_event === 'opening' && tx.debt_id);
     for (const tx of openingTxs) {
-      await unwrap(supabase.from('debts').update({ opening_transaction_id: tx.id })
-        .eq('id', tx.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+      // Adaptive retry (a missing opening_transaction_id column drops
+      // to a no-op); still best-effort, as before, for other errors.
+      await restoreWrite('debts', { opening_transaction_id: tx.id },
+        (current) => supabase.from('debts').update(current)
+          .eq('id', tx.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
     }
     // Profile settings only; role/status/modules/credentials untouched.
     const profileUpdates = {};
@@ -5575,13 +5640,15 @@ async function replaceUserData(ctx, parsed) {
     }
     if (isValidTimeZone(parsed.profile.timezone)) profileUpdates.timezone = parsed.profile.timezone;
     if (Object.keys(profileUpdates).length) {
-      await updateRow('profiles', ctx.user.id, profileUpdates);
+      await restoreWrite('profiles', profileUpdates,
+        (current) => supabase.from('profiles').update(current)
+          .eq('id', ctx.user.id).select('*').single());
     }
     if (parsed.data?.user_settings && typeof parsed.data.user_settings === 'object') {
-      await supabase.from('user_settings').upsert(
+      await restoreWrite('user_settings',
         { user_id: ctx.user.id, settings: parsed.data.user_settings },
-        { onConflict: 'user_id' },
-      ).catch(() => {});
+        (current) => supabase.from('user_settings')
+          .upsert(current, { onConflict: 'user_id' }));
     }
     // Remove old attachment files only after the new data is in place.
     const stalePaths = oldPaths.filter((path) => !uploadedPaths.includes(path));
