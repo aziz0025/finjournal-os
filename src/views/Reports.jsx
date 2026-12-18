@@ -77,7 +77,7 @@ function BreakdownTable({ title, rows, base, signed = false }) {
   return (
     <div className="card print-block">
       <h3>{title}</h3>
-      <div className="table-wrap table-plain"><table className="table-compact">
+      <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact">
         <thead><tr>
           <th>{title.replace(/^By /, '')}</th>
           {hasSplit && <><th>Received (+)</th><th>Paid (−)</th></>}
@@ -120,6 +120,23 @@ export default function Reports({ user, modules }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useNotice();
   const [busy, setBusy] = useState(''); // pdf | email | csv-*
+  const [chartKey, setChartKey] = useState(0);
+  // Recharts sizes itself to its container; remount the report charts
+  // when print starts/ends so they measure the printed page width
+  // (stacked, full width) instead of the screen grid width.
+  useEffect(() => {
+    const bump = () => setChartKey((k) => k + 1);
+    window.addEventListener('beforeprint', bump);
+    window.addEventListener('afterprint', bump);
+    const mq = window.matchMedia('print');
+    const onChange = (e) => { if (e.matches) bump(); };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    return () => {
+      window.removeEventListener('beforeprint', bump);
+      window.removeEventListener('afterprint', bump);
+      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
+    };
+  }, []);
   const [includeAttachments, setIncludeAttachments] = useState(false);
 
   const allRange = useMemo(() => allTimeRange(), []);
@@ -431,7 +448,10 @@ export default function Reports({ user, modules }) {
                 <span className="fj-meta-label">Prepared for</span>
                 <span className="fj-meta-value">{report.prepared_for?.name || report.generated_for?.name || user?.full_name || '—'}
                   {(report.prepared_for?.email || report.generated_for?.email || user?.email)
-                    ? ` (${report.prepared_for?.email || report.generated_for?.email || user.email})` : ''}</span>
+                    ? <> ({String(report.prepared_for?.email || report.generated_for?.email || user.email)
+                      .split('@').map((part, i, arr) => (
+                        <React.Fragment key={i}>{part}{i < arr.length - 1 ? <>@<wbr /></> : ''}</React.Fragment>
+                      ))})</> : ''}</span>
               </div>
               <div className="fj-meta-item">
                 <span className="fj-meta-label">Base currency</span>
@@ -485,7 +505,7 @@ export default function Reports({ user, modules }) {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-2 report-charts" style={{ marginTop: 16 }}>
+                  <div className="grid grid-2 report-charts" style={{ marginTop: 16 }} key={chartKey}>
                     <CashFlowChart rows={normalizeDebtRows(fin.monthly || [])} base={base} />
                     <DonutChart
                       rows={expenseCategories}
@@ -504,7 +524,7 @@ export default function Reports({ user, modules }) {
                   {byCategory.length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>By category</h3>
-                      <div className="table-wrap table-plain"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-category"><table className="table-compact">
                         <thead><tr><th>Category</th><th>Type</th><th>Subtype</th><th>Direction</th><th>Amount</th></tr></thead>
                         <tbody>{byCategory.map((c, i) => {
                           const dir = normalizeDirection(c.direction);
@@ -526,7 +546,7 @@ export default function Reports({ user, modules }) {
                   )}
 
                   {(fin.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block" style={{ marginTop: 16 }}><table>
+                    <div className="table-wrap print-block fj-table-monthly" style={{ marginTop: 16 }}><table>
                       <thead><tr>
                         <th>Month</th><th>Income</th><th>Expenses</th>
                         {monthlyHasSaving && <th>Saving</th>}
@@ -556,7 +576,7 @@ export default function Reports({ user, modules }) {
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Account balances</h3>
                       <p className="muted small">Current balances in each account's own currency and converted to {base}.</p>
-                      <div className="table-wrap table-plain"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-accounts"><table className="table-compact">
                         <thead><tr><th>Account</th><th>Type</th><th>Currency</th><th>Balance (native)</th><th>Balance ({base})</th></tr></thead>
                         <tbody>
                           {fin.accounts.map((a) => (
@@ -593,7 +613,7 @@ export default function Reports({ user, modules }) {
             <>
               <SectionHead title="Trading"
                 sub={`${countLabel(trd.total_trades ?? 0, 'trade')} · ${countLabel(trd.closed_trades ?? 0, 'closed trade')} in this period.`} />
-              <div className="grid grid-4 print-block">
+              <div className="grid grid-4 print-block report-kpis-trading">
                 {(() => {
                   const pnl = payloadNetPnlBase(trd);
                   return (
@@ -628,10 +648,10 @@ export default function Reports({ user, modules }) {
                 </div>
               ) : (
                 <>
-                  <div style={{ marginTop: 16 }} className="print-block">
+                  <div style={{ marginTop: 16 }} className="print-block" key={chartKey}>
                     <MonthlyBars rows={trd.monthly || []} base={base} title="Monthly PnL" sub="Net trading result per month in this period." />
                   </div>
-                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16, alignItems: 'start' }}>
+                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16, alignItems: 'start' }} key={chartKey}>
                     <BreakdownChart title="By instrument" base={base}
                       rows={(trd.by_instrument || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By strategy" base={base}
@@ -640,7 +660,7 @@ export default function Reports({ user, modules }) {
                       rows={(trd.by_session || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                   </div>
                   {(trd.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block" style={{ marginTop: 16 }}><table>
+                    <div className="table-wrap print-block fj-table-pnl" style={{ marginTop: 16 }}><table>
                       <thead><tr><th>Month</th><th>Trades</th><th>Net PnL</th></tr></thead>
                       <tbody>{trd.monthly.map((m) => (
                         <tr key={m.month}>
@@ -655,7 +675,7 @@ export default function Reports({ user, modules }) {
                   {(trd.trades || []).length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Trade register</h3>
-                      <div className="table-wrap table-plain"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-trades"><table className="table-compact">
                         <thead><tr>
                           <th>Date</th><th>Instrument</th><th>Dir.</th><th>Entry</th><th>Exit</th>
                           <th>Lot</th><th>PnL</th><th>Strategy · Session</th>
@@ -756,7 +776,7 @@ export default function Reports({ user, modules }) {
           )}
 
           <div className="fj-doc-footer">
-            <span>FinJournal OS — {scope === 'combined' ? 'Combined' : scope === 'finance' ? 'Finance' : 'Trading'} Report — {periodLabel}</span>
+            <span>FinJournal OS | Confidential Financial Report</span>
             <span>Generated {report.generated_at_label || fmtDate(today())}</span>
           </div>
         </div>
@@ -766,87 +786,163 @@ export default function Reports({ user, modules }) {
 }
 
 /**
- * Formal print document styles, scoped to .fj-doc inside this view only
- * (styles.css is owned by the design workstream). On paper the preview
- * becomes an official document matching the server PDF: wordmark header
- * block with a blue rule, meta ledger, section rules, shaded table
- * headers, zebra rows, right-aligned amounts, formal KPI boxes and a
- * footer line. Screen rendering is unchanged apart from the appendix.
+ * Formal print document styles (v12.7), scoped to .fj-doc inside this
+ * view; styles.css carries the @page footer and generic print rules.
+ * On paper the preview becomes an official document matching the
+ * generated PDF: navy header band with an emerald rule, meta ledger,
+ * equal-height KPI cards, readable charts, navy table headers, zebra
+ * rows and right-aligned tabular amounts. Screen rendering is
+ * unchanged apart from the appendix.
  */
 const FJ_REPORT_CSS = `
 .fj-print-head{display:none}
 .fj-attach-toggle{display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:.9375rem;line-height:1.5}
-.fj-attach-toggle input{margin-top:4px;width:16px;height:16px;accent-color:#1468b4;flex:none}
+.fj-attach-toggle input{margin-top:4px;width:16px;height:16px;accent-color:#1E527C;flex:none}
 .fj-appendix{margin-top:24px}
 .fj-appendix-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:12px}
-.fj-appendix figure{margin:0;border:1px solid var(--border,#d7e3e3);border-radius:4px;padding:8px}
+.fj-appendix figure{margin:0;border:1px solid var(--border,#DCE5EC);border-radius:4px;padding:8px}
 .fj-appendix img{width:100%;height:auto;display:block;border-radius:2px}
-.fj-appendix figcaption{text-align:center;font-size:.8125rem;color:var(--muted,#5b6b76);margin-top:8px}
-.fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#5b6b76);font-size:.88rem}
-.fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#d7e3e3);font-size:.8125rem;color:var(--muted,#5b6b76)}
+.fj-appendix figcaption{text-align:center;font-size:.8125rem;color:var(--muted,#64748B);margin-top:8px}
+.fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#64748B);font-size:.88rem}
+.fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#DCE5EC);font-size:.8125rem;color:var(--muted,#64748B)}
 @media print{
-  .fj-doc{color:#16232c;font-size:11pt;line-height:1.45;width:100%;max-width:none}
-  .fj-print-head{display:block;margin-bottom:16px;break-inside:avoid;page-break-inside:avoid}
-  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1.4px solid #1468b4;padding-bottom:8px}
+  /* v12.7 institutional palette on paper, whatever the screen theme. */
+  .fj-doc{--text:#202C39;--muted:#64748B;--faint:#64748B;--border:#DCE5EC;
+    --border-strong:#DCE5EC;--surface:#ffffff;--surface-2:#F0F4F7;--surface-3:#F0F4F7;
+    --inset:#F0F4F7;color:#202C39;font-size:10.5pt;line-height:1.45;
+    width:100%;max-width:none;font-variant-numeric:tabular-nums}
+  .fj-print-head{display:block;margin-bottom:14px;break-inside:avoid;page-break-inside:avoid}
+  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
+    background:#102B46;color:#fff;border-bottom:2.5px solid #19B68B;
+    border-radius:6px;padding:12px 16px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-print-brand>div{min-width:0}
-  .fj-print-doclabel{flex:0 1 auto;overflow-wrap:anywhere}
-  .fj-print-wordmark{font-size:14pt;font-weight:600;color:#123a5f;line-height:1.15}
-  .fj-print-brandsub{font-size:8pt;letter-spacing:.01em;color:#8a99a3;margin-top:4px}
-  .fj-print-doclabel{text-align:right;font-size:8pt;font-weight:600;letter-spacing:.01em;color:#5b6b76}
-  .fj-print-docperiod{font-size:10pt;font-weight:400;letter-spacing:0;color:#16232c;margin-top:4px}
-  .fj-print-title{font-size:20pt;line-height:1.2;color:#16232c;margin:12px 0 2px}
-  .fj-print-subtitle{color:#5b6b76;font-size:10pt;margin:0 0 10px}
-  /* Meta ledger as a real grid (a table was scrambled by the generic
-     print table rules): two label/value pairs per row, exact columns. */
-  .fj-print-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;
-    border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;font-size:9pt}
-  .fj-meta-item{display:grid;grid-template-columns:28mm minmax(0,1fr);gap:12px;align-items:baseline;padding:5px 0}
-  .fj-meta-item:nth-child(n+3){border-top:.5px solid #eef3f3}
-  .fj-meta-label{font-size:8pt;letter-spacing:.01em;color:#5b6b76;white-space:nowrap}
-  .fj-meta-value{color:#16232c;min-width:0;overflow-wrap:anywhere}
-  .fj-doc .section-head{border-bottom:1.2px solid #1468b4;padding-bottom:4px;margin:20px 0 12px;break-after:avoid;page-break-after:avoid}
-  .fj-doc .section-head h2{font-size:13pt;color:#16232c;margin:0}
-  .fj-doc .section-head p{color:#5b6b76;font-size:9pt;margin:3px 0 0}
-  .fj-doc h3{color:#123a5f;font-size:11pt;margin:12px 0 8px;break-after:avoid;page-break-after:avoid}
-  .fj-doc .card{border:none!important;padding:0!important;background:#fff!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto}
-  .fj-doc .table-wrap{border:none!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto;overflow:visible!important;max-width:100%}
-  /* By type / subtype / direction and the trading breakdown charts
-     stack full-width on paper — three squeezed columns clipped and
-     overlapped their tables. Charts likewise, and never split. */
+  .fj-print-wordmark{font-size:15pt;font-weight:700;color:#fff;line-height:1.15}
+  .fj-print-brandsub{font-size:8.5pt;color:#B9C9D6;margin-top:3px}
+  .fj-print-doclabel{text-align:right;font-size:8pt;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;color:#19B68B;flex:0 1 auto;overflow-wrap:anywhere}
+  .fj-print-docperiod{font-size:10.5pt;font-weight:600;letter-spacing:0;text-transform:none;color:#fff;margin-top:4px}
+  .fj-print-title{font-size:20pt;line-height:1.2;color:#102B46;margin:14px 0 2px}
+  .fj-print-subtitle{color:#64748B;font-size:10.5pt;margin:0 0 10px}
+  .fj-print-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;
+    background:#F0F4F7;border:1px solid #DCE5EC;border-radius:6px;padding:6px 14px;
+    font-size:9.5pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-meta-item{display:grid;grid-template-columns:27mm minmax(0,1fr);gap:10px;align-items:baseline;padding:4px 0}
+  .fj-meta-item:nth-child(n+3){border-top:.5px solid #DCE5EC}
+  .fj-meta-label{font-size:7.5pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#64748B;white-space:nowrap}
+  .fj-meta-value{color:#202C39;font-weight:600;min-width:0;overflow-wrap:break-word}
+  .fj-doc .section-head{border-bottom:1px solid #DCE5EC;padding-bottom:5px;margin:20px 0 12px;
+    break-after:avoid;page-break-after:avoid;position:relative}
+  .fj-doc .section-head::after{content:"";position:absolute;left:0;bottom:-1px;width:52px;
+    border-bottom:2.5px solid #19B68B}
+  .fj-doc .section-head h2{font-size:13.5pt;color:#102B46;margin:0}
+  .fj-doc .section-head p{color:#64748B;font-size:9pt;margin:3px 0 0}
+  .fj-doc h3{color:#102B46;font-size:11pt;margin:14px 0 8px;break-after:avoid;page-break-after:avoid}
+  .fj-doc .card{border:none!important;padding:0!important;background:#fff!important;box-shadow:none!important;
+    break-inside:auto;page-break-inside:auto}
+  .fj-doc .table-wrap{border:none!important;box-shadow:none!important;break-inside:auto;
+    page-break-inside:auto;overflow:visible!important;max-width:100%}
   .fj-doc .report-charts,.fj-doc .report-breakdowns,.fj-doc .report-breakdown-charts{
-    grid-template-columns:minmax(0,1fr)!important;gap:16px}
+    grid-template-columns:minmax(0,1fr)!important;gap:14px}
   .fj-doc .report-charts>*,.fj-doc .report-breakdowns>*,.fj-doc .report-breakdown-charts>*{min-width:0;width:100%}
-  .fj-doc .chart-card{break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr));break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .fj-doc .grid>*{min-width:0}
-  .fj-doc table{width:100%!important;min-width:0!important;border-collapse:collapse;font-size:9.5pt}
+  /* KPI cards: real padding (the generic .card reset above must not
+     strip it), equal height per row, sub-labels wrap inside. */
+  .fj-doc .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch;
+    break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .report-kpis-trading{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:stretch;
+    break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .card.stat{border:1px solid #DCE5EC!important;border-radius:6px!important;background:#fff!important;
+    padding:10px 12px!important;height:100%;min-height:0;overflow:visible;
+    display:flex;flex-direction:column;break-inside:avoid;page-break-inside:avoid;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc .card.stat::before{display:none}
+  .fj-doc .stat-label{text-transform:uppercase;letter-spacing:.05em;font-size:7.5pt;font-weight:700;color:#64748B}
+  .fj-doc .stat-value{color:#102B46;font-size:15pt;font-weight:700;font-variant-numeric:tabular-nums;
+    margin:5px 0 2px;overflow-wrap:break-word}
+  .fj-doc .report-kpis-trading .stat-value{font-size:13.5pt}
+  .fj-doc .stat-sub{color:#64748B;font-size:8.5pt;line-height:1.4;overflow-wrap:break-word}
+  .fj-doc .pos{color:#16A37A!important}.fj-doc .neg{color:#D9535D!important}
+  /* Charts: dark readable text on white, centred, never split. */
+  .fj-doc .card.chart-card{border:1px solid #DCE5EC!important;border-radius:6px!important;
+    padding:12px 16px!important;background:#fff!important}
+  .fj-doc .report-charts .chart-card,.fj-doc .chart-box,.fj-doc .chart-box-sm,.fj-doc .chart-box-lg{
+    break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .chart-card-head h3{margin-top:0}
+  .fj-doc .card-sub{color:#64748B;font-size:9pt}
+  .fj-doc .recharts-wrapper{margin:0 auto}
+  .fj-doc .recharts-cartesian-axis-tick text,.fj-doc .recharts-text{
+    fill:#64748B!important;font-size:11px!important}
+  .fj-doc .recharts-legend-item-text,.fj-doc .recharts-legend-item-text span{
+    color:#202C39!important;font-size:11.5px!important}
+  .fj-doc .chart-legend{color:#202C39}
+  .fj-doc .chart-legend-name{color:#202C39;white-space:normal;overflow:visible;text-overflow:clip}
+  .fj-doc .chart-legend-row .muted{color:#64748B}
+  .fj-doc .chart-legend-row strong{color:#102B46}
+  .fj-doc .legend-dot{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc .list-item{border-bottom:1px solid #DCE5EC;color:#202C39;padding:7px 0}
+  .fj-doc .list-item .muted{color:#64748B}
+  /* Donut: fixed-width wrap so the centre total sits in the ring. */
+  .fj-doc .chart-donut-wrap{width:min(340px,100%);margin:0 auto}
+  .fj-doc .chart-donut-center span{color:#64748B}
+  .fj-doc .chart-donut-center strong{color:#102B46}
+  .fj-doc .chart-legend-rows{margin-top:10px}
+  /* Tables: navy headers, zebra, fixed layout so wide tables fit. */
+  .fj-doc table{width:100%!important;min-width:0!important;border-collapse:collapse;
+    table-layout:fixed;font-size:9pt}
   .fj-doc thead{display:table-header-group}
   .fj-doc tfoot{display:table-footer-group}
-  .fj-doc th{background:#123a5f!important;color:#fff!important;text-align:left;font-size:8.5pt;line-height:1.3;white-space:normal;padding:6px;border:.5px solid #d7e3e3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .fj-doc td{padding:5px 6px;border:.5px solid #d7e3e3;color:#16232c;font-variant-numeric:tabular-nums;vertical-align:top;overflow-wrap:break-word}
+  .fj-doc th{background:#102B46!important;color:#fff!important;text-align:left;font-size:8.5pt;
+    font-weight:700;line-height:1.3;white-space:normal;padding:6px;border:.5px solid #102B46;
+    overflow-wrap:break-word;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc td{padding:5px 6px;border:.5px solid #DCE5EC;color:#202C39;
+    font-variant-numeric:tabular-nums;vertical-align:top;overflow-wrap:break-word}
   .fj-doc th:not(:first-child),.fj-doc td:not(:first-child){text-align:right}
-  /* Amounts/dates stay on one line; only the first (name) column wraps. */
   .fj-doc td:not(:first-child){white-space:nowrap}
   .fj-doc td .muted{white-space:normal}
-  .fj-doc .badge{white-space:nowrap}
-  .fj-doc tbody tr:nth-child(even){background:#f2f7f7!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc tbody tr:nth-child(even){background:#F0F4F7!important;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc tr{break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .stat{border:1px solid #d7e3e3!important;border-radius:2px!important;background:#fff!important;padding:10px 12px;break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .stat-label{text-transform:none;letter-spacing:.01em;font-size:8pt;color:#5b6b76}
-  .fj-doc .stat-value{color:#16232c;font-size:14pt;font-variant-numeric:tabular-nums}
-  .fj-doc .stat-sub{color:#5b6b76;font-size:9pt}
-  .fj-doc .badge{border-radius:2px}
-  .fj-doc .chart-box,.fj-doc .chart-box-sm,.fj-doc .chart-box-lg{break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .chart-legend-row{break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .badge{white-space:nowrap;border-radius:4px;background:#F0F4F7!important;
+    color:#1E527C!important;border:1px solid #DCE5EC!important;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc .fj-table-breakdown th:nth-child(1),.fj-doc .fj-table-breakdown td:nth-child(1){width:28%}
+  .fj-doc .fj-table-breakdown th:nth-child(5),.fj-doc .fj-table-breakdown td:nth-child(5){width:15%}
+  .fj-doc .fj-table-category th:nth-child(1),.fj-doc .fj-table-category td:nth-child(1){width:30%}
+  .fj-doc .fj-table-category th:nth-child(2),.fj-doc .fj-table-category td:nth-child(2){width:15%;text-align:left}
+  .fj-doc .fj-table-category th:nth-child(3),.fj-doc .fj-table-category td:nth-child(3){width:17%;text-align:left;white-space:normal}
+  .fj-doc .fj-table-category th:nth-child(4),.fj-doc .fj-table-category td:nth-child(4){width:14%;text-align:left}
+  .fj-doc .fj-table-category th:nth-child(5),.fj-doc .fj-table-category td:nth-child(5){width:24%}
+  .fj-doc .fj-table-monthly table{font-size:8.5pt}
+  .fj-doc .fj-table-monthly th:nth-child(1),.fj-doc .fj-table-monthly td:nth-child(1){width:15%;white-space:normal}
+  .fj-doc .fj-table-accounts th:nth-child(1),.fj-doc .fj-table-accounts td:nth-child(1){width:29%;white-space:normal}
+  .fj-doc .fj-table-accounts th:nth-child(2),.fj-doc .fj-table-accounts td:nth-child(2){width:13%;text-align:left}
+  .fj-doc .fj-table-accounts th:nth-child(3),.fj-doc .fj-table-accounts td:nth-child(3){width:13%;text-align:left}
+  .fj-doc .fj-table-pnl th:nth-child(1),.fj-doc .fj-table-pnl td:nth-child(1){width:44%}
+  .fj-doc .fj-table-trades table{font-size:8.5pt}
+  .fj-doc .fj-table-trades th:nth-child(1),.fj-doc .fj-table-trades td:nth-child(1){width:13%}
+  .fj-doc .fj-table-trades th:nth-child(2),.fj-doc .fj-table-trades td:nth-child(2){width:12.5%;text-align:left}
+  .fj-doc .fj-table-trades th:nth-child(3),.fj-doc .fj-table-trades td:nth-child(3){width:7%;text-align:left}
+  .fj-doc .fj-table-trades th:nth-child(4),.fj-doc .fj-table-trades td:nth-child(4){width:10%}
+  .fj-doc .fj-table-trades th:nth-child(5),.fj-doc .fj-table-trades td:nth-child(5){width:10%}
+  .fj-doc .fj-table-trades th:nth-child(6),.fj-doc .fj-table-trades td:nth-child(6){width:6%}
+  .fj-doc .fj-table-trades th:nth-child(7),.fj-doc .fj-table-trades td:nth-child(7){width:11%}
+  .fj-doc .fj-table-trades th:nth-child(8),.fj-doc .fj-table-trades td:nth-child(8){width:30.5%;text-align:left;white-space:normal}
+  .fj-doc .fj-table-work th:nth-child(1),.fj-doc .fj-table-work td:nth-child(1){width:20%}
+  .fj-doc .fj-table-work th:nth-child(2),.fj-doc .fj-table-work td:nth-child(2){width:28%;text-align:left;white-space:normal}
+  .fj-doc .fj-table-work th:nth-child(3),.fj-doc .fj-table-work td:nth-child(3){width:14%;text-align:left}
+  .fj-doc .fj-table-module th:first-child,.fj-doc .fj-table-module td:first-child{width:30%;white-space:normal}
+  .fj-doc .fj-table-module td{white-space:normal}
+  .fj-doc .empty{padding:14px;color:#64748B}
+  .fj-doc .empty-title{color:#102B46}
   .fj-doc img{max-width:100%;height:auto}
   .fj-doc p{orphans:3;widows:3}
   .fj-appendix{break-before:page;page-break-before:always;margin-top:0}
   .fj-appendix-empty{break-before:auto;page-break-before:auto;margin-top:20px}
   .fj-appendix-grid{grid-template-columns:1fr 1fr;gap:12px}
-  .fj-appendix figure{border:1px solid #d7e3e3;border-radius:0;padding:8px;break-inside:avoid;page-break-inside:avoid}
-  .fj-appendix figcaption{color:#5b6b76;font-size:9pt}
-  .fj-doc-footer{border-top:.5px solid #d7e3e3;color:#5b6b76;font-size:9pt;margin-top:20px;break-inside:avoid;page-break-inside:avoid}
+  .fj-appendix figure{border:1px solid #DCE5EC;border-radius:0;padding:8px;break-inside:avoid;page-break-inside:avoid}
+  .fj-appendix figcaption{color:#64748B;font-size:9pt}
+  /* The @page margin boxes carry the footer; the in-document footer
+     would otherwise strand alone on a final page. */
+  .fj-doc-footer{display:none!important}
 }
 `;
 
@@ -964,7 +1060,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
       )}
       {rows.length ? (
         <div className="card print-block" style={{ marginTop: 16 }}>
-          <div className="table-wrap table-plain"><table className="table-compact">
+          <div className={`table-wrap table-plain ${work ? 'fj-table-work' : 'fj-table-module'}`}><table className="table-compact">
             <thead><tr>{columns.map((k) => <th key={k}>{COLUMN_LABELS[k] || k}</th>)}</tr></thead>
             <tbody>{rows.map((row, i) => (
               <tr key={row.id || i}>
