@@ -558,10 +558,7 @@ function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, sub
         <div className="filter-group">
           <span className="filter-label">Period</span>
           <div className="filter-period">
-            <button type="button" className={`filter-btn ${!month ? 'active' : ''}`} aria-pressed={!month} onClick={() => setMonth('')}>
-              All time
-            </button>
-            <MonthPicker value={month} ariaLabel="Choose a month"
+            <MonthPicker value={month} placeholder="All time" ariaLabel="Choose a month"
               onChange={(v) => setMonth(v || '')} />
           </div>
         </div>

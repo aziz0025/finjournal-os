@@ -21,7 +21,20 @@ const PERIODS = [
   { id: 'month', label: 'Month' },
   { id: 'year', label: 'Year' },
   { id: 'custom', label: 'Custom range' },
+  { id: 'all', label: 'All time' },
 ];
+/**
+ * All time has no dedicated API period (month/year/custom only, and a
+ * custom range may span at most ~10 years), so it is wired as the
+ * widest custom range the API accepts: the last 3,650 days to today.
+ */
+function allTimeRange() {
+  const end = today();
+  const d = new Date(`${end}T00:00:00`);
+  d.setDate(d.getDate() - 3650);
+  const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return { start, end };
+}
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
 /** Normalise a breakdown (array or object map) into display rows. */
@@ -109,20 +122,23 @@ export default function Reports({ user, modules }) {
   const [busy, setBusy] = useState(''); // pdf | email | csv-*
   const [includeAttachments, setIncludeAttachments] = useState(false);
 
+  const allRange = useMemo(() => allTimeRange(), []);
   const params = useMemo(() => {
-    const p = { scope, period };
+    const p = { scope, period: period === 'all' ? 'custom' : period };
     if (period === 'month') p.month = month;
     if (period === 'year') p.year = year;
     if (period === 'custom') { p.start = start; p.end = end; }
+    if (period === 'all') { p.start = allRange.start; p.end = allRange.end; }
     return p;
-  }, [scope, period, month, year, start, end]);
+  }, [scope, period, month, year, start, end, allRange]);
   const query = useMemo(() => new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(), [params]);
   // Trade-photo appendix: query param only (the email body schema accepts
   // no extra fields). The JSON report then carries print thumbnails.
   const appendixQuery = includeAttachments ? '&include_attachments=true' : '';
 
-  const periodValid = period === 'month' ? /^\d{4}-\d{2}$/.test(month)
+  const periodValid = period === 'all' ? true
+    : period === 'month' ? /^\d{4}-\d{2}$/.test(month)
     : period === 'year' ? Number(year) >= 2000 && Number(year) <= 2100
     : Boolean(start && end && start <= end);
   const periodHint = period === 'custom' && start && end && start > end
@@ -138,11 +154,22 @@ export default function Reports({ user, modules }) {
   }, [query, appendixQuery, periodValid]);
   useEffect(() => { load(); }, [load]);
 
-  const periodLabel = report?.period?.label
-    || (period === 'month' ? monthLabel(month) : period === 'year' ? String(year) : `${fmtDate(start)} – ${fmtDate(end)}`);
-  const fileSlug = `finjournal-${scope}-report-${period === 'month' ? month : period === 'year' ? year : `${start}-to-${end}`}`;
+  // The API labels a custom range with raw ISO dates ("2024-01-01 to
+  // 2026-12-18"); never show that, and never repeat the range twice.
+  // Display dates are always dd/mmm/yyyy, and All time stays "All time".
+  const rangeLabel = report?.period?.start && report?.period?.end
+    ? `${fmtDate(report.period.start)} – ${fmtDate(report.period.end)}` : null;
+  const apiLabel = report?.period?.label;
+  const apiLabelIsIsoRange = /^\d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}$/.test(apiLabel || '');
+  const periodLabel = period === 'all' ? 'All time'
+    : apiLabelIsIsoRange && rangeLabel ? rangeLabel
+    : apiLabel || (period === 'month' ? monthLabel(month)
+      : period === 'year' ? String(year) : `${fmtDate(start)} – ${fmtDate(end)}`);
+  const metaPeriod = period === 'all' && rangeLabel ? `All time · ${rangeLabel}` : rangeLabel || periodLabel;
+  const fileSlug = `finjournal-${scope}-report-${period === 'month' ? month : period === 'year' ? year : period === 'all' ? 'all-time' : `${start}-to-${end}`}`;
   // CSV button names the period it will actually export (v11.1).
-  const csvPeriodLabel = period === 'month' ? monthLabel(month)
+  const csvPeriodLabel = period === 'all' ? 'All time'
+    : period === 'month' ? monthLabel(month)
     : period === 'year' ? String(year) : `${fmtDate(start)} – ${fmtDate(end)}`;
 
   async function downloadPdf() {
@@ -175,7 +202,9 @@ export default function Reports({ user, modules }) {
         // The CSV covers the SAME period the button names (v11.1):
         // the chosen month, the chosen year, or the custom range —
         // never silently the current month in Year/Custom mode.
-        const range = period === 'month'
+        const range = period === 'all'
+          ? { start: allRange.start, end: allRange.end, slug: 'all-time', label: 'All time' }
+          : period === 'month'
           ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
           : period === 'year'
             ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
@@ -197,7 +226,7 @@ export default function Reports({ user, modules }) {
         }));
         const capped = fetched.length >= 2000
           ? ' Note: only the newest 2,000 transactions could be checked, so older rows in this period may be missing.' : '';
-        setNotice(downloadCsv(`transactions-${range.slug}.csv`, rows)
+        setNotice(downloadCsv(`FinJournal-OS-Transactions-${range.slug}.csv`, rows)
           ? `Exported ${countLabel(rows.length, 'transaction')} for ${range.label}.${capped}`
           : `No transactions to export for ${range.label}.`);
       } else {
@@ -208,7 +237,7 @@ export default function Reports({ user, modules }) {
           strategy: t.strategy || '', session: t.session || '', opened_at: t.opened_at || '', closed_at: t.closed_at || '',
           emotions: t.emotions || '', notes: t.notes || '',
         }));
-        setNotice(downloadCsv('trades.csv', rows) ? `Exported ${countLabel(rows.length, 'trade')}.` : 'No trades to export yet.');
+        setNotice(downloadCsv('FinJournal-OS-Trades.csv', rows) ? `Exported ${countLabel(rows.length, 'trade')}.` : 'No trades to export yet.');
       }
     } catch (e) { setError(describeError(e)); } finally { setBusy(''); }
   }
@@ -286,7 +315,7 @@ export default function Reports({ user, modules }) {
   return (
     <div>
       <div className="page-head row no-print">
-        <div><h2>Reports</h2><p>Finance and trading reports by month, year or custom range — preview, print, PDF or email.</p></div>
+        <div><h2>Reports</h2><p>Finance and trading reports by month, year, custom range or all time — preview, print, PDF or email.</p></div>
       </div>
 
       <div className="card report-controls no-print">
@@ -306,7 +335,7 @@ export default function Reports({ user, modules }) {
             </div>
           </Field>
           {period === 'month' && (
-            <Field label="Month"><MonthPicker value={month} onChange={(v) => setMonth(v)} ariaLabel="Report month" /></Field>
+            <Field label="Month"><MonthPicker required value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Report month" /></Field>
           )}
           {period === 'year' && (
             <Field label="Year">
@@ -319,6 +348,14 @@ export default function Reports({ user, modules }) {
               <Field label="From"><DateInput value={start} max={end || undefined} ariaLabel="Report from date" onChange={setStart} /></Field>
               <Field label="To"><DateInput value={end} min={start || undefined} ariaLabel="Report to date" onChange={setEnd} /></Field>
             </>
+          )}
+          {period === 'all' && (
+            <Field label="Range">
+              <p className="muted small" style={{ lineHeight: 1.55, margin: 0 }}>
+                All recorded history — {fmtDate(allRange.start)} – {fmtDate(allRange.end)},
+                the widest range the report API accepts.
+              </p>
+            </Field>
           )}
         </div>
 
@@ -388,27 +425,27 @@ export default function Reports({ user, modules }) {
             <h1 className="fj-print-title">
               {scope === 'combined' ? 'Combined' : scope === 'finance' ? 'Finance' : 'Trading'} Report
             </h1>
-            <p className="fj-print-subtitle">
-              {periodLabel}
-              {report.period?.start && report.period?.end
-                ? ` · ${fmtDate(report.period.start)} – ${fmtDate(report.period.end)}` : ''}
-            </p>
-            <table className="fj-print-meta"><tbody>
-              <tr>
-                <th>Prepared for</th>
-                <td>{report.prepared_for?.name || report.generated_for?.name || user?.full_name || '—'}
+            <p className="fj-print-subtitle">{periodLabel}</p>
+            <div className="fj-print-meta">
+              <div className="fj-meta-item">
+                <span className="fj-meta-label">Prepared for</span>
+                <span className="fj-meta-value">{report.prepared_for?.name || report.generated_for?.name || user?.full_name || '—'}
                   {(report.prepared_for?.email || report.generated_for?.email || user?.email)
-                    ? ` (${report.prepared_for?.email || report.generated_for?.email || user.email})` : ''}</td>
-                <th>Base currency</th><td>{base}</td>
-              </tr>
-              <tr>
-                <th>Period</th>
-                <td>{report.period?.start && report.period?.end
-                  ? `${fmtDate(report.period.start)} – ${fmtDate(report.period.end)}` : periodLabel}</td>
-                <th>Generated</th>
-                <td>{report.generated_at_label || fmtDate(today())}</td>
-              </tr>
-            </tbody></table>
+                    ? ` (${report.prepared_for?.email || report.generated_for?.email || user.email})` : ''}</span>
+              </div>
+              <div className="fj-meta-item">
+                <span className="fj-meta-label">Base currency</span>
+                <span className="fj-meta-value">{base}</span>
+              </div>
+              <div className="fj-meta-item">
+                <span className="fj-meta-label">Period</span>
+                <span className="fj-meta-value">{metaPeriod}</span>
+              </div>
+              <div className="fj-meta-item">
+                <span className="fj-meta-label">Generated</span>
+                <span className="fj-meta-value">{report.generated_at_label || fmtDate(today())}</span>
+              </div>
+            </div>
           </div>
           <div className="report-preview-head print-block no-print">
             <div>
@@ -457,7 +494,7 @@ export default function Reports({ user, modules }) {
                   </div>
 
                   {(byType.length > 0 || bySubtype.length > 0 || byDirection.length > 0) && (
-                    <div className="grid grid-3" style={{ marginTop: 16, alignItems: 'start' }}>
+                    <div className="grid grid-3 report-breakdowns" style={{ marginTop: 16, alignItems: 'start' }}>
                       <BreakdownTable title="By type" rows={byType} base={base} />
                       <BreakdownTable title="By subtype" rows={bySubtype} base={base} />
                       <BreakdownTable title="By direction" rows={byDirection} base={base} signed />
@@ -594,7 +631,7 @@ export default function Reports({ user, modules }) {
                   <div style={{ marginTop: 16 }} className="print-block">
                     <MonthlyBars rows={trd.monthly || []} base={base} title="Monthly PnL" sub="Net trading result per month in this period." />
                   </div>
-                  <div className="grid grid-3" style={{ marginTop: 16, alignItems: 'start' }}>
+                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16, alignItems: 'start' }}>
                     <BreakdownChart title="By instrument" base={base}
                       rows={(trd.by_instrument || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By strategy" base={base}
@@ -748,29 +785,51 @@ const FJ_REPORT_CSS = `
 .fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#5b6b76);font-size:.88rem}
 .fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#d7e3e3);font-size:.8125rem;color:var(--muted,#5b6b76)}
 @media print{
-  .fj-doc{color:#16232c;font-size:11pt;line-height:1.45}
-  .fj-print-head{display:block;margin-bottom:16px}
-  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.4px solid #1468b4;padding-bottom:8px}
+  .fj-doc{color:#16232c;font-size:11pt;line-height:1.45;width:100%;max-width:none}
+  .fj-print-head{display:block;margin-bottom:16px;break-inside:avoid;page-break-inside:avoid}
+  .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:1.4px solid #1468b4;padding-bottom:8px}
+  .fj-print-brand>div{min-width:0}
+  .fj-print-doclabel{flex:0 1 auto;overflow-wrap:anywhere}
   .fj-print-wordmark{font-size:14pt;font-weight:600;color:#123a5f;line-height:1.15}
   .fj-print-brandsub{font-size:8pt;letter-spacing:.01em;color:#8a99a3;margin-top:4px}
   .fj-print-doclabel{text-align:right;font-size:8pt;font-weight:600;letter-spacing:.01em;color:#5b6b76}
   .fj-print-docperiod{font-size:10pt;font-weight:400;letter-spacing:0;color:#16232c;margin-top:4px}
   .fj-print-title{font-size:20pt;line-height:1.2;color:#16232c;margin:12px 0 2px}
   .fj-print-subtitle{color:#5b6b76;font-size:10pt;margin:0 0 10px}
-  .fj-print-meta{width:100%;border-collapse:collapse;font-size:9pt}
-  .fj-print-meta th{text-align:left;font-size:8pt;letter-spacing:.01em;color:#8a99a3;background:none;padding:5px 8px 5px 0;border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;white-space:nowrap}
-  .fj-print-meta td{padding:5px 16px 5px 0;border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;color:#16232c}
+  /* Meta ledger as a real grid (a table was scrambled by the generic
+     print table rules): two label/value pairs per row, exact columns. */
+  .fj-print-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;
+    border-top:.5px solid #d7e3e3;border-bottom:.5px solid #d7e3e3;font-size:9pt}
+  .fj-meta-item{display:grid;grid-template-columns:28mm minmax(0,1fr);gap:12px;align-items:baseline;padding:5px 0}
+  .fj-meta-item:nth-child(n+3){border-top:.5px solid #eef3f3}
+  .fj-meta-label{font-size:8pt;letter-spacing:.01em;color:#5b6b76;white-space:nowrap}
+  .fj-meta-value{color:#16232c;min-width:0;overflow-wrap:anywhere}
   .fj-doc .section-head{border-bottom:1.2px solid #1468b4;padding-bottom:4px;margin:20px 0 12px;break-after:avoid;page-break-after:avoid}
   .fj-doc .section-head h2{font-size:13pt;color:#16232c;margin:0}
   .fj-doc .section-head p{color:#5b6b76;font-size:9pt;margin:3px 0 0}
   .fj-doc h3{color:#123a5f;font-size:11pt;margin:12px 0 8px;break-after:avoid;page-break-after:avoid}
   .fj-doc .card{border:none!important;padding:0!important;background:#fff!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto}
-  .fj-doc .table-wrap{border:none!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto;overflow:visible}
-  .fj-doc table{width:100%;border-collapse:collapse;font-size:10pt}
+  .fj-doc .table-wrap{border:none!important;box-shadow:none!important;break-inside:auto;page-break-inside:auto;overflow:visible!important;max-width:100%}
+  /* By type / subtype / direction and the trading breakdown charts
+     stack full-width on paper — three squeezed columns clipped and
+     overlapped their tables. Charts likewise, and never split. */
+  .fj-doc .report-charts,.fj-doc .report-breakdowns,.fj-doc .report-breakdown-charts{
+    grid-template-columns:minmax(0,1fr)!important;gap:16px}
+  .fj-doc .report-charts>*,.fj-doc .report-breakdowns>*,.fj-doc .report-breakdown-charts>*{min-width:0;width:100%}
+  .fj-doc .chart-card{break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr));break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .fj-doc .grid>*{min-width:0}
+  .fj-doc table{width:100%!important;min-width:0!important;border-collapse:collapse;font-size:9.5pt}
   .fj-doc thead{display:table-header-group}
-  .fj-doc th{background:#123a5f!important;color:#fff!important;text-align:left;font-size:9pt;padding:6px 8px;border:.5px solid #d7e3e3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .fj-doc td{padding:5px 8px;border:.5px solid #d7e3e3;color:#16232c;font-variant-numeric:tabular-nums}
+  .fj-doc tfoot{display:table-footer-group}
+  .fj-doc th{background:#123a5f!important;color:#fff!important;text-align:left;font-size:8.5pt;line-height:1.3;white-space:normal;padding:6px;border:.5px solid #d7e3e3;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc td{padding:5px 6px;border:.5px solid #d7e3e3;color:#16232c;font-variant-numeric:tabular-nums;vertical-align:top;overflow-wrap:break-word}
   .fj-doc th:not(:first-child),.fj-doc td:not(:first-child){text-align:right}
+  /* Amounts/dates stay on one line; only the first (name) column wraps. */
+  .fj-doc td:not(:first-child){white-space:nowrap}
+  .fj-doc td .muted{white-space:normal}
+  .fj-doc .badge{white-space:nowrap}
   .fj-doc tbody tr:nth-child(even){background:#f2f7f7!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc tr{break-inside:avoid;page-break-inside:avoid}
   .fj-doc .stat{border:1px solid #d7e3e3!important;border-radius:2px!important;background:#fff!important;padding:10px 12px;break-inside:avoid;page-break-inside:avoid}
@@ -779,12 +838,15 @@ const FJ_REPORT_CSS = `
   .fj-doc .stat-sub{color:#5b6b76;font-size:9pt}
   .fj-doc .badge{border-radius:2px}
   .fj-doc .chart-box,.fj-doc .chart-box-sm,.fj-doc .chart-box-lg{break-inside:avoid;page-break-inside:avoid}
+  .fj-doc .chart-legend-row{break-inside:avoid;page-break-inside:avoid}
+  .fj-doc img{max-width:100%;height:auto}
+  .fj-doc p{orphans:3;widows:3}
   .fj-appendix{break-before:page;page-break-before:always;margin-top:0}
   .fj-appendix-empty{break-before:auto;page-break-before:auto;margin-top:20px}
   .fj-appendix-grid{grid-template-columns:1fr 1fr;gap:12px}
   .fj-appendix figure{border:1px solid #d7e3e3;border-radius:0;padding:8px;break-inside:avoid;page-break-inside:avoid}
   .fj-appendix figcaption{color:#5b6b76;font-size:9pt}
-  .fj-doc-footer{border-top:.5px solid #d7e3e3;color:#5b6b76;font-size:9pt;margin-top:20px}
+  .fj-doc-footer{border-top:.5px solid #d7e3e3;color:#5b6b76;font-size:9pt;margin-top:20px;break-inside:avoid;page-break-inside:avoid}
 }
 `;
 
