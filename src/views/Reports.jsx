@@ -821,17 +821,17 @@ export default function Reports({ user, modules }) {
 }
 
 /**
- * Formal print document styles (v13.2 colours; v13.0 layout),
+ * Formal print document styles (v13.3 colours; v13.0 layout),
  * scoped to .fj-doc inside this view; styles.css carries the @page
  * footer and generic print rules. On paper the preview becomes a
  * compact bank-statement document matching the generated/emailed
- * PDF: main report colour #02F7F7 at 50% transparency
- * (rgba(2,247,247,.5)) for the header band and table headers with
+ * PDF: every report colour at 40% transparency -- main #02F7F7
+ * (rgba(2,247,247,.4)) for the header band and table headers with
  * navy text/headings and light grey backgrounds/borders, meta
  * ledger, small equal-height KPI cards (semantic cards filled
- * with the exact Income #4DE58C / Expenses #DF2020 / Saving
- * #2080DF / Debt #DF8F20, readable text on each), charts in the
- * same exact semantic fills (screen chart fills are recoloured by
+ * with Income #4DE58C / Expenses #DF2020 / Saving #2080DF /
+ * Debt #DF8F20, each at 40%, navy text on each), charts in the
+ * same 40% semantic fills (screen chart fills are recoloured by
  * fill-attribute selectors below, print only), zebra rows and
  * right-aligned tabular amounts. No top accent line on any
  * box/card and no heading underline accent segment. Semantic
@@ -850,7 +850,7 @@ const FJ_REPORT_CSS = `
 .fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#64748B);font-size:.88rem}
 .fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#DCE5EC);font-size:.8125rem;color:var(--muted,#64748B)}
 @media print{
-  /* v13.2 main-colour/semantic palette (colours only), compact type
+  /* v13.3 main-colour/semantic palette at 40% (colours only), compact type
      (title 14.5pt, sections 11pt, body 8.8pt, tables 8.2pt).
      Keep-together: every block (KPI group, chart + legend, each
      table with its heading, budgets/planning/work blocks) has
@@ -863,7 +863,7 @@ const FJ_REPORT_CSS = `
     width:100%;max-width:none;font-variant-numeric:tabular-nums}
   .fj-print-head{display:block;margin-bottom:7px;break-inside:avoid;page-break-inside:avoid}
   .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
-    background:rgba(2,247,247,.5);color:#102B46;border-bottom:1.5px solid rgba(2,247,247,.5);
+    background:rgba(2,247,247,.4);color:#102B46;border-bottom:1.5px solid rgba(2,247,247,.4);
     border-radius:3px;padding:6px 11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-print-brand>div{min-width:0}
   .fj-print-wordmark{font-size:12pt;font-weight:700;color:#102B46;line-height:1.15}
@@ -911,14 +911,13 @@ const FJ_REPORT_CSS = `
   .fj-doc .stat-value{font-size:10.5pt;font-weight:700;font-variant-numeric:tabular-nums;
     margin:2px 0 1px;overflow-wrap:break-word}
   /* Neutral KPI values are navy. Semantic KPI cards are filled
-     with the exact semantic colour, readable text on the fill:
-     navy on Income/Debt, white on Expenses, near-black navy on
-     Saving (white/navy both fail 4.5:1 on #2080DF). */
+     with the semantic colour at 40% (background and border), with
+     navy text on every blend (>= 7.4:1 on each). */
   .fj-doc .card.stat .stat-value{color:#102B46!important}
-  .fj-doc .card.stat.stat-semantic-income{background:#4DE58C!important;border-color:#4DE58C!important}
-  .fj-doc .card.stat.stat-semantic-expenses{background:#DF2020!important;border-color:#DF2020!important}
-  .fj-doc .card.stat.stat-semantic-saving{background:#2080DF!important;border-color:#2080DF!important}
-  .fj-doc .card.stat.stat-semantic-debt{background:#DF8F20!important;border-color:#DF8F20!important}
+  .fj-doc .card.stat.stat-semantic-income{background:rgba(77,229,140,.4)!important;border-color:rgba(77,229,140,.4)!important}
+  .fj-doc .card.stat.stat-semantic-expenses{background:rgba(223,32,32,.4)!important;border-color:rgba(223,32,32,.4)!important}
+  .fj-doc .card.stat.stat-semantic-saving{background:rgba(32,128,223,.4)!important;border-color:rgba(32,128,223,.4)!important}
+  .fj-doc .card.stat.stat-semantic-debt{background:rgba(223,143,32,.4)!important;border-color:rgba(223,143,32,.4)!important}
   .fj-doc .card.stat.stat-semantic-income .stat-label,
   .fj-doc .card.stat.stat-semantic-income .stat-value,
   .fj-doc .card.stat.stat-semantic-income .stat-sub,
@@ -927,10 +926,10 @@ const FJ_REPORT_CSS = `
   .fj-doc .card.stat.stat-semantic-debt .stat-sub{color:#102B46!important}
   .fj-doc .card.stat.stat-semantic-expenses .stat-label,
   .fj-doc .card.stat.stat-semantic-expenses .stat-value,
-  .fj-doc .card.stat.stat-semantic-expenses .stat-sub{color:#FFFFFF!important}
+  .fj-doc .card.stat.stat-semantic-expenses .stat-sub{color:#102B46!important}
   .fj-doc .card.stat.stat-semantic-saving .stat-label,
   .fj-doc .card.stat.stat-semantic-saving .stat-value,
-  .fj-doc .card.stat.stat-semantic-saving .stat-sub{color:#08131F!important}
+  .fj-doc .card.stat.stat-semantic-saving .stat-sub{color:#102B46!important}
   .fj-doc .report-kpis-trading .stat-value{font-size:10pt}
   .fj-doc .stat-sub{color:#5D6B7A;font-size:7.5pt;line-height:1.32;overflow-wrap:break-word}
   .fj-doc .pos{color:#2A7E4D!important}.fj-doc .neg{color:#C91D1D!important}
@@ -955,35 +954,36 @@ const FJ_REPORT_CSS = `
   .fj-doc .chart-legend-row .muted{color:#5D6B7A}
   .fj-doc .chart-legend-row strong{color:#102B46}
   .fj-doc .legend-dot{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  /* Cash flow (first chart card): exact semantic fills, as in the
-     generated PDF -- Income #4DE58C, Expenses #DF2020, Saving
-     #2080DF, Debt paid/received/movement #DF8F20; the net line is
-     darkened main colour #017C7C (main at 50% is 1.2:1 on white).
+  /* Cash flow (first chart card): semantic fills at 40%, as in
+     the generated PDF -- Income #4DE58C, Expenses #DF2020, Saving
+     #2080DF, Debt paid/received/movement #DF8F20, each rgba .4;
+     the net line is darkened main colour #017C7C (the main blend
+     is 1.2:1 on white, unreadable as a line).
      Recharts legend icons are paths with the series fill, so they
      recolour with the bars. */
-  .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:#4DE58C!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:#DF2020!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#cbd5e1"]{fill:#2080DF!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#475569"]{fill:#DF8F20!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#94a3b8"]{fill:#DF8F20!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#cbd5e1"]{fill:rgba(32,128,223,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#475569"]{fill:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#94a3b8"]{fill:rgba(223,143,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[stroke="#35a2f5"],
   .fj-doc .report-charts .chart-card:first-child circle[stroke="#35a2f5"]{stroke:#017C7C!important}
   /* Spending donut (second chart card): same series palette as the
-     PDF donut, by slice/legend position -- main colour at 50%,
-     then the exact semantic fills, then navy/grey steps. */
-  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(1) path{fill:rgba(2,247,247,.5)!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(2) path{fill:#DF2020!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(3) path{fill:#2080DF!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(4) path{fill:#DF8F20!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(5) path{fill:#4DE58C!important}
+     PDF donut, by slice/legend position -- main colour at 40%,
+     then the semantic fills at 40%, then navy/grey steps. */
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(1) path{fill:rgba(2,247,247,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(2) path{fill:rgba(223,32,32,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(3) path{fill:rgba(32,128,223,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(4) path{fill:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(5) path{fill:rgba(77,229,140,.4)!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(6) path{fill:#102B46!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(7) path{fill:#5D6B7A!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(8) path{fill:#A9B8C6!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(1) .legend-dot{background:rgba(2,247,247,.5)!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(2) .legend-dot{background:#DF2020!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(3) .legend-dot{background:#2080DF!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(4) .legend-dot{background:#DF8F20!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(5) .legend-dot{background:#4DE58C!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(1) .legend-dot{background:rgba(2,247,247,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(2) .legend-dot{background:rgba(223,32,32,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(3) .legend-dot{background:rgba(32,128,223,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(4) .legend-dot{background:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(5) .legend-dot{background:rgba(77,229,140,.4)!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(6) .legend-dot{background:#102B46!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(7) .legend-dot{background:#5D6B7A!important}
   .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(8) .legend-dot{background:#A9B8C6!important}
@@ -999,7 +999,7 @@ const FJ_REPORT_CSS = `
     table-layout:fixed;font-size:8.2pt}
   .fj-doc thead{display:table-header-group}
   .fj-doc tfoot{display:table-footer-group}
-  .fj-doc th{background:rgba(2,247,247,.5)!important;color:#102B46!important;text-align:left;font-size:8pt;
+  .fj-doc th{background:rgba(2,247,247,.4)!important;color:#102B46!important;text-align:left;font-size:8pt;
     font-weight:700;line-height:1.28;white-space:normal;padding:2.5px 5px;
     border-bottom:1px solid #DCE5EC;
     overflow-wrap:break-word;print-color-adjust:exact;-webkit-print-color-adjust:exact}
@@ -1014,10 +1014,10 @@ const FJ_REPORT_CSS = `
   .fj-doc .badge{white-space:nowrap;border-radius:3px;background:#F0F4F7!important;
     color:#1E527C!important;border:1px solid #DCE5EC!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .fj-doc .badge-income{background:#4DE58C!important;color:#102B46!important;border-color:#4DE58C!important}
-  .fj-doc .badge-expenses,.fj-doc .badge-expense{background:#DF2020!important;color:#FFFFFF!important;border-color:#DF2020!important}
-  .fj-doc .badge-saving{background:#2080DF!important;color:#08131F!important;border-color:#2080DF!important}
-  .fj-doc .badge-debt{background:#DF8F20!important;color:#102B46!important;border-color:#DF8F20!important}
+  .fj-doc .badge-income{background:rgba(77,229,140,.4)!important;color:#102B46!important;border-color:rgba(77,229,140,.4)!important}
+  .fj-doc .badge-expenses,.fj-doc .badge-expense{background:rgba(223,32,32,.4)!important;color:#102B46!important;border-color:rgba(223,32,32,.4)!important}
+  .fj-doc .badge-saving{background:rgba(32,128,223,.4)!important;color:#102B46!important;border-color:rgba(32,128,223,.4)!important}
+  .fj-doc .badge-debt{background:rgba(223,143,32,.4)!important;color:#102B46!important;border-color:rgba(223,143,32,.4)!important}
   .fj-doc .status-chip.status-on-track,.fj-doc .status-chip.status-done{color:#2A7E4D!important}
   .fj-doc .status-chip.status-exceeded,.fj-doc .status-chip.status-missed{color:#C91D1D!important}
   .fj-doc .status-chip.status-near{color:#915D15!important}
