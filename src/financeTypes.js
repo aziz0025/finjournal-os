@@ -96,8 +96,8 @@ export const sortSubtypes = (subs) => [...(subs || [])].sort((a, b) =>
  */
 export async function loadHierarchy(categories) {
   const [typesRes, subsRes, catsRes] = await Promise.allSettled([
-    api('/finance/types'),
-    api('/finance/subtypes'),
+    api('/finance/types?include_archived=true'),
+    api('/finance/subtypes?include_archived=true'),
     categories ? Promise.resolve(categories) : api('/categories?include_archived=true'),
   ]);
   const cats = catsRes.status === 'fulfilled' ? asList(catsRes.value) : (categories || []);

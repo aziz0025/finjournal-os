@@ -311,10 +311,21 @@ async function insertRows(table, valuesList) {
 async function updateRow(table, id, values) {
   return unwrap(supabase.from(table).update(values).eq('id', id).select('*').single());
 }
-async function deleteRows(table, build) {
+/**
+ * Delete rows and verify something was actually deleted. RLS silently
+ * filters out rows the caller may not touch, so a delete that matched
+ * nothing must not report success: single-record deletes expect >= 1
+ * row (the default) and throw 404 when 0 came back. Bulk deletes that
+ * may legitimately match nothing (plan links, restore wipe, ...) pass
+ * { expect: 0 }. Returns the number of rows deleted.
+ */
+async function deleteRows(table, build, { expect = 1 } = {}) {
   let query = supabase.from(table).delete();
   if (build) query = build(query);
-  await unwrap(query);
+  const deleted = await unwrap(query.select('id'));
+  const count = Array.isArray(deleted) ? deleted.length : 0;
+  if (expect >= 1 && count === 0) notFound();
+  return count;
 }
 async function invokeEdge(name, body) {
   requireConfigured();
@@ -415,6 +426,10 @@ function parseLimitOffset(query, defaultLimit = 500, maxLimit = 2000) {
   return { limit, offset };
 }
 const truthy = (value) => value === true || value === 'true' || value === '1' || value === 1;
+// Types/subtypes default to include_archived=true (Ubuntu
+// Query(default=True)); only an explicit false/0 hides archived rows.
+const includeArchivedDefaultTrue = (query) => query.get('include_archived') === null
+  || truthy(query.get('include_archived'));
 const has = (body, key) => Boolean(body) && Object.prototype.hasOwnProperty.call(body, key);
 const byCreated = (a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))
   || String(a.id).localeCompare(String(b.id));
@@ -687,7 +702,7 @@ async function loadHierarchy(ctx) {
   ]);
   const presentKeys = new Set(typeRows.map((r) => r.system_key).filter(Boolean));
   if (TYPE_STRUCTURE.some((t) => !presentKeys.has(t.key))) {
-    try { await supabase.rpc('seed_user_types', { uid: ctx.user.id }); } catch { /* RLS/old schema */ }
+    try { await supabase.rpc('seed_user_types', { p_user_id: ctx.user.id }); } catch { /* RLS/old schema */ }
     [typeRows, subtypeRows] = await Promise.all([
       ownRows(ctx, 'transaction_types'), ownRows(ctx, 'subtypes'),
     ]);
@@ -1181,7 +1196,7 @@ async function adjustGoalDebtForTx(ctx, tx, sign) {
 }
 async function deleteTransactionRow(ctx, tx) {
   await adjustGoalDebtForTx(ctx, tx, -1);
-  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id));
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id), { expect: 0 });
   await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
 }
 async function accountDelete(ctx, id) {
@@ -1189,7 +1204,7 @@ async function accountDelete(ctx, id) {
   const transactions = (await loadTransactions(ctx)).filter((tx) => sameId(tx.account_id, id));
   for (const tx of transactions) await deleteTransactionRow(ctx, tx);
   await deleteRows('transfers', (q) => q.eq('user_id', ctx.user.id)
-    .or(`from_account_id.eq.${id},to_account_id.eq.${id}`));
+    .or(`from_account_id.eq.${id},to_account_id.eq.${id}`), { expect: 0 });
   await unwrap(supabase.from('debts').update({ account_id: null, opening_transaction_id: null })
     .eq('user_id', ctx.user.id).eq('account_id', id));
   await unwrap(supabase.from('budgets').update({ account_id: null })
@@ -1202,7 +1217,7 @@ async function accountDelete(ctx, id) {
 
 async function typesList(ctx, query) {
   const hierarchy = await loadHierarchy(ctx);
-  const includeArchived = truthy(query.get('include_archived'));
+  const includeArchived = includeArchivedDefaultTrue(query);
   return hierarchy.types
     .filter((t) => includeArchived || !t.archived)
     .map((t) => serializeType(t, hierarchy.subtypes
@@ -1266,7 +1281,7 @@ async function typeDelete(ctx, id) {
 }
 async function subtypesList(ctx, query) {
   const hierarchy = await loadHierarchy(ctx);
-  const includeArchived = truthy(query.get('include_archived'));
+  const includeArchived = includeArchivedDefaultTrue(query);
   const typeId = query.get('type_id');
   return hierarchy.subtypes
     .filter((s) => (includeArchived || !s.archived) && (!typeId || sameId(s.type_id, typeId)))
@@ -2056,7 +2071,7 @@ async function debtDelete(ctx, id) {
   const linked = (await loadTransactions(ctx)).filter((tx) => sameId(tx.debt_id, id));
   for (const tx of linked) {
     if (tx.debt_event === 'opening' || tx.debt_event === 'settlement') {
-      await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id));
+      await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id), { expect: 0 });
       await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
     } else {
       await unwrap(supabase.from('transactions').update({ debt_id: null })
@@ -2196,6 +2211,8 @@ async function financeCalendar(ctx, query) {
   }
   return {
     month, label: monthLabel(month), base_currency: ctx.baseCurrency, days,
+    // Category breakdown of exactly the month/filter rows shown above.
+    by_category: categoryBreakdown(rows, context, fx),
     fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
     fx_excluded_transactions: fx.excludedTransactionsPayload(),
   };
@@ -2470,7 +2487,9 @@ async function budgetCreate(ctx, body) {
       { label: 'Planned amount', min: 0 }) ?? 0,
     currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
     ...refs,
-    alert_threshold: cleanNumber(body?.alert_threshold, { label: 'Alert threshold', min: 0 }),
+    // cleanNumber returns null when absent, which would override the
+    // DB default (80) and fail the NOT NULL check (23502).
+    alert_threshold: cleanNumber(body?.alert_threshold, { label: 'Alert threshold', min: 0 }) ?? 80,
     capital_amount: cleanNumber(body?.capital_amount, { label: 'Capital amount', min: 0 }),
     max_risk_percent: cleanNumber(body?.max_risk_percent, { label: 'Maximum risk percent', min: 0 }),
     daily_loss_limit: cleanNumber(body?.daily_loss_limit, { label: 'Daily loss limit', min: 0 }),
@@ -2499,7 +2518,9 @@ async function budgetUpdate(ctx, id, body) {
       ? cleanCurrency(body.currency) : existing.currency,
     ...refs,
     alert_threshold: has(body, 'alert_threshold')
-      ? cleanNumber(body.alert_threshold, { label: 'Alert threshold', min: 0 }) : existing.alert_threshold,
+      ? (cleanNumber(body.alert_threshold, { label: 'Alert threshold', min: 0 })
+        ?? existing.alert_threshold ?? 80)
+      : existing.alert_threshold ?? 80,
     capital_amount: has(body, 'capital_amount')
       ? cleanNumber(body.capital_amount, { label: 'Capital amount', min: 0 }) : existing.capital_amount,
     max_risk_percent: has(body, 'max_risk_percent')
@@ -2550,7 +2571,7 @@ async function budgetsCopy(ctx, body) {
       type_id: budget.type_id, subtype_id: budget.subtype_id,
       category_id: budget.category_id, account_id: budget.account_id,
       goal_id: budget.goal_id, debt_id: budget.debt_id,
-      alert_threshold: budget.alert_threshold, capital_amount: budget.capital_amount,
+      alert_threshold: budget.alert_threshold ?? 80, capital_amount: budget.capital_amount,
       max_risk_percent: budget.max_risk_percent,
       daily_loss_limit: budget.daily_loss_limit, weekly_loss_limit: budget.weekly_loss_limit,
       notes: budget.notes, archived: false,
@@ -2565,18 +2586,21 @@ async function budgetsOverview(ctx, query) {
   const budgetCtx = await budgetContext(ctx);
   const fx = await freshFx(ctx);
   const all = (await ownRows(ctx, 'budgets')).map(mapBudget);
-  const payloads = all.filter((b) => !b.archived && overlapsPeriod(b, bounds.start, bounds.end, ctx.today))
+  // Archived rows are returned too (the UI's "Show archived" toggle
+  // filters client-side), but every total/alert below is active-only.
+  const payloads = all.filter((b) => overlapsPeriod(b, bounds.start, bounds.end, ctx.today))
     .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
-  const byKind = totalsByKind(payloads);
-  const limitPayloads = payloads.filter((p) => !['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
-  const targetPayloads = payloads.filter((p) => ['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
+  const activePayloads = payloads.filter((p) => !p.archived);
+  const byKind = totalsByKind(activePayloads);
+  const limitPayloads = activePayloads.filter((p) => !['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
+  const targetPayloads = activePayloads.filter((p) => ['income', 'saving', 'investment', 'debt_repayment'].includes(p.kind));
   const trend = monthRange(shiftMonth(month, -5), month).map((trendMonth) => {
     const rows = all.filter((b) => !b.archived && (b.period_type || 'month') === 'month'
       && b.month === trendMonth)
       .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
     return { month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows) };
   });
-  const alerts = payloads.flatMap((payload) => (payload.alerts || []).map((message) => ({
+  const alerts = activePayloads.flatMap((payload) => (payload.alerts || []).map((message) => ({
     budget_id: payload.id, name: payload.name, kind: payload.kind, message,
     level: payload.status === 'exceeded' ? 'danger'
       : payload.status === 'near_limit' ? 'warning' : 'info',
@@ -2586,13 +2610,13 @@ async function budgetsOverview(ctx, query) {
     budgets: payloads, items: payloads,
     by_kind: byKind, totals_by_kind: byKind,
     summary: {
-      overall: itemKindTotals(payloads),
+      overall: itemKindTotals(activePayloads),
       limit: itemKindTotals(limitPayloads),
       target: itemKindTotals(targetPayloads),
       by_kind: byKind,
     },
-    totals: itemKindTotals(payloads),
-    adherence: adherenceSummary(payloads,
+    totals: itemKindTotals(activePayloads),
+    adherence: adherenceSummary(activePayloads,
       (kind) => ['income', 'saving', 'investment', 'debt_repayment'].includes(kind)),
     trend, alerts,
     fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
@@ -2663,7 +2687,7 @@ async function planUpdate(ctx, id, body) {
 }
 async function planDelete(ctx, id) {
   await getOwned(ctx, 'plans', id);
-  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id));
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id), { expect: 0 });
   await deleteRows('plans', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
   return { message: 'Plan deleted.', id };
 }
@@ -2761,7 +2785,7 @@ async function planLinksReplace(ctx, id, body) {
   const ownedIds = new Set(transactions.map((tx) => String(tx.id)));
   if (ids.some((txId) => !ownedIds.has(txId))) notFound();
   const oldLinks = (await ownRows(ctx, 'plan_links')).filter((l) => sameId(l.plan_id, id));
-  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id));
+  await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('plan_id', id), { expect: 0 });
   try {
     await insertRows('plan_links', ids.map((txId) => ({
       user_id: ctx.user.id, plan_id: id, transaction_id: txId,
@@ -2953,17 +2977,21 @@ async function tradingAccountsList(ctx) {
       trades,
     ));
 }
+const TRADING_ACCOUNT_TYPES = ['real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other'];
 function tradingAccountValues(body, existing = null) {
-  const accountTypeRaw = has(body, 'account_type') && !isBlank(body.account_type)
-    ? cleanText(body.account_type, { max: 32 }) : existing?.account_type || 'real';
+  // UI sends Ubuntu labels (Real/Cent/ECN/Pro...); lowercase before the
+  // allowlist so they keep their type instead of collapsing to other.
+  const accountTypeRaw = (has(body, 'account_type') && !isBlank(body.account_type)
+    ? cleanText(body.account_type, { max: 32 }) : existing?.account_type || 'real')
+    .toLowerCase();
   return {
     broker_name: has(body, 'broker_name') || !existing
       ? cleanText(body?.broker_name, { max: 255 }) : existing.broker_name,
     account_number: has(body, 'account_number') || !existing
       ? (isBlank(body?.account_number) ? '' : String(body.account_number).trim().slice(0, 64))
       : String(existing.account_number ?? ''),
-    // Schema check allows real/demo/prop/other; anything else -> other.
-    account_type: ['real', 'demo', 'prop', 'other'].includes(accountTypeRaw) ? accountTypeRaw : 'other',
+    account_type: TRADING_ACCOUNT_TYPES.includes(accountTypeRaw) ? accountTypeRaw
+      : accountTypeRaw === 'pro' ? 'prop' : 'other',
     platform: has(body, 'platform') || !existing
       ? cleanText(body?.platform, { max: 64 }) : existing.platform,
     server_name: has(body, 'server_name') || !existing
@@ -3021,7 +3049,7 @@ async function tradingAccountDelete(ctx, id) {
   await unwrap(supabase.from('trades').update({ trading_account_id: null })
     .eq('user_id', ctx.user.id).eq('trading_account_id', id));
   await deleteRows('trading_cash_movements',
-    (q) => q.eq('user_id', ctx.user.id).eq('trading_account_id', id));
+    (q) => q.eq('user_id', ctx.user.id).eq('trading_account_id', id), { expect: 0 });
   await deleteRows('trading_accounts', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
   return { message: 'Trading account deleted.', id };
 }
@@ -3088,7 +3116,7 @@ async function movementDelete(ctx, accountId, movementId) {
 async function loadSymbols(ctx, { seedIfEmpty = false } = {}) {
   let rows = await ownRows(ctx, 'trading_symbols');
   if (rows.length === 0 && seedIfEmpty) {
-    try { await supabase.rpc('seed_user_symbols', { uid: ctx.user.id }); } catch { /* old schema */ }
+    try { await supabase.rpc('seed_user_symbols', { p_user_id: ctx.user.id }); } catch { /* old schema */ }
     rows = await ownRows(ctx, 'trading_symbols');
     if (rows.length === 0) {
       rows = await insertRows('trading_symbols', DEFAULT_SYMBOLS.map((symbol, index) => ({
@@ -4615,19 +4643,45 @@ async function adminSystem(ctx) {
   const backupsBytes = num(buckets['personal-backups']?.bytes);
   const backupsCount = num(buckets['personal-backups']?.objects);
   const databaseBytes = num(stats.database_size_bytes);
-  const storagePayload = storageRows.map((row) => ({
-    id: row.user_id, name: row.name || '', email: row.email,
-    attachments_count: num(row.attachment_count),
-    attachments_bytes: num(row.attachment_bytes),
-    backups_count: num(row.backup_count),
-    backups_bytes: num(row.backup_bytes),
-    // Per-user record counts / DB share are not exposed by the schema
-    // RPCs (admins must not read financial tables); null, not fake 0.
-    records: null, trades: null, transactions: null,
-    db_estimate_bytes: null,
-    total_bytes: num(row.total_bytes),
-    total_estimate_bytes: num(row.total_bytes),
-  }));
+  // user_storage_stats (v12.5+) returns counts only across the user
+  // tables; on an older schema the count fields are absent and stay
+  // null rather than a fake 0. DB share is proportional to records
+  // (floored, like Ubuntu estimate_db_share).
+  const totalRecords = storageRows.reduce((sum, row) => sum + num(row.records_count), 0);
+  const lastBackupAt = storageRows.reduce((latest, row) => (
+    row.last_backup_at && (!latest || row.last_backup_at > latest)
+      ? row.last_backup_at : latest), null);
+  const rpcBackupsCount = storageRows.length
+    ? storageRows.reduce((sum, row) => sum + num(row.backup_count), 0)
+    : backupsCount;
+  const storagePayload = storageRows.map((row) => {
+    const hasCounts = row.records_count !== undefined && row.records_count !== null;
+    const records = hasCounts ? num(row.records_count) : null;
+    const dbEstimate = hasCounts
+      ? (databaseBytes && totalRecords && records
+        ? Math.floor((databaseBytes * records) / totalRecords) : 0)
+      : null;
+    return {
+      id: row.user_id, name: row.name || '', email: row.email,
+      attachments_count: num(row.attachment_count),
+      attachments_bytes: num(row.attachment_bytes),
+      backups_count: num(row.backup_count),
+      backups_bytes: num(row.backup_bytes),
+      personal_backups_bytes: num(row.backup_bytes),
+      last_backup_at: row.last_backup_at || null,
+      records,
+      trades: hasCounts ? num(row.trades_count) : null,
+      transactions: hasCounts ? num(row.transactions_count) : null,
+      budgets: hasCounts ? num(row.budgets_count) : null,
+      plans: hasCounts ? num(row.plans_count) : null,
+      work_entries: hasCounts ? num(row.work_entries_count) : null,
+      db_estimate_bytes: dbEstimate,
+      total_bytes: num(row.total_bytes),
+      total_estimate_bytes: dbEstimate === null
+        ? num(row.total_bytes)
+        : num(row.attachment_bytes) + dbEstimate + num(row.backup_bytes),
+    };
+  }).sort((a, b) => b.total_estimate_bytes - a.total_estimate_bytes);
   const notes = [
     'Supabase edition: host CPU, memory, disk and uptime belong to the '
       + 'Supabase platform and are not available to the app.',
@@ -4651,8 +4705,8 @@ async function adminSystem(ctx) {
     storage: {
       attachments_bytes: attachmentsBytes,
       attachments_count: num(buckets['trade-attachments']?.objects),
-      backups_bytes: backupsBytes, backups_count: backupsCount,
-      last_backup_at: null,
+      backups_bytes: backupsBytes, backups_count: rpcBackupsCount,
+      last_backup_at: lastBackupAt,
       size_bytes: attachmentsBytes + backupsBytes,
       limit_bytes: null, used_percent: null,
     },
@@ -4681,8 +4735,8 @@ async function adminSystem(ctx) {
       attachments_bytes: attachmentsBytes,
       backups_bytes: backupsBytes,
       total_bytes: databaseBytes + attachmentsBytes + backupsBytes,
-      backups_count: backupsCount,
-      last_backup_at: null,
+      backups_count: rpcBackupsCount,
+      last_backup_at: lastBackupAt,
       process: { pid: null, memory_bytes: null, uptime_seconds: null },
     },
     users: {
@@ -4703,18 +4757,34 @@ async function adminSystem(ctx) {
 }
 
 async function adminBackupsStatus(ctx) {
-  const [{ data }, profiles] = await Promise.all([
-    supabase.rpc('project_stats'), selectAll('profiles').catch(() => []),
+  const [{ data }, storageResult, profiles] = await Promise.all([
+    supabase.rpc('project_stats'),
+    supabase.rpc('user_storage_stats'),
+    selectAll('profiles').catch(() => []),
   ]);
   const buckets = data?.storage?.buckets || {};
+  const storageRows = Array.isArray(storageResult.data) ? storageResult.data : [];
+  // Per-user backup counts / last backup come from the RPC rows
+  // (personal_backups metadata); bucket objects only size the total.
+  // On an older schema without last_backup_at, stay null, not fake.
+  const hasBackupMeta = storageRows.some((row) => 'last_backup_at' in row);
+  const totalBackups = storageRows.length
+    ? storageRows.reduce((sum, row) => sum + num(row.backup_count), 0)
+    : num(buckets['personal-backups']?.objects);
   return {
     platform: { plan: null, backups_available: null, retention_days: null, last_backup_at: null },
     personal_backups: {
-      total_backups: num(buckets['personal-backups']?.objects),
-      users_with_backups: null, total_users: profiles.length || null,
+      total_backups: totalBackups,
+      users_with_backups: storageRows.length
+        ? storageRows.filter((row) => num(row.backup_count) > 0).length : null,
+      total_users: profiles.length || null,
       total_bytes: num(buckets['personal-backups']?.bytes),
-      last_backup_at: null,
-      count: num(buckets['personal-backups']?.objects),
+      last_backup_at: hasBackupMeta
+        ? storageRows.reduce((latest, row) => (
+          row.last_backup_at && (!latest || row.last_backup_at > latest)
+            ? row.last_backup_at : latest), null)
+        : null,
+      count: totalBackups,
       bytes: num(buckets['personal-backups']?.bytes),
     },
     message: 'Whole-server backups are not created by the app on the Supabase '
@@ -4882,10 +4952,53 @@ function backupSummary(row) {
     created_at: row.created_at,
     size_bytes: num(row.size_bytes),
     counts: row.counts && typeof row.counts === 'object' ? row.counts : {},
-    app_version: row.app_version || APP_VERSION,
+    // Null when unknown (legacy/imported row) — never claim the
+    // current app version made a backup it may not have made.
+    app_version: row.app_version || null,
     source: row.source || 'manual',
     warnings: [],
   };
+}
+const backupCountsMissing = (counts) => !counts || typeof counts !== 'object'
+  || Object.values(counts).every((value) => !num(value));
+/**
+ * Legacy rows may lack counts/app_version metadata. Lazily read the
+ * archive's manifest.json once, show its real values, and backfill the
+ * row so later lists need no download. Best-effort: any failure (or an
+ * archive too large to fetch just for metadata) returns the plain
+ * summary with app_version null.
+ */
+async function enrichBackupSummary(ctx, row) {
+  const countsMissing = backupCountsMissing(row.counts);
+  if ((!countsMissing && row.app_version) || !row.storage_path
+    || num(row.size_bytes) > BACKUP_MAX_UPLOAD) {
+    return backupSummary(row);
+  }
+  try {
+    const { data: blob, error } = await supabase.storage.from('personal-backups')
+      .download(row.storage_path);
+    if (error || !blob) return backupSummary(row);
+    const entries = await parseTarGz(new Uint8Array(await blob.arrayBuffer()),
+      { maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024 });
+    const manifestEntry = entries.find((entry) => entry.name === 'manifest.json');
+    if (!manifestEntry) return backupSummary(row);
+    const manifest = JSON.parse(bytesToText(manifestEntry.bytes));
+    if (!manifest || manifest.format !== BACKUP_FORMAT) return backupSummary(row);
+    const updates = {};
+    if (countsMissing && manifest.counts && typeof manifest.counts === 'object') {
+      updates.counts = manifest.counts;
+    }
+    if (!row.app_version && typeof manifest.app_version === 'string'
+      && manifest.app_version) {
+      updates.app_version = manifest.app_version;
+    }
+    if (!Object.keys(updates).length) return backupSummary(row);
+    await supabase.from('personal_backups').update(updates)
+      .eq('id', row.id).eq('user_id', ctx.user.id);
+    return backupSummary({ ...row, ...updates });
+  } catch {
+    return backupSummary(row);
+  }
 }
 async function pruneBackups(ctx, protectedFilenames = []) {
   const rows = (await ownRows(ctx, 'personal_backups'))
@@ -5059,7 +5172,8 @@ async function loadBackupArchive(ctx, formData) {
 async function myBackupsList(ctx) {
   const rows = (await ownRows(ctx, 'personal_backups'))
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
-  return { backups: rows.map(backupSummary), retention: BACKUP_RETENTION };
+  const backups = await Promise.all(rows.map((row) => enrichBackupSummary(ctx, row)));
+  return { backups, retention: BACKUP_RETENTION };
 }
 async function myBackupCreate(ctx, body) {
   if (body !== null && body !== undefined && typeof body !== 'object') {
@@ -5150,7 +5264,7 @@ async function replaceUserData(ctx, parsed) {
       .eq('user_id', ctx.user.id));
     for (const collection of [...BACKUP_COLLECTIONS].reverse()) {
       if (collection.key === 'work_settings') continue;
-      await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id));
+      await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id), { expect: 0 });
     }
     const idMaps = {};
     const restoredCounts = {};

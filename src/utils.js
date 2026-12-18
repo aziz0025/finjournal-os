@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '12.4.0';
+export const APP_VERSION = '12.5.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -348,6 +348,7 @@ export const countLabel = (n, singular, pluralForm) =>
   `${Number(n) || 0} ${plural(n, singular, pluralForm)}`;
 
 export function fmtBytes(bytes) {
+  if (bytes === null || bytes === undefined || bytes === '') return '—';
   const n = Number(bytes);
   if (!Number.isFinite(n) || n < 0) return '—';
   if (n < 1024) return `${n} B`;

@@ -196,7 +196,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 
 input[readonly]{background:var(--surface-2);border-color:var(--border);color:var(--muted);font-weight:500}
 textarea{resize:vertical;min-height:76px;line-height:1.55}
 select{color-scheme:dark}
-input[type="month"],input[type="date"],input[type="datetime-local"],input[type="time"]{color-scheme:dark}
 input[type="color"]{cursor:pointer;padding:4px}
 input[type="file"]{padding:8px 12px;font-size:.875rem}
 input[type="file"]::file-selector-button{background:var(--surface-2);color:var(--text);
@@ -476,7 +475,6 @@ td .muted,td strong{overflow-wrap:anywhere}
 
 /* ---------- Budgets / planning / work hours ---------- */
 .month-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.month-nav input[type="month"]{width:176px}
 .month-nav .icon-btn{font-size:1.125rem;line-height:1}
 .status-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;
   font-size:.75rem;font-weight:600;border:1px solid var(--border-strong);color:var(--muted);
@@ -575,7 +573,6 @@ td .muted,td strong{overflow-wrap:anywhere}
 .filter-group{display:flex;flex-direction:column;gap:8px;min-width:0}
 .filter-label{font-size:.75rem;font-weight:600;letter-spacing:.01em;text-transform:none;color:var(--faint)}
 .filter-period{display:flex;gap:8px;align-items:stretch}
-.filter-period input[type="month"]{min-height:44px}
 .filter-btn{min-height:44px;padding:8px 16px;border-radius:var(--radius-sm);border:1px solid var(--border-strong);
   background:var(--inset);color:var(--muted);cursor:pointer;font-weight:500;
   display:inline-flex;align-items:center;gap:8px;justify-content:center;white-space:nowrap;transition:color .15s var(--ease),border-color .15s var(--ease),background .15s var(--ease)}
@@ -839,16 +836,6 @@ td .muted,td strong{overflow-wrap:anywhere}
   .plan-figures{padding:12px;gap:8px}
   .plan-figures strong{font-size:.875rem}
 }
-/* iOS date/time intrinsic-width quirk (all widths) */
-input[type="date"],input[type="time"],input[type="month"],input[type="datetime-local"]{
-  -webkit-appearance:none;appearance:none;min-width:0;width:100%;max-width:100%;
-  text-align:left;direction:ltr;min-height:44px}
-input[type="date"]::-webkit-date-and-time-value,
-input[type="time"]::-webkit-date-and-time-value,
-input[type="month"]::-webkit-date-and-time-value,
-input[type="datetime-local"]::-webkit-date-and-time-value{text-align:left;margin:0}
-input[type="date"]::-webkit-calendar-picker-indicator,
-input[type="month"]::-webkit-calendar-picker-indicator{margin-left:auto;opacity:.7}
 .table-wrap{touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-x:contain}
 .tabs,.bottom-nav{touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-x:contain}
 .chat-log,.link-list{touch-action:pan-y pinch-zoom;overscroll-behavior:contain}
@@ -930,7 +917,6 @@ input[type="month"]::-webkit-calendar-picker-indicator{margin-left:auto;opacity:
   .btn-sm{min-height:38px}
   .icon-btn{width:40px;height:40px}
   .month-nav{width:100%}
-  .month-nav input[type="month"]{flex:1;width:auto;min-width:0}
   .kpi-ring-card{gap:12px}
   .kpi-ring-card .progress-ring{width:64px!important;height:64px!important}
   .kpi-ring-card .progress-ring svg{width:64px;height:64px}
@@ -960,7 +946,6 @@ input[type="month"]::-webkit-calendar-picker-indicator{margin-left:auto;opacity:
   .filter-bar-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .filter-group:first-child{grid-column:span 2}
   .filter-period{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
-  .filter-period input[type="month"]{width:100%;min-width:0;font-size:16px}
   .filter-btn{width:100%;padding:12px 8px;min-height:46px}
   .filter-clear{grid-column:span 2;width:100%}
   .tools{gap:12px}
@@ -1005,7 +990,7 @@ input[type="month"]::-webkit-calendar-picker-indicator{margin-left:auto;opacity:
   html,body{height:auto!important;background:#fff!important}
   body{color:#0f172a;font-size:11pt;line-height:1.5}
   .sidebar,.bottom-nav,.no-print,.tabs,.btn,.modal-backdrop,.report-controls,.icon-btn,
-  .hero,.quick-actions,.attach-panel,.drop-zone,.lightbox-backdrop,input[type="month"]{display:none!important}
+  .hero,.quick-actions,.attach-panel,.drop-zone,.lightbox-backdrop,.month-picker{display:none!important}
   .print-only{display:block}
   .shell{display:block;min-height:0!important}
   .main{padding:0!important;margin:0!important;max-width:none!important;width:auto!important;overflow:visible!important}
@@ -1124,29 +1109,7 @@ td .muted{overflow-wrap:break-word}
 .more-item{border:1px solid var(--border);background:var(--surface)}
 .more-item:hover{background:var(--surface-2);border-color:var(--border-strong)}
 
-/* 2. Month picker: always shows a real label ("December 2026"). */
-.month-picker{position:relative;display:block;min-width:0;width:100%}
-.month-picker input[type="month"]{position:relative;z-index:1;background:transparent;
-  color:transparent;caret-color:transparent;width:100%}
-.month-picker input[type="month"]::-webkit-date-and-time-value{color:transparent}
-.month-picker input[type="month"]::-webkit-calendar-picker-indicator{opacity:.85;cursor:pointer}
-.month-picker-label{position:absolute;inset:0;display:flex;align-items:center;gap:8px;
-  padding:8px 36px 8px 12px;background:var(--inset);border:1px solid var(--border-strong);
-  border-radius:var(--radius-sm);color:var(--text);font-weight:500;white-space:nowrap;
-  overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.month-picker-label svg{flex:0 0 auto;color:var(--faint)}
-.month-picker-label span{overflow:hidden;text-overflow:ellipsis}
-.month-picker.is-placeholder .month-picker-label{color:var(--muted)}
-.month-picker:focus-within .month-picker-label{border-color:var(--blue);
-  box-shadow:0 0 0 3px rgba(53,162,245,.28)}
-.month-nav .month-picker{width:190px}
-.filter-period .month-picker{flex:1;min-width:0}
-.filter-period .month-picker input[type="month"]{min-height:44px}
-@media(max-width:640px){
-  .month-nav .month-picker{flex:1;width:auto}
-  .filter-period .month-picker input[type="month"]{min-height:46px}
-  .month-picker-label{padding-top:12px;padding-bottom:12px}
-}
+/* Month picker styles live with the picker popover CSS at the end of this file. */
 
 /* 3. Scroll hints + equal tab heights. */
 .scroll-region{position:relative;min-width:0;max-width:100%}
@@ -2225,8 +2188,78 @@ tbody tr:hover{background:var(--surface-2)}
   .journal-actions .btn{min-height:36px;padding:4px 4px;font-size:.8125rem}
 }
 
-/* DateInput dd/mmm/yyyy (v12.3.0) */
-.date-input { position: relative; display: flex; align-items: center; }
-.date-input > input[type="text"] { flex: 1; padding-right: 44px; }
-.date-input-btn { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted, inherit); cursor: pointer; }
-.date-input-native { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* Date/month/time pickers: custom touch popover, bottom sheet on phones.
+   44px targets and 16px text (no iOS focus zoom). */
+.date-input{position:relative;display:flex;align-items:center;min-width:0}
+.date-input>input[type="text"]{flex:1;min-width:0;padding-right:52px;font-size:16px;min-height:44px}
+.date-input-btn{position:absolute;right:0;top:50%;transform:translateY(-50%);
+  display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;
+  border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.date-input-btn:hover{color:var(--text)}
+.time-input{display:block;min-width:0}
+.time-input>input{font-size:16px;min-height:44px;font-variant-numeric:tabular-nums}
+.datetime-input{display:flex;gap:8px;min-width:0}
+.datetime-input .date-input{flex:1 1 auto}
+.datetime-input .time-input{flex:0 0 112px}
+.month-picker{display:block;min-width:0;width:100%}
+.month-picker-btn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;
+  padding:8px 12px;background:var(--inset);border:1px solid var(--border-strong);
+  border-radius:var(--radius-sm);color:var(--text);font-weight:500;font-size:16px;
+  cursor:pointer;text-align:left;white-space:nowrap}
+.month-picker-btn svg{flex:0 0 auto;color:var(--faint)}
+.month-picker-btn .month-picker-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.month-picker.is-placeholder .month-picker-btn{color:var(--muted)}
+.month-picker-btn:hover{border-color:#38507a}
+.month-picker-btn:focus-visible{border-color:var(--blue);outline:none;
+  box-shadow:0 0 0 3px rgba(53,162,245,.28)}
+.month-nav .month-picker{width:190px}
+.filter-period .month-picker{flex:1;min-width:0}
+.filter-period .month-picker-btn{min-height:44px}
+.picker-backdrop{position:fixed;inset:0;z-index:400;background:transparent}
+.picker-popover{position:fixed;z-index:401;background:var(--surface);
+  border:1px solid var(--border-strong);border-radius:12px;box-shadow:var(--shadow);
+  padding:12px;max-height:calc(100dvh - 16px);overflow-y:auto}
+.picker-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.picker-title{flex:1;text-align:center;font-size:1rem}
+.picker-nav-btn{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;
+  border:1px solid var(--border);border-radius:8px;background:var(--surface-2);
+  color:var(--text);cursor:pointer}
+.picker-nav-btn:disabled{opacity:.35;cursor:not-allowed}
+.picker-selects{display:flex;gap:8px;flex:1;min-width:0}
+.picker-selects select{min-height:44px;font-size:16px;padding:8px}
+.picker-weekdays{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;
+  color:var(--faint);font-size:.75rem;font-weight:600;padding:4px 0}
+.picker-days{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.picker-day{min-height:44px;border:0;border-radius:8px;background:transparent;
+  color:var(--text);font-size:1rem;cursor:pointer;font-variant-numeric:tabular-nums}
+.picker-day:hover:not(:disabled){background:var(--surface-2)}
+.picker-day:disabled{opacity:.3;cursor:not-allowed}
+.picker-day.is-today{box-shadow:inset 0 0 0 1px var(--blue)}
+.picker-day.selected{background:var(--blue);color:#fff;font-weight:600}
+.picker-day.blank{cursor:default}
+.month-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.month-btn{min-height:48px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface-2);color:var(--text);font-size:1rem;cursor:pointer}
+.month-btn.is-current{border-color:var(--blue)}
+.month-btn.selected{background:var(--blue);color:#fff;font-weight:600;border-color:var(--blue)}
+.picker-foot{display:flex;align-items:center;gap:8px;margin-top:12px}
+.picker-action{min-height:44px;padding:8px 16px}
+/* Admin module toggles: dedicated aligned grid (not the generic grid-4). */
+.module-toggle-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));
+  gap:8px;margin-top:16px}
+.module-toggle-grid .switch-row{min-height:48px;padding:8px 12px;margin:0;
+  border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.module-toggle-grid .switch-row>span:first-child{flex:1;min-width:0}
+.module-toggle-grid .switch{margin-left:auto}
+@media(max-width:640px){
+  .month-nav .month-picker{flex:1;width:auto}
+  .filter-period .month-picker-btn{min-height:46px}
+  .picker-backdrop{background:rgba(3,7,15,.55)}
+  .picker-popover{left:0!important;right:0!important;top:auto!important;bottom:0!important;
+    width:auto!important;max-height:88dvh;border-radius:16px 16px 0 0;
+    padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  .picker-day{min-height:48px}
+  .datetime-input .time-input{flex-basis:104px}
+}
+@media print{.month-picker,.date-input-btn{display:none!important}}
