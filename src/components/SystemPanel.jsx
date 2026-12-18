@@ -33,6 +33,7 @@ import { Empty, ErrorBox, Icon, Loading, SectionHead } from './ui.jsx';
 
 const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 const pctText = (v) => (num(v) === null ? '—' : `${num(v).toFixed(num(v) >= 100 ? 0 : 1)}%`);
+const countText = (v, label) => (num(v) === null ? '—' : countLabel(num(v), label));
 const toneClass = (pct) => (num(pct) === null ? '' : num(pct) > 90 ? 'danger' : num(pct) > 75 ? 'warn' : '');
 const valueTone = (pct) => (num(pct) === null ? '' : num(pct) > 90 ? 'danger-value' : num(pct) > 75 ? 'warn-text' : '');
 /** used_percent from the adapter, else size/limit, else null. */
@@ -84,7 +85,7 @@ function Row({ label, value }) {
   return <div className="system-row"><span>{label}</span><strong title={typeof value === 'string' ? value : undefined}>{value}</strong></div>;
 }
 
-export default function SystemPanel() {
+export default function SystemPanel({ refreshKey = 0 }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [paused, setPaused] = useState(false);
@@ -111,7 +112,7 @@ export default function SystemPanel() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, refreshKey]);
   useEffect(() => {
     if (paused) return undefined;
     const id = setInterval(() => { if (!document.hidden) load(); }, 30000);
@@ -126,6 +127,7 @@ export default function SystemPanel() {
   const perUser = [...(Array.isArray(users.storage) ? users.storage : [])]
     .sort((a, b) => Number(b.total_estimate_bytes || 0) - Number(a.total_estimate_bytes || 0));
   const maxUserTotal = Math.max(1, ...perUser.map((u) => Number(u.total_estimate_bytes || 0)));
+  const sumUserTotal = perUser.reduce((n, u) => n + Number(u.total_estimate_bytes || 0), 0);
   const dbPct = usedPercent(database);
   const storagePct = usedPercent(storage);
   const appParts = [
@@ -134,6 +136,7 @@ export default function SystemPanel() {
     ['Backups', storage.backups_bytes],
   ].filter(([, v]) => num(v) !== null);
   const appTotal = appParts.reduce((n, [, v]) => n + Number(v || 0), 0);
+  const appPartsTotal = appTotal;
 
   return (
     <div>
@@ -199,9 +202,9 @@ export default function SystemPanel() {
                   <Row label="Plan limit" value={fmtBytes(storage.limit_bytes)} />
                 )}
                 <Row label="Attachments"
-                  value={`${fmtBytes(storage.attachments_bytes)} · ${countLabel(storage.attachments_count ?? 0, 'file')}`} />
+                  value={`${fmtBytes(storage.attachments_bytes)} · ${countText(storage.attachments_count, 'file')}`} />
                 <Row label="Personal backups"
-                  value={`${fmtBytes(storage.backups_bytes)} · ${countLabel(storage.backups_count ?? 0, 'backup')}`} />
+                  value={`${fmtBytes(storage.backups_bytes)} · ${countText(storage.backups_count, 'backup')}`} />
                 <Row label="Last backup" value={storage.last_backup_at
                   ? `${fmtDateTime(storage.last_backup_at)} (${relativeTime(storage.last_backup_at)})` : '—'} />
               </div>
@@ -230,7 +233,7 @@ export default function SystemPanel() {
               <div className="system-rows">
                 {appParts.map(([label, bytes]) => (
                   <React.Fragment key={label}>
-                    <Row label={label} value={fmtBytes(bytes)} />
+                    <Row label={label} value={`${fmtBytes(bytes)} · ${pctText(appPartsTotal > 0 ? (Number(bytes) / appPartsTotal) * 100 : null)}`} />
                     <div className="storage-bar" aria-hidden="true">
                       <div style={{ width: `${appTotal > 0 ? Math.min(100, (Number(bytes) / appTotal) * 100) : 0}%` }} />
                     </div>
@@ -244,7 +247,7 @@ export default function SystemPanel() {
           </div>
 
           <SectionHead title="Users online"
-            sub={`${countLabel(users.total ?? perUser.length, 'account')} · ${users.approved ?? '—'} approved · ${users.pending ?? 0} pending · ${users.blocked ?? 0} blocked`} />
+            sub={`${countLabel(users.total ?? perUser.length, 'account')} · ${users.approved ?? '—'} approved · ${users.pending ?? '—'} pending · ${users.blocked ?? '—'} blocked`} />
           <div className="card">
             <p style={{ marginBottom: 12 }}>
               <span className="online-dot" />{' '}
@@ -275,7 +278,7 @@ export default function SystemPanel() {
             <div className="table-wrap"><table>
               <thead><tr>
                 <th>User</th><th>Attachments</th><th>Records</th>
-                <th>Database (estimate)</th><th>Total (estimate)</th><th aria-label="Share" />
+                <th>Database (estimate)</th><th>Total (estimate)</th><th>Share</th>
               </tr></thead>
               <tbody>
                 {perUser.map((u) => (
@@ -285,15 +288,16 @@ export default function SystemPanel() {
                       <div className="muted small">{u.email}</div>
                     </td>
                     <td>{fmtBytes(u.attachments_bytes)}
-                      <div className="muted small">{countLabel(u.attachments_count ?? 0, 'file')}</div></td>
-                    <td>{u.records ?? ((u.trades ?? 0) + (u.transactions ?? 0))}
-                      <div className="muted small">{u.trades ?? 0} trades · {u.transactions ?? 0} transactions</div></td>
+                      <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>
+                    <td>{u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : '—')}
+                      <div className="muted small">{u.trades ?? '—'} trades · {u.transactions ?? '—'} transactions</div></td>
                     <td>{fmtBytes(u.db_estimate_bytes)}</td>
                     <td><strong>{fmtBytes(u.total_estimate_bytes)}</strong></td>
                     <td style={{ minWidth: 110 }}>
                       <div className="storage-bar" aria-hidden="true">
                         <div style={{ width: `${Math.max(2, (Number(u.total_estimate_bytes || 0) / maxUserTotal) * 100)}%` }} />
                       </div>
+                      <div className="muted small">{pctText(num(u.total_estimate_bytes) !== null && sumUserTotal > 0 ? (Number(u.total_estimate_bytes) / sumUserTotal) * 100 : null)} of total</div>
                     </td>
                   </tr>
                 ))}

@@ -43,9 +43,9 @@ export default function TypesManager({ onChanged, compact = false }) {
 
   const refresh = useCallback(async (message) => {
     setEditing(null); setDeleting(null);
-    if (message) setNotice(message);
     await load();
-    onChanged?.();
+    await onChanged?.();
+    if (message) setNotice(message);
   }, [load, onChanged]);
 
   const visible = (item) => showArchived || !item.archived;
@@ -79,11 +79,26 @@ export default function TypesManager({ onChanged, compact = false }) {
   async function doDelete() {
     const { kind, item } = deleting;
     setBusyId(`delete-${item.id}`); setDeleteError('');
+    const previous = hierarchy;
+    // Optimistic removal; restored below if the server refuses.
+    setHierarchy((h) => {
+      if (!h) return h;
+      if (kind === 'category') return { ...h, categories: h.categories.filter((c) => String(c.id) !== String(item.id)) };
+      if (kind === 'subtype') return { ...h, subtypes: h.subtypes.filter((s) => String(s.id) !== String(item.id)) };
+      const subIds = new Set(h.subtypes.filter((s) => String(s.type_id) === String(item.id)).map((s) => String(s.id)));
+      return {
+        ...h,
+        types: h.types.filter((t) => String(t.id) !== String(item.id)),
+        subtypes: h.subtypes.filter((s) => !subIds.has(String(s.id))),
+        categories: h.categories.filter((c) => !subIds.has(String(c.subtype_id))),
+      };
+    });
     try {
       const path = kind === 'category' ? `/categories/${item.id}` : `/finance/${kind === 'type' ? 'types' : 'subtypes'}/${item.id}`;
       await api(path, { method: 'DELETE' });
       await refresh(`${item.name} deleted.`);
     } catch (e) {
+      setHierarchy(previous);
       // The server refuses while children/transactions still use it —
       // keep the dialog open and show its words inside it.
       setDeleteError(describeError(e));
@@ -143,7 +158,11 @@ export default function TypesManager({ onChanged, compact = false }) {
             const subs = subtypesOf(hierarchy, type.id).filter(visible);
             const unassigned = categoriesOf(hierarchy, type, null)
               .filter((c) => c.subtype_id == null && visible(c));
-            const catCount = categoriesOf(hierarchy, type, null).filter((c) => !c.archived).length;
+            const allSubs = subtypesOf(hierarchy, type.id);
+            const archivedSubs = allSubs.filter((s) => s.archived).length;
+            const allCats = categoriesOf(hierarchy, type, null);
+            const catCount = allCats.filter(visible).length;
+            const archivedCats = allCats.filter((c) => c.archived).length;
             return (
               <div className={`card type-card ${type.archived ? 'is-archived' : ''}`} key={type.id}>
                 <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -153,8 +172,8 @@ export default function TypesManager({ onChanged, compact = false }) {
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ fontSize: '1rem' }}>{type.name}</strong>
                     <div className="row" style={{ gap: 8, marginTop: 4 }}>
-                      <span className="badge">{countLabel(subs.length, 'subtype')}</span>
-                      <span className="badge">{countLabel(catCount, 'category', 'categories')}</span>
+                      <span className="badge">{countLabel(subs.length, 'subtype')}{archivedSubs ? ` (${archivedSubs} archived)` : ''}</span>
+                      <span className="badge">{countLabel(catCount, 'category', 'categories')}{archivedCats ? ` (${archivedCats} archived)` : ''}</span>
                       {type.archived && <span className="badge badge-archived">archived</span>}
                     </div>
                   </div>
@@ -236,6 +255,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                               {c.icon || c.name?.trim()?.[0]?.toUpperCase() || '?'}
                             </span>
                             <strong>{c.name}</strong>
+                            {c.archived && <span className="badge badge-archived">archived</span>}
                           </span>
                           {actions('category', c, 'category')}
                         </div>

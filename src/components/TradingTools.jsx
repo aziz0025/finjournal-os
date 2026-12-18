@@ -45,17 +45,19 @@ function instrumentList(symbols) {
   if (!apiSymbols.length) return INSTRUMENT_PRESETS;
   return apiSymbols.map((sym) => {
     const base = presetFor(sym.name);
+    const pipSize = Number(sym.pip_size) > 0 ? Number(sym.pip_size) : (base?.pipSize ?? 0.0001);
     const effectiveContract = sym.pip_value > 0 && sym.pip_size > 0
-      ? sym.pip_value / sym.pip_size : sym.contract_size;
+      ? sym.pip_value / sym.pip_size
+      : (Number(sym.contract_size) > 0 ? Number(sym.contract_size) : (base?.contractSize ?? 1));
     return {
       id: sym.id,
       symbol: sym.name,
       label: base?.label || sym.name,
       contractSize: effectiveContract,
       rawContractSize: sym.contract_size,
-      pipSize: sym.pip_size,
+      pipSize,
       pipValue: sym.pip_value,
-      pointSize: sym.digits != null ? 10 ** -sym.digits : (base?.pointSize ?? sym.pip_size),
+      pointSize: sym.digits != null ? 10 ** -sym.digits : (base?.pointSize ?? pipSize),
       lotStep: base?.lotStep || 0.01,
       quoteCurrency: sym.currency || base?.quoteCurrency || 'USD',
       exampleEntry: base?.exampleEntry, exampleStopLoss: base?.exampleStopLoss,
@@ -69,6 +71,8 @@ function instrumentList(symbols) {
   });
 }
 const money = (v, ccy) => fmtMoney(v, ccy);
+/** Blank/0 override falls back to the preset value. */
+const positiveOr = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
 const pct = (fraction, digits = 1) => (fraction == null ? '—' : `${(fraction * 100).toFixed(digits)}%`);
 
 function defaults(baseCurrency) {
@@ -198,8 +202,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         const override = f.overrides?.[f.symbol] || {};
         return {
           ...f,
-          contractSize: String(override.contractSize ?? current.contractSize),
-          pipSize: String(override.pipSize ?? current.pipSize),
+          contractSize: String(positiveOr(override.contractSize, current.contractSize)),
+          pipSize: String(positiveOr(override.pipSize, current.pipSize)),
         };
       }
       const first = list[0];
@@ -237,8 +241,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       const override = f.overrides?.[symbol] || {};
       return {
         ...f, symbol,
-        contractSize: String(override.contractSize ?? p.contractSize),
-        pipSize: String(override.pipSize ?? p.pipSize),
+        contractSize: String(positiveOr(override.contractSize, p.contractSize)),
+        pipSize: String(positiveOr(override.pipSize, p.pipSize)),
         lotStep: String(p.lotStep),
         // Example prices only when the symbol has a known preset;
         // a custom Settings symbol keeps the prices already typed.
@@ -250,10 +254,12 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     });
   }
   function setContractField(key, value) {
-    setForm((f) => ({
-      ...f, [key]: value,
-      overrides: { ...f.overrides, [f.symbol]: { ...f.overrides?.[f.symbol], [key]: value } },
-    }));
+    setForm((f) => {
+      const override = { ...f.overrides?.[f.symbol] };
+      // Blank/0 is not an override — calculations fall back to preset.
+      if (Number(value) > 0) override[key] = value; else delete override[key];
+      return { ...f, [key]: value, overrides: { ...f.overrides, [f.symbol]: override } };
+    });
   }
   function resetPreset() {
     setForm((f) => {
@@ -263,20 +269,24 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     });
   }
 
+  /* Blank/0 contract/pip fields fall back to the instrument preset. */
+  const effContractSize = positiveOr(form.contractSize, preset.contractSize);
+  const effPipSize = positiveOr(form.pipSize, preset.pipSize);
+
   /* ---------------- calculations (instant, on every keystroke) ---------------- */
   const sizing = useMemo(() => positionSize({
     balance: n(form.balance),
     riskPct: form.riskMode === 'pct' ? n(form.riskPct) : 0,
     riskAmount: form.riskMode === 'amount' ? n(form.riskAmount) : 0,
     entry: n(form.entry), stopLoss: n(form.stopLoss),
-    contractSize: n(form.contractSize), pipSize: n(form.pipSize),
+    contractSize: effContractSize, pipSize: effPipSize,
     leverage: n(form.leverage), lotStep: n(form.lotStep),
   }), [form]);
 
   const rrLots = form.rrLots === '' ? sizing.lots : n(form.rrLots);
   const rr = useMemo(() => riskReward({
     entry: n(form.entry), stopLoss: n(form.stopLoss), lots: rrLots,
-    contractSize: n(form.contractSize),
+    contractSize: effContractSize,
     takeProfits: [
       { price: n(form.tp1), closePct: n(form.close1) },
       { price: n(form.tp2), closePct: n(form.close2) },
@@ -289,10 +299,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   // instead of a blank/zero 50- and 100-pip move.
   const pipLots = pipLotsInput > 0 ? pipLotsInput : 1;
   const pipLotsIsFallback = !(pipLotsInput > 0);
-  const pip = pipValue({ contractSize: n(form.contractSize), pipSize: n(form.pipSize), lots: pipLots });
+  const pip = pipValue({ contractSize: effContractSize, pipSize: effPipSize, lots: pipLots });
   const margin = marginRequired({
     entry: n(form.entry), lots: pipLots,
-    contractSize: n(form.contractSize), leverage: n(form.leverage),
+    contractSize: effContractSize, leverage: n(form.leverage),
   });
 
   const recovery = drawdownRecovery(n(form.ddLossPct));
@@ -347,15 +357,15 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     riskPct: form.riskMode === 'pct' ? n(form.riskPct) : 0,
     riskAmount: form.riskMode === 'amount' ? n(form.riskAmount) : 0,
     entry: n(form.planEntry), stopLoss: n(form.planStopLoss),
-    contractSize: n(planOverride.contractSize ?? planPreset.contractSize),
-    pipSize: n(planOverride.pipSize ?? planPreset.pipSize),
+    contractSize: positiveOr(planOverride.contractSize, planPreset.contractSize),
+    pipSize: positiveOr(planOverride.pipSize, planPreset.pipSize),
     leverage: n(form.leverage), lotStep: planPreset.lotStep,
   }), [form, planPreset, planOverride.contractSize, planOverride.pipSize]);
   const planRr = riskReward({
     entry: n(form.planEntry), stopLoss: n(form.planStopLoss),
     takeProfits: [n(form.planTakeProfit)].filter((p) => p > 0),
     lots: planSizing.lots,
-    contractSize: n(planOverride.contractSize ?? planPreset.contractSize),
+    contractSize: positiveOr(planOverride.contractSize, planPreset.contractSize),
   });
   const score = checklistScore(form.checklist);
 
@@ -410,10 +420,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           exit_price: null, profit_loss: null,
         },
       });
+      await onPlannedSaved?.(); // journal refresh before the success notice
       setPlanNotice(`Pending ${orderTypeLabel(form.planOrderType || 'buy_limit')} order on `
         + `${form.planSymbol} saved to your journal${planAccount ? ` (${accountLabel(planAccount)})` : ''}. `
         + 'Activate it there when the order fills.');
-      onPlannedSaved?.();
     } catch (e) {
       // Graceful: the plan stays on screen, nothing is lost.
       setPlanError(`Could not save the pending order: ${describeError(e)} `
@@ -534,8 +544,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               sub={`${money(sizing.pipValuePerLot, quote)} per pip per lot`} />
             <Result label="Margin estimate" value={money(sizing.margin, quote)}
               sub={`notional ${money(sizing.notional, quote)} at 1:${form.leverage || 1}`} />
-            <Result label="Units / ounces" value={fmtNum(sizing.lots * n(form.contractSize), 2)}
-              sub={`${fmtNum(n(form.contractSize), 2)} per lot`} />
+            <Result label="Units / ounces" value={fmtNum(sizing.lots * effContractSize, 2)}
+              sub={`${fmtNum(effContractSize, 2)} per lot`} />
           </div>
           <p className="muted small" style={{ marginTop: 12 }}>
             Example check — XAUUSD, balance 10,000, risk 1%, entry 2650, SL 2645:
@@ -600,7 +610,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label="Leverage (1 : x)" value={form.leverage} onChange={set('leverage')} min="1" integer />
           </div>
           <div className="tool-results" style={{ marginTop: 16 }}>
-            <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${form.pipSize}`} />
+            <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${effPipSize}`} />
             <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={money(pip.total, quote)} tone="pos"
               sub={pipLotsIsFallback ? 'per 1 lot — enter lots or size a position above' : undefined} />
             <Result label="50-pip move" value={money(pip.total * 50, quote)}

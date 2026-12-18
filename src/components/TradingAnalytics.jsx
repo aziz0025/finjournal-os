@@ -52,10 +52,20 @@ function MiniBars({ title, sub, rows, base, emptyHint }) {
 
 export default function TradingAnalytics({ analytics, trades, base }) {
   const equity = equityChartRows(analytics?.equity_curve || []);
-  const drawdown = (analytics?.drawdown_curve || []).map((p) => ({
+  let drawdown = (analytics?.drawdown_curve || []).map((p) => ({
     label: chartDateLabel(p.date), tooltipLabel: fmtDate(p.date),
     value: -Math.abs(Number(p.drawdown ?? p.value ?? 0)),
   }));
+  if (!drawdown.length && equity.length) {
+    // Fallback: derive drawdown from the equity curve's running peak.
+    let peak = -Infinity;
+    drawdown = equity.map((p) => {
+      peak = Math.max(peak, p.net);
+      return { label: p.label, tooltipLabel: p.tooltipLabel, value: Math.min(0, p.net - peak) };
+    });
+  }
+  const derivedMaxDrawdown = drawdown.length
+    ? Math.abs(Math.min(0, ...drawdown.map((p) => p.value))) : null;
   const monthlyPnl = analytics?.monthly_pnl || analytics?.monthly || [];
   const winLoss = analytics?.win_loss || {
     wins: analytics?.wins ?? 0, losses: analytics?.losses ?? 0, breakeven: analytics?.breakeven ?? 0,
@@ -104,11 +114,22 @@ export default function TradingAnalytics({ analytics, trades, base }) {
     const expectancyValue = pick(a.expectancy_per_trade, a.expectancy,
       pnls.length ? pnls.reduce((s, p) => s + p, 0) / pnls.length : null);
 
+    // Signed R: planned risk_reward is unsigned, so sign it by PnL.
+    const signedR = (t) => {
+      const pnl = pnlOf(t, base, fxMissing);
+      if (t.risk_reward != null && Number.isFinite(Number(t.risk_reward)) && Number(t.risk_reward) !== 0) {
+        return pnl === 0 ? 0 : Math.sign(pnl) * Math.abs(Number(t.risk_reward));
+      }
+      return Number(t.risk_amount) > 0 ? pnl / Number(t.risk_amount) : NaN;
+    };
+    const rValues = closed.map(signedR).filter(Number.isFinite);
+    const averageRr = rValues.length ? rValues.reduce((s, r) => s + r, 0) / rValues.length : null;
+
     // R distribution: backend buckets first, else derive from RR / risk.
     let rrRows = (a.rr_distribution || a.r_distribution || []).map((r) => ({
       bucket: String(r.bucket ?? r.label ?? '—'), count: Number(r.count ?? r.trades ?? 0),
     }));
-    if (!rrRows.length && closed.length) {
+    if ((!rrRows.length || rrRows.every((r) => !(r.count > 0))) && closed.length) {
       const buckets = [
         { bucket: '< −1R', test: (r) => r < -1 },
         { bucket: '−1–0R', test: (r) => r >= -1 && r < 0 },
@@ -119,8 +140,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       ].map((b) => ({ ...b, count: 0 }));
       let counted = 0;
       for (const t of closed) {
-        let r = t.risk_reward != null ? Number(t.risk_reward)
-          : (Number(t.risk_amount) > 0 ? pnlOf(t, base, fxMissing) / Number(t.risk_amount) : NaN);
+        const r = signedR(t);
         if (!Number.isFinite(r)) continue;
         const bucket = buckets.find((b) => b.test(r));
         if (bucket) { bucket.count += 1; counted += 1; }
@@ -130,8 +150,13 @@ export default function TradingAnalytics({ analytics, trades, base }) {
 
     const group = (backendRows, keyOf, order) => {
       if (Array.isArray(backendRows) && backendRows.length) {
+        const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         return backendRows.map((r) => ({
-          label: String(r.label ?? r.hour ?? r.weekday ?? r.day ?? r.name ?? '—'),
+          // Prefer a real name/label over a numeric weekday/hour.
+          label: String([r.name, r.label].find((v) => v != null && String(v).trim() !== '' && !/^\d+$/.test(String(v).trim()))
+            ?? (r.hour != null ? `${String(r.hour).padStart(2, '0')}:00`
+              : r.weekday != null ? (weekdayShort[Number(r.weekday)] ?? r.weekday)
+                : r.day ?? '—')),
           value: Number(r.value ?? r.net_pnl ?? r.pnl ?? r.profit_loss ?? 0),
           count: r.count ?? r.trades ?? null,
         }));
@@ -162,7 +187,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       closedCount: closed.length, wins: wins.length, losses: losses.length,
       avgWin: wins.length ? wins.reduce((s, p) => s + p, 0) / wins.length : null,
       avgLoss: losses.length ? losses.reduce((s, p) => s + p, 0) / losses.length : null,
-      best, worst, expectancyValue, rrRows, byHour, byWeekday,
+      best, worst, expectancyValue, rrRows, byHour, byWeekday, averageRr,
       // Backend streaks: {current, best_win, worst_loss} (v10.3).
       ...(() => {
         const sd = streakDisplay(a, {
@@ -220,9 +245,9 @@ export default function TradingAnalytics({ analytics, trades, base }) {
             value={netPnl === null ? '—' : fmtMoney(netPnl, base)} tone={toneOf(netPnl)}
             sub={fxExcludedNote(fxMissing, fxExcluded, base) || 'Converted to base currency'} />
           <Stat accent="expense" label="Max drawdown"
-            value={analytics.max_drawdown == null ? '—' : fmtMoney(-Math.abs(Number(analytics.max_drawdown) || 0), base)}
-            tone={Number(analytics.max_drawdown) > 0 ? 'neg' : ''} />
-          <Stat accent="trading" label="Average RR" value={analytics.average_rr == null ? '—' : `${Number(analytics.average_rr).toFixed(2)}R`} />
+            value={(analytics.max_drawdown ?? derivedMaxDrawdown) == null ? '—' : fmtMoney(-Math.abs(Number(analytics.max_drawdown ?? derivedMaxDrawdown) || 0), base)}
+            tone={Number(analytics.max_drawdown ?? derivedMaxDrawdown) > 0 ? 'neg' : ''} />
+          <Stat accent="trading" label="Average RR" value={(analytics.average_rr ?? extra.averageRr) == null ? '—' : `${Number(analytics.average_rr ?? extra.averageRr).toFixed(2)}R`} />
           <Stat accent="income" label="Wins" value={resultCounts.win} tone="pos"
             sub={`${resultCounts.breakEven} break-even`} />
           <Stat accent="expense" label="Losses" value={resultCounts.loss} tone="neg"

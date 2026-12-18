@@ -210,9 +210,9 @@ export function BackupsCard() {
             </div>
             <div className="mini-stat">
               <p className="stat-label">Personal backups</p>
-              <p className="mini-stat-value">{countLabel(personal.total_backups ?? 0, 'backup')}</p>
+              <p className="mini-stat-value">{personal.total_backups == null ? '—' : countLabel(personal.total_backups, 'backup')}</p>
               <p className="muted small">
-                {personal.users_with_backups ?? 0} of {personal.total_users ?? '—'} users have a
+                {personal.users_with_backups ?? '—'} of {personal.total_users ?? '—'} users have a
                 “My backup”{personal.total_bytes != null ? ` · ${fmtBytes(personal.total_bytes)} stored` : ''}
                 {personal.last_backup_at ? ` · latest ${fmtDateTime(personal.last_backup_at)}` : ''}.
               </p>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, monthLabelLong } from '../utils.js';
+import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, monthLabelLong, today } from '../utils.js';
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
@@ -473,59 +473,310 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
   );
 }
 
+
+/* ------------------------------------------------------------------ */
+/* Date / month / time pickers — custom touch popovers (no native     */
+/* picker: iOS/Android hide or break it inside modals and filters).   */
+/* Values stay ISO (yyyy-mm-dd / yyyy-mm / HH:mm / yyyy-mm-ddTHH:mm). */
+/* ------------------------------------------------------------------ */
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MONTH_SHORT = MONTH_NAMES.map((m) => m.slice(0, 3));
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
+const parseIso = (v) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ''));
+  return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
+};
+
+/** Fixed popover in a portal; bottom sheet on phones (see styles.css). */
+function PickerPopover({ open, anchorRef, onClose, label, children }) {
+  const [pos, setPos] = useState(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const rect = anchorRef.current?.getBoundingClientRect();
+    if (rect) {
+      const width = Math.min(340, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const estHeight = 440;
+      const top = rect.bottom + 6 + estHeight <= window.innerHeight
+        ? rect.bottom + 6 : Math.max(8, rect.top - estHeight - 6);
+      setPos({ left, top, width });
+    }
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const onResize = () => onClose();
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, anchorRef, onClose]);
+  if (!open) return null;
+  return createPortal(
+    <div className="picker-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="picker-popover" role="dialog" aria-label={label} style={pos || undefined}>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 /**
- * MonthPicker (v10.1) — a native <input type="month"> whose visible
- * label is always real text ("December 2026"), never the empty box
- * iOS Safari shows for an unset month. The native input sits on top
- * (transparent text, visible calendar indicator) so tapping opens the
- * platform picker; the label underneath is what you read.
- * `placeholderMonth` is shown muted when no month is selected (e.g.
- * Finance "All time" still names the current month it would pick).
+ * MonthPicker — button + popover (year stepper, 3x4 month grid,
+ * This month, Clear when not required). Emits yyyy-mm or ''.
+ * The label is always real text ("December 2026"); when empty the
+ * current month is shown muted (all-time filters).
  */
-export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', required, className = '', style }) {
+export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', required, className = '', style, disabled }) {
+  const [open, setOpen] = useState(false);
+  const btnRef = useRef(null);
   const shown = value || currentMonth();
+  const [viewYear, setViewYear] = useState(() => Number(shown.slice(0, 4)));
+  const close = useCallback(() => setOpen(false), []);
+  const pick = (v) => { onChange(v); setOpen(false); };
   return (
     <span className={`month-picker ${value ? 'has-value' : 'is-placeholder'} ${className}`} style={style}>
-      <span className="month-picker-label" aria-hidden="true">
-        <Icon name="calendar" size={16} />
-        <span>{monthLabelLong(shown)}</span>
-      </span>
-      <input type="month" value={value || ''} required={required}
+      <button type="button" ref={btnRef} className="month-picker-btn" disabled={disabled}
+        aria-haspopup="dialog" aria-expanded={open} aria-required={required || undefined}
         aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}` : `${ariaLabel} (all time — tap to pick ${monthLabelLong(shown)} or another month)`}
-        onChange={(e) => onChange(e.target.value)} />
+        onClick={() => { setViewYear(Number(shown.slice(0, 4))); setOpen((o) => !o); }}>
+        <Icon name="calendar" size={16} />
+        <span className="month-picker-text">{monthLabelLong(shown)}</span>
+        <Icon name="chevronDown" size={16} />
+      </button>
+      <PickerPopover open={open} anchorRef={btnRef} onClose={close} label={ariaLabel}>
+        <div className="picker-head">
+          <button type="button" className="picker-nav-btn" aria-label="Previous year"
+            onClick={() => setViewYear((y) => y - 1)}><Icon name="chevronLeft" size={18} /></button>
+          <strong className="picker-title">{viewYear}</strong>
+          <button type="button" className="picker-nav-btn" aria-label="Next year"
+            onClick={() => setViewYear((y) => y + 1)}><Icon name="chevronRight" size={18} /></button>
+        </div>
+        <div className="month-grid">
+          {MONTH_SHORT.map((name, i) => {
+            const v = `${viewYear}-${pad2(i + 1)}`;
+            return (
+              <button key={name} type="button"
+                className={`month-btn ${value === v ? 'selected' : ''} ${currentMonth() === v ? 'is-current' : ''}`}
+                aria-pressed={value === v} onClick={() => pick(v)}>{name}</button>
+            );
+          })}
+        </div>
+        <div className="picker-foot">
+          {!required && (
+            <button type="button" className="btn btn-ghost picker-action" onClick={() => pick('')}>Clear</button>
+          )}
+          <span className="spacer" />
+          <button type="button" className="btn btn-ghost picker-action"
+            onClick={() => pick(currentMonth())}>This month</button>
+        </div>
+      </PickerPopover>
     </span>
   );
 }
 
-
 /**
- * DateInput (v12.3.0) — always dd/mmm/yyyy (01/Jul/2025).
- * Value/onChange stay ISO yyyy-mm-dd (storage unchanged). Typing
- * accepts month abbreviations (any case) or numeric dd/mm/yyyy; the
- * calendar button opens the native picker where available.
+ * DateInput — always dd/mmm/yyyy (01/Jul/2025), value/onChange ISO.
+ * Local text is never wiped while editing: only a valid date is
+ * emitted as you type; clearing/invalid text settles on blur (or the
+ * calendar's Clear). The calendar button opens a custom touch
+ * popover (Mon-first, month/year jump, Today/Clear, min/max).
  */
-export function DateInput({ value, onChange, required, ariaLabel = 'Date' }) {
+export function DateInput({ value, onChange, required, ariaLabel = 'Date', min, max, disabled }) {
   const [text, setText] = useState(() => isoToDmy(value));
-  const nativeRef = useRef(null);
-  useEffect(() => { setText(isoToDmy(value)); }, [value]);
-  const invalid = text !== '' && !dmyToIso(text);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState(() => {
+    const p = parseIso(value) || parseIso(today());
+    return { y: p.y, m: p.m };
+  });
+  const btnRef = useRef(null);
+  const editingRef = useRef(false);
+  const close = useCallback(() => setOpen(false), []);
+  // External value changes sync in — but never over text being edited.
+  useEffect(() => { if (!editingRef.current) setText(isoToDmy(value)); }, [value]);
+  const inRange = (iso) => Boolean(iso) && (!min || iso >= min) && (!max || iso <= max);
+  const typedIso = dmyToIso(text);
+  const invalid = text.length >= 10 && !inRange(typedIso);
+  const todayIso = today();
+  const openCalendar = () => {
+    const p = parseIso(value) || parseIso(todayIso);
+    let { y, m } = p;
+    const minP = parseIso(min); const maxP = parseIso(max);
+    if (minP && isoOf(y, m, 1) < isoOf(minP.y, minP.m, 1)) ({ y, m } = minP);
+    if (maxP && isoOf(y, m, 1) > isoOf(maxP.y, maxP.m, 1)) ({ y, m } = maxP);
+    setView({ y, m });
+    setOpen((o) => !o);
+  };
+  const pick = (iso) => {
+    editingRef.current = false;
+    setText(isoToDmy(iso));
+    onChange(iso);
+    setOpen(false);
+  };
+  const moveMonth = (delta) => setView(({ y, m }) => {
+    const d = new Date(y, m - 1 + delta, 1);
+    return { y: d.getFullYear(), m: d.getMonth() + 1 };
+  });
+  const firstOffset = (new Date(view.y, view.m - 1, 1).getDay() + 6) % 7; // Monday first
+  const daysInMonth = new Date(view.y, view.m, 0).getDate();
+  const minYear = Math.min(view.y, parseIso(min)?.y ?? view.y - 15);
+  const maxYear = Math.max(view.y, parseIso(max)?.y ?? view.y + 15);
+  const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i);
+  const viewMonthKey = `${view.y}-${pad2(view.m)}`;
   return (
     <span className="date-input">
       <input type="text" inputMode="text" autoComplete="off" placeholder="dd/mmm/yyyy"
-        aria-label={`${ariaLabel} (dd/mmm/yyyy)`} required={required} value={text}
+        aria-label={`${ariaLabel} (dd/mmm/yyyy)`} required={required} disabled={disabled} value={text}
         aria-invalid={invalid || undefined}
+        onFocus={() => { editingRef.current = true; }}
         onChange={(e) => {
+          editingRef.current = true;
           const masked = maskDmy(e.target.value);
           setText(masked);
-          onChange(dmyToIso(masked));
+          const iso = dmyToIso(masked);
+          if (inRange(iso)) onChange(iso);
         }}
-        onBlur={() => { if (!dmyToIso(text)) setText(isoToDmy(value)); }} />
-      <button type="button" className="date-input-btn" aria-label={`Open calendar for ${ariaLabel}`}
-        onClick={() => { try { nativeRef.current?.showPicker(); } catch { nativeRef.current?.focus(); } }}>
-        <Icon name="calendar" size={16} />
+        onBlur={(e) => {
+          if (e.relatedTarget && e.currentTarget.closest('.date-input')?.contains(e.relatedTarget)) return;
+          editingRef.current = false;
+          if (text.trim() === '') { if (value) onChange(''); setText(''); }
+          else if (inRange(typedIso)) { onChange(typedIso); setText(isoToDmy(typedIso)); }
+          else setText(isoToDmy(value));
+        }} />
+      <button type="button" ref={btnRef} className="date-input-btn" disabled={disabled}
+        aria-label={`Open calendar for ${ariaLabel}`} aria-haspopup="dialog" aria-expanded={open}
+        onMouseDown={(e) => e.preventDefault()} onClick={openCalendar}>
+        <Icon name="calendar" size={18} />
       </button>
-      <input ref={nativeRef} type="date" className="date-input-native" tabIndex={-1} aria-hidden="true"
-        value={value || ''} onChange={(e) => onChange(e.target.value)} />
+      <PickerPopover open={open} anchorRef={btnRef} onClose={close} label={`${ariaLabel} calendar`}>
+        <div className="picker-head">
+          <button type="button" className="picker-nav-btn" aria-label="Previous month"
+            disabled={Boolean(min) && viewMonthKey <= min.slice(0, 7)}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => moveMonth(-1)}>
+            <Icon name="chevronLeft" size={18} />
+          </button>
+          <span className="picker-selects">
+            <select aria-label="Month" value={view.m}
+              onChange={(e) => setView((v) => ({ ...v, m: Number(e.target.value) }))}>
+              {MONTH_NAMES.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+            </select>
+            <select aria-label="Year" value={view.y}
+              onChange={(e) => setView((v) => ({ ...v, y: Number(e.target.value) }))}>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </span>
+          <button type="button" className="picker-nav-btn" aria-label="Next month"
+            disabled={Boolean(max) && viewMonthKey >= max.slice(0, 7)}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => moveMonth(1)}>
+            <Icon name="chevronRight" size={18} />
+          </button>
+        </div>
+        <div className="picker-weekdays" aria-hidden="true">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}
+        </div>
+        <div className="picker-days">
+          {Array.from({ length: firstOffset }, (_, i) => <span key={`b${i}`} className="picker-day blank" />)}
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+            const iso = isoOf(view.y, view.m, day);
+            return (
+              <button key={iso} type="button" disabled={!inRange(iso)}
+                className={`picker-day ${iso === value ? 'selected' : ''} ${iso === todayIso ? 'is-today' : ''}`}
+                aria-pressed={iso === value} aria-label={isoToDmy(iso)}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => pick(iso)}>{day}</button>
+            );
+          })}
+        </div>
+        <div className="picker-foot">
+          <button type="button" className="btn btn-ghost picker-action"
+            onMouseDown={(e) => e.preventDefault()} onClick={() => pick('')}>Clear</button>
+          <span className="spacer" />
+          <button type="button" className="btn btn-ghost picker-action" disabled={!inRange(todayIso)}
+            onMouseDown={(e) => e.preventDefault()} onClick={() => pick(todayIso)}>Today</button>
+        </div>
+      </PickerPopover>
+    </span>
+  );
+}
+
+const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+const maskTime = (v) => {
+  const raw = String(v || '').replace(/[^0-9:]/g, '');
+  if (raw.includes(':')) {
+    const [h = '', m = ''] = raw.split(':');
+    return `${h.slice(0, 2)}:${m.slice(0, 2)}`;
+  }
+  const d = raw.slice(0, 4);
+  return d.length <= 2 ? d : `${d.slice(0, 2)}:${d.slice(2)}`;
+};
+const normalizeTime = (v) => {
+  const m = TIME_RE.exec(String(v || '').trim());
+  return m ? `${pad2(Number(m[1]))}:${m[2]}` : '';
+};
+
+/** TimeInput — HH:mm text, emits valid HH:mm (or '' on clear/blur). */
+export function TimeInput({ value, onChange, required, ariaLabel = 'Time', disabled }) {
+  const [text, setText] = useState(() => normalizeTime(value) || '');
+  const editingRef = useRef(false);
+  useEffect(() => { if (!editingRef.current) setText(normalizeTime(value) || ''); }, [value]);
+  const invalid = text.length >= 4 && !normalizeTime(text);
+  return (
+    <span className="time-input">
+      <input type="text" inputMode="numeric" autoComplete="off" placeholder="HH:mm"
+        aria-label={`${ariaLabel} (HH:mm)`} required={required} disabled={disabled} value={text}
+        aria-invalid={invalid || undefined}
+        onFocus={() => { editingRef.current = true; }}
+        onChange={(e) => {
+          editingRef.current = true;
+          const masked = maskTime(e.target.value);
+          setText(masked);
+          const t = normalizeTime(masked);
+          if (t) onChange(t);
+        }}
+        onBlur={() => {
+          editingRef.current = false;
+          const t = normalizeTime(text);
+          if (text.trim() === '') { if (value) onChange(''); setText(''); }
+          else if (t) { onChange(t); setText(t); }
+          else setText(normalizeTime(value) || '');
+        }} />
+    </span>
+  );
+}
+
+/**
+ * DateTimeInput — DateInput + HH:mm, emits yyyy-mm-ddTHH:mm.
+ * Internal parts survive one side being cleared (emits '' until
+ * both are present again) so editing never wipes the other half.
+ */
+export function DateTimeInput({ value, onChange, required, ariaLabel = 'Date and time', min, max, disabled }) {
+  const parse = (v) => {
+    const [d = '', t = ''] = String(v || '').replace(' ', 'T').split('T');
+    return { date: parseIso(d) ? d.slice(0, 10) : '', time: normalizeTime(t.slice(0, 5)) };
+  };
+  const [parts, setParts] = useState(() => parse(value));
+  const lastEmitted = useRef(value || '');
+  useEffect(() => {
+    if ((value || '') !== lastEmitted.current) {
+      lastEmitted.current = value || '';
+      setParts(parse(value));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  const update = (next) => {
+    setParts(next);
+    const v = next.date && next.time ? `${next.date}T${next.time}` : '';
+    lastEmitted.current = v;
+    onChange(v);
+  };
+  return (
+    <span className="datetime-input">
+      <DateInput value={parts.date} required={required} disabled={disabled}
+        ariaLabel={`${ariaLabel} date`} min={min} max={max}
+        onChange={(date) => update({ ...parts, date })} />
+      <TimeInput value={parts.time} required={required} disabled={disabled}
+        ariaLabel={`${ariaLabel} time`}
+        onChange={(time) => update({ ...parts, time })} />
     </span>
   );
 }

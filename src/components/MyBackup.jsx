@@ -39,6 +39,11 @@ const COUNT_LABELS = {
   users: 'user', settings: 'setting',
 };
 const COUNT_ORDER = Object.keys(COUNT_LABELS);
+/** 'null'/'None'/'' versions are not versions. */
+const versionLabel = (v) => {
+  const s = v === null || v === undefined ? '' : String(v).trim();
+  return s && !['null', 'none', 'undefined'].includes(s.toLowerCase()) ? s : '';
+};
 const pluralOf = (key, n) => {
   const singular = COUNT_LABELS[key] || key.replace(/_/g, ' ').replace(/s$/, '');
   const plural = singular.endsWith('y') ? `${singular.slice(0, -1)}ies`
@@ -50,7 +55,7 @@ const pluralOf = (key, n) => {
 export function countsEntries(counts) {
   if (!counts || typeof counts !== 'object') return [];
   const entries = Object.entries(counts)
-    .filter(([, v]) => v !== null && v !== undefined && Number.isFinite(Number(v)));
+    .filter(([, v]) => v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) > 0);
   entries.sort((a, b) => {
     const ia = COUNT_ORDER.indexOf(a[0]); const ib = COUNT_ORDER.indexOf(b[0]);
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);
@@ -64,7 +69,9 @@ export function countsSummary(counts) {
 
 export function CountsTable({ counts }) {
   const entries = countsEntries(counts);
-  if (!entries.length) return null;
+  if (!entries.length) {
+    return <p className="muted small" style={{ marginTop: 12 }}>Contents not recorded for this backup.</p>;
+  }
   return (
     <div className="table-wrap backup-table-wrap">
       <table className="table-compact table-narrow">
@@ -223,7 +230,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
   const manifest = preview?.manifest && typeof preview.manifest === 'object' ? preview.manifest : null;
   const previewCounts = preview?.counts || manifest?.counts || null;
   const manifestRows = manifest
-    ? Object.entries(manifest).filter(([k, v]) => k !== 'counts' && v !== null && typeof v !== 'object')
+    ? Object.entries(manifest).filter(([k, v]) => !['counts', 'app_version', 'format_version'].includes(k) && v !== null && v !== '' && !['null', 'none', 'undefined'].includes(String(v).trim().toLowerCase()) && typeof v !== 'object')
     : [];
   const warnings = Array.isArray(preview?.warnings) ? preview.warnings : [];
   const safety = result?.safety_backup || null;
@@ -273,8 +280,8 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
               <div><span>Owner</span><strong>{preview.owner_name || preview.owner_email}
                 {preview.owner_name && preview.owner_email ? ` (${preview.owner_email})` : ''}</strong></div>
             )}
-            {preview.app_version && <div><span>App version</span><strong>{preview.app_version}</strong></div>}
-            {preview.format_version != null && <div><span>Backup format</span><strong>{preview.format_version}</strong></div>}
+            <div><span>App version</span><strong>{versionLabel(preview.app_version) || 'Not recorded'}</strong></div>
+            {versionLabel(preview.format_version) && <div><span>Backup format</span><strong>{versionLabel(preview.format_version)}</strong></div>}
             {manifestRows.map(([k, v]) => (
               <div key={k}><span>{k.replace(/_/g, ' ')}</span><strong>{String(v)}</strong></div>
             ))}
@@ -519,8 +526,8 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                     </span>
                     <span className="muted small" style={{ display: 'block', marginTop: 4, lineHeight: 1.5 }}>
                       {fmtDateTime(b.created_at)} · {fmtBytes(b.size_bytes)}
-                      {b.app_version ? ` · app ${b.app_version}` : ''}
-                      {countsSummary(b.counts) ? <><br />{countsSummary(b.counts)}</> : null}
+                      {versionLabel(b.app_version) ? ` · app ${versionLabel(b.app_version)}` : ''}
+                      {countsSummary(b.counts) ? <><br />{countsSummary(b.counts)}</> : <><br />Contents not recorded</>}
                       <br /><span className="backup-filename">{b.filename}</span>
                     </span>
                   </span>

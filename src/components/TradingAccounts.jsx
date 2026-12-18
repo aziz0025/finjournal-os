@@ -5,7 +5,7 @@ import {
   ACCOUNT_PLATFORMS, ACCOUNT_TYPES, LEVERAGE_PRESETS, MOVEMENT_KINDS,
   accountLabel, fmtGrowthPct, fmtLeverage, movementKindLabel, movementSignedAmount,
 } from '../tradingMeta.js';
-import { ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, toneOf, NumericInput } from './ui.jsx';
+import { ConfirmDelete, CurrencySelect, DateInput, Empty, ErrorBox, Field, Icon, Loading, Modal, toneOf, NumericInput } from './ui.jsx';
 
 /**
  * Trading -> Accounts (v9.1). Manual records of your broker accounts:
@@ -243,12 +243,14 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
 
 function AccountForm({ item, baseCurrency, onClose, onSaved }) {
   const isEdit = Boolean(item?.id);
-  const knownType = ACCOUNT_TYPES.includes(item?.account_type);
+  const canonicalType = ACCOUNT_TYPES.find(
+    (t) => t.toLowerCase() === String(item?.account_type || '').trim().toLowerCase()) || null;
+  const knownType = Boolean(canonicalType);
   const knownLeverage = LEVERAGE_PRESETS.includes(Number(item?.leverage));
   const [form, setForm] = useState(() => ({
     broker_name: item?.broker_name || '',
     account_number: item?.account_number || '',
-    account_type: item?.account_type ? (knownType ? item.account_type : CUSTOM) : 'Real',
+    account_type: item?.account_type ? (knownType ? canonicalType : CUSTOM) : 'Real',
     custom_type: item?.account_type && !knownType ? item.account_type : '',
     platform: ACCOUNT_PLATFORMS.includes(item?.platform) ? item.platform : 'MT5',
     server_name: item?.server_name || '',
@@ -440,8 +442,8 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
               placeholder={form.kind === 'adjustment' ? 'e.g. 25 or -25' : 'e.g. 500'} />
           </Field>
           <Field label="Date">
-            <input type="date" required value={form.date}
-              onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <DateInput required value={form.date} ariaLabel="Ledger date"
+              onChange={(v) => setForm({ ...form, date: v })} />
           </Field>
           <Field label="Note">
             <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })}
