@@ -1037,7 +1037,7 @@ td .muted,td strong{overflow-wrap:anywhere}
   .chart-tooltip,.recharts-tooltip-wrapper{display:none!important}
   .recharts-cartesian-axis-tick text{font-size:12px!important;fill:#334155!important}
   .recharts-legend-item-text{color:#334155!important;font-size:12px!important}
-  .report-preview-head{margin-bottom:12px;border-bottom:2px solid #7FB5AE;padding-bottom:12px}
+  .report-preview-head{margin-bottom:12px;border-bottom:2px solid #DCE5EC;padding-bottom:12px}
   .report-preview-head h2{font-size:20pt;color:#102B46}
   .list-item{border-bottom:1px solid #e2e8f0;padding:8px 0}
   .plan-figures{background:#f8fafc;border-color:#e2e8f0}
@@ -2298,17 +2298,20 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ================================================================
-   v13.1 — report colours only (v13.0 sizes/layout/pagination
-   unchanged): pale turquoise main accent (header band #DCEEE9,
-   table tint #E6F1EE, chart main/rules #45938B), Navy #102B46,
-   Blue #1E527C, white/Light #F0F4F7, Text #202C39, muted
-   #5D6B7A, Border #DCE5EC, pos #0E7A5C, neg #C2434F -- semantic
-   colour on small numbers only; charts soft turquoise + navy/blue/
-   grey. Keep-together blocks as v13.0.
-   Compact type and spacing, pale turquoise-tint table headers. Print-only;
-   screen design is unchanged. The report-specific rules live in
-   Reports.jsx (.fj-doc); these are the generic print rules every
-   page shares, and they win over the older print blocks above.
+   v13.2 — report colours only (v13.1 sizes/layout/pagination
+   unchanged): main report colour #02F7F7 at 50% transparency
+   (rgba(2,247,247,.5) header band / table headers / main chart
+   fills), exact semantic fills Income #4DE58C, Expenses #DF2020,
+   Saving #2080DF, Debt #DF8F20 in KPI cards, charts and legends,
+   darkened semantic text (pos #2A7E4D, neg #C91D1D, saving
+   #1A66B2, debt #915D15), Navy #102B46, Blue #1E527C,
+   white/Light #F0F4F7, Text #202C39, muted #5D6B7A, Border
+   #DCE5EC. No top accent line on any box/card and no heading
+   underline accent segment in print. Keep-together blocks as
+   v13.0. Compact type and spacing. Print-only; screen design is
+   unchanged. The report-specific rules live in Reports.jsx
+   (.fj-doc); these are the generic print rules every page shares,
+   and they win over the older print blocks above.
    ================================================================ */
 @media print{
   html,body{background:#fff!important;color-scheme:light}
@@ -2321,8 +2324,11 @@ tbody tr:hover{background:var(--surface-2)}
   .section-head h2{font-size:11pt}
   .section-head h2,.page-head h2{color:#102B46}
   .muted,.section-head p,.page-head p,.card .card-sub{color:#5D6B7A}
-  .pos{color:#0E7A5C!important}.neg{color:#C2434F!important}
-  .gold,.accent{color:#2C6E68}
+  .pos{color:#2A7E4D!important}.neg{color:#C91D1D!important}
+  .saving-text{color:#1A66B2!important}.debt-text{color:#915D15!important}
+  .gold,.accent{color:#015F5F}
+  /* No accent tick/line on printed cards or hero (v13.2). */
+  .stat::before,.hero::before{display:none!important}
   .card,.table-wrap,.stat,.mini-stat{border-color:#DCE5EC;color:#202C39;border-radius:3px}
   .card{padding:7px 10px}
   .stat-label{color:#5D6B7A;font-size:7pt}
@@ -2330,8 +2336,8 @@ tbody tr:hover{background:var(--surface-2)}
   .stat-value,.mini-stat-value{color:#102B46}
   .report-kpis,.kpi-grid{gap:4.5px;break-inside:avoid;page-break-inside:avoid}
   table{font-size:8.2pt}
-  th{background:#E6F1EE!important;color:#102B46!important;font-size:8pt;
-    border-bottom:1px solid #45938B;
+  th{background:rgba(2,247,247,.5)!important;color:#102B46!important;font-size:8pt;
+    border-bottom:1px solid #DCE5EC;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
   th,td{border-bottom:1px solid #DCE5EC;padding:2.5px 5px}
   tbody tr:nth-child(even){background:#F0F4F7!important;
@@ -2345,25 +2351,34 @@ tbody tr:hover{background:var(--surface-2)}
   .chart-legend-name{color:#202C39}
   .chart-donut-center strong{color:#102B46}
   /* Screen chart fills recoloured on paper only (fill/stroke
-     attribute selectors): bright blue/green become soft turquoise
-     (the report chart main), bright red becomes muted rose-grey,
-     amber becomes muted warning, the donut lead becomes deep
-     turquoise, pale blue area fills become pale turquoise.
-     Slate/grey steps already on screen stay as-is. */
-  path[fill="#35a2f5"],path[fill="#34c795"]{fill:#45938B!important}
-  path[fill="#f26d85"]{fill:#B97A80!important}
-  path[fill="#e8ba57"]{fill:#D9B36C!important}
-  path[fill="rgba(53,162,245,.55)"]{fill:#2C6E68!important}
-  path[fill="rgba(53,162,245,.15)"]{fill:rgba(69,147,139,.15)!important}
-  path[stroke="#35a2f5"]{stroke:#45938B!important}
-  path[stroke="#34c795"]{stroke:#45938B!important}
-  path[stroke="#f26d85"]{stroke:#B97A80!important}
-  path[stroke="#e8ba57"]{stroke:#D9B36C!important}
-  circle[stroke="#35a2f5"],circle[stroke="#34c795"]{stroke:#45938B!important}
-  .legend-dot[style*="rgb(53, 162, 245)"],.legend-dot[style*="rgb(52, 199, 149)"]{
-    background:#45938B!important}
-  .legend-dot[style*="rgb(242, 109, 133)"]{background:#B97A80!important}
-  .legend-dot[style*="rgb(232, 186, 87)"]{background:#D9B36C!important}
+     attribute selectors): the screen blue main series and donut
+     lead become the main report colour at 50% transparency,
+     income/expenses/warning become the exact semantic fills
+     (#4DE58C / #DF2020 / #DF8F20). Saving/debt series inside the
+     report cash-flow chart are scoped in Reports.jsx, because
+     their screen slate fills are shared with neutral donut steps
+     on other pages. Strokes (lines/rings) use darkened variants
+     where the exact fill would be unreadable on white. */
+  path[fill="#35a2f5"]{fill:rgba(2,247,247,.5)!important}
+  path[fill="#34c795"]{fill:#4DE58C!important}
+  path[fill="#f26d85"]{fill:#DF2020!important}
+  path[fill="#e8ba57"]{fill:#DF8F20!important}
+  path[fill="rgba(53,162,245,.55)"]{fill:rgba(2,247,247,.5)!important}
+  path[fill="rgba(53,162,245,.15)"]{fill:rgba(2,247,247,.5)!important}
+  path[stroke="#35a2f5"]{stroke:#017C7C!important}
+  path[stroke="#34c795"]{stroke:#2A7E4D!important}
+  path[stroke="#f26d85"]{stroke:#DF2020!important}
+  path[stroke="#e8ba57"]{stroke:#915D15!important}
+  circle[stroke="#35a2f5"]{stroke:#017C7C!important}
+  circle[stroke="#34c795"]{stroke:#2A7E4D!important}
+  .legend-dot[style*="rgb(53, 162, 245)"]{background:rgba(2,247,247,.5)!important}
+  .legend-dot[style*="rgb(52, 199, 149)"]{background:#4DE58C!important}
+  .legend-dot[style*="rgb(242, 109, 133)"]{background:#DF2020!important}
+  .legend-dot[style*="rgb(232, 186, 87)"]{background:#DF8F20!important}
+  .progress-fill{background:#017C7C!important;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .progress-fill.over,.progress-fill.danger{background:#DF2020!important}
+  .progress-fill.warn{background:#DF8F20!important}
   .list-item{border-bottom:1px solid #DCE5EC;padding:4px 0}
   .plan-figures{background:#F0F4F7;border-color:#DCE5EC}
   .progress,.storage-bar{border-color:#DCE5EC;background:#F0F4F7}
