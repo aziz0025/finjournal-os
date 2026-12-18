@@ -43,7 +43,9 @@ import {
   buildOfflineAiReply, formatMoney,
 } from './lib/compute.js';
 import {
-  buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText,
+  buildTarGz, parseTarGz, parseBackupArchiveBytes, BackupArchiveError,
+  normalizeArchiveEntryName, looksLikeTar, gzipBytes,
+  sha256Hex, bytesToBase64, textToBytes, bytesToText,
   backupCountsNeedEnrichment, mergeBackupCounts, dataJsonCounts, findArchiveEntry,
 } from './lib/adapter-backup.js';
 import {
@@ -227,10 +229,15 @@ export function saveBlob(blob, filename) {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename || 'download';
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  // Do not revoke quickly: on iOS the download may only start (or
+  // be confirmed by the user) seconds later, and revoking the
+  // object URL first saves a truncated backup file.
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /* ---------------- Supabase helpers ---------------- */
@@ -5099,6 +5106,24 @@ async function createPersonalBackup(ctx, { label = '', source = 'manual', protec
     { name: 'data.json', bytes: dataBytes },
     ...files,
   ], Math.floor(createdAt.getTime() / 1000));
+  // Verify the archive we just built parses back with its
+  // checksum intact before storing it: a backup that cannot be
+  // restored must fail here, not months later at restore time.
+  try {
+    const checkEntries = await parseBackupArchiveBytes(archive,
+      { maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024 });
+    const checkManifest = findArchiveEntry(checkEntries, 'manifest.json');
+    const checkData = findArchiveEntry(checkEntries, 'data.json');
+    if (!checkManifest || !checkData
+      || (manifest.data_sha256
+        && await sha256Hex(checkData.bytes) !== manifest.data_sha256)) {
+      throw new Error('roundtrip mismatch');
+    }
+  } catch {
+    fail(500, 'The backup archive could not be verified after creation, '
+      + 'so it was not stored. Please try creating the backup again.',
+      'backup_create_failed');
+  }
   const storagePath = `${ctx.user.id}/${filename}`;
   const { error: uploadError } = await supabase.storage.from('personal-backups')
     .upload(storagePath, new Blob([archive], { type: 'application/gzip' }),
@@ -5129,43 +5154,84 @@ async function createPersonalBackup(ctx, { label = '', source = 'manual', protec
 }
 
 async function parseBackupArchive(bytes, filename) {
-  const corrupt = () => fail(422,
-    'This file is damaged or is not a FinJournal OS personal backup archive. '
-    + 'Please choose a backup file created from the My Backups page.', 'invalid_backup');
+  // Content is sniffed (gzip tar / plain tar / zip / wrapped
+  // JSON); the filename -- including iOS duplicate suffixes such
+  // as "finjournal-my-backup-20261218-165348 2.tar.gz" -- and the
+  // MIME type are ignored. Every distinct failure keeps its own
+  // specific message instead of one generic "damaged" error.
+  const warnings = [];
   let entries;
   try {
-    entries = await parseTarGz(bytes, { maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024 });
-  } catch {
-    corrupt();
+    entries = await parseBackupArchiveBytes(bytes, {
+      maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024, warnings,
+    });
+  } catch (error) {
+    if (error instanceof BackupArchiveError) fail(422, error.message, error.code);
+    fail(422, 'This backup file could not be read. Please choose the '
+      + 'personal backup file created from My backup (.tar.gz), or '
+      + 'download the backup again.', 'invalid_backup');
   }
-  const byName = new Map(entries.map((entry) => [entry.name, entry.bytes]));
-  if (!byName.has('manifest.json') || !byName.has('data.json')) corrupt();
+  const byName = new Map(entries.map((entry) => [
+    normalizeArchiveEntryName(entry.name), entry.bytes,
+  ]));
+  const found = [...byName.keys()].filter(Boolean).slice(0, 10).join(', ');
+  if (!byName.has('manifest.json')) {
+    fail(422, 'This archive does not contain manifest.json, so it is not a '
+      + `FinJournal OS personal backup${found ? ` (it contains: ${found})` : ''}. `
+      + 'Choose the personal backup file created from My backup (.tar.gz).',
+      'backup_missing_manifest');
+  }
+  if (!byName.has('data.json')) {
+    fail(422, 'This archive contains manifest.json but no data.json, so the '
+      + 'backup data itself is missing. Choose the full personal backup '
+      + 'file created from My backup (.tar.gz).', 'backup_missing_data');
+  }
   let manifest;
-  let data;
   try {
     manifest = JSON.parse(bytesToText(byName.get('manifest.json')));
+  } catch {
+    fail(422, 'This backup is damaged (manifest.json cannot be parsed). '
+      + 'Download or copy it again, or choose another backup file.',
+      'backup_invalid_manifest');
+  }
+  let data;
+  try {
     data = JSON.parse(bytesToText(byName.get('data.json')));
   } catch {
-    corrupt();
+    fail(422, 'This backup is damaged (data.json cannot be parsed). '
+      + 'Download or copy it again, or choose another backup file.',
+      'backup_invalid_data');
   }
-  if (!manifest || manifest.format !== BACKUP_FORMAT) {
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
+    || manifest.format !== BACKUP_FORMAT) {
     if (manifest && (manifest.backup_format || manifest.database)) {
       fail(422, 'This looks like a whole-server (administrator) backup, not a personal '
-        + 'backup. Personal backups are created from the My Backups page and only '
+        + 'backup. Personal backups are created from My backup and only '
         + 'contain your own data.', 'whole_server_backup');
     }
-    corrupt();
+    const format = manifest && typeof manifest.format === 'string'
+      ? ` (its format is "${manifest.format.slice(0, 60)}")` : '';
+    fail(422, `This archive is not a FinJournal OS personal backup${format}. `
+      + 'Choose the personal backup file created from My backup (.tar.gz).',
+      'backup_unsupported_format');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    fail(422, 'This backup is damaged (data.json does not contain backup records). '
+      + 'Choose another backup file.', 'backup_invalid_data');
   }
   if (Number(manifest.format_version) > 1) {
     fail(422, 'This backup was created by a newer version of FinJournal OS '
-      + 'and cannot be restored here.', 'invalid_backup');
+      + 'and cannot be restored here.', 'backup_newer_version');
   }
-  const warnings = Array.isArray(manifest.warnings) ? [...manifest.warnings] : [];
+  if (Array.isArray(manifest.warnings)) warnings.push(...manifest.warnings);
   if (manifest.data_sha256) {
     const actual = await sha256Hex(byName.get('data.json'));
-    if (actual && actual !== String(manifest.data_sha256).toLowerCase()) {
-      fail(422, 'This backup file is damaged (its checksum does not match). '
-        + 'Please choose another backup file.', 'invalid_backup');
+    if (!actual) {
+      warnings.push('The backup checksum could not be verified in this browser.');
+    } else if (actual !== String(manifest.data_sha256).trim().toLowerCase()) {
+      fail(422, 'This backup file is damaged (its data checksum does not match '
+        + 'the manifest). Download or copy it again, or choose another '
+        + 'backup file. Nothing was restored.', 'backup_checksum_mismatch');
     }
   }
   const collections = {};
@@ -5175,7 +5241,9 @@ async function parseBackupArchive(bytes, filename) {
     collections[collection.key] = rows;
     totalRows += rows.length;
   }
-  if (totalRows > 200000) fail(422, 'This backup contains too many records.', 'invalid_backup');
+  if (totalRows > 200000) {
+    fail(422, 'This backup contains too many records.', 'backup_too_large');
+  }
   const counts = backupCounts({ ...collections, legacy_screenshots: data?.legacy_screenshots });
   if (manifest.counts && typeof manifest.counts === 'object'
     && Object.entries(counts).some(([key, value]) => manifest.counts[key] !== undefined
@@ -5187,6 +5255,17 @@ async function parseBackupArchive(bytes, filename) {
   for (const [name, content] of byName) {
     if (name.startsWith('attachments/')) attachmentBytes.set(name, content);
   }
+  const missingAttachments = (collections.trade_attachments || [])
+    .filter((row) => row?._archive_name
+      && !attachmentBytesFor({ attachmentBytes }, row._archive_name)).length
+    + (Array.isArray(data?.legacy_screenshots) ? data.legacy_screenshots : [])
+      .filter((row) => row?.archive_name
+        && !attachmentBytesFor({ attachmentBytes }, row.archive_name)).length;
+  if (missingAttachments) {
+    warnings.push(`${missingAttachments} attachment file(s) named in this `
+      + 'backup are missing from the archive, so those trade photos will '
+      + 'not be restored. The backup records themselves are complete.');
+  }
   return {
     filename, size_bytes: bytes.length, manifest, data,
     profile: data?.profile || {}, collections,
@@ -5195,14 +5274,57 @@ async function parseBackupArchive(bytes, filename) {
     owner_email: String(manifest.owner?.email || ''),
   };
 }
+/**
+ * Attachment bytes by the name recorded in data.json, tolerant of
+ * "./" prefixes, wrapper folders and backslash paths in either
+ * the recorded name or the archive member name.
+ */
+function attachmentBytesFor(parsed, archiveName) {
+  if (!archiveName || !parsed?.attachmentBytes) return null;
+  const normalized = normalizeArchiveEntryName(archiveName);
+  if (parsed.attachmentBytes.has(normalized)) {
+    return parsed.attachmentBytes.get(normalized);
+  }
+  const base = normalized.split('/').pop();
+  if (parsed.attachmentBytes.has(`attachments/${base}`)) {
+    return parsed.attachmentBytes.get(`attachments/${base}`);
+  }
+  for (const [name, content] of parsed.attachmentBytes) {
+    if (name.split('/').pop() === base) return content;
+  }
+  return null;
+}
 async function loadBackupArchive(ctx, formData) {
   const file = formData?.get('file');
-  if (file && typeof file === 'object' && file.name) {
+  // Accept any File/Blob the picker handed us, whatever its name
+  // (iOS duplicate suffixes, no extension) or MIME type: the
+  // content sniffing in parseBackupArchive decides validity.
+  if (file && typeof file === 'object'
+    && typeof file.arrayBuffer === 'function' && typeof file.size === 'number') {
+    if (file.size === 0) {
+      fail(422, 'That file is empty (0 bytes), so there is nothing to '
+        + 'restore. Download the backup again and choose the new file.',
+        'backup_empty');
+    }
     if (file.size > BACKUP_MAX_UPLOAD) {
       fail(413, 'This backup file is too large. Personal backups can be at most 50 MB.',
         'file_too_large');
     }
-    return parseBackupArchive(new Uint8Array(await file.arrayBuffer()), cleanFilename(file.name));
+    let bytes;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      fail(422, 'That file could not be read from this device. If it is '
+        + 'still downloading or stored in iCloud, wait for it to finish, '
+        + 'then choose it again. Nothing was restored.', 'backup_unreadable');
+    }
+    if (!bytes.length) {
+      fail(422, 'That file is empty (0 bytes), so there is nothing to '
+        + 'restore. Download the backup again and choose the new file.',
+        'backup_empty');
+    }
+    return parseBackupArchive(bytes,
+      cleanFilename(file.name || 'finjournal-my-backup.tar.gz'));
   }
   const filename = typeof formData?.get('filename') === 'string'
     ? formData.get('filename').trim() : '';
@@ -5213,9 +5335,8 @@ async function loadBackupArchive(ctx, formData) {
   const row = (await ownRows(ctx, 'personal_backups'))
     .find((backup) => backup.file_name === filename);
   if (!row) notFound('Backup not found.');
-  const { data: blob, error } = await supabase.storage.from('personal-backups')
-    .download(row.storage_path);
-  if (error || !blob) fail(500, 'The backup file could not be read. Please try again.');
+  const blob = await downloadBackupBlob(ctx, row);
+  if (!blob) fail(500, 'The backup file could not be read. Please try again.');
   return parseBackupArchive(new Uint8Array(await blob.arrayBuffer()), filename);
 }
 
@@ -5241,11 +5362,25 @@ async function myBackupDownload(ctx, filename) {
   const row = (await ownRows(ctx, 'personal_backups'))
     .find((backup) => backup.file_name === filename);
   if (!row) notFound('Backup not found.');
-  const { data: blob, error } = await supabase.storage.from('personal-backups')
-    .download(row.storage_path);
-  if (error || !blob) notFound('Backup not found.');
+  const stored = await downloadBackupBlob(ctx, row);
+  if (!stored) notFound('Backup not found.');
   await audit('personal_backup.downloaded', { filename });
-  return { blob, filename };
+  // Hand the browser a real gzip file with a gzip MIME type. If
+  // storage/the browser already decompressed it, the bytes are a
+  // plain tar; saving those under a .tar.gz name is one way the
+  // iPhone copy became unreadable, so re-compress before saving.
+  try {
+    const bytes = new Uint8Array(await stored.arrayBuffer());
+    if (looksLikeTar(bytes)) {
+      return {
+        blob: new Blob([await gzipBytes(bytes)], { type: 'application/gzip' }),
+        filename,
+      };
+    }
+    return { blob: new Blob([bytes], { type: 'application/gzip' }), filename };
+  } catch {
+    return { blob: stored, filename };
+  }
 }
 async function myBackupDelete(ctx, filename) {
   if (!BACKUP_FILENAME_RE.test(filename)) notFound('Backup not found.');
@@ -5368,7 +5503,7 @@ async function replaceUserData(ctx, parsed) {
         }
         if (collection.key === 'trade_attachments') {
           const archiveName = row._archive_name;
-          const bytes = archiveName ? parsed.attachmentBytes.get(archiveName) : null;
+          const bytes = archiveName ? attachmentBytesFor(parsed, archiveName) : null;
           if (!bytes || !values.trade_id) continue; // missing file: skip row, warned earlier
           const extension = attachmentExtension(values.file_name)
             || attachmentExtension(archiveName);
@@ -5397,7 +5532,7 @@ async function replaceUserData(ctx, parsed) {
       // Legacy screenshots become Screenshot attachments on their trade.
       if (collection.key === 'trade_attachments') {
         for (const legacy of parsed.legacy_screenshots) {
-          const bytes = parsed.attachmentBytes.get(legacy.archive_name);
+          const bytes = attachmentBytesFor(parsed, legacy.archive_name);
           const tradeId = idMaps.trades?.get(String(legacy.trade_id));
           if (!bytes || !tradeId) continue;
           const extension = attachmentExtension(legacy.stored_name)
