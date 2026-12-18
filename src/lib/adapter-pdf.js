@@ -1,5 +1,5 @@
 /* =====================================================================
- * Client-generated formal report PDF (Supabase edition, v12.9).
+ * Client-generated formal report PDF (Supabase edition, v13.0).
  *
  * Formal bank-statement refinement matching the printed report and
  * the emailed PDF: one muted navy/slate/grey look throughout, compact
@@ -18,19 +18,25 @@
  * Semantic green/red appear only on small table numbers, never as
  * chart fills, KPI values or decorative accents.
  *
- * Typography (v12.9): conventional document sizes in Helvetica
- * (Arial equivalent) -- title 16pt, section headings 12pt,
- * subheadings 10pt, body 9.2pt, tables 8.8pt (8.5pt wide tables),
- * captions/labels 7.5-8pt, standard A4 margins (~15mm). The
- * v12.9 compaction comes from spacing, cards and charts, not from
- * shrinking type below those sizes. Pagination is two-pass: the
- * report is laid out at several spacing densities and the layout
- * with the fewest pages, no large mid-document gaps and a
- * reasonably filled final page wins, so a sparse/footer-only last
- * page (e.g. an empty appendix stranded alone) cannot occur when
- * a tighter or slightly looser spacing packs it away.
+ * Typography (v13.0): compact standard document sizes in Helvetica
+ * (Arial equivalent) -- title 14.5pt, section headings 11pt,
+ * subheadings 9.5pt, body 8.8pt, tables 8.2pt (8pt wide tables),
+ * captions/labels 7-7.5pt, A4 margins ~13mm.
  *
- * Palette (v12.9): Navy #22364A, Secondary #4A657F, background
+ * Keep-together pagination (v13.0): every content block -- the KPI
+ * group, a chart with its legend, each table with its heading, and
+ * each Budgets/Planning/Work section -- is measured before it is
+ * drawn. A block is first shrunk adaptively (spacing, card/chart
+ * heights and table row padding, never below readable type) to fit
+ * the space left on the current page; if it still does not fit, it
+ * moves whole to the next page. Only a block taller than a full
+ * page (a genuinely long table) may split, and then only at row
+ * boundaries with the header row repeated, at compact row height.
+ * The whole report is then laid out at several global spacing
+ * densities and the best-balanced packing wins (fewest pages, no
+ * large mid-document gaps, no sparse/blank final page).
+ *
+ * Palette (v13.0): Navy #22364A, Secondary #4A657F, background
  * white / #F4F6F8, text #2B3440 / #6B7684, border #D8DEE5,
  * positive #2F7A5C, negative #B14A52, warning #9A7B3F (small
  * status text only).
@@ -45,9 +51,10 @@
 
 const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
-const MARGIN = 42;
+const MARGIN = 38;
 const CONTENT_W = PAGE_W - MARGIN * 2;
-const BOTTOM = PAGE_H - 54; // lowest content edge (footer sits below)
+const BOTTOM = PAGE_H - 48; // lowest content edge (footer sits below)
+const PAGE_TOP = 50; // first content line on pages 2+ (running head above)
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAVY = hex('#22364A');
@@ -302,8 +309,11 @@ class Layout {
     // Spacing density for the two-pass pagination: scales gaps,
     // card/chart heights and row padding only -- never font sizes.
     this.density = density;
-    this.pages = [{ ops: [], images: [], endY: 34 }];
-    this.y = 34; // cursor, points from the top edge
+    this.pages = [{ ops: [], images: [], endY: 30 }];
+    this.y = 30; // cursor, points from the top edge
+    this.bottom = BOTTOM; // measure passes raise this to a tall page
+    this.pending = []; // deferred heading/intro, kept with next block
+    this.blockDepth = 0;
   }
 
   /** Scaled spacing. */
@@ -313,17 +323,82 @@ class Layout {
 
   newPage() {
     this.page.endY = Math.max(this.page.endY, this.y);
-    this.pages.push({ ops: [], images: [], endY: 54 });
-    this.y = 54; // leave room for the running head
+    this.pages.push({ ops: [], images: [], endY: PAGE_TOP });
+    this.y = PAGE_TOP; // leave room for the running head
   }
 
   /** Start a new page unless this one is still empty (no blank pages). */
   breakPage() {
-    if (this.page.ops.length && this.y > 58) this.newPage();
+    if (this.page.ops.length && this.y > PAGE_TOP + 4) this.newPage();
   }
 
   ensure(height) {
-    if (this.y + height > BOTTOM && this.y > 58) this.newPage();
+    if (this.y + height > this.bottom && this.y > PAGE_TOP + 4) this.newPage();
+  }
+
+  /** Defer a heading/intro so it is measured and kept with the
+   *  next block instead of stranding at a page foot. */
+  defer(fn) { this.pending.push(fn); }
+
+  /** Render any deferred heading/intro as its own block. */
+  flushPending() { if (this.pending.length) this.block(() => {}); }
+
+  /**
+   * Keep-together block (v13.0): measure the block on a virtual
+   * tall page at shrinking spacing densities, then draw it at the
+   * largest density that fits the space left on this page. If no
+   * density fits here but one fits a fresh page, break before the
+   * block so it stays whole. Only a block taller than a full page
+   * is drawn compactly in place and allowed to split (tables split
+   * at row boundaries with a repeated header; charts/KPI rows are
+   * still kept whole by their own ensure()).
+   */
+  block(fn) {
+    if (this.blockDepth > 0) { fn(this); return; }
+    const pending = this.pending.splice(0);
+    const run = (l) => {
+      l.blockDepth += 1;
+      try { pending.forEach((p) => p(l)); fn(l); } finally { l.blockDepth -= 1; }
+    };
+    const base = this.density;
+    const scales = [1, 0.96, 0.92, 0.88, 0.84, 0.8, 0.76, 0.72, 0.68, 0.64];
+    const remaining = this.bottom - this.y;
+    const usable = this.bottom - PAGE_TOP;
+    const heights = new Array(scales.length).fill(null);
+    const measureAt = (i) => {
+      if (heights[i] === null) {
+        const measure = new Layout(base * scales[i]);
+        measure.bottom = 1e7; // one tall page: pure content height
+        measure.y = Math.max(this.y, PAGE_TOP);
+        const start = measure.y;
+        run(measure);
+        heights[i] = measure.y - start;
+      }
+      return heights[i];
+    };
+    // Heights shrink monotonically with scale: binary-search the
+    // largest scale that fits (remaining space first, else a
+    // fresh page), measuring only a few scales per block.
+    let idx = -1;
+    if (measureAt(0) <= remaining) {
+      idx = 0;
+    } else if (measureAt(scales.length - 1) <= Math.max(remaining, usable)) {
+      const target = heights[scales.length - 1] <= remaining ? remaining : usable;
+      let lo = 1;
+      let hi = scales.length - 1;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (measureAt(mid) <= target) hi = mid; else lo = mid + 1;
+      }
+      idx = lo;
+      if (target === usable) this.breakPage(); // whole block moves
+    } else {
+      // Taller than a page even fully compacted: unavoidable split.
+      idx = scales.length - 1;
+      if (remaining < 170 && this.y > PAGE_TOP + 4) this.newPage();
+    }
+    this.density = base * scales[idx];
+    try { run(this); } finally { this.density = base; }
   }
 
   rect(x, top, width, height, fill, stroke = null, lineWidth = 0.5) {
@@ -425,8 +500,8 @@ class Layout {
     );
   }
 
-  paragraph(str, { size = 9.2, leading = 11.6, color = GREY, spaceAfter = 5 } = {}) {
-    leading = Math.max(11, leading * this.density);
+  paragraph(str, { size = 8.8, leading = 10.8, color = GREY, spaceAfter = 4 } = {}) {
+    leading = Math.max(10.2, leading * this.density);
     for (const lineText of wrapText(str, CONTENT_W, size)) {
       this.ensure(leading);
       this.text(lineText, MARGIN, this.y, { size, color });
@@ -436,21 +511,21 @@ class Layout {
   }
 
   heading(number, title) {
-    this.ensure(62); // heading + rule + first content stay together
-    if (this.y > 66) this.y += this.sp(7);
+    this.ensure(54); // heading + rule + first content stay together
+    if (this.y > 62) this.y += this.sp(6);
     this.text(number ? `${number}. ${title}` : title, MARGIN, this.y,
-      { size: 12, font: 'F2', color: NAVY });
-    this.y += 15;
+      { size: 11, font: 'F2', color: NAVY });
+    this.y += 13.5;
     this.line(MARGIN, this.y, MARGIN + 36, this.y, SECONDARY, 1.4);
     this.line(MARGIN + 36, this.y, MARGIN + CONTENT_W, this.y, BORDER, 0.6);
-    this.y += this.sp(7);
+    this.y += this.sp(6);
   }
 
   subheading(title, keepWith = 56) {
-    this.ensure(20 + keepWith * this.density);
-    if (this.y > 66) this.y += this.sp(5);
-    this.text(title, MARGIN, this.y, { size: 10, font: 'F2', color: NAVY });
-    this.y += 13;
+    this.ensure(18 + keepWith * this.density);
+    if (this.y > 62) this.y += this.sp(4);
+    this.text(title, MARGIN, this.y, { size: 9.5, font: 'F2', color: NAVY });
+    this.y += 11.5;
   }
 
   /**
@@ -462,25 +537,25 @@ class Layout {
    */
   kpiCards(cards, cols = 3) {
     if (!cards.length) return;
-    const gap = this.sp(5);
+    const gap = this.sp(4.5);
     const cardW = (CONTENT_W - gap * (cols - 1)) / cols;
-    const pad = 6;
-    const valueStart = cols >= 4 ? 10.5 : 11;
+    const pad = 5;
+    const valueStart = cols >= 4 ? 10 : 10.5;
     for (let i = 0; i < cards.length; i += cols) {
       const row = cards.slice(i, i + cols);
       const prepared = row.map((card) => {
         const labelLines = wrapText(String(card.label).toUpperCase(),
-          cardW - pad * 2, 7.5, 'F2', 0.4);
+          cardW - pad * 2, 7, 'F2', 0.35);
         const valueSize = fitSize(card.value, cardW - pad * 2, valueStart, 9);
         const valueLines = wrapText(card.value, cardW - pad * 2, valueSize, 'F2');
-        const subLines = card.sub ? wrapText(card.sub, cardW - pad * 2, 8) : [];
-        const height = this.sp(pad) + labelLines.length * 9 + this.sp(2.5)
-           + valueLines.length * (valueSize + 1.8)
-          + (subLines.length ? this.sp(1) + subLines.length * 9.5 : 0)
+        const subLines = card.sub ? wrapText(card.sub, cardW - pad * 2, 7.5) : [];
+        const height = this.sp(pad) + labelLines.length * 8.5 + this.sp(2)
+           + valueLines.length * (valueSize + 1.5)
+          + (subLines.length ? this.sp(1) + subLines.length * 9 : 0)
           + this.sp(pad - 2);
         return { card, labelLines, valueSize, valueLines, subLines, height };
       });
-      const rowH = Math.max(this.sp(40), ...prepared.map((p) => p.height));
+      const rowH = Math.max(this.sp(36), ...prepared.map((p) => p.height));
       this.ensure(rowH + 3);
       const top = this.y;
       prepared.forEach((p, j) => {
@@ -491,21 +566,21 @@ class Layout {
         let cy = top + this.sp(pad) + 1;
         p.labelLines.forEach((lineText) => {
           this.text(lineText, x + pad, cy,
-            { size: 7.5, font: 'F2', color: GREY, tracking: 0.4 });
-          cy += 9;
+            { size: 7, font: 'F2', color: GREY, tracking: 0.35 });
+          cy += 8.5;
         });
-        cy += this.sp(2.5);
+        cy += this.sp(2);
         p.valueLines.forEach((lineText) => {
           this.text(lineText, x + pad, cy, {
             size: p.valueSize, font: 'F2', color: NAVY,
           });
-          cy += p.valueSize + 1.8;
+          cy += p.valueSize + 1.5;
         });
         if (p.subLines.length) {
           cy += this.sp(1);
           p.subLines.forEach((lineText) => {
-            this.text(lineText, x + pad, cy, { size: 8, color: GREY });
-            cy += 9.5;
+            this.text(lineText, x + pad, cy, { size: 7.5, color: GREY });
+            cy += 9;
           });
         }
       });
@@ -521,20 +596,20 @@ class Layout {
     widths.forEach((w) => xs.push(xs[xs.length - 1] + w));
     for (let i = 0; i < pairs.length; i += 2) {
       const rowPairs = pairs.slice(i, i + 2);
-      const labelLines = rowPairs.map(([label]) => wrapText(label, widths[0] - 12, 9.2));
-      const valueLines = rowPairs.map(([, value]) => wrapText(value, widths[1] - 12, 9.5, 'F2'));
+      const labelLines = rowPairs.map(([label]) => wrapText(label, widths[0] - 12, 8.8));
+      const valueLines = rowPairs.map(([, value]) => wrapText(value, widths[1] - 12, 9, 'F2'));
       const lines = Math.max(...labelLines.map((l) => l.length),
         ...valueLines.map((l) => l.length), 1);
-      const height = lines * 11.5 + this.sp(7);
+      const height = lines * 10.8 + this.sp(6);
       this.ensure(height + 2);
       const top = this.y;
       if ((i / 2) % 2 === 1) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
       rowPairs.forEach(([label, value], j) => {
         labelLines[j].forEach((lineText, k) => this.text(lineText, xs[j * 2] + 6,
-          top + 3.5 + k * 11.5, { size: 9.2, color: GREY }));
+          top + 3 + k * 10.8, { size: 8.8, color: GREY }));
         valueLines[j].forEach((lineText, k) => this.text(lineText, xs[j * 2 + 1],
-          top + 3.5 + k * 11.5,
-          { size: 9.5, font: 'F2', align: 'right', width: widths[1] - 6 }));
+          top + 3 + k * 10.8,
+          { size: 9, font: 'F2', align: 'right', width: widths[1] - 6 }));
       });
       this.y += height;
       const last = i + 2 >= pairs.length;
@@ -549,20 +624,20 @@ class Layout {
    * 'left'|'right'|'center' per column. Header repeats on every page;
    * the totals row never sits alone at the top of a page.
    */
-  table(headers, rows, fractions, { align = [], totals = null, fontSize = 8.8 } = {}) {
+  table(headers, rows, fractions, { align = [], totals = null, fontSize = 8.2 } = {}) {
     const total = fractions.reduce((s, f) => s + f, 0);
     const widths = fractions.map((f) => (CONTENT_W * f) / total);
     const xs = [MARGIN];
     widths.forEach((w) => xs.push(xs[xs.length - 1] + w));
-    const leading = fontSize + Math.max(1.7, 2.2 * this.density);
+    const leading = fontSize + Math.max(1.1, 1.9 * this.density);
     const cellLines = (cell, col, bold) => wrapText(
       typeof cell === 'object' && cell !== null ? cell.text : cell,
-      widths[col] - 11, fontSize, bold ? 'F2' : 'F1',
+      widths[col] - 10, fontSize, bold ? 'F2' : 'F1',
     );
     const rowHeight = (cells, bold) => Math.max(
       ...cells.map((cell, col) => cellLines(cell, col,
         bold || (typeof cell === 'object' && cell !== null && cell.bold)).length), 1,
-    ) * leading + this.sp(4.2);
+    ) * leading + this.sp(3.4);
 
     const drawRow = (cells, { header = false, bold = false, zebra = false } = {}) => {
       const height = rowHeight(cells, header || bold);
@@ -574,9 +649,9 @@ class Layout {
         const obj = typeof cell === 'object' && cell !== null ? cell : {};
         const cellAlign = align[col] || 'left';
         cellLines(cell, col, header || bold || obj.bold).forEach((lineText, k) => {
-          const x = cellAlign === 'right' ? xs[col] : xs[col] + 5.5;
-          const width = cellAlign === 'left' ? 0 : widths[col] - 5.5;
-          this.text(lineText, x, top + this.sp(2.1) + k * leading, {
+          const x = cellAlign === 'right' ? xs[col] : xs[col] + 5;
+          const width = cellAlign === 'left' ? 0 : widths[col] - 5;
+          this.text(lineText, x, top + this.sp(1.7) + k * leading, {
             size: fontSize,
             font: header || bold || obj.bold ? 'F2' : 'F1',
             color: header ? NAVY : (obj.color || INK),
@@ -610,20 +685,20 @@ class Layout {
       const needed = index === rows.length - 2 && tail && this.y > 120
         ? tail
         : rowHeight(row, false) + (isLast && totals ? rowHeight(totals, true) : 0);
-      if (this.y + needed > BOTTOM) {
+      if (this.y + needed > this.bottom) {
         this.newPage();
         drawRow(headers, { header: true }); // repeated header row
       }
       drawRow(row, { zebra: index % 2 === 1 });
     });
     if (totals) {
-      if (this.y + rowHeight(totals, true) > BOTTOM) {
+      if (this.y + rowHeight(totals, true) > this.bottom) {
         this.newPage();
         drawRow(headers, { header: true });
       }
       drawRow(totals, { bold: true });
     }
-    this.y += this.sp(6);
+    this.y += this.sp(5);
   }
 }
 
@@ -635,20 +710,20 @@ function legend(layout, items, x, top, maxWidth) {
   let cx = x;
   let cy = top;
   items.forEach((item) => {
-    const w = 13 + textWidth(item.label, 8) + 14;
-    if (cx + w > x + maxWidth && cx > x) { cx = x; cy += 13; }
+    const w = 13 + textWidth(item.label, 7.5) + 13;
+    if (cx + w > x + maxWidth && cx > x) { cx = x; cy += 12; }
     if (item.line) layout.line(cx, cy + 4.5, cx + 11, cy + 4.5, item.color, 1.6);
     else layout.roundedRect(cx, cy + 1, 8, 8, 1.5, item.color);
-    layout.text(item.label, cx + 13, cy, { size: 8, color: INK });
+    layout.text(item.label, cx + 13, cy, { size: 7.5, color: INK });
     cx += w;
   });
-  return cy + 13;
+  return cy + 12;
 }
 function legendRows(items, maxWidth) {
   let rows = 1;
   let cx = 0;
   items.forEach((item) => {
-    const w = 13 + textWidth(item.label, 8) + 14;
+    const w = 13 + textWidth(item.label, 7.5) + 13;
     if (cx + w > maxWidth && cx > 0) { rows += 1; cx = 0; }
     cx += w;
   });
@@ -661,18 +736,18 @@ function legendRows(items, maxWidth) {
  * are thinned so they never overlap.
  */
 function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
-  const plotH = 86 * layout.density;
+  const plotH = 74 * layout.density;
   const legendItems = [...series.map((s) => ({
     label: s.label, color: typeof s.color === 'function' ? CHART_MAIN : s.color,
   })),
     ...(lineValues ? [{ label: lineLabel, line: true }] : [])];
-  const cardH = layout.sp(9) + plotH + 16 + legendRows(legendItems, CONTENT_W - 24) * 12.5 + layout.sp(6);
+  const cardH = layout.sp(8) + plotH + 15 + legendRows(legendItems, CONTENT_W - 24) * 11.5 + layout.sp(5);
   layout.ensure(cardH + 4);
   const top = layout.y;
   layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 3, WHITE, BORDER, 0.6);
   const plotX0 = MARGIN + 58;
   const plotX1 = MARGIN + CONTENT_W - 12;
-  const plotTop = top + layout.sp(9);
+  const plotTop = top + layout.sp(7);
   const plotBottom = plotTop + plotH;
   const allValues = series.flatMap((s) => s.values)
     .concat(lineValues || []);
@@ -682,7 +757,7 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
     const y = yOf(tick);
     layout.line(plotX0, y, plotX1, y, BORDER, 0.5, tick === 0 ? null : '2 3');
     layout.text(fmtCompact(tick, base), MARGIN + 6, y - 3.5,
-      { size: 8, color: GREY, align: 'right', width: 46 });
+      { size: 7.5, color: GREY, align: 'right', width: 46 });
   });
   const n = labels.length;
   const groupW = (plotX1 - plotX0) / Math.max(1, n);
@@ -713,10 +788,10 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
   labelIndices(n, maxLabels).forEach((i) => {
     const cx = plotX0 + groupW * (i + 0.5);
     layout.text(labels[i], cx - 26, plotBottom + 5,
-      { size: 8, color: GREY, align: 'center', width: 52 });
+      { size: 7.5, color: GREY, align: 'center', width: 52 });
   });
-  legend(layout, legendItems, MARGIN + 12, plotBottom + 19, CONTENT_W - 24);
-  layout.y += cardH + layout.sp(7);
+  legend(layout, legendItems, MARGIN + 12, plotBottom + 18, CONTENT_W - 24);
+  layout.y += cardH + layout.sp(6);
 }
 
 /** Spending donut: centre total + full legend (name, share, amount). */
@@ -731,24 +806,24 @@ function donut(layout, rows, base) {
     }]
     : sorted;
   const total = sum(grouped, 'amount');
-  const legendX = MARGIN + 168;
-  const legendW = CONTENT_W - 168 - 12;
+  const legendX = MARGIN + 156;
+  const legendW = CONTENT_W - 156 - 12;
   const prepared = grouped.map((row, i) => {
-    const nameLines = wrapText(row.name, legendW - 112, 8.8);
+    const nameLines = wrapText(row.name, legendW - 108, 8.2);
     return { row, color: SERIES[i % SERIES.length], nameLines };
   });
   const legendH = prepared.reduce(
-    (s, p) => s + Math.max(15, p.nameLines.length * 10.5 + 5), 0);
-  const cardH = Math.max(132 * layout.density, legendH + layout.sp(13));
+    (s, p) => s + Math.max(14, p.nameLines.length * 10 + 4), 0);
+  const cardH = Math.max(118 * layout.density, legendH + layout.sp(11));
   layout.ensure(cardH + 4);
   const top = layout.y;
   layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 3, WHITE, BORDER, 0.6);
-  const cx = MARGIN + 84;
+  const cx = MARGIN + 78;
   const cy = top + cardH / 2;
   let angle = Math.PI / 2;
   grouped.forEach((row, i) => {
     const sweep = (num(row.amount) / total) * Math.PI * 2;
-    layout.donutSlice(cx, cy, 53, 34, angle - sweep, angle,
+    layout.donutSlice(cx, cy, 48, 31, angle - sweep, angle,
       SERIES[i % SERIES.length]);
     angle -= sweep;
   });
@@ -756,27 +831,27 @@ function donut(layout, rows, base) {
     { size: 7.5, font: 'F2', color: GREY, align: 'center', width: 72, tracking: 0.6 });
   const totalText = fmtCompact(total, base);
   layout.text(totalText, cx - 35, cy - 7, {
-    size: fitSize(totalText, 70, 12, 9), font: 'F2', color: NAVY,
+    size: fitSize(totalText, 64, 11, 8.5), font: 'F2', color: NAVY,
     align: 'center', width: 70,
   });
   layout.text(fmtMoney(total, base), cx - 35, cy + 9,
-    { size: 8, color: GREY, align: 'center', width: 70 });
+    { size: 7.5, color: GREY, align: 'center', width: 70 });
   let ly = top + (cardH - legendH) / 2;
   prepared.forEach((p) => {
-    const rowH = Math.max(15, p.nameLines.length * 10.5 + 5);
+    const rowH = Math.max(14, p.nameLines.length * 10 + 4);
     layout.circle(legendX + 4, ly + 6, 4, p.color);
     p.nameLines.forEach((lineText, k) => {
-      layout.text(lineText, legendX + 14, ly + 1 + k * 10.5, { size: 8.8, color: INK });
+      layout.text(lineText, legendX + 14, ly + 1 + k * 10, { size: 8.2, color: INK });
     });
     layout.text(fmtPct((num(p.row.amount) / total) * 100),
-      legendX + legendW - 112, ly + 1,
-      { size: 8.8, color: GREY, align: 'right', width: 46 });
+      legendX + legendW - 108, ly + 1,
+      { size: 8.2, color: GREY, align: 'right', width: 44 });
     layout.text(fmtMoney(p.row.amount, base),
       legendX + legendW - 62, ly + 1,
-      { size: 8.8, font: 'F2', color: NAVY, align: 'right', width: 62 });
+      { size: 8.2, font: 'F2', color: NAVY, align: 'right', width: 62 });
     ly += rowH;
   });
-  layout.y += cardH + layout.sp(7);
+  layout.y += cardH + layout.sp(6);
 }
 
 /**
@@ -789,16 +864,16 @@ function horizontalBars(layout, rows, base) {
   if (!rows.length) return;
   const valueW = 78;
   const labelW = Math.min(148, Math.max(72,
-    ...rows.map((r) => textWidth(r.name, 8.8) + 8)));
+    ...rows.map((r) => textWidth(r.name, 8.2) + 8)));
   const plotX0 = MARGIN + 12 + labelW;
   const plotX1 = MARGIN + CONTENT_W - 12 - valueW;
   const prepared = rows.map((row) => ({
     row,
-    nameLines: wrapText(row.name, labelW - 6, 8.8),
+    nameLines: wrapText(row.name, labelW - 6, 8.2),
   }));
   const rowsH = prepared.reduce(
-    (s, p) => s + Math.max(17.5 * layout.density, p.nameLines.length * 10.5 + 6), 0);
-  const cardH = layout.sp(8) + rowsH + 16 + layout.sp(5);
+    (s, p) => s + Math.max(15.5 * layout.density, p.nameLines.length * 10 + 5), 0);
+  const cardH = layout.sp(7) + rowsH + 15 + layout.sp(4);
   layout.ensure(cardH + 4);
   const top = layout.y;
   layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 3, WHITE, BORDER, 0.6);
@@ -811,29 +886,29 @@ function horizontalBars(layout, rows, base) {
     const x = xOf(tick);
     layout.line(x, plotTop, x, plotBottom, BORDER, 0.5, tick === 0 ? null : '2 3');
     layout.text(fmtCompact(tick, base), x - 30, plotBottom + 4,
-      { size: 8, color: GREY, align: 'center', width: 60 });
+      { size: 7.5, color: GREY, align: 'center', width: 60 });
   });
   let cy = plotTop;
   prepared.forEach((p) => {
-    const rowH = Math.max(17.5 * layout.density, p.nameLines.length * 10.5 + 6);
+    const rowH = Math.max(15.5 * layout.density, p.nameLines.length * 10 + 5);
     const mid = cy + rowH / 2;
     p.nameLines.forEach((lineText, k) => {
       layout.text(lineText, MARGIN + 12,
-        mid - (p.nameLines.length * 10.5) / 2 + k * 10.5,
-        { size: 8.8, color: INK, align: 'right', width: labelW - 8 });
+        mid - (p.nameLines.length * 10) / 2 + k * 10,
+        { size: 8.2, color: INK, align: 'right', width: labelW - 8 });
     });
     const v = num(p.row.value) || 0;
     const x0 = xOf(Math.min(0, v));
     const x1 = xOf(Math.max(0, v));
     if (x1 - x0 >= 0.8) {
-      layout.roundedRect(x0, mid - 4, x1 - x0, 8, 2, v >= 0 ? CHART_MAIN : CHART_NEG);
+      layout.roundedRect(x0, mid - 3.5, x1 - x0, 7, 2, v >= 0 ? CHART_MAIN : CHART_NEG);
     }
     layout.text(fmtSigned(v, base), plotX1 + 8, mid - 4.5, {
-      size: 8.8, font: 'F2', color: toneColor(v), align: 'right', width: valueW - 8,
+      size: 8.2, font: 'F2', color: toneColor(v), align: 'right', width: valueW - 8,
     });
     cy += rowH;
   });
-  layout.y += cardH + layout.sp(7);
+  layout.y += cardH + layout.sp(6);
 }
 
 /* ------------------------------------------------------------ sections */
@@ -847,31 +922,31 @@ function headerBlock(layout, report, scopeTitle, base) {
   const prepared = report.prepared_for || report.generated_for || {};
   const periodText = cleanPeriodLabel(report);
   // Compact navy header band, thin slate rule -- bank-statement head.
-  layout.roundedRect(MARGIN, layout.y, CONTENT_W, 38, 3, NAVY);
-  layout.line(MARGIN + 12, layout.y + 35.5, MARGIN + CONTENT_W - 12,
-    layout.y + 35.5, SLATE_MID, 1.2);
-  layout.text('FinJournal OS', MARGIN + 13, layout.y + 7,
-    { size: 13.5, font: 'F2', color: WHITE });
-  layout.text('Personal finance and trading journal', MARGIN + 13, layout.y + 22,
-    { size: 8, color: SLATE_LIGHT });
-  layout.text('FINANCIAL REPORT', MARGIN, layout.y + 7, {
-    size: 8, font: 'F2', color: SLATE_LIGHT, align: 'right',
+  layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, NAVY);
+  layout.line(MARGIN + 12, layout.y + 31.5, MARGIN + CONTENT_W - 12,
+    layout.y + 31.5, SLATE_MID, 1.2);
+  layout.text('FinJournal OS', MARGIN + 13, layout.y + 6,
+    { size: 12.5, font: 'F2', color: WHITE });
+  layout.text('Personal finance and trading journal', MARGIN + 13, layout.y + 20,
+    { size: 7.5, color: SLATE_LIGHT });
+  layout.text('FINANCIAL REPORT', MARGIN, layout.y + 6, {
+    size: 7.5, font: 'F2', color: SLATE_LIGHT, align: 'right',
     width: CONTENT_W - 13, tracking: 0.8,
   });
-  const periodSize = fitSize(periodText, CONTENT_W * 0.46, 9.5, 8);
-  layout.text(periodText, MARGIN + CONTENT_W * 0.54 - 13, layout.y + 20, {
+  const periodSize = fitSize(periodText, CONTENT_W * 0.46, 9, 7.5);
+  layout.text(periodText, MARGIN + CONTENT_W * 0.54 - 13, layout.y + 18, {
     size: periodSize, font: 'F2', color: WHITE, align: 'right',
     width: CONTENT_W * 0.46,
   });
   // 'Confidential' is carried by the footer on every page.
-  layout.y += 38 + layout.sp(8);
+  layout.y += 34 + layout.sp(7);
   layout.text(`${scopeTitle} Report`, MARGIN, layout.y,
-    { size: 16, font: 'F2', color: NAVY });
-  layout.y += 19;
+    { size: 14.5, font: 'F2', color: NAVY });
+  layout.y += 17;
   const range = `${formatReportDate(period.start)} to ${formatReportDate(period.end)}`;
   const subtitle = periodText === range ? range : `${periodText}  ·  ${range}`;
-  layout.text(subtitle, MARGIN, layout.y, { size: 9.5, color: GREY });
-  layout.y += 13;
+  layout.text(subtitle, MARGIN, layout.y, { size: 9, color: GREY });
+  layout.y += 12;
   // Meta ledger: name only, never the email address.
   const meta = [
     ['Prepared for', prepared.name || '-'],
@@ -882,28 +957,28 @@ function headerBlock(layout, report, scopeTitle, base) {
   const colW = CONTENT_W / 2;
   const preparedMeta = meta.map(([label, value]) => ({
     label,
-    valueLines: wrapText(value, colW - 110, 9.2, 'F2'),
+    valueLines: wrapText(value, colW - 104, 8.8, 'F2'),
   }));
   const metaRows = [preparedMeta.slice(0, 2), preparedMeta.slice(2, 4)];
   const metaH = metaRows.reduce((s, row) => s
-    + Math.max(...row.map((m) => m.valueLines.length), 1) * 11 + layout.sp(7), layout.sp(3));
+    + Math.max(...row.map((m) => m.valueLines.length), 1) * 10.5 + layout.sp(6), layout.sp(3));
   layout.roundedRect(MARGIN, layout.y, CONTENT_W, metaH, 3, SURFACE, BORDER, 0.6);
   let my = layout.y + layout.sp(5);
   metaRows.forEach((row, r) => {
-    const rowH = Math.max(...row.map((m) => m.valueLines.length), 1) * 11 + layout.sp(7);
+    const rowH = Math.max(...row.map((m) => m.valueLines.length), 1) * 10.5 + layout.sp(6);
     row.forEach((m, j) => {
       const x = MARGIN + j * colW;
       layout.text(m.label.toUpperCase(), x + 11, my + 1,
-        { size: 7.5, font: 'F2', color: GREY, tracking: 0.4 });
+        { size: 7, font: 'F2', color: GREY, tracking: 0.35 });
       m.valueLines.forEach((lineText, k) => {
-        layout.text(lineText, x + 98, my + k * 11,
-          { size: 9.2, font: 'F2', color: INK });
+        layout.text(lineText, x + 92, my + k * 10.5,
+          { size: 8.8, font: 'F2', color: INK });
       });
     });
     my += rowH;
     if (r === 0) layout.line(MARGIN + 11, my - 3, MARGIN + CONTENT_W - 11, my - 3, BORDER, 0.5);
   });
-  layout.y += metaH + layout.sp(5);
+  layout.y += metaH + layout.sp(4);
 }
 
 function executiveCards(report, base) {
@@ -1029,6 +1104,7 @@ function tradingCards(trading, base) {
 function breakdownTable(layout, title, rows, base) {
   const visible = (rows || []).filter((row) => row.count || row.receive || row.payment);
   if (!visible.length) return;
+  layout.block((l) => { const layout = l;
   layout.subheading(title, 74);
   const isDirection = title === 'By direction';
   const amountOf = (row) => {
@@ -1059,16 +1135,12 @@ function breakdownTable(layout, title, rows, base) {
       ];
     }),
     [0.3, 0.19, 0.19, 0.19, 0.13],
-    {
-      align: ['left', 'right', 'right', 'right', 'right'],
-      fontSize: 8.8,
-    },
+    { align: ['left', 'right', 'right', 'right', 'right'] },
   );
+  });
 }
 
 function financeSection(layout, report, fin, base, number) {
-  if ((fin.monthly || []).length) layout.ensure(150);
-  layout.heading(number, 'Finance');
   const count = fin.transactions_count ?? 0;
   let note = `${count} ${count === 1 ? 'transaction' : 'transactions'} in this period. `
     + `Amounts in ${base || 'the base currency'}. Saving and debt are separate from `
@@ -1079,10 +1151,14 @@ function financeSection(layout, report, fin, base, number) {
     note += ` No exchange rate is set for ${missing.join(', ')}, so those amounts are `
       + 'excluded from the base-currency totals (never counted 1:1).';
   }
-  layout.paragraph(note);
-  if (!count && !num(fin.income) && !num(fin.expenses ?? fin.expense)) {
-    layout.paragraph('No finance activity in this period.', { color: INK });
-  }
+  // Heading + note are kept with the first content block below.
+  layout.defer((l) => {
+    l.heading(number, 'Finance');
+    l.paragraph(note);
+    if (!count && !num(fin.income) && !num(fin.expenses ?? fin.expense)) {
+      l.paragraph('No finance activity in this period.', { color: INK });
+    }
+  });
 
   const monthlyAll = fin.monthly || [];
   const monthlyActive = monthlyAll.filter((row) => num(row.income)
@@ -1090,9 +1166,10 @@ function financeSection(layout, report, fin, base, number) {
     || num(row.debt_received) || num(row.debt_paid)
     || num(row.debt_net ?? row.debt) || num(row.net) || row.transactions_count);
   if (monthlyActive.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Cash flow', 128);
     layout.paragraph('Monthly income, expenses, saving and debt, with net as a line. '
-      + 'Debt bars are always positive.', { size: 9.2, spaceAfter: 4 });
+      + 'Debt bars are always positive.', { size: 8.8, spaceAfter: 3.5 });
     const rows = monthlyAll.length > 1 ? monthlyAll : monthlyActive;
     const hasSaving = rows.some((r) => num(r.saving));
     const hasDebtSplit = rows.some((r) => num(r.debt_received) || num(r.debt_paid));
@@ -1128,6 +1205,7 @@ function financeSection(layout, report, fin, base, number) {
       lineValues: rows.map((r) => num(r.net) || 0),
       lineLabel: 'Net',
     });
+    });
   }
 
   const spending = (fin.spending_by_category || fin.category_spending || [])
@@ -1138,9 +1216,12 @@ function financeSection(layout, report, fin, base, number) {
     })).filter((row) => row.amount > 0);
   if (spending.length) {
     const totalSpending = sum(spending, 'amount');
+    layout.block((l) => { const layout = l;
     layout.subheading('Spending by category', 150);
-    layout.paragraph('Expense categories in this period.', { size: 9.2, spaceAfter: 4 });
+    layout.paragraph('Expense categories in this period.', { size: 8.8, spaceAfter: 3.5 });
     donut(layout, spending, base);
+    });
+    layout.block((l) => { const layout = l;
     layout.table(
       ['Category', 'Transactions', `Amount (${base})`, 'Share'],
       spending.map((row) => [
@@ -1156,6 +1237,7 @@ function financeSection(layout, report, fin, base, number) {
           totalSpending ? '100.00%' : '-'],
       },
     );
+    });
   }
 
   breakdownTable(layout, 'By type', fin.by_type, base);
@@ -1164,6 +1246,7 @@ function financeSection(layout, report, fin, base, number) {
 
   const byCategory = fin.by_category || [];
   if (byCategory.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('By category', 74);
     layout.table(
       ['Category', 'Type', 'Subtype', 'Direction', `Amount (${base})`],
@@ -1184,14 +1267,16 @@ function financeSection(layout, report, fin, base, number) {
       [0.34, 0.17, 0.19, 0.13, 0.17],
       { align: ['left', 'left', 'left', 'left', 'right'] },
     );
+    });
   }
 
   if (monthlyActive.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading(`Monthly cash flow (${base})`, 74);
     if (monthlyActive.length < monthlyAll.length) {
       layout.paragraph(
         `${monthlyAll.length - monthlyActive.length} month(s) with no activity are omitted.`,
-        { size: 9.2, spaceAfter: 4 },
+        { size: 8.8, spaceAfter: 3.5 },
       );
     }
     const hasSaving = monthlyActive.some((r) => num(r.saving));
@@ -1234,7 +1319,7 @@ function financeSection(layout, report, fin, base, number) {
       fractions,
       {
         align: headers.map((h, i) => (i === 0 ? 'left' : 'right')),
-        fontSize: 8.5,
+        fontSize: 8,
         totals: ['Total', fmtNum(sum(monthlyActive, 'income')),
           fmtNum(monthlyActive.reduce((t, r) => t + (num(r.expenses ?? r.expense) || 0), 0)),
           ...(hasSaving ? [fmtSigned(sum(monthlyActive, 'saving'))] : []),
@@ -1250,15 +1335,17 @@ function financeSection(layout, report, fin, base, number) {
           fmtSigned(sum(monthlyActive, 'net'))],
       },
     );
+    });
   }
 
   const accounts = fin.accounts || [];
   if (accounts.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Account balances', 74);
     layout.paragraph('Current balances at the time this report was generated, in each '
       + `account's own currency and converted to ${base}. A dash means no exchange rate `
       + 'is set for that currency, so the account is excluded from the total.',
-    { size: 9.2, spaceAfter: 4 });
+    { size: 8.8, spaceAfter: 3.5 });
     layout.table(
       ['Account', 'Type', 'Currency', 'Balance (native)', `Balance (${base})`],
       accounts.map((account) => [
@@ -1284,12 +1371,12 @@ function financeSection(layout, report, fin, base, number) {
             ?? accounts.reduce((t, a) => t + (num(a.balance_base) || 0), 0))],
       },
     );
+    });
   }
+  layout.flushPending();
 }
 
 function tradingSection(layout, report, trading, base, number) {
-  layout.ensure(160);
-  layout.heading(number, 'Trading');
   const total = trading.total_trades ?? 0;
   let note = `${total} ${total === 1 ? 'trade' : 'trades'} in this period `
     + `(${trading.closed_trades ?? 0} closed, ${trading.open_trades ?? 0} open, `
@@ -1301,18 +1388,20 @@ function tradingSection(layout, report, trading, base, number) {
     note += ` No exchange rate is set for ${missing.join(', ')}, so the affected closed `
       + 'trades are excluded from the base-currency totals (shown as a dash in the register).';
   }
-  layout.paragraph(note);
-  layout.kpiCards(tradingCards(trading, base), 4);
-  if (!total) {
-    layout.paragraph('No trades in this period.', { color: INK });
-    return;
-  }
+  // Heading + note + the whole KPI group stay on one page.
+  layout.defer((l) => { l.heading(number, 'Trading'); l.paragraph(note); });
+  layout.block((l) => {
+    l.kpiCards(tradingCards(trading, base), 4);
+    if (!total) l.paragraph('No trades in this period.', { color: INK });
+  });
+  if (!total) return;
 
   const monthly = (trading.monthly || []).filter((row) => row.trades || num(row.net_pnl));
   if (monthly.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Monthly PnL', 128);
     layout.paragraph('Net trading result per month in this period.',
-      { size: 9.2, spaceAfter: 4 });
+      { size: 8.8, spaceAfter: 3.5 });
     const allMonthly = trading.monthly || [];
     const firstActive = allMonthly.findIndex((r) => r.trades || num(r.net_pnl));
     const lastActive = allMonthly.length - 1
@@ -1328,6 +1417,7 @@ function tradingSection(layout, report, trading, base, number) {
       lineValues: null,
       lineLabel: 'Net PnL',
     });
+    });
   }
 
   for (const [title, rows] of [
@@ -1336,10 +1426,13 @@ function tradingSection(layout, report, trading, base, number) {
     ['By session', trading.by_session],
   ]) {
     if (!rows?.length) continue;
+    layout.block((l) => { const layout = l;
     layout.subheading(title, 88);
     horizontalBars(layout,
       rows.map((row) => ({ name: row.name || '-', value: num(row.net_pnl) || 0 })),
       base);
+    });
+    layout.block((l) => { const layout = l;
     layout.table(
       ['Name', 'Trades', 'Win rate', `Net PnL (${base})`],
       rows.map((row) => [
@@ -1354,9 +1447,11 @@ function tradingSection(layout, report, trading, base, number) {
         totals: ['Total', String(sum(rows, 'trades')), '', fmtSigned(sum(rows, 'net_pnl'))],
       },
     );
+    });
   }
 
   if (monthly.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Monthly net PnL', 74);
     layout.table(
       ['Month', 'Trades', `Net PnL (${base})`],
@@ -1371,11 +1466,13 @@ function tradingSection(layout, report, trading, base, number) {
         totals: ['Total', String(sum(monthly, 'trades')), fmtSigned(sum(monthly, 'net_pnl'))],
       },
     );
+    });
   }
 
   const trades = trading.trades || [];
   if (trades.length) {
     const shown = trades.slice(0, 300);
+    layout.block((l) => { const layout = l;
     layout.subheading(
       `Trade register (${trades.length}${trading.trades_truncated ? '+' : ''})`, 74);
     layout.table(
@@ -1404,19 +1501,23 @@ function tradingSection(layout, report, trading, base, number) {
       [1.28, 1.12, 0.68, 1.18, 0.92, 0.92, 0.55, 1.02, 1.65],
       {
         align: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'left'],
-        fontSize: 8.5,
+        fontSize: 8,
         totals: ['Total', '', '', '', '', '', '', fmtSigned(trading.net_pnl), ''],
       },
     );
     if (trades.length > shown.length || trading.trades_truncated) {
       layout.paragraph(`Showing the first ${shown.length} trades of this period; `
-        + 'the totals above cover every trade.', { size: 9.2 });
+        + 'the totals above cover every trade.', { size: 8.8 });
     }
+    });
   }
+  layout.flushPending();
 }
 
 function budgetLikeSection(layout, section, base, number, title, detailKey) {
-  layout.ensure(118);
+  // The whole Budgets/Planning block (heading + KPIs + table) is
+  // kept on one page; only a table taller than a page splits.
+  layout.block((l) => { const layout = l;
   layout.heading(number, title);
   const difference = (num(section.actual) || 0) - (num(section.planned) || 0);
   layout.kpiCards([
@@ -1464,13 +1565,14 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
         fmtSigned(section.remaining), '', ''],
     },
   );
+  });
 }
 
 function workSection(layout, work, number) {
-  layout.ensure(140);
-  layout.heading(number, 'Work Hours');
   const totals = work.totals || {};
   const entries = work.entries || [];
+  layout.defer((l) => l.heading(number, 'Work Hours'));
+  layout.block((l) => { const layout = l;
   layout.kpiCards([
     {
       label: 'Worked hours', value: fmtHours(totals.worked_hours ?? totals.hours),
@@ -1493,7 +1595,9 @@ function workSection(layout, work, number) {
       }]
       : []),
   ], 4);
+  });
   if (entries.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Entries', 50);
     layout.table(
       ['Date', 'Type', 'Paid', 'Total hours', 'Overtime'],
@@ -1513,10 +1617,12 @@ function workSection(layout, work, number) {
           fmtHours(totals.overtime_hours)],
       },
     );
+    });
   }
   const byType = (work.by_type || []).filter((row) => row.count || row.days
     || num(row.paid_hours ?? row.hours));
   if (byType.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('By entry type', 62);
     layout.table(
       ['Entry type', 'Entries', 'Paid hours'],
@@ -1529,10 +1635,12 @@ function workSection(layout, work, number) {
           fmtNum(totals.paid_hours)],
       },
     );
+    });
   }
   const weekly = (work.weekly || []).filter((row) => num(row.hours ?? row.worked_hours)
     || num(row.overtime_hours) || num(row.paid_hours));
   if (weekly.length) {
+    layout.block((l) => { const layout = l;
     layout.subheading('Weekly hours', 62);
     layout.table(
       ['Week of', 'Worked hours', 'Paid hours', 'Overtime'],
@@ -1546,63 +1654,56 @@ function workSection(layout, work, number) {
           fmtNum(totals.paid_hours), fmtNum(totals.overtime_hours)],
       },
     );
+    });
   }
+  layout.flushPending();
 }
 
 /* ------------------------------------------------------------ appendix */
 function appendix(layout, images, number) {
-  // v12.9: the appendix flows on from the previous section instead
-  // of always starting a fresh page -- an empty appendix (or a
-  // single small photo) must never strand alone on a sparse final
-  // page. It only moves when heading + first content cannot fit.
-  layout.ensure(images.length ? 150 : 64);
-  layout.heading(number, 'Appendix - Trade Photos');
-  if (!images.length) {
-    layout.paragraph('No trade photos were recorded for trades in this period.',
-      { color: INK });
-    return;
-  }
-  layout.paragraph(`${images.length} ${images.length === 1 ? 'photo' : 'photos'} `
-    + 'from trades in this period, in chronological order.');
+  // v13.0: heading + note are kept with the first photo block (or
+  // with the empty note), and every photo + caption is its own
+  // keep-together block -- never split, never stranded sparse.
+  layout.defer((l) => {
+    l.heading(number, 'Appendix - Trade Photos');
+    l.paragraph(images.length
+      ? `${images.length} ${images.length === 1 ? 'photo' : 'photos'} `
+        + 'from trades in this period, in chronological order.'
+      : 'No trade photos were recorded for trades in this period.',
+    images.length ? {} : { color: INK });
+  });
+  if (!images.length) { layout.flushPending(); return; }
   images.forEach((image, index) => {
-    const caption = [image.caption, image.filename].filter(Boolean).join(' - ')
-      || `Trade photo ${index + 1}`;
-    const captionLines = wrapText(caption, CONTENT_W, 8.5);
-    const captionH = captionLines.length * 11 + layout.sp(3);
-    const embeddable = image.jpegBytes?.length && image.width && image.height;
-    if (embeddable) {
-      // Pack photos: cap each at ~half a page so two landscape
-      // screenshots share a page; only break when the remaining
-      // space would shrink the photo below a readable height.
-      const naturalH = Math.min(CONTENT_W / image.width, 1) * image.height;
-      const capH = Math.min(naturalH, 330 * layout.density);
-      if (layout.y + captionH + Math.min(capH, 150) > BOTTOM
-        && layout.y > 58) layout.newPage();
-    } else {
-      layout.ensure(captionH + 30);
-    }
-    for (const lineText of captionLines) {
-      layout.text(lineText, MARGIN, layout.y, { size: 8.5, color: GREY });
-      layout.y += 11;
-    }
-    layout.y += layout.sp(3);
-    if (embeddable) {
-      const maxH = Math.min(330 * layout.density, BOTTOM - layout.y);
-      const scale = Math.min(CONTENT_W / image.width, maxH / image.height, 1);
-      const drawW = image.width * scale;
-      const drawH = image.height * scale;
-      const drawX = MARGIN + (CONTENT_W - drawW) / 2;
-      const drawY = PAGE_H - layout.y - drawH;
-      const imageIndex = layout.page.images.length;
-      layout.page.ops.push(
-        `q ${drawW.toFixed(1)} 0 0 ${drawH.toFixed(1)} ${drawX.toFixed(1)} ${drawY.toFixed(1)} cm /Im${imageIndex} Do Q`,
-      );
-      layout.page.images.push(image);
-      layout.y += drawH + layout.sp(7);
-    } else {
-      layout.paragraph('This image could not be embedded in the PDF; '
-        + 'it remains available in the app.', { color: INK });
-    }
+    layout.block((l) => {
+      const caption = [image.caption, image.filename].filter(Boolean).join(' - ')
+        || `Trade photo ${index + 1}`;
+      const captionLines = wrapText(caption, CONTENT_W, 8);
+      const embeddable = image.jpegBytes?.length && image.width && image.height;
+      captionLines.forEach((lineText) => {
+        l.text(lineText, MARGIN, l.y, { size: 8, color: GREY });
+        l.y += 10.5;
+      });
+      l.y += l.sp(3);
+      if (embeddable) {
+        // Cap each photo at ~40% of a page so two landscape
+        // screenshots can share a page as separate whole blocks.
+        const maxH = Math.min(300 * l.density, l.bottom - l.y);
+        const scale = Math.min(CONTENT_W / image.width, maxH / image.height, 1);
+        const drawW = image.width * scale;
+        const drawH = image.height * scale;
+        const drawX = MARGIN + (CONTENT_W - drawW) / 2;
+        const drawY = PAGE_H - l.y - drawH;
+        const imageIndex = l.page.images.length;
+        l.page.ops.push(
+          `q ${drawW.toFixed(1)} 0 0 ${drawH.toFixed(1)} ${drawX.toFixed(1)} ${drawY.toFixed(1)} cm /Im${imageIndex} Do Q`,
+        );
+        l.page.images.push(image);
+        l.y += drawH + l.sp(6);
+      } else {
+        l.paragraph('This image could not be embedded in the PDF; '
+          + 'it remains available in the app.', { color: INK });
+      }
+    });
   });
 }
 
@@ -1614,12 +1715,14 @@ function appendix(layout, images, number) {
  */
 function renderReportLayout(report, appendixImages, base, scopeTitle, density) {
   const layout = new Layout(density);
-  headerBlock(layout, report, scopeTitle, base);
+  layout.block((l) => headerBlock(l, report, scopeTitle, base));
 
   const cards = executiveCards(report, base);
   if (cards.length) {
-    layout.heading(null, 'Executive Summary');
-    layout.kpiCards(cards, 3);
+    layout.block((l) => {
+      l.heading(null, 'Executive Summary');
+      l.kpiCards(cards, 3);
+    });
   }
   let number = 0;
   if (report.finance) financeSection(layout, report, report.finance, base, ++number);
@@ -1634,6 +1737,7 @@ function renderReportLayout(report, appendixImages, base, scopeTitle, density) {
   if (!number && !cards.length) {
     layout.paragraph('No data is available for this report period.', { color: INK });
   }
+  layout.flushPending();
   if (appendixImages) appendix(layout, appendixImages, number + 1);
 
   // Never emit a blank or footer-only trailing page.
@@ -1646,28 +1750,28 @@ function renderReportLayout(report, appendixImages, base, scopeTitle, density) {
 }
 
 /**
- * Intelligent pagination (v12.9): lay the whole report out at a few
- * spacing densities (type sizes never change) and keep the best
- * packing -- fewest pages first, then no sparse final page, then
- * no large gaps at the foot of earlier pages. A slightly looser
- * density is allowed to win only when it balances the breaks so
+ * Balanced pagination (v13.0): with every block kept whole (see
+ * Layout.block), lay the whole report out at several global spacing
+ * densities and keep the best-balanced packing -- fewest pages,
+ * no sparse final page, no large gaps at the foot of earlier
+ * pages. A looser density may win when it balances the breaks so
  * the last page is reasonably filled instead of nearly empty.
  */
 function chooseLayout(report, appendixImages, base, scopeTitle) {
-  const usable = BOTTOM - 54;
+  const usable = BOTTOM - PAGE_TOP;
   const score = (layout) => {
     const pages = layout.pages.length;
     const last = layout.pages[pages - 1];
-    const lastFill = Math.min(1, Math.max(0, (last.endY - 54) / usable));
-    const sparse = pages > 1 && lastFill < 0.34 ? (0.34 - lastFill) : 0;
+    const lastFill = Math.min(1, Math.max(0, (last.endY - PAGE_TOP) / usable));
+    const sparse = pages > 1 && lastFill < 0.38 ? (0.38 - lastFill) : 0;
     const gaps = layout.pages.slice(0, -1).reduce(
-      (total, page) => total + Math.max(0, (BOTTOM - page.endY) - 72), 0);
-    return pages * 400 + sparse * 700 + gaps * 0.45
-      + Math.abs(layout.density - 1) * 36;
+      (total, page) => total + Math.max(0, (BOTTOM - page.endY) - 60), 0);
+    return pages * 400 + sparse * 1000 + gaps * 0.55
+      + Math.abs(layout.density - 1) * 30;
   };
   let best = null;
   let bestScore = Infinity;
-  for (const density of [1, 0.95, 0.9, 0.86, 1.05, 1.1]) {
+  for (const density of [1, 0.97, 0.94, 0.91, 0.88, 1.03, 1.06, 1.09, 1.12]) {
     const layout = renderReportLayout(report, appendixImages, base, scopeTitle, density);
     const value = score(layout);
     if (value < bestScore) { best = layout; bestScore = value; }
@@ -1688,30 +1792,30 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   const reportTitle = `${scopeTitle} Report - ${cleanPeriodLabel(report)}`;
   layout.pages.forEach((pageData, index) => {
     const ops = [];
-    ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} 44 m `
+    ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} 38 m `
       + `${(PAGE_W - MARGIN).toFixed(1)} 44 l S`);
-    ops.push(`${rgb(SECONDARY)} RG 1.1 w ${MARGIN} 44 m ${MARGIN + 32} 44 l S`);
+    ops.push(`${rgb(SECONDARY)} RG 1.1 w ${MARGIN} 38 m ${MARGIN + 32} 38 l S`);
     const footerText = (str, x, align, width, color = GREY, font = 'F1') => {
       const clean = sanitizePdfText(str);
-      const drawX = align === 'right' ? x + width - textWidth(clean, 8, font) : x;
-      ops.push(`BT /${font} 8 Tf 0 Tc ${rgb(color)} rg ${drawX.toFixed(1)} 31 Td `
+      const drawX = align === 'right' ? x + width - textWidth(clean, 7.5, font) : x;
+      ops.push(`BT /${font} 7.5 Tf 0 Tc ${rgb(color)} rg ${drawX.toFixed(1)} 26 Td `
         + `${pdfString(clean)} Tj ET`);
     };
     footerText('FinJournal OS | Confidential Financial Report', MARGIN, 'left', 0);
     footerText(`Page ${index + 1} of ${totalPages}`,
       MARGIN + CONTENT_W - 120, 'right', 120, NAVY, 'F2');
     if (index > 0) { // running head
-      const headBaseline = PAGE_H - 34;
-      ops.push(`BT /F2 8.5 Tf 0 Tc ${rgb(NAVY)} rg ${MARGIN} ${headBaseline.toFixed(1)} Td `
+      const headBaseline = PAGE_H - 30;
+      ops.push(`BT /F2 8 Tf 0 Tc ${rgb(NAVY)} rg ${MARGIN} ${headBaseline.toFixed(1)} Td `
         + `${pdfString('FinJournal OS')} Tj ET`);
-      const title = truncate(reportTitle, CONTENT_W * 0.62, 8);
-      ops.push(`BT /F1 8 Tf 0 Tc ${rgb(GREY)} rg `
-        + `${(PAGE_W - MARGIN - textWidth(title, 8)).toFixed(1)} ${headBaseline.toFixed(1)} Td `
+      const title = truncate(reportTitle, CONTENT_W * 0.62, 7.5);
+      ops.push(`BT /F1 7.5 Tf 0 Tc ${rgb(GREY)} rg `
+        + `${(PAGE_W - MARGIN - textWidth(title, 7.5)).toFixed(1)} ${headBaseline.toFixed(1)} Td `
         + `${pdfString(title)} Tj ET`);
-      ops.push(`${rgb(SECONDARY)} RG 1 w ${MARGIN} ${(PAGE_H - 41).toFixed(1)} m `
-        + `${MARGIN + 32} ${(PAGE_H - 41).toFixed(1)} l S`);
+      ops.push(`${rgb(SECONDARY)} RG 1 w ${MARGIN} ${(PAGE_H - 37).toFixed(1)} m `
+        + `${MARGIN + 32} ${(PAGE_H - 37).toFixed(1)} l S`);
       ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN + 32} ${(PAGE_H - 41).toFixed(1)} m `
-        + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 41).toFixed(1)} l S`);
+        + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 37).toFixed(1)} l S`);
     }
     pageData.ops.push(...ops);
   });
@@ -1780,7 +1884,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   return new Blob(chunks, { type: 'application/pdf' });
 }
 
-/* Formal report email (v12.9): subject, greeting, period, KPI summary
+/* Formal report email (v13.0): subject, greeting, period, KPI summary
  * table (HTML + plain text), formal attachment name. The attachment
  * is the same generated PDF as the download (see reportPdf in
  * api.js, which both paths share). */
@@ -1864,10 +1968,10 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
     + `font-weight:600;color:#22364A;font-variant-numeric:tabular-nums;`
     + `background:${i % 2 ? '#F4F6F8' : '#ffffff'}">${esc(v)}</td></tr>`).join('');
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#2B3440;'
-    + 'max-width:640px;margin:0 auto;font-size:13.5px;line-height:1.45">'
-    + '<div style="background:#22364A;color:#ffffff;padding:9px 14px;'
+    + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
+    + '<div style="background:#22364A;color:#ffffff;padding:8px 13px;'
     + 'border-bottom:2px solid #8AA0B4">'
-    + '<div style="font-size:15px;font-weight:700">FinJournal OS</div>'
+    + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
     + `<div style="font-size:12px;color:#C7D1DB">${esc(scope)} Report - ${esc(label)}</div></div>`
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
     + `<p>Base currency: <strong>${esc(base || '-')}</strong></p>`
