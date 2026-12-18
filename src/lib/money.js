@@ -9,7 +9,7 @@
    Legacy rows shaped {currency, rate, date} (rate = quote per 1 base of the
    profile) are also understood when a profile base is supplied. */
 
-export const APP_VERSION = '12.4.0';
+export const APP_VERSION = '12.5.0';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };

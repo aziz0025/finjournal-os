@@ -35,7 +35,7 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
-export const APP_VERSION = '12.4.0';
+export const APP_VERSION = '12.5.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -1089,6 +1089,9 @@ export function serializeBudget(budget, context, fx, today) {
   const kind = budget.kind || 'monthly';
   const alerts = kind === 'trading'
     ? tradingBudgetAlerts(budget, context.trades || [], fx, today) : [];
+  // The budget's own alert threshold (DB default 80) decides when it
+  // counts as near the limit; a legacy null row falls back to 80.
+  const alertThreshold = numOrNull(budget.alert_threshold) ?? 80;
   let status;
   let progress = null;
   if (plannedBase === null) {
@@ -1097,11 +1100,12 @@ export function serializeBudget(budget, context, fx, today) {
   } else {
     progress = plannedBase === 0 ? (actual > 0 ? 100 : 0) : (actual / plannedBase) * 100;
     if (BUDGET_TARGET_KINDS.includes(kind)) {
-      status = progress >= 100 ? 'target_reached' : progress >= 80 ? 'near_limit' : 'on_track';
+      status = progress >= 100 ? 'target_reached'
+        : progress >= alertThreshold ? 'near_limit' : 'on_track';
     } else if (actual > plannedBase) {
       status = 'exceeded';
       alerts.push('Budget exceeded.');
-    } else if (progress >= 80) {
+    } else if (progress >= alertThreshold) {
       status = 'near_limit';
       alerts.push('Close to the budget limit.');
     } else {
@@ -1125,6 +1129,7 @@ export function serializeBudget(budget, context, fx, today) {
     difference: plannedBase === null ? null : r2(actual - plannedBase),
     remaining: plannedBase === null ? null : r2(plannedBase - actual),
     progress: progress === null ? null : r2(progress),
+    progress_percent: progress === null ? null : r2(progress),
     status,
     alerts,
     currency: budget.currency,
@@ -1139,7 +1144,7 @@ export function serializeBudget(budget, context, fx, today) {
     account_id: budget.account_id ?? null,
     goal_id: budget.goal_id ?? null,
     debt_id: budget.debt_id ?? null,
-    alert_threshold: budget.alert_threshold ?? null,
+    alert_threshold: alertThreshold,
     capital_amount: numOrNull(budget.capital_amount),
     max_risk_percent: numOrNull(budget.max_risk_percent),
     daily_loss_limit: numOrNull(budget.daily_loss_limit),
@@ -1160,6 +1165,7 @@ export function itemKindTotals(payloads) {
     difference: r2(actual - planned),
     remaining: r2(planned - actual),
     progress: planned === 0 ? (actual > 0 ? 100 : 0) : r2((actual / planned) * 100),
+    progress_percent: planned === 0 ? (actual > 0 ? 100 : 0) : r2((actual / planned) * 100),
     count: payloads.length,
     fx_missing_count: payloads.filter((p) => p.fx_missing).length,
   };
@@ -1352,6 +1358,7 @@ export function serializePlan(plan, context, fx, today) {
     difference: plannedBase === null ? null : r2(detail.actual - plannedBase),
     remaining: plannedBase === null ? null : r2(plannedBase - detail.actual),
     progress: progress === null ? null : r2(progress),
+    progress_percent: progress === null ? null : r2(progress),
     status,
     currency: plan.currency,
     base_currency: fx.base_currency,
@@ -1535,11 +1542,36 @@ export function workSummary(entries, settings, month, today) {
     daily.push({ date, ...workTotals(rows, settings) });
   }
 
+  const weekProgress = contractWeek > 0
+    ? r2((weekTotals.paid_hours / contractWeek) * 100) : null;
+  const monthProgress = contractMonth > 0
+    ? r2((monthTotals.paid_hours / contractMonth) * 100) : null;
+  const estimatedEarnings = wage === null ? null : r2(monthTotals.paid_hours * wage);
+  const absence = {
+    sick: countType('absence_sick'),
+    vacation: countType('absence_vacation'),
+    unpaid: countType('absence_unpaid'),
+    other: countType('absence_other'),
+  };
+  const holidays = {
+    public: countType('holiday_public'),
+    personal: countType('holiday_personal'),
+  };
   return {
     month,
     settings: serializeWorkSettings(settings),
     totals: monthTotals,
     ...monthTotals,
+    // Ubuntu shape: month_totals carries the contract target, progress
+    // and earnings alongside the raw totals (Dashboard/WorkHours read
+    // month_totals.hours / .overtime_hours / .progress_percent).
+    month_totals: {
+      ...monthTotals,
+      contract_hours: contractMonth,
+      progress_percent: monthProgress,
+      estimated_earnings: estimatedEarnings,
+      earnings_currency: settings.wage_currency || null,
+    },
     year_totals: workTotals(yearEntries, settings),
     week: {
       week_start: weekStart,
@@ -1551,22 +1583,25 @@ export function workSummary(entries, settings, month, today) {
         0,
       )),
       contract_hours: contractWeek,
-      progress: contractWeek > 0 ? r2((weekTotals.paid_hours / contractWeek) * 100) : null,
+      progress: weekProgress,
+      progress_percent: weekProgress,
     },
     contract_hours_per_week: contractWeek,
     contract_hours_per_month: contractMonth,
-    month_progress: contractMonth > 0 ? r2((monthTotals.paid_hours / contractMonth) * 100) : null,
+    month_progress: monthProgress,
     absence: {
-      sick: countType('absence_sick'),
-      vacation: countType('absence_vacation'),
-      unpaid: countType('absence_unpaid'),
-      other: countType('absence_other'),
+      ...absence,
+      sick_days: absence.sick,
+      vacation_days: absence.vacation,
+      unpaid_days: absence.unpaid,
+      other_days: absence.other,
     },
     holidays: {
-      public: countType('holiday_public'),
-      personal: countType('holiday_personal'),
+      ...holidays,
+      public_days: holidays.public,
+      personal_days: holidays.personal,
     },
-    estimated_earnings: wage === null ? null : r2(monthTotals.paid_hours * wage),
+    estimated_earnings: estimatedEarnings,
     earnings_currency: settings.wage_currency || null,
     weekly,
     daily,
@@ -1636,22 +1671,52 @@ export function plannedRiskReward(trade) {
   if (entry === null || stop === null || target === null || entry === stop) return null;
   return r4(Math.abs(target - entry) / Math.abs(entry - stop));
 }
+/**
+ * Realised move in R from prices alone: |exit - entry| / |entry - SL|.
+ * Used when neither a risk amount nor a take profit was recorded, so a
+ * closed trade still contributes its true R multiple instead of being
+ * dropped (or assumed to be exactly +/-1R).
+ */
+export function exitMagnitudeRr(trade) {
+  const entry = numOrNull(trade.entry_price);
+  const exit = numOrNull(trade.exit_price);
+  const stop = numOrNull(trade.stop_loss);
+  if (entry === null || exit === null || stop === null || entry === stop) return null;
+  return Math.abs(exit - entry) / Math.abs(entry - stop);
+}
 export function tradeRiskReward(trade) {
   const planned = plannedRiskReward(trade);
   if (planned !== null) return planned;
   const pnl = numOrNull(trade.profit_loss);
   const risk = numOrNull(trade.risk_amount);
   if (pnl !== null && risk) return r4(pnl / risk);
-  return null;
+  const magnitude = exitMagnitudeRr(trade);
+  if (magnitude === null) return null;
+  return r4(pnl === null ? magnitude : Math.sign(pnl) * magnitude);
+}
+/**
+ * Realised R multiple for the RR distribution: PnL / risk amount when
+ * recorded, else the planned RR signed by the outcome (a loss is
+ * -planned, never an assumed -1), else the signed exit magnitude.
+ */
+export function realizedRiskReward(trade) {
+  const pnl = numOrNull(trade.profit_loss);
+  if (pnl === null) return null;
+  const risk = numOrNull(trade.risk_amount);
+  if (risk) return pnl / risk;
+  const planned = plannedRiskReward(trade);
+  if (planned !== null) return pnl > 0 ? planned : pnl < 0 ? -planned : 0;
+  const magnitude = exitMagnitudeRr(trade);
+  return magnitude === null ? null : Math.sign(pnl) * magnitude;
 }
 
 /* ---------------- market sessions ---------------- */
 
 export const MARKET_SESSIONS = [
-  { name: 'Sydney', timeZone: 'Australia/Sydney', open: 7, close: 16 },
-  { name: 'Tokyo', timeZone: 'Asia/Tokyo', open: 9, close: 18 },
-  { name: 'London', timeZone: 'Europe/London', open: 8, close: 17 },
-  { name: 'New York', timeZone: 'America/New_York', open: 8, close: 17 },
+  { name: 'Sydney', city: 'Sydney', timeZone: 'Australia/Sydney', open: 7, close: 16 },
+  { name: 'Tokyo', city: 'Tokyo', timeZone: 'Asia/Tokyo', open: 9, close: 18 },
+  { name: 'London', city: 'London', timeZone: 'Europe/London', open: 8, close: 17 },
+  { name: 'New York', city: 'New York', timeZone: 'America/New_York', open: 8, close: 17 },
 ];
 export const SESSION_LABELS = ['Sydney', 'Tokyo', 'London', 'New York',
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
@@ -1695,7 +1760,10 @@ export function marketClock(timeZone, now = new Date()) {
     }
     return {
       name: session.name,
+      city: session.city || session.name,
       timezone: session.timeZone,
+      open_local: `${String(session.open).padStart(2, '0')}:00`,
+      close_local: `${String(session.close).padStart(2, '0')}:00`,
       open: isOpen,
       is_open: isOpen,
       opens_at: window?.opens_at || null,
@@ -1706,13 +1774,18 @@ export function marketClock(timeZone, now = new Date()) {
     };
   });
   const openNames = sessions.filter((s) => s.open).map((s) => s.name);
+  // Ubuntu overlap names/shape: "Sydney / Tokyo" + is_active.
   const overlaps = [
     ['Sydney', 'Tokyo'], ['Tokyo', 'London'], ['London', 'New York'],
-  ].map(([a, b]) => ({
-    name: `${a}–${b} overlap`,
-    sessions: [a, b],
-    open: openNames.includes(a) && openNames.includes(b),
-  }));
+  ].map(([a, b]) => {
+    const isActive = openNames.includes(a) && openNames.includes(b);
+    return {
+      name: `${a} / ${b}`,
+      sessions: [a, b],
+      is_active: isActive,
+      open: isActive,
+    };
+  });
   return {
     now: isoInTz(now, tz),
     timezone: tz,
@@ -1777,6 +1850,7 @@ export function tradingAccountPayload(account, movements, trades) {
     adjustments: r2(totals.adjustment),
     movements_count: movements.length,
     trades_count: accountTrades.length,
+    counts: { ...counts },
     pending_trades: counts.pending,
     open_trades: counts.open,
     closed_trades: counts.closed,
@@ -1887,8 +1961,9 @@ export function tradeAnalytics(trades, fx, timeZone) {
   });
 
   const rrValues = closedWithPnl.map(tradeRiskReward).filter((v) => v !== null);
+  // Null (shown as —), never a fake 0R, when no trade has a usable RR.
   const averageRr = rrValues.length
-    ? r4(rrValues.reduce((sum, v) => sum + v, 0) / rrValues.length) : 0;
+    ? r4(rrValues.reduce((sum, v) => sum + v, 0) / rrValues.length) : null;
 
   // Streaks by native PnL sign, chronological; break-even resets.
   const chronologicalAll = [...closedWithPnl].sort((a, b) => String(a.closed_at || a.opened_at)
@@ -1906,14 +1981,7 @@ export function tradeAnalytics(trades, fx, timeZone) {
     else longestLossStreak = Math.max(longestLossStreak, currentStreak);
   }
 
-  const realizedRr = (trade) => {
-    const pnl = numOrNull(trade.profit_loss);
-    const risk = numOrNull(trade.risk_amount);
-    if (pnl !== null && risk) return pnl / risk;
-    const planned = plannedRiskReward(trade);
-    if (planned === null || pnl === null) return null;
-    return pnl > 0 ? planned : pnl < 0 ? -1 : 0;
-  };
+  const realizedRr = realizedRiskReward;
   const rrBuckets = [
     { label: '< -1R', test: (v) => v < -1 },
     { label: '-1R to 0R', test: (v) => v >= -1 && v < 0 },
@@ -1930,11 +1998,14 @@ export function tradeAnalytics(trades, fx, timeZone) {
   }));
 
   const hourBuckets = Array.from({ length: 24 }, (_, hour) => ({
-    hour, trades: 0, wins: 0, net_pnl: 0, win_rate: 0,
+    hour, label: `${String(hour).padStart(2, '0')}:00`,
+    trades: 0, wins: 0, net_pnl: 0, win_rate: 0, fx_excluded_trades: 0,
   }));
   const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const weekdayBuckets = weekdayNames.map((name, weekday) => ({
-    weekday, name, trades: 0, wins: 0, net_pnl: 0, win_rate: 0,
+    weekday, name, label: weekdayShort[weekday],
+    trades: 0, wins: 0, net_pnl: 0, win_rate: 0, fx_excluded_trades: 0,
   }));
   for (const row of rows) {
     if (!row.trade.opened_at) continue;
@@ -1943,6 +2014,7 @@ export function tradeAnalytics(trades, fx, timeZone) {
       bucket.trades += 1;
       if (num(row.trade.profit_loss) > 0) bucket.wins += 1;
       if (row.pnlBase !== null) bucket.net_pnl += row.pnlBase;
+      else bucket.fx_excluded_trades += 1;
     }
   }
   for (const bucket of [...hourBuckets, ...weekdayBuckets]) {
@@ -2062,8 +2134,12 @@ export function tradeAnalytics(trades, fx, timeZone) {
     expectancy_per_decided: (winPnlCount + lossPnlCount) > 0
       ? r2(netPnl / (winPnlCount + lossPnlCount)) : 0,
     average_risk_reward: averageRr,
+    average_rr: averageRr,
     max_drawdown: r2(maxDrawdown),
     equity_curve: equityCurve,
+    drawdown_curve: equityCurve.map((point) => ({
+      date: point.date, drawdown: point.drawdown,
+    })),
     best_trade: bestWorst((a, b) => a > b),
     worst_trade: bestWorst((a, b) => a < b),
     longest_win_streak: longestWinStreak,
@@ -2169,7 +2245,7 @@ export function buildAiSummary(data) {
     + `Net profit/loss ${formatMoney(data.net_pnl, data.base_currency)}. `
     + `Profit factor ${data.profit_factor ?? 'not available'}. `
     + `Maximum drawdown ${formatMoney(data.max_drawdown, data.base_currency)}. `
-    + `Average risk-to-reward ${data.average_risk_reward}.`);
+    + `Average risk-to-reward ${data.average_risk_reward ?? 'not available'}.`);
   if (data.fx_missing_currencies?.length) {
     lines.push(`Some amounts were excluded from base-currency totals because no `
       + `exchange rate is recorded for: ${data.fx_missing_currencies.join(', ')}.`);

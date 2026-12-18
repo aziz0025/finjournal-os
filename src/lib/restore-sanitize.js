@@ -69,8 +69,8 @@ export function restoreNaturalKey(collectionKey, values) {
 // Ubuntu has almost no DB CHECK constraints, so a personal backup can
 // legitimately contain values Supabase rejects with 23514: account type
 // 'savings' (Ubuntu Finance UI) vs accounts_kind_v112_check, trading
-// account_type 'Real'/'Cent'/'ECN' (Ubuntu tradingMeta) vs
-// account_type in (real,demo,prop,other), legacy session labels with a
+// account_type 'Real'/'Cent'/'ECN' (Ubuntu tradingMeta) vs the
+// lowercase check list, legacy session labels with a
 // hyphen instead of an en dash, 'planned'/'long'/'short' trade aliases,
 // negative/zero amounts and prices, out-of-range work/budget numbers,
 // unsupported currencies, invalid months, period_end < period_start,
@@ -283,8 +283,11 @@ export function sanitizeRestoreRow(collectionKey, values) {
       break;
     case 'trading_accounts':
       // Ubuntu tradingMeta: Real/Demo/Cent/Standard/ECN/Pro/custom text.
-      values.account_type = pick(values.account_type, ['real', 'demo', 'prop', 'other'],
-        { cent: 'other', standard: 'other', ecn: 'other', pro: 'other', custom: 'other' },
+      // pick() lowercases first, so 'Cent'/'ECN' keep their real type
+      // instead of collapsing to 'other'.
+      values.account_type = pick(values.account_type,
+        ['real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other'],
+        { pro: 'prop', custom: 'other' },
         'other');
       values.leverage = numOr(values.leverage, 0) > 0
         ? intIn(values.leverage, 1, 100000, 100) : 100;
