@@ -1,23 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob, apiUpload, describeError, saveBlob, setToken } from '../api.js';
 import { countLabel, fmtBytes, fmtDateTime } from '../utils.js';
+import { validateBackupFilename } from '../lib/adapter-backup.js';
 import { ConfirmDelete, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionHead, useNotice } from './ui.jsx';
 
 /* ------------------------------------------------------------------ *
  * My backup & restore — Supabase edition.
  *
- * A personal JSON backup of only the signed-in user's own data.
+ * A personal .tar.gz backup of only the signed-in user's own data.
  * Restoring replaces ONLY their data; other users are never affected,
  * and nobody (not even an admin) can restore another user's backup.
  * Whole-project database backups are managed by Supabase itself —
- * see AdminTools BackupsCard. Attachment files are NOT inside the
- * JSON (only their records/counts); download important trade photos
- * separately from the trade journal.
+ * see AdminTools BackupsCard. Attachment files are inside the
+ * .tar.gz archive; a wrapped-JSON backup has records only.
  *
  * Contract (api adapter / Edge Functions):
  *  GET    /my-backups                      -> {backups, retention}
  *  POST   /my-backups {label?}             -> 201 {backup}
- *  GET    /my-backups/{filename}/download  (authenticated JSON blob)
+ *  GET    /my-backups/{filename}/download  (authenticated .tar.gz blob)
  *  DELETE /my-backups/{filename}
  *  POST   /my-backups/preview  multipart (file OR filename)
  *         -> {preview:{filename,created_at,owner_email,owner_name,
@@ -111,17 +111,16 @@ export function SourceBadge({ source }) {
   return <span className={`badge ${cls}`}>{label}</span>;
 }
 
-/** Friendly client-side check before a backup file is even uploaded. */
+/**
+ * Friendly client-side check before a backup file is even read.
+ * The content is sniffed in the api adapter, so iOS duplicate
+ * names ("finjournal-my-backup-20261218-165348 2.tar.gz"), spaces,
+ * .tgz/.tar/.zip variants and wrong MIME types are accepted; only
+ * empty/oversized/obviously-wrong files are rejected here.
+ */
 export function validateBackupFile(file) {
   if (!file) return 'Choose a backup file first.';
-  if (/\.tar\.gz$/i.test(file.name || '')) {
-    return null; // .tar.gz personal backups (either edition) are accepted
-  }
-  if (!/\.(json|tar\.gz)$/i.test(file.name || '')) {
-    return 'That does not look like a FinJournal OS backup file. Choose the downloaded personal backup file (.tar.gz or .json).';
-  }
-  if (file.size === 0) return 'That file is empty.';
-  return null;
+  return validateBackupFilename(file.name, file.size);
 }
 
 /** Drag-and-drop / click-to-choose zone for a single backup file. */
@@ -141,7 +140,7 @@ export function BackupUploadZone({ title, hint, disabled, onFile }) {
       onDrop={(e) => { e.preventDefault(); setDrag(false); if (!disabled) pick(e.dataTransfer.files); }}>
       <strong><Icon name="archive" size={16} /> {title}</strong>
       <span className="small">{hint}</span>
-      <input ref={inputRef} type="file" accept=".json,.tar.gz,application/json,application/gzip"
+      <input ref={inputRef} type="file" accept=".tar.gz,.tgz,.tar,.gz,.zip,.json,application/gzip,application/x-gzip,application/x-tar,application/zip,application/json"
         onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
     </div>
   );
@@ -252,7 +251,9 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
           <p style={{ lineHeight: 1.6 }}>
             This backup could not be checked, so nothing was restored and your
             existing data is unchanged. Make sure you chose a FinJournal OS
-            personal backup file (.tar.gz or .json) and try again.
+            personal backup file (.tar.gz) and try again. If the file was
+            downloaded on this phone and may be incomplete, download the
+            backup again first and choose the new copy.
           </p>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={close}>Close</button>
@@ -268,8 +269,8 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
               <strong>Only your data will be replaced.</strong> Restoring replaces your
               accounts, transactions, trades and settings with this backup. Other users
               are never affected. A safety snapshot of your current data is
-              taken first, so you can undo this restore. Attachment files are not
-              inside a JSON backup, so trade photos are not restored from it.
+              taken first, so you can undo this restore. Any warning below
+              (for example missing attachment files) applies to this backup.
             </span>
           </div>
 
@@ -465,7 +466,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
 
   const formDataFor = (target, extra = {}) => {
     const fd = new FormData();
-    if (target.file) fd.append('file', target.file);
+    if (target.file) fd.append('file', target.file, target.file.name || 'finjournal-my-backup.tar.gz');
     else fd.append('filename', target.filename);
     Object.entries(extra).forEach(([k, v]) => fd.append(k, v));
     return fd;
@@ -483,11 +484,11 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
             <h3 style={{ marginBottom: 4 }}>My backup</h3>
             <p className="card-sub" style={{ marginBottom: 0 }}>
               Only your data{user?.email ? <> ({user.email})</> : null}, as a downloadable
-              JSON file. This is separate from the Supabase project backups, which cover
+              .tar.gz file. This is separate from the Supabase project backups, which cover
               everyone and are managed by the platform. The latest {retention} of your
               backups are kept for your account; older ones are removed automatically —
-              download any backup you want to keep for longer. Attachment files are not
-              inside the JSON, so download important trade photos separately.
+              download any backup you want to keep for longer. Attachment files
+              (trade photos) are inside the .tar.gz backup.
             </p>
           </div>
           <span className="spacer" />
@@ -549,13 +550,13 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                 </div>
               )) : (
                 <Empty title="No backup of your data yet"
-                  hint="Choose “Create my backup now” above to make the first one. If you already downloaded a personal backup file (.tar.gz or .json) earlier, upload it below to restore it." />
+                  hint="Choose “Create my backup now” above to make the first one. If you already downloaded a personal backup file (.tar.gz) earlier, upload it below to restore it." />
               )}
             </div>
 
             <BackupUploadZone
               title="Upload a backup file to restore"
-              hint="Use this when no backup exists for your account, or to restore a personal backup file (.tar.gz or .json) you downloaded earlier. You will see exactly what it contains before anything is replaced."
+              hint="Use this when no backup exists for your account, or to restore a personal backup file (.tar.gz) you downloaded earlier. A copy renamed by the phone (for example with “ 2” at the end) is fine. You will see exactly what it contains before anything is replaced."
               onFile={chooseUpload} />
           </>
         )}
