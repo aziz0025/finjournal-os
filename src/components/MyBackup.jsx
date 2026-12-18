@@ -33,7 +33,8 @@ import { ConfirmDelete, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionHea
 const COUNT_LABELS = {
   accounts: 'account', transactions: 'transaction', trades: 'trade',
   attachments: 'attachment', budgets: 'budget', plans: 'plan',
-  work_entries: 'work entry', categories: 'category', types: 'type',
+  work_entries: 'work entry', shopping_lists: 'shopping list',
+  shopping_items: 'shopping item', categories: 'category', types: 'type',
   subtypes: 'subtype', exchange_rates: 'exchange rate',
   savings_goals: 'savings goal', goals: 'goal', debts: 'debt',
   users: 'user', settings: 'setting',
@@ -476,7 +477,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
     <>
       {!embedded && (
         <SectionHead title="My backup"
-          sub="A backup of only your own data — your accounts, transactions, trades, attachments, budgets, plans and work hours. Restoring it replaces only your data; other users are never affected." />
+          sub="A backup of only your own data — your accounts, transactions, trades, attachments, budgets, plans, work hours and shopping lists. Restoring it replaces only your data; other users are never affected." />
       )}
       <div className="card">
         <div className="row" style={{ alignItems: 'flex-start' }}>
