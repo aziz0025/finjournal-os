@@ -281,6 +281,31 @@ export default function Reports({ user, modules }) {
         setNotice(downloadCsv(`FinJournal-OS-Transactions-${range.slug}.csv`, rows)
           ? `Exported ${countLabel(rows.length, 'transaction')} for ${range.label}.${capped}`
           : `No transactions to export for ${range.label}.`);
+      } else if (kind === 'shopping') {
+        // Lists dated in the chosen period, one row per item with its
+        // quantity and unit — a checklist export, no prices.
+        const fetched = asList(await api('/shopping/lists'));
+        const range = period === 'all'
+          ? { start: allRange.start, end: allRange.end, slug: 'all-time', label: 'All time' }
+          : period === 'month'
+          ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
+          : period === 'year'
+            ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
+            : { start, end, slug: `${start}-to-${end}`, label: `${fmtDate(start)} – ${fmtDate(end)}` };
+        const rows = fetched
+          .filter((list) => {
+            const d = String(list.date || list.created_at || '').slice(0, 10);
+            return d >= range.start && d <= range.end;
+          })
+          .flatMap((list) => (list.items || []).map((item) => ({
+            list: list.name, date: list.date || '', store: list.store || '',
+            item: item.name, quantity: item.quantity, unit: item.unit || '',
+            category: item.category || '', checked: item.checked ? 'Yes' : 'No',
+            note: item.note || '',
+          })));
+        setNotice(downloadCsv(`FinJournal-OS-Shopping-${range.slug}.csv`, rows)
+          ? `Exported ${countLabel(rows.length, 'shopping item')} for ${range.label}.`
+          : `No shopping items to export for ${range.label}.`);
       } else {
         const rows = asList(await api('/trades?limit=2000')).map((t) => ({
           instrument: t.instrument, direction: t.direction, entry_price: t.entry_price ?? '', exit_price: t.exit_price ?? '',
@@ -301,6 +326,7 @@ export default function Reports({ user, modules }) {
   const budgetsSection = report?.budgets;
   const planningSection = report?.planning;
   const workSection = report?.work;
+  const shoppingSection = report?.shopping;
 
   // --- Finance derived data -------------------------------------------------
   const finSaving = fin ? firstDefined(fin.saving, fin.savings, fin.saving_net, fin.by_type?.saving) : undefined;
@@ -431,6 +457,12 @@ export default function Reports({ user, modules }) {
             <button className="btn" disabled={Boolean(busy)} onClick={() => exportCsv('trades')}>
               <Icon name="download" size={16} />
               {busy === 'csv-trades' ? 'Exporting…' : 'Trades CSV'}
+            </button>
+          )}
+          {modules.shopping && (
+            <button className="btn" disabled={Boolean(busy)} onClick={() => exportCsv('shopping')}>
+              <Icon name="download" size={16} />
+              {busy === 'csv-shopping' ? 'Exporting…' : `Shopping CSV (${csvPeriodLabel})`}
             </button>
           )}
         </div>
@@ -779,8 +811,9 @@ export default function Reports({ user, modules }) {
               rowsKey={['shifts', 'entries', 'items', 'rows']} work
               sub="Worked and paid hours, overtime, and every entry in this period — shifts are work entries only; leave and holidays are listed as entries, unpaid leave as unpaid." />
           )}
+          {shoppingSection && <ShoppingReportSection section={shoppingSection} />}
 
-          {!fin && !trd && !budgetsSection && !planningSection && !workSection && (
+          {!fin && !trd && !budgetsSection && !planningSection && !workSection && !shoppingSection && (
             <div className="card"><Empty title="Nothing in this report"
               hint="This scope returned no finance or trading section for the selected period." /></div>
           )}
@@ -1205,6 +1238,90 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
             <p className="empty-title">No {title.toLowerCase()} in this period</p>
             <p className="muted">Nothing was recorded for this section in the selected period.</p>
           </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Shopping section (v13.4.0): lists in the period with item-count
+ * progress and every item's quantity/unit — no prices, no money.
+ */
+function ShoppingReportSection({ section }) {
+  const lists = section?.lists || section?.shopping_lists || [];
+  const totals = section?.totals || section || {};
+  const totalItems = totals.total_items ?? lists.reduce(
+    (sum, list) => sum + (list.total_items ?? list.items?.length ?? 0), 0);
+  const checkedItems = totals.checked_items ?? lists.reduce(
+    (sum, list) => sum + (list.checked_items ?? 0), 0);
+  const remainingItems = totals.remaining_items ?? (totalItems - checkedItems);
+  const progress = totals.progress_percent
+    ?? (totalItems ? Math.round((checkedItems / totalItems) * 1000) / 10 : 0);
+  return (
+    <>
+      <SectionHead title="Shopping"
+        sub="Shopping lists dated in this period, with quantity and unit for every item — checked items are the ones already bought." />
+      <div className="report-kpis print-block">
+        <Stat accent="finance" label="Shopping lists" value={lists.length} />
+        <Stat accent="income" label="Items checked" value={checkedItems} tone="pos"
+          sub={`of ${countLabel(totalItems, 'item')}`} />
+        <Stat accent="debt" label="Items remaining" value={remainingItems}
+          sub={`${progress}% checked`} />
+      </div>
+      {lists.length ? lists.map((list) => (
+        <div className="card print-block" style={{ marginTop: 16 }} key={list.id}>
+          <h3>{list.name}</h3>
+          <p className="muted small" style={{ marginTop: 4 }}>
+            {[list.date ? fmtDate(list.date) : null, list.store || null]
+              .filter(Boolean).join(' · ') || 'No date or store'}
+            {` · ${list.checked_items ?? 0} of ${list.total_items ?? list.items?.length ?? 0} checked`}
+            {` · ${list.remaining_items ?? 0} remaining`}
+          </p>
+          {(list.items || []).length ? (
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
+              <thead><tr>
+                <th>Item</th><th>Quantity</th><th>Unit</th><th>Category</th><th>Checked</th>
+              </tr></thead>
+              <tbody>{list.items.map((item) => (
+                <tr key={item.id}>
+                  <td><strong>{item.name}</strong>
+                    {item.note ? <div className="muted small">{item.note}</div> : null}</td>
+                  <td>{item.quantity}</td>
+                  <td>{item.unit || '—'}</td>
+                  <td>{item.category || '—'}</td>
+                  <td>{item.checked
+                    ? <span className="badge badge-income">Checked</span>
+                    : <span className="badge badge-pending">Remaining</span>}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          ) : (
+            <p className="muted small" style={{ marginTop: 8 }}>No items on this list.</p>
+          )}
+        </div>
+      )) : (
+        <div className="card print-block" style={{ marginTop: 16 }}>
+          <div className="empty empty-compact">
+            <p className="empty-title">No shopping lists in this period</p>
+            <p className="muted">Lists dated in the selected period will be summarised here.</p>
+          </div>
+        </div>
+      )}
+      {(section?.by_category || []).length > 0 && (
+        <div className="card print-block" style={{ marginTop: 16 }}>
+          <h3>Shopping by category</h3>
+          <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
+            <thead><tr><th>Category</th><th>Items</th><th>Checked</th><th>Remaining</th></tr></thead>
+            <tbody>{section.by_category.map((row) => (
+              <tr key={row.name}>
+                <td><strong>{row.name}</strong></td>
+                <td>{row.total_items}</td>
+                <td>{row.checked_items}</td>
+                <td>{row.remaining_items}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
         </div>
       )}
     </>

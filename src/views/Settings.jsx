@@ -244,7 +244,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         sub="Enabled by your administrator.">
         <div className="card">
           {[['finance', 'Finance'], ['budget', 'Budgets'], ['planning', 'Planning'], ['work', 'Work Hours'],
-            ['trading', 'Trading'], ['ai', 'AI Assistant'], ['reports', 'Reports']].map(([m, label]) => {
+            ['shopping', 'Shopping'], ['trading', 'Trading'], ['ai', 'AI Assistant'], ['reports', 'Reports']].map(([m, label]) => {
             const enabled = modules ? modules[m] : Boolean(user?.modules?.[m]);
             return (
               <div className="list-item" key={m}>

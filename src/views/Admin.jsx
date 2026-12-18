@@ -8,7 +8,8 @@ import { AuditLogCard, BackupsCard, EmailSettingsCard } from '../components/Admi
 
 const MODULES = [
   ['finance', 'Finance'], ['budget', 'Budgets'], ['planning', 'Planning'],
-  ['work', 'Work Hours'], ['trading', 'Trading'], ['ai', 'AI Assistant'], ['reports', 'Reports'],
+  ['work', 'Work Hours'], ['shopping', 'Shopping'], ['trading', 'Trading'],
+  ['ai', 'AI Assistant'], ['reports', 'Reports'],
 ];
 
 const statusLabel = (u) => humanLabel(u.status, 'Unknown');
@@ -210,7 +211,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         <div className="switch-row" key={key}>
                           <span className="small">{label}</span>
                           <span className="switch">
-                            <input type="checkbox" checked={['budget', 'planning', 'work'].includes(key) ? u.modules?.[key] !== false : Boolean(u.modules?.[key])} disabled={busyId === u.id || !canSetModules(actorRole, u.role || 'user')}
+                            <input type="checkbox" checked={['budget', 'planning', 'work', 'shopping'].includes(key) ? u.modules?.[key] !== false : Boolean(u.modules?.[key])} disabled={busyId === u.id || !canSetModules(actorRole, u.role || 'user')}
                               aria-label={`${label} for ${u.email}`}
                               onChange={(e) => patch(u, { modules: { ...(u.modules || {}), [key]: e.target.checked } }, `${label} ${e.target.checked ? 'enabled' : 'disabled'} for ${u.email}.`)} />
                             <span className="switch-track" />

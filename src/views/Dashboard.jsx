@@ -21,6 +21,7 @@ export default function Dashboard({ user, modules, go }) {
   const [budgetOverview, setBudgetOverview] = useState(null);
   const [planOverview, setPlanOverview] = useState(null);
   const [workSummary, setWorkSummary] = useState(null);
+  const [shoppingOverview, setShoppingOverview] = useState(null);
   const [rates, setRates] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -38,8 +39,9 @@ export default function Dashboard({ user, modules, go }) {
     if (modules.budget) jobs.push(api(`/budgets/overview?month=${month}`).then(setBudgetOverview).catch(() => setBudgetOverview(null)));
     if (modules.planning) jobs.push(api(`/planning/overview?month=${month}`).then(setPlanOverview).catch(() => setPlanOverview(null)));
     if (modules.work) jobs.push(api(`/work/summary?month=${month}`).then(setWorkSummary).catch(() => setWorkSummary(null)));
+    if (modules.shopping) jobs.push(api('/shopping/overview').then(setShoppingOverview).catch(() => setShoppingOverview(null)));
     try { await Promise.all(jobs); } finally { setLoading(false); }
-  }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work]);
+  }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work, modules.shopping]);
   useEffect(() => { load(); }, [load]);
 
   const balances = summary?.total_balance_by_currency
@@ -93,7 +95,7 @@ export default function Dashboard({ user, modules, go }) {
     workSummary?.month_totals?.overtime_hours, workSummary?.overtime_hours,
     workSummary?.overtime, workSummary?.totals?.overtime_hours,
   ));
-  const hasWidgets = (modules.budget && budgetOverview) || (modules.planning && planOverview) || (modules.work && workSummary);
+  const hasWidgets = (modules.budget && budgetOverview) || (modules.planning && planOverview) || (modules.work && workSummary) || (modules.shopping && shoppingOverview);
 
   return (
     <div>
@@ -175,6 +177,10 @@ export default function Dashboard({ user, modules, go }) {
               <button className="quick-action" onClick={() => go('work')}>
                 <span className="qa-icon"><Icon name="work" size={18} /></span>Work hours</button>
             )}
+            {modules.shopping && (
+              <button className="quick-action" onClick={() => go('shopping')}>
+                <span className="qa-icon"><Icon name="shopping" size={18} /></span>Shopping</button>
+            )}
           </div>
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
@@ -248,7 +254,7 @@ export default function Dashboard({ user, modules, go }) {
 
       {hasWidgets && (
         <>
-          <SectionHead title="Budgets, planning & work" sub="This period at a glance." />
+          <SectionHead title="Budgets, planning, work & shopping" sub="This period at a glance." />
           <div className="dash-widgets">
             {modules.budget && budgetOverview && (
               <div className="card budget-card">
@@ -310,6 +316,31 @@ export default function Dashboard({ user, modules, go }) {
                   This month{workOvertime !== null ? ` · ${fmtHours(workOvertime)} overtime` : ''}
                   {(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month) != null ? ` · ${countLabel(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month, 'work day')}` : ''}
                 </p>
+              </div>
+            )}
+            {modules.shopping && shoppingOverview && (
+              <div className="card">
+                <div className="row"><h3 style={{ margin: 0 }}>Shopping</h3><span className="spacer" />
+                  <button className="btn btn-ghost btn-sm" onClick={() => go('shopping')}>Open</button></div>
+                <p className="stat-value" style={{ marginTop: 12 }}>
+                  {shoppingOverview.remaining_items ?? 0} remaining
+                </p>
+                <Progress value={shoppingOverview.checked_items ?? 0}
+                  max={Math.max(shoppingOverview.total_items ?? 0, 1)}
+                  label="Shopping progress" />
+                <p className="muted small" style={{ marginTop: 8 }}>
+                  {shoppingOverview.total_items
+                    ? `${shoppingOverview.checked_items} of ${shoppingOverview.total_items} items checked · ${shoppingOverview.progress_percent}%`
+                    : 'No shopping items yet — start a list for your next shop.'}
+                  {shoppingOverview.lists_count
+                    ? ` · ${countLabel(shoppingOverview.lists_count, 'list')}` : ''}
+                </p>
+                {(shoppingOverview.open_lists || []).slice(0, 3).map((list) => (
+                  <div className="list-item" key={list.id}>
+                    <span>{list.name}</span>
+                    <strong>{list.remaining_items} left</strong>
+                  </div>
+                ))}
               </div>
             )}
           </div>
