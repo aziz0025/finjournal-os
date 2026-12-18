@@ -1,14 +1,15 @@
 /* =====================================================================
- * Client-generated formal report PDF (Supabase edition, v13.2).
+ * Client-generated formal report PDF (Supabase edition, v13.3).
  *
  * Formal bank-statement refinement matching the printed report and
- * the emailed PDF: main report colour #02F7F7 at 50% transparency
- * (blended on white as #81FBFB in this PDF, which has no alpha),
+ * the emailed PDF: every report colour at 40% transparency -- main
+ * #02F7F7, Income #4DE58C, Expenses #DF2020, Saving #2080DF and
+ * Debt #DF8F20, blended on white in this PDF, which has no alpha,
  * compact main-colour header band with navy text,
  * modest title block, meta ledger (prepared for by name
  * only -- never the email address), small equal-height KPI cards
  * (values shrink-to-fit, sub-labels wrap -- never clipped), numbered
- * sections, vector charts in the exact semantic fills (monthly cash flow
+ * sections, vector charts in the 40% semantic fills (monthly cash flow
  * with a net line, spending donut with centre total and legend,
  * monthly PnL bars, horizontal breakdown bars with full long
  * labels), aligned tables (main-colour repeating headers, zebra rows,
@@ -17,8 +18,9 @@
  * dd/mmm/yyyy dates, FX-missing footnotes, a running head from
  * page 2 and a "FinJournal OS | Confidential Financial Report |
  * Page X of Y" footer on every page. Optional trade-photo appendix.
- * Semantic fills are exact in KPI cards, charts and legends;
- * small semantic text uses darkened variants so it stays readable.
+ * Semantic fills are the 40% blends in KPI cards, charts and
+ * legends, with navy text on them; small semantic text and chart
+ * lines use darkened variants so they stay readable.
  * No top accent line on any box/card and no heading underline
  * accent segment anywhere in the report.
  *
@@ -40,19 +42,19 @@
  * densities and the best-balanced packing wins (fewest pages, no
  * large mid-document gaps, no sparse/blank final page).
  *
- * Palette (v13.2, colours only -- sizes/layout/pagination are
- * unchanged from v13.1.0): main report colour #02F7F7 at 50%
- * transparency -- this PDF writer has no alpha, so main fills are
- * the exact blend on white, #81FBFB (print/email CSS uses
- * rgba(2,247,247,.5)). Exact semantic fills: Income #4DE58C,
- * Expenses #DF2020, Saving #2080DF, Debt #DF8F20 -- KPI cards,
- * chart bars/slices and legend swatches use them unchanged.
+ * Palette (v13.3, colours only -- sizes/layout/pagination are
+ * unchanged from v13.2.0): all report colours at 40% transparency
+ * -- main #02F7F7, Income #4DE58C, Expenses #DF2020, Saving
+ * #2080DF, Debt #DF8F20. This PDF writer has no alpha, so fills
+ * are the exact blends on white: main #9AFCFC, Income #B8F5D1,
+ * Expenses #F2A6A6, Saving #A6CCF2, Debt #F2D2A6 (print/email
+ * CSS uses rgba(..., .4) instead). KPI cards, chart bars/slices,
+ * legend swatches and badges use those 40% fills.
  * Semantic text is darkened for print contrast (Income #2A7E4D,
  * Expenses #C91D1D, Saving #1A66B2, Debt #915D15, all >= 4.5:1
- * on white and Light). Text on the exact KPI fills: navy on
- * Income/Debt, white on Expenses, near-black navy #08131F on
- * Saving (white and navy both fail 4.5:1 on #2080DF). Navy
- * #102B46, Blue #1E527C, background white / Light #F0F4F7,
+ * on white and Light), and chart lines keep darkened variants.
+ * Text on every 40% KPI fill is navy (>= 7.4:1 on each blend).
+ * Navy #102B46, Blue #1E527C, background white / Light #F0F4F7,
  * Text #202C39, muted #5D6B7A, Border #DCE5EC.
  *
  * No external dependencies: a minimal PDF 1.4 writer. Text is encoded
@@ -77,33 +79,33 @@ const SURFACE = hex('#F0F4F7'); // Light
 const INK = hex('#202C39'); // Text
 const GREY = hex('#5D6B7A');
 const BORDER = hex('#DCE5EC');
-/* Main report colour #02F7F7 at 50% transparency. This PDF writer
- * emits no alpha, so main fills use the exact blend on white,
- * #81FBFB; print/email CSS uses rgba(2,247,247,.5) instead. */
-const MAIN = hex('#81FBFB'); // #02F7F7 at 50% over white
+/* All report colours at 40% transparency (v13.3). This PDF writer
+ * emits no alpha, so fills use the exact blends on white below;
+ * print/email CSS uses rgba(..., .4) instead. */
+const MAIN = hex('#9AFCFC'); // #02F7F7 at 40% over white
 const MAIN_DARK = hex('#015F5F'); // main-colour text on MAIN/white
-const MAIN_LINE = hex('#017C7C'); // net line (MAIN is 1.2:1 on white)
+const MAIN_LINE = hex('#017C7C'); // net line (MAIN blend is 1.2:1 on white)
 const WHITE = [1, 1, 1];
-/* Exact semantic fills (KPI cards, charts, legends -- unchanged). */
-const FILL_INCOME = hex('#4DE58C');
-const FILL_EXPENSES = hex('#DF2020');
-const FILL_SAVING = hex('#2080DF');
-const FILL_DEBT = hex('#DF8F20');
+/* Semantic fills at 40% over white (KPI cards, charts, legends). */
+const FILL_INCOME = hex('#B8F5D1'); // #4DE58C at 40%
+const FILL_EXPENSES = hex('#F2A6A6'); // #DF2020 at 40%
+const FILL_SAVING = hex('#A6CCF2'); // #2080DF at 40%
+const FILL_DEBT = hex('#F2D2A6'); // #DF8F20 at 40%
 /* Darkened semantic text variants, >= 4.5:1 on white and Light. */
 const POS = hex('#2A7E4D'); // Income text
 const NEG = hex('#C91D1D'); // Expenses text
 const WARN = hex('#915D15'); // Debt / warning text
 const SAVING_TEXT = hex('#1A66B2');
-/* KPI card fill + readable text on that exact fill. */
+/* KPI card 40% fill + readable navy text on that blend. */
 const SEMANTIC_KPI = {
   income: { fill: FILL_INCOME, text: NAVY },
-  expenses: { fill: FILL_EXPENSES, text: WHITE },
-  saving: { fill: FILL_SAVING, text: hex('#08131F') },
+  expenses: { fill: FILL_EXPENSES, text: NAVY },
+  saving: { fill: FILL_SAVING, text: NAVY },
   debt: { fill: FILL_DEBT, text: NAVY },
 };
 const CHART_MAIN = MAIN;
-/* Donut / categorical series: main colour, then the exact semantic
- * fills, then navy/grey steps. */
+/* Donut / categorical series: main colour, then the semantic
+ * fills (all at 40%), then navy/grey steps. */
 const SERIES = [MAIN, FILL_EXPENSES, FILL_SAVING, FILL_DEBT,
   FILL_INCOME, NAVY, GREY, hex('#A9B8C6')];
 
@@ -560,8 +562,8 @@ class Layout {
    * line on any card (v13.2), label wraps, value shrinks to fit
    * then wraps, sub wraps. Nothing is ever clipped.
    * cards: {label, value, sub?, semantic?} -- a semantic card
-   * (income/expenses/saving/debt) is filled with the exact semantic
-   * colour and readable text on it; other cards stay white/navy.
+   * (income/expenses/saving/debt) is filled with the semantic
+   * colour at 40% and navy text on it; other cards stay white/navy.
    */
   kpiCards(cards, cols = 3) {
     if (!cards.length) return;
@@ -1923,7 +1925,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   return new Blob(chunks, { type: 'application/pdf' });
 }
 
-/* Formal report email (v13.2 colours): subject, greeting, period, KPI summary
+/* Formal report email (v13.3 colours): subject, greeting, period, KPI summary
  * table (HTML + plain text), formal attachment name. The attachment
  * is the same generated PDF as the download (see reportPdf in
  * api.js, which both paths share). */
@@ -2000,11 +2002,13 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   ];
   const esc = (value) => String(value ?? '').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  // Semantic KPI rows carry the exact fill with readable text on it
+  // Semantic KPI rows carry the fill at 40% with navy text on it
   // (same pairing as the PDF KPI cards); other rows stay zebra.
   const emailKpi = {
-    income: ['#4DE58C', '#102B46'], expenses: ['#DF2020', '#FFFFFF'],
-    saving: ['#2080DF', '#08131F'], debt: ['#DF8F20', '#102B46'],
+    income: ['rgba(77,229,140,.4)', '#102B46'],
+    expenses: ['rgba(223,32,32,.4)', '#102B46'],
+    saving: ['rgba(32,128,223,.4)', '#102B46'],
+    debt: ['rgba(223,143,32,.4)', '#102B46'],
   };
   const tableRows = rows.map(([k, v, semantic], i) => {
     const [bg, fg] = emailKpi[semantic]
@@ -2018,7 +2022,7 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   }).join('');
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#202C39;'
     + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
-    + '<div style="background:rgba(2,247,247,.5);color:#102B46;padding:8px 13px">'
+    + '<div style="background:rgba(2,247,247,.4);color:#102B46;padding:8px 13px">'
     + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
     + `<div style="font-size:12px;color:#015F5F">${esc(scope)} Report - ${esc(label)}</div></div>`
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
