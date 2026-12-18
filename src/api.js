@@ -42,7 +42,10 @@ import {
   tradeAnalytics, resolveReportPeriod, buildAiSummary,
   buildOfflineAiReply, formatMoney,
 } from './lib/compute.js';
-import { buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText } from './lib/adapter-backup.js';
+import {
+  buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText,
+  backupCountsNeedEnrichment, mergeBackupCounts, dataJsonCounts, findArchiveEntry,
+} from './lib/adapter-backup.js';
 import { buildReportPdfBlob } from './lib/adapter-pdf.js';
 import { applyRestoreDefaults, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
 import {
@@ -4960,52 +4963,56 @@ function backupSummary(row) {
   };
 }
 const BACKUP_CORE_COUNTS = ['accounts', 'transactions', 'trades'];
-const backupCountsMissing = (counts) => !counts || typeof counts !== 'object'
-  || Object.values(counts).every((value) => !num(value))
-  // Older summaries may carry some counts yet omit the core three.
-  || BACKUP_CORE_COUNTS.some((key) => !(key in counts));
+// Present-but-zero core counts beside positive other counts are stale
+// placeholders (live old-backup shape), not real contents.
+const backupCountsMissing = (counts) => backupCountsNeedEnrichment(counts);
 /**
- * Legacy rows may lack counts/app_version metadata. Lazily read the
- * archive's manifest.json once, show its real values, and backfill the
- * row so later lists need no download. Best-effort: any failure (or an
- * archive too large to fetch just for metadata) returns the plain
- * summary with app_version null.
+ * Legacy rows may lack counts/app_version metadata, or carry stale
+ * zero core counts. Lazily read the archive once (manifest + data.json
+ * row counts as ground truth), show real values, and backfill the row
+ * so later lists need no download. Best-effort: any failure returns
+ * the plain summary. Storage path fallbacks cover older rows whose
+ * storage_path lacks the user-id prefix the bucket RLS expects.
  */
+async function downloadBackupBlob(ctx, row) {
+  const candidates = [...new Set([
+    row.storage_path,
+    row.file_name ? `${ctx.user.id}/${row.file_name}` : null,
+    row.file_name,
+  ].filter(Boolean))];
+  for (const path of candidates) {
+    const { data: blob, error } = await supabase.storage
+      .from('personal-backups').download(path);
+    if (!error && blob) return blob;
+  }
+  return null;
+}
 async function enrichBackupSummary(ctx, row) {
   const countsMissing = backupCountsMissing(row.counts);
-  if ((!countsMissing && row.app_version) || !row.storage_path
+  if ((!countsMissing && row.app_version)
     || num(row.size_bytes) > BACKUP_MAX_UPLOAD) {
     return backupSummary(row);
   }
   try {
-    const { data: blob, error } = await supabase.storage.from('personal-backups')
-      .download(row.storage_path);
-    if (error || !blob) return backupSummary(row);
+    const blob = await downloadBackupBlob(ctx, row);
+    if (!blob) return backupSummary(row);
     const entries = await parseTarGz(new Uint8Array(await blob.arrayBuffer()),
       { maxMembers: 5000, maxMemberBytes: 200 * 1024 * 1024 });
-    const manifestEntry = entries.find((entry) => entry.name === 'manifest.json');
+    const manifestEntry = findArchiveEntry(entries, 'manifest.json');
     if (!manifestEntry) return backupSummary(row);
     const manifest = JSON.parse(bytesToText(manifestEntry.bytes));
     if (!manifest || manifest.format !== BACKUP_FORMAT) return backupSummary(row);
     const updates = {};
     if (countsMissing) {
-      const rowCounts = row.counts && typeof row.counts === 'object' ? row.counts : {};
-      const rowReal = Object.values(rowCounts).some((value) => num(value));
-      let merged = rowReal
-        ? { ...(manifest.counts && typeof manifest.counts === 'object' ? manifest.counts : {}), ...rowCounts }
-        : { ...(manifest.counts && typeof manifest.counts === 'object' ? manifest.counts : {}) };
-      if (BACKUP_CORE_COUNTS.some((key) => !(key in merged))) {
-        // Manifest itself predates core counts: count data.json rows.
-        const dataEntry = entries.find((entry) => entry.name === 'data.json');
-        if (dataEntry) {
-          try {
-            const data = JSON.parse(bytesToText(dataEntry.bytes));
-            for (const key of BACKUP_CORE_COUNTS) {
-              if (!(key in merged) && Array.isArray(data?.[key])) merged[key] = data[key].length;
-            }
-          } catch { /* keep manifest counts */ }
-        }
+      // data.json row counts are ground truth and win over both the
+      // stored row and the manifest; zeros never overwrite positives.
+      let dataCounts = {};
+      const dataEntry = findArchiveEntry(entries, 'data.json');
+      if (dataEntry) {
+        try { dataCounts = dataJsonCounts(JSON.parse(bytesToText(dataEntry.bytes))); }
+        catch { /* fall back to manifest counts */ }
       }
+      const merged = mergeBackupCounts(manifest.counts, row.counts, dataCounts);
       if (Object.keys(merged).length) updates.counts = merged;
     }
     if (!row.app_version && typeof manifest.app_version === 'string'

@@ -110,6 +110,21 @@ export function pipValue(a, b, c) {
 }
 
 /**
+ * Pip-move money values for the Tools card. move100 is derived as
+ * exactly 2 x move50 from the same cleaned total, so the 50- and
+ * 100-pip results can never disagree (live bug: 50-pip showed
+ * 100 EUR while the 100-pip value rendered blank). String inputs
+ * (persisted form state, decimal commas) are parsed, never blank.
+ */
+export function pipMoves(a, b, c) {
+  const o = (a && typeof a === 'object') ? a : { contractSize: a, pipSize: b, lots: c };
+  const { perLot, total, lots } = pipValue(o);
+  const effectiveTotal = total > 0 ? total : perLot;
+  const move50 = clean(effectiveTotal * 50, 2);
+  return { perLot, total, lots, move50, move100: clean(move50 * 2, 2) };
+}
+
+/**
  * Margin estimate: notional / leverage, where
  * notional = entry price × lots × contract size (quote currency).
  * Accepts an options object or (entry, lots, contractSize, leverage).
