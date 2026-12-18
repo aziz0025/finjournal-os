@@ -293,6 +293,9 @@ export default function Reports({ user, modules }) {
             ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
             : { start, end, slug: `${start}-to-${end}`, label: `${fmtDate(start)} – ${fmtDate(end)}` };
         const rows = fetched
+          // Templates are reusable starting points, not shopping in
+          // the period, so they stay out of the export.
+          .filter((list) => !list.is_template)
           .filter((list) => {
             const d = String(list.date || list.created_at || '').slice(0, 10);
             return d >= range.start && d <= range.end;
@@ -300,6 +303,7 @@ export default function Reports({ user, modules }) {
           .flatMap((list) => (list.items || []).map((item) => ({
             list: list.name, date: list.date || '', store: list.store || '',
             item: item.name, quantity: item.quantity, unit: item.unit || '',
+            type: item.type || '', subtype: item.subtype || '',
             category: item.category || '', checked: item.checked ? 'Yes' : 'No',
             note: item.note || '',
           })));
@@ -1245,8 +1249,9 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
 }
 
 /**
- * Shopping section (v13.4.0): lists in the period with item-count
- * progress and every item's quantity/unit — no prices, no money.
+ * Shopping section (v13.5.0): lists in the period (templates
+ * excluded) with item-count progress and every item's quantity,
+ * unit, type, subtype and category — no prices, no money.
  */
 function ShoppingReportSection({ section }) {
   const lists = section?.lists || section?.shopping_lists || [];
@@ -1261,7 +1266,7 @@ function ShoppingReportSection({ section }) {
   return (
     <>
       <SectionHead title="Shopping"
-        sub="Shopping lists dated in this period, with quantity and unit for every item — checked items are the ones already bought." />
+        sub="Shopping lists dated in this period, with quantity, unit, type, subtype and category for every item — checked items are the ones already bought. Templates are not counted." />
       <div className="report-kpis print-block">
         <Stat accent="finance" label="Shopping lists" value={lists.length} />
         <Stat accent="income" label="Items checked" value={checkedItems} tone="pos"
@@ -1281,7 +1286,8 @@ function ShoppingReportSection({ section }) {
           {(list.items || []).length ? (
             <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
               <thead><tr>
-                <th>Item</th><th>Quantity</th><th>Unit</th><th>Category</th><th>Checked</th>
+                <th>Item</th><th>Quantity</th><th>Unit</th><th>Type</th>
+                <th>Subtype</th><th>Category</th><th>Checked</th>
               </tr></thead>
               <tbody>{list.items.map((item) => (
                 <tr key={item.id}>
@@ -1289,6 +1295,8 @@ function ShoppingReportSection({ section }) {
                     {item.note ? <div className="muted small">{item.note}</div> : null}</td>
                   <td>{item.quantity}</td>
                   <td>{item.unit || '—'}</td>
+                  <td>{item.type || '—'}</td>
+                  <td>{item.subtype || '—'}</td>
                   <td>{item.category || '—'}</td>
                   <td>{item.checked
                     ? <span className="badge badge-income">Checked</span>
@@ -1308,22 +1316,26 @@ function ShoppingReportSection({ section }) {
           </div>
         </div>
       )}
-      {(section?.by_category || []).length > 0 && (
-        <div className="card print-block" style={{ marginTop: 16 }}>
-          <h3>Shopping by category</h3>
-          <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
-            <thead><tr><th>Category</th><th>Items</th><th>Checked</th><th>Remaining</th></tr></thead>
-            <tbody>{section.by_category.map((row) => (
-              <tr key={row.name}>
-                <td><strong>{row.name}</strong></td>
-                <td>{row.total_items}</td>
-                <td>{row.checked_items}</td>
-                <td>{row.remaining_items}</td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        </div>
-      )}
+      {[['by_type', 'Shopping by type', 'Type'],
+        ['by_subtype', 'Shopping by subtype', 'Subtype'],
+        ['by_category', 'Shopping by category', 'Category']]
+        .filter(([key]) => (section?.[key] || []).length > 0)
+        .map(([key, title, label]) => (
+          <div className="card print-block" style={{ marginTop: 16 }} key={key}>
+            <h3>{title}</h3>
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
+              <thead><tr><th>{label}</th><th>Items</th><th>Checked</th><th>Remaining</th></tr></thead>
+              <tbody>{section[key].map((row) => (
+                <tr key={row.name}>
+                  <td><strong>{row.name}</strong></td>
+                  <td>{row.total_items}</td>
+                  <td>{row.checked_items}</td>
+                  <td>{row.remaining_items}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          </div>
+        ))}
     </>
   );
 }

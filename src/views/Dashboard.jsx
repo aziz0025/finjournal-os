@@ -334,6 +334,8 @@ export default function Dashboard({ user, modules, go }) {
                     : 'No shopping items yet — start a list for your next shop.'}
                   {shoppingOverview.lists_count
                     ? ` · ${countLabel(shoppingOverview.lists_count, 'list')}` : ''}
+                  {shoppingOverview.templates_count
+                    ? ` · ${countLabel(shoppingOverview.templates_count, 'template')}` : ''}
                 </p>
                 {(shoppingOverview.open_lists || []).slice(0, 3).map((list) => (
                   <div className="list-item" key={list.id}>

@@ -6,15 +6,22 @@ import {
   Modal, NumericInput, Progress, Stat, useNotice, useQuickAdd,
 } from '../components/ui.jsx';
 import {
-  SHOPPING_CATEGORIES, SHOPPING_UNITS, formatQuantity,
-  shoppingTotals, sortShoppingItems,
+  SHOPPING_UNITS, classificationLabel, classificationOptions,
+  formatQuantity, isTemplateList, listNameFromTemplate, shoppingTotals,
+  sortShoppingItems, templateListName,
 } from '../lib/shopping.js';
 
 /**
- * Shopping lists / checklist (v13.4.0). Multiple lists (name, date,
- * store), each a checklist of items (name, quantity, unit, category,
- * note) that can be checked off. No prices and no money totals —
- * progress is counted in items, unchecked items always come first.
+ * Shopping lists / checklist / reusable templates (v13.5.0).
+ * Multiple lists (name, date, store), each a checklist of items
+ * (name, quantity, unit, editable type/subtype/category, note) that
+ * can be checked off. Type/subtype/category offer sensible defaults
+ * (Food, Drink, Household, Personal care, …) and accept any custom
+ * value, which is saved on the item and offered again. A list can be
+ * saved as a reusable template, a fresh unchecked list created from
+ * a template, any list duplicated, or a list reset (all unchecked)
+ * for the next shop. No prices and no money totals — progress is
+ * counted in items, unchecked items always come first.
  */
 export default function Shopping() {
   const [lists, setLists] = useState([]);
@@ -24,17 +31,23 @@ export default function Shopping() {
   const [notice, setNotice] = useNotice();
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('all'); // all | remaining | checked
+  const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [listForm, setListForm] = useState(null); // {id|null, name, date, store, notes}
   const [itemForm, setItemForm] = useState(null); // {id|null, ...}
   const [deletingList, setDeletingList] = useState(null);
   const [deletingItem, setDeletingItem] = useState(null);
   const [clearing, setClearing] = useState(false);
-  const [quick, setQuick] = useState({ name: '', quantity: '1', unit: 'pcs' });
+  const [resetting, setResetting] = useState(false);
+  // {mode: 'save-template'|'from-template', name, date, store}
+  const [templateForm, setTemplateForm] = useState(null);
+  const [quick, setQuick] = useState({
+    name: '', quantity: '1', unit: 'pcs', type: '', subtype: '', category: '',
+  });
   const quickNameRef = useRef(null);
 
   useQuickAdd('shopping', () => setListForm({
-    id: null, name: '', date: today(), store: '', notes: '',
+    id: null, name: '', date: today(), store: '', notes: '', is_template: false,
   }));
 
   const load = useCallback(async (keepId) => {
@@ -58,16 +71,31 @@ export default function Shopping() {
   useEffect(() => { load(); }, [load]);
 
   const selected = lists.find((list) => String(list.id) === String(selectedId)) || null;
+  const regularLists = lists.filter((list) => !isTemplateList(list));
+  const templates = lists.filter(isTemplateList);
+  const allItems = useMemo(
+    () => lists.flatMap((list) => list.items || []), [lists]);
   const items = useMemo(
     () => sortShoppingItems(selected?.items || []), [selected]);
   const totals = useMemo(() => shoppingTotals(items), [items]);
+  // Templates are starting points, not shopping in progress, so the
+  // headline counts cover regular lists only.
   const overall = useMemo(
-    () => shoppingTotals(lists.flatMap((list) => list.items || [])), [lists]);
+    () => shoppingTotals(regularLists.flatMap((list) => list.items || [])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lists]);
+  const typeOptions = useMemo(
+    () => classificationOptions('type', allItems), [allItems]);
+  const usedTypes = useMemo(
+    () => [...new Set(items.map((item) => (item.type || '').trim()).filter(Boolean))],
+    [items]);
   const visibleItems = items.filter((item) => {
     if (filter === 'remaining' && item.checked) return false;
     if (filter === 'checked' && !item.checked) return false;
+    if (typeFilter !== 'all' && (item.type || '').trim() !== typeFilter) return false;
     const q = search.trim().toLowerCase();
-    return !q || [item.name, item.category, item.note, item.unit]
+    return !q || [item.name, item.type, item.subtype, item.category,
+      item.note, item.unit]
       .some((value) => String(value || '').toLowerCase().includes(q));
   });
 
@@ -90,6 +118,7 @@ export default function Shopping() {
       date: listForm.date || null,
       store: listForm.store.trim(),
       notes: listForm.notes.trim(),
+      is_template: Boolean(listForm.is_template),
     };
     if (!body.name) { setError('Please give the list a name.'); return; }
     try {
@@ -97,7 +126,8 @@ export default function Shopping() {
         () => (listForm.id
           ? api(`/shopping/lists/${listForm.id}`, { method: 'PATCH', body })
           : api('/shopping/lists', { method: 'POST', body })),
-        listForm.id ? 'Shopping list saved.' : 'Shopping list created.',
+        listForm.id ? 'Shopping list saved.'
+          : body.is_template ? 'Template created.' : 'Shopping list created.',
       );
       setListForm(null);
       await load(saved?.id || listForm.id);
@@ -117,6 +147,8 @@ export default function Shopping() {
       name: itemForm.name.trim(),
       quantity,
       unit: itemForm.unit.trim(),
+      type: itemForm.type.trim(),
+      subtype: itemForm.subtype.trim(),
       category: itemForm.category.trim(),
       note: itemForm.note.trim(),
       checked: itemForm.checked,
@@ -144,7 +176,11 @@ export default function Shopping() {
     try {
       await act(() => api(`/shopping/lists/${selected.id}/items`, {
         method: 'POST',
-        body: { name: quick.name.trim(), quantity, unit: quick.unit.trim() },
+        body: {
+          name: quick.name.trim(), quantity, unit: quick.unit.trim(),
+          type: quick.type.trim(), subtype: quick.subtype.trim(),
+          category: quick.category.trim(),
+        },
       }));
       setQuick((prev) => ({ ...prev, name: '', quantity: '1' }));
       await load(selected.id);
@@ -179,10 +215,81 @@ export default function Shopping() {
         () => api(`/shopping/lists/${selected.id}/duplicate`, {
           method: 'POST', body: {},
         }),
-        'List duplicated — its items start unchecked.',
+        isTemplateList(selected)
+          ? 'Template duplicated — its items start unchecked.'
+          : 'List duplicated — its items start unchecked.',
       );
       await load(copy?.id);
     } catch { /* error already shown */ }
+  }
+
+  async function submitTemplateForm(event) {
+    event.preventDefault();
+    if (!selected || !templateForm.name.trim()) {
+      setError('Please give it a name.');
+      return;
+    }
+    const fromTemplate = templateForm.mode === 'from-template';
+    try {
+      const saved = await act(
+        () => api(
+          `/shopping/lists/${selected.id}/${fromTemplate
+            ? 'create-from-template' : 'save-as-template'}`,
+          {
+            method: 'POST',
+            body: {
+              name: templateForm.name.trim(),
+              date: templateForm.date || null,
+              store: templateForm.store.trim(),
+            },
+          },
+        ),
+        fromTemplate
+          ? 'List created from template — every item starts unchecked.'
+          : 'Saved as a reusable template. This list is unchanged.',
+      );
+      setTemplateForm(null);
+      await load(saved?.id);
+    } catch { /* error already shown */ }
+  }
+
+  function renderListButton(list) {
+    const listTotals = shoppingTotals(list.items || []);
+    const active = String(list.id) === String(selectedId);
+    return (
+      <button
+        key={list.id}
+        type="button"
+        className={`shopping-list-card${active ? ' active' : ''}`}
+        aria-current={active ? 'true' : undefined}
+        onClick={() => {
+          setSelectedId(list.id); setFilter('all');
+          setTypeFilter('all'); setSearch('');
+        }}
+      >
+        <span className="shopping-list-name">
+          {list.name}
+          {isTemplateList(list) && (
+            <span className="badge badge-pending" style={{ marginLeft: 8 }}>Template</span>
+          )}
+        </span>
+        <span className="muted small">
+          {[list.date ? fmtDate(list.date) : null, list.store || null]
+            .filter(Boolean).join(' · ') || 'No date or store'}
+        </span>
+        <Progress
+          value={listTotals.checked_items}
+          max={Math.max(listTotals.total_items, 1)}
+          label={`${list.name} progress`}
+        />
+        <span className="muted small">
+          {listTotals.total_items
+            ? `${listTotals.checked_items} of ${listTotals.total_items} checked`
+              + (listTotals.complete ? ' · complete' : ` · ${listTotals.remaining_items} remaining`)
+            : 'No items yet'}
+        </span>
+      </button>
+    );
   }
 
   return (
@@ -190,11 +297,11 @@ export default function Shopping() {
       <div className="page-head row">
         <div>
           <h2>Shopping</h2>
-          <p>Shopping lists and checklists — quantity and unit for every item, checked off as you shop.</p>
+          <p>Shopping lists, checklists and reusable templates — quantity, unit, type, subtype and category for every item, checked off as you shop.</p>
         </div>
         <span className="spacer" />
         <button className="btn btn-gold" onClick={() => setListForm({
-          id: null, name: '', date: today(), store: '', notes: '',
+          id: null, name: '', date: today(), store: '', notes: '', is_template: false,
         })}>
           <Icon name="plus" size={16} />New list
         </button>
@@ -213,7 +320,7 @@ export default function Shopping() {
             hint="Create your first list — for example “Weekly shop” — then add items with a quantity and unit and check them off in the store."
             action={(
               <button className="btn btn-gold" onClick={() => setListForm({
-                id: null, name: '', date: today(), store: '', notes: '',
+                id: null, name: '', date: today(), store: '', notes: '', is_template: false,
               })}>
                 <Icon name="plus" size={16} />Create a shopping list
               </button>
@@ -223,7 +330,9 @@ export default function Shopping() {
       ) : (
         <>
           <div className="grid grid-4 shopping-stats">
-            <Stat accent="finance" label="Shopping lists" value={lists.length} />
+            <Stat accent="finance" label="Shopping lists" value={regularLists.length}
+              sub={templates.length
+                ? `plus ${countLabel(templates.length, 'template')}` : 'no templates yet'} />
             <Stat accent="debt" label="Items remaining" value={overall.remaining_items}
               sub={`of ${countLabel(overall.total_items, 'item')} in all lists`} />
             <Stat accent="income" label="Items checked" value={overall.checked_items} tone="pos" />
@@ -232,47 +341,45 @@ export default function Shopping() {
           </div>
 
           <div className="shopping-layout">
-            <div className="card shopping-lists" aria-label="Your shopping lists">
+            <div className="card shopping-lists" aria-label="Your shopping lists and templates">
               <h3>Your lists</h3>
-              <div className="stack" style={{ marginTop: 12 }}>
-                {lists.map((list) => {
-                  const listTotals = shoppingTotals(list.items || []);
-                  const active = String(list.id) === String(selectedId);
-                  return (
-                    <button
-                      key={list.id}
-                      type="button"
-                      className={`shopping-list-card${active ? ' active' : ''}`}
-                      aria-current={active ? 'true' : undefined}
-                      onClick={() => { setSelectedId(list.id); setFilter('all'); setSearch(''); }}
-                    >
-                      <span className="shopping-list-name">{list.name}</span>
-                      <span className="muted small">
-                        {[list.date ? fmtDate(list.date) : null, list.store || null]
-                          .filter(Boolean).join(' · ') || 'No date or store'}
-                      </span>
-                      <Progress
-                        value={listTotals.checked_items}
-                        max={Math.max(listTotals.total_items, 1)}
-                        label={`${list.name} progress`}
-                      />
-                      <span className="muted small">
-                        {listTotals.total_items
-                          ? `${listTotals.checked_items} of ${listTotals.total_items} checked`
-                            + (listTotals.complete ? ' · complete' : ` · ${listTotals.remaining_items} remaining`)
-                          : 'No items yet'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {regularLists.length ? (
+                <div className="stack" style={{ marginTop: 12 }}>
+                  {regularLists.map(renderListButton)}
+                </div>
+              ) : (
+                <p className="muted small" style={{ marginTop: 8 }}>
+                  No shopping lists yet — create one from a template below,
+                  or with New list.
+                </p>
+              )}
+              <h3 style={{ marginTop: 20 }}>Templates</h3>
+              <p className="muted small" style={{ marginTop: 4 }}>
+                Reusable starting points. Create a fresh unchecked list
+                from a template for each shop.
+              </p>
+              {templates.length ? (
+                <div className="stack" style={{ marginTop: 12 }}>
+                  {templates.map(renderListButton)}
+                </div>
+              ) : (
+                <p className="muted small" style={{ marginTop: 8 }}>
+                  No templates yet — open a list and choose
+                  {' '}<strong>Save as template</strong>.
+                </p>
+              )}
             </div>
 
             {selected && (
               <div className="card shopping-detail">
                 <div className="row" style={{ alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0 }}>
-                    <h3 style={{ overflowWrap: 'anywhere' }}>{selected.name}</h3>
+                    <h3 style={{ overflowWrap: 'anywhere' }}>
+                      {selected.name}
+                      {isTemplateList(selected) && (
+                        <span className="badge badge-pending" style={{ marginLeft: 8 }}>Template</span>
+                      )}
+                    </h3>
                     <p className="muted small" style={{ marginTop: 4 }}>
                       {[selected.date ? fmtDate(selected.date) : null,
                         selected.store || null].filter(Boolean).join(' · ')
@@ -310,11 +417,44 @@ export default function Shopping() {
                     id: selected.id, name: selected.name,
                     date: selected.date || '', store: selected.store || '',
                     notes: selected.notes || '',
+                    is_template: isTemplateList(selected),
                   })}>
                     <Icon name="edit" size={15} />Edit list
                   </button>
+                  {isTemplateList(selected) ? (
+                    <button
+                      className="btn btn-gold btn-sm" disabled={busy}
+                      onClick={() => setTemplateForm({
+                        mode: 'from-template',
+                        name: listNameFromTemplate(
+                          selected.name, lists.map((list) => list.name)),
+                        date: today(), store: selected.store || '',
+                      })}
+                    >
+                      <Icon name="plus" size={15} />Create list from template
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-sm" disabled={busy}
+                      onClick={() => setTemplateForm({
+                        mode: 'save-template',
+                        name: templateListName(
+                          selected.name, lists.map((list) => list.name)),
+                        date: selected.date || '', store: selected.store || '',
+                      })}
+                    >
+                      <Icon name="archive" size={15} />Save as template
+                    </button>
+                  )}
                   <button className="btn btn-sm" disabled={busy} onClick={duplicateList}>
                     <Icon name="copy" size={15} />Duplicate
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy || !totals.checked_items}
+                    onClick={() => setResetting(true)}
+                  >
+                    <Icon name="refresh" size={15} />Reset (uncheck all)
                   </button>
                   <button
                     className="btn btn-sm"
@@ -325,7 +465,7 @@ export default function Shopping() {
                   </button>
                   <button className="btn btn-danger btn-sm" disabled={busy}
                     onClick={() => setDeletingList(selected)}>
-                    <Icon name="trash" size={15} />Delete list
+                    <Icon name="trash" size={15} />{isTemplateList(selected) ? 'Delete template' : 'Delete list'}
                   </button>
                 </div>
 
@@ -357,6 +497,16 @@ export default function Shopping() {
                       aria-label="Quick add unit"
                     />
                   </Field>
+                  <Field label="Type">
+                    <input
+                      value={quick.type}
+                      onChange={(e) => setQuick({ ...quick, type: e.target.value })}
+                      list="shopping-types"
+                      placeholder="Food, Drink…"
+                      autoComplete="off"
+                      aria-label="Quick add type"
+                    />
+                  </Field>
                   <button className="btn btn-gold" type="submit"
                     disabled={busy || !quick.name.trim()}>
                     <Icon name="plus" size={16} />Add
@@ -367,7 +517,8 @@ export default function Shopping() {
                     disabled={busy}
                     onClick={() => setItemForm({
                       id: null, name: quick.name, quantity: quick.quantity,
-                      unit: quick.unit, category: '', note: '', checked: false,
+                      unit: quick.unit, type: quick.type, subtype: quick.subtype,
+                      category: quick.category, note: '', checked: false,
                     })}
                   >
                     Add with details
@@ -375,6 +526,9 @@ export default function Shopping() {
                 </form>
                 <datalist id="shopping-units">
                   {SHOPPING_UNITS.map((unit) => <option key={unit} value={unit} />)}
+                </datalist>
+                <datalist id="shopping-types">
+                  {typeOptions.map((type) => <option key={type} value={type} />)}
                 </datalist>
 
                 <div className="row shopping-filters" style={{ marginTop: 16 }}>
@@ -386,6 +540,19 @@ export default function Shopping() {
                           onClick={() => setFilter(id)}>{label}</button>
                       ))}
                   </div>
+                  {usedTypes.length > 1 && (
+                    <select
+                      value={typeFilter}
+                      onChange={(e) => setTypeFilter(e.target.value)}
+                      aria-label="Filter by type"
+                      className="shopping-type-filter"
+                    >
+                      <option value="all">All types</option>
+                      {usedTypes.map((type) => (
+                        <option key={type} value={type}>{type}</option>
+                      ))}
+                    </select>
+                  )}
                   <span className="spacer" />
                   <input
                     className="shopping-search"
@@ -431,7 +598,8 @@ export default function Shopping() {
                           <span className="shopping-item-name">{item.name}</span>
                           <span className="muted small">
                             {formatQuantity(item)}
-                            {item.category ? ` · ${item.category}` : ''}
+                            {classificationLabel(item)
+                              ? ` · ${classificationLabel(item)}` : ''}
                             {item.note ? ` · ${item.note}` : ''}
                           </span>
                         </span>
@@ -442,6 +610,7 @@ export default function Shopping() {
                             onClick={() => setItemForm({
                               id: item.id, name: item.name,
                               quantity: String(item.quantity), unit: item.unit || '',
+                              type: item.type || '', subtype: item.subtype || '',
                               category: item.category || '', note: item.note || '',
                               checked: item.checked,
                             })}
@@ -461,8 +630,9 @@ export default function Shopping() {
                   </ul>
                 )}
                 <p className="muted small" style={{ marginTop: 12, lineHeight: 1.55 }}>
-                  Unchecked items stay at the top. Duplicating a list copies every
-                  item unchecked, ready for the next shop.
+                  Unchecked items stay at the top. Save this list as a template
+                  to reuse it, create a fresh list from a template, duplicate
+                  any list, or reset (uncheck all) for the next shop.
                 </p>
               </div>
             )}
@@ -506,6 +676,25 @@ export default function Shopping() {
                   placeholder="Anything to remember for this shop (optional)"
                 />
               </Field>
+              <Field label="Reusable template" span>
+                <span className="switch-row" style={{ padding: 0 }}>
+                  <span className="small">
+                    {listForm.is_template
+                      ? 'Template — create fresh lists from it'
+                      : 'Regular shopping list'}
+                  </span>
+                  <span className="switch">
+                    <input
+                      type="checkbox" checked={Boolean(listForm.is_template)}
+                      aria-label="Reusable template"
+                      onChange={(e) => setListForm({
+                        ...listForm, is_template: e.target.checked,
+                      })}
+                    />
+                    <span className="switch-track" />
+                  </span>
+                </span>
+              </Field>
             </div>
             <div className="form-actions">
               <button type="button" className="btn btn-ghost" disabled={busy}
@@ -546,6 +735,26 @@ export default function Shopping() {
                   placeholder="pcs, kg, l, pack…"
                 />
               </Field>
+              <Field label="Type">
+                <input
+                  value={itemForm.type} list="shopping-types" autoComplete="off"
+                  onChange={(e) => setItemForm({ ...itemForm, type: e.target.value })}
+                  placeholder="Food, Drink, Household…"
+                />
+              </Field>
+              <Field label="Subtype">
+                <input
+                  value={itemForm.subtype} list="shopping-subtypes" autoComplete="off"
+                  onChange={(e) => setItemForm({ ...itemForm, subtype: e.target.value })}
+                  placeholder="e.g. Dairy & eggs"
+                />
+                <datalist id="shopping-subtypes">
+                  {classificationOptions('subtype', allItems, itemForm.type)
+                    .map((subtype) => (
+                      <option key={subtype} value={subtype} />
+                    ))}
+                </datalist>
+              </Field>
               <Field label="Category">
                 <input
                   value={itemForm.category} list="shopping-categories" autoComplete="off"
@@ -553,11 +762,16 @@ export default function Shopping() {
                   placeholder="e.g. Groceries"
                 />
                 <datalist id="shopping-categories">
-                  {SHOPPING_CATEGORIES.map((category) => (
+                  {classificationOptions('category', allItems).map((category) => (
                     <option key={category} value={category} />
                   ))}
                 </datalist>
               </Field>
+              <p className="muted small" style={{ gridColumn: '1 / -1', lineHeight: 1.55 }}>
+                Type, subtype and category are yours to edit: pick a
+                suggestion or type your own — custom values are saved
+                on the item and offered again next time.
+              </p>
               <Field label="Checked">
                 <span className="switch-row" style={{ padding: 0 }}>
                   <span className="small">{itemForm.checked ? 'Bought' : 'Not bought yet'}</span>
@@ -587,6 +801,97 @@ export default function Shopping() {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {templateForm && selected && (
+        <Modal
+          title={templateForm.mode === 'from-template'
+            ? 'Create list from template' : 'Save as template'}
+          onClose={() => setTemplateForm(null)}
+          dismissible={!busy}
+        >
+          <form onSubmit={submitTemplateForm}>
+            <p className="muted small" style={{ lineHeight: 1.6, marginBottom: 14 }}>
+              {templateForm.mode === 'from-template'
+                ? <>A new shopping list with every item from{' '}
+                  <strong>{selected.name}</strong>, all unchecked and ready
+                  for the next shop. The template stays unchanged.</>
+                : <>A reusable copy of <strong>{selected.name}</strong> with
+                  every item unchecked, including quantity, unit, type,
+                  subtype and category. This list stays unchanged.</>}
+            </p>
+            <div className="form-grid">
+              <Field label={templateForm.mode === 'from-template'
+                ? 'New list name' : 'Template name'} span>
+                <input
+                  value={templateForm.name} required autoFocus
+                  onChange={(e) => setTemplateForm({
+                    ...templateForm, name: e.target.value,
+                  })}
+                  placeholder="e.g. Weekly shop"
+                />
+              </Field>
+              <Field label="Date">
+                <DateInput
+                  value={templateForm.date} ariaLabel="List date"
+                  onChange={(v) => setTemplateForm({ ...templateForm, date: v })}
+                />
+              </Field>
+              <Field label="Store">
+                <input
+                  value={templateForm.store}
+                  onChange={(e) => setTemplateForm({
+                    ...templateForm, store: e.target.value,
+                  })}
+                  placeholder="e.g. Supermarket"
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" disabled={busy}
+                onClick={() => setTemplateForm(null)}>Cancel</button>
+              <button type="submit" className="btn btn-gold" disabled={busy}>
+                {busy ? 'Saving…'
+                  : templateForm.mode === 'from-template'
+                    ? 'Create list' : 'Save template'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {resetting && selected && (
+        <Modal title="Reset list" onClose={() => setResetting(false)}
+          dismissible={!busy}>
+          <p style={{ lineHeight: 1.6 }}>
+            Uncheck all {countLabel(totals.checked_items, 'checked item')} on
+            {' '}<strong>{selected.name}</strong> so the whole list is ready
+            for the next shop? No item is removed.
+          </p>
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" disabled={busy}
+              onClick={() => setResetting(false)}>Cancel</button>
+            <button
+              type="button" className="btn btn-gold" disabled={busy}
+              onClick={async () => {
+                try {
+                  const result = await act(
+                    () => api(`/shopping/lists/${selected.id}/reset`,
+                      { method: 'POST', body: {} }),
+                  );
+                  setNotice(result?.message
+                    || 'List reset — every item is unchecked.');
+                  setResetting(false);
+                  setFilter('all');
+                  await load(selected.id);
+                } catch { /* error already shown */ }
+              }}
+            >
+              {busy ? 'Resetting…' : 'Reset (uncheck all)'}
+            </button>
+          </div>
         </Modal>
       )}
 
@@ -625,11 +930,14 @@ export default function Shopping() {
       {deletingList && (
         <ConfirmDelete
           name={deletingList.name}
-          note="The whole list and every item on it will be deleted."
+          note={isTemplateList(deletingList)
+            ? 'The whole template and every item on it will be deleted. Lists already created from it stay.'
+            : 'The whole list and every item on it will be deleted.'}
           onCancel={() => setDeletingList(null)}
           onConfirm={async () => {
             await api(`/shopping/lists/${deletingList.id}`, { method: 'DELETE' });
-            setNotice('Shopping list deleted.');
+            setNotice(isTemplateList(deletingList)
+              ? 'Template deleted.' : 'Shopping list deleted.');
             setDeletingList(null);
             await load(null);
           }}
