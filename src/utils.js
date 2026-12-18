@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '12.5.2';
+export const APP_VERSION = '12.6.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -313,14 +313,108 @@ export function normalizeBreakdown(input) {
   return [];
 }
 
+/* ---------------- CSV export (v12.6 formal format) ----------------
+ * UTF-8 BOM (Excel opens it correctly), CRLF line endings, proper
+ * quoting, spreadsheet formula-injection guard for text cells, formal
+ * headers, dd/mmm/yyyy date column plus the ISO date beside it, plain
+ * numeric amounts (no thousands separators), and a totals row per
+ * currency where that is meaningful (transactions: signed net by
+ * currency; trades: summed closed PnL by currency). The totals are
+ * the sums of the exported rows themselves, so a CSV for a period
+ * reconciles with the report for the same period. */
+const CSV_HEADER_LABELS = {
+  date: 'Date', description: 'Description', type: 'Type', subtype: 'Subtype',
+  category: 'Category', direction: 'Direction', amount: 'Amount',
+  currency: 'Currency', account: 'Account', notes: 'Notes',
+  instrument: 'Instrument', entry_price: 'Entry price', exit_price: 'Exit price',
+  stop_loss: 'Stop loss', take_profit: 'Take profit', lot_size: 'Lot size',
+  risk_amount: 'Risk amount', profit_loss: 'Profit / Loss',
+  risk_reward: 'Risk-to-reward', strategy: 'Strategy', session: 'Session',
+  opened_at: 'Opened', closed_at: 'Closed', emotions: 'Emotions',
+};
+const CSV_DATE_KEYS = { date: 'Date', opened_at: 'Opened', closed_at: 'Closed' };
+const csvHeaderLabel = (key) => CSV_HEADER_LABELS[key]
+  || key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+export function buildCsv(rows) {
+  const list = (rows || []).filter((r) => r && typeof r === 'object');
+  if (!list.length) return '';
+  const keys = [];
+  for (const row of list) {
+    for (const key of Object.keys(row)) if (!keys.includes(key)) keys.push(key);
+  }
+  // Column plan: date keys expand to dd/mmm/yyyy + ISO pair.
+  const columns = [];
+  for (const key of keys) {
+    if (CSV_DATE_KEYS[key]) {
+      columns.push({ key, header: CSV_DATE_KEYS[key], date: true });
+      columns.push({ key, header: `${CSV_DATE_KEYS[key]} (ISO)`, iso: true });
+    } else {
+      columns.push({ key, header: csvHeaderLabel(key) });
+    }
+  }
+  const cellText = (row, column) => {
+    const value = row[column.key];
+    if (value === null || value === undefined || value === '') return '';
+    if (column.date) return fmtDate(value) === '—' ? '' : fmtDate(value);
+    if (column.iso) return String(value).slice(0, 10);
+    if (column.key === 'direction') {
+      if (value === 'receive') return 'Receive (+)';
+      if (value === 'payment') return 'Payment (-)';
+      if (value === 'buy' || value === 'sell') {
+        return value[0].toUpperCase() + value.slice(1);
+      }
+    }
+    if (['amount', 'profit_loss', 'risk_amount'].includes(column.key)
+      && Number.isFinite(Number(value))) {
+      return (Number(value) + 0).toFixed(2);
+    }
+    return String(value);
+  };
+  const esc = (text) => {
+    let s = String(text ?? '');
+    // Formula injection: text starting with = + - @ (or tab/CR) stays text.
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) || s !== s.trim()
+      ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [columns.map((c) => esc(c.header)).join(',')];
+  for (const row of list) lines.push(columns.map((c) => esc(cellText(row, c))).join(','));
+
+  // Totals row(s), one per currency.
+  const totalsByCurrency = new Map();
+  const isTransactions = keys.includes('amount') && keys.includes('direction');
+  const isTrades = keys.includes('profit_loss') && keys.includes('instrument');
+  if (isTransactions || isTrades) {
+    for (const row of list) {
+      const currency = row.currency || '';
+      const raw = isTransactions ? Number(row.amount) : Number(row.profit_loss);
+      if (!Number.isFinite(raw) || row[isTransactions ? 'amount' : 'profit_loss'] === ''
+        || row[isTransactions ? 'amount' : 'profit_loss'] === null
+        || row[isTransactions ? 'amount' : 'profit_loss'] === undefined) continue;
+      const signed = isTransactions && row.direction === 'payment' ? -raw : raw;
+      totalsByCurrency.set(currency, (totalsByCurrency.get(currency) || 0) + signed);
+    }
+    for (const [currency, total] of [...totalsByCurrency.entries()].sort()) {
+      const cells = columns.map((column) => {
+        if (column.date && column.key === 'date') return 'Total';
+        if (column.key === 'instrument' && !column.date && !column.iso) return 'Total';
+        if (column.key === 'description') return `Net total (${currency || 'no currency'})`;
+        if (column.key === 'direction' && isTransactions) return 'Net';
+        if (column.key === 'amount' && isTransactions) return total.toFixed(2);
+        if (column.key === 'profit_loss' && isTrades) return total.toFixed(2);
+        if (column.key === 'currency') return currency;
+        return '';
+      });
+      lines.push(cells.map(esc).join(','));
+    }
+  }
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
 export function downloadCsv(filename, rows) {
   if (!rows.length) return false;
-  const headers = Object.keys(rows[0]);
-  const esc = (v) => {
-    const s = v === null || v === undefined ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [headers.join(','), ...rows.map((r) => headers.map((h) => esc(r[h])).join(','))].join('\n');
+  const csv = buildCsv(rows);
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url; a.download = filename;

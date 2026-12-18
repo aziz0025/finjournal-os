@@ -945,7 +945,7 @@ td .muted,td strong{overflow-wrap:anywhere}
   .filter-bar{padding:12px}
   .filter-bar-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .filter-group:first-child{grid-column:span 2}
-  .filter-period{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+  .filter-period{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
   .filter-btn{width:100%;padding:12px 8px;min-height:46px}
   .filter-clear{grid-column:span 2;width:100%}
   .tools{gap:12px}
@@ -984,8 +984,10 @@ td .muted,td strong{overflow-wrap:anywhere}
 
 /* ---------- Print: formal report on paper ---------- */
 @media print{
-  @page{size:A4;margin:14mm 12mm 16mm;
-    @bottom-center{content:"FinJournal OS — private report · Page " counter(page) " of " counter(pages);
+  @page{size:A4 portrait;margin:14mm 12mm 16mm;
+    @bottom-left{content:"FinJournal OS — private report";
+      font-family:Inter,system-ui,sans-serif;font-size:9pt;color:#64748b}
+    @bottom-right{content:"Page " counter(page) " of " counter(pages);
       font-family:Inter,system-ui,sans-serif;font-size:9pt;color:#64748b}}
   html,body{height:auto!important;background:#fff!important}
   body{color:#0f172a;font-size:11pt;line-height:1.5}
@@ -2210,6 +2212,10 @@ tbody tr:hover{background:var(--surface-2)}
 .month-picker-btn svg{flex:0 0 auto;color:var(--faint)}
 .month-picker-btn .month-picker-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .month-picker.is-placeholder .month-picker-btn{color:var(--muted)}
+/* Empty Finance period: "All time" is the active state, shown as such. */
+.month-picker.is-all-time .month-picker-btn{color:var(--text);border-color:var(--blue);
+  background:var(--blue-soft);font-weight:600}
+.picker-all-time{width:100%;margin-bottom:12px;font-weight:600}
 .month-picker-btn:hover{border-color:#38507a}
 .month-picker-btn:focus-visible{border-color:var(--blue);outline:none;
   box-shadow:0 0 0 3px rgba(53,162,245,.28)}
@@ -2263,3 +2269,30 @@ tbody tr:hover{background:var(--surface-2)}
   .datetime-input .time-input{flex-basis:104px}
 }
 @media print{.month-picker,.date-input-btn{display:none!important}}
+
+/* ---------- Print: formal A4 (final overrides) ----------
+   Phone-width rules also match when printing from a phone, so the
+   report layout is restated here, last: full-width stacked breakdown
+   tables/charts, no squeezed 3-column grids, no table min-width
+   clipping, repeated table headers, unsplit charts/KPIs/rows.
+   Page footer + page numbers come from @page above (browsers that
+   support margin boxes; iOS Safari ignores them). */
+@media print{
+  html,body{width:auto!important;min-width:0!important}
+  .main,.report-preview,.fj-doc{width:100%!important;max-width:none!important}
+  .grid>*{min-width:0}
+  .report-charts,.report-breakdowns,.report-breakdown-charts{
+    grid-template-columns:minmax(0,1fr)!important}
+  .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    break-inside:avoid;page-break-inside:avoid}
+  .chart-card,.stat,.mini-stat,.fj-doc-footer{
+    break-inside:avoid;page-break-inside:avoid}
+  table{min-width:0!important;width:100%!important}
+  .table-wrap{overflow:visible!important;max-width:100%!important}
+  thead{display:table-header-group}
+  tfoot{display:table-footer-group}
+  tr{break-inside:avoid;page-break-inside:avoid}
+  h2,h3,.section-head{break-after:avoid;page-break-after:avoid}
+  p{orphans:3;widows:3}
+  img{max-width:100%!important;height:auto}
+}

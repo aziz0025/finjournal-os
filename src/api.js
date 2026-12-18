@@ -46,7 +46,9 @@ import {
   buildTarGz, parseTarGz, sha256Hex, bytesToBase64, textToBytes, bytesToText,
   backupCountsNeedEnrichment, mergeBackupCounts, dataJsonCounts, findArchiveEntry,
 } from './lib/adapter-backup.js';
-import { buildReportPdfBlob } from './lib/adapter-pdf.js';
+import {
+  buildReportPdfBlob, buildReportEmail, formatReportDate as fmtReportDate,
+} from './lib/adapter-pdf.js';
 import { applyRestoreDefaults, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
 import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
@@ -2946,22 +2948,39 @@ async function workReportRoute(ctx, query) {
 }
 async function workReportCsv(ctx, query) {
   const report = await workReportRoute(ctx, query);
+  // Formal CSV (v12.6): UTF-8 BOM, CRLF, quoting, formula-injection
+  // guard, dd/mmm/yyyy + ISO dates, totals row reconciling with the
+  // work report totals for the same period.
   const escapeCell = (value) => {
     let text = String(value ?? '');
-    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-    return `"${text.replace(/"/g, '""')}"`;
+    if (/^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = `'${text}`;
+    return /[",\r\n]/.test(text) || text !== text.trim()
+      ? `"${text.replace(/"/g, '""')}"` : text;
   };
-  const lines = [['date', 'entry_type', 'shift_name', 'workplace', 'start_time', 'end_time',
-    'break_minutes', 'total_hours', 'overtime_hours', 'paid', 'notes'].join(',')];
+  const title = (value) => String(value || '').replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const lines = [['Date', 'Date (ISO)', 'Entry type', 'Shift name', 'Workplace',
+    'Start time', 'End time', 'Break (minutes)', 'Worked hours', 'Paid hours',
+    'Overtime hours', 'Paid', 'Notes'].map(escapeCell).join(',')];
   for (const entry of report.entries) {
-    lines.push([entry.date, entry.entry_type, entry.shift_name, entry.workplace,
-      entry.start_time || '', entry.end_time || '', entry.break_minutes,
-      entry.total_hours, entry.overtime_hours, entry.paid ? 'yes' : 'no', entry.notes]
+    lines.push([fmtReportDate(entry.date), entry.date, title(entry.entry_type),
+      entry.shift_name, entry.workplace, entry.start_time || '', entry.end_time || '',
+      entry.break_minutes, Number(entry.worked_hours ?? 0).toFixed(2),
+      Number(entry.paid_hours ?? entry.total_hours ?? 0).toFixed(2),
+      Number(entry.overtime_hours ?? 0).toFixed(2), entry.paid ? 'Yes' : 'No', entry.notes]
       .map(escapeCell).join(','));
   }
+  const totals = report.totals || {};
+  lines.push(['Total', '', '', '', '', '', '',
+    report.entries.reduce((sum, e) => sum + Number(e.break_minutes || 0), 0),
+    Number(totals.worked_hours ?? totals.hours ?? 0).toFixed(2),
+    Number(totals.paid_hours ?? 0).toFixed(2),
+    Number(totals.overtime_hours ?? 0).toFixed(2), '', '']
+    .map(escapeCell).join(','));
   return {
-    blob: new Blob([lines.join('\n')], { type: 'text/csv' }),
-    filename: `work-hours-${report.start}-to-${report.end}.csv`,
+    blob: new Blob([`\uFEFF${lines.join('\r\n')}\r\n`],
+      { type: 'text/csv;charset=utf-8' }),
+    filename: `FinJournal-OS-Work-Hours-${report.start}-to-${report.end}.csv`,
   };
 }
 
@@ -4011,16 +4030,26 @@ async function buildReport(ctx, params) {
       .sort((a, b) => String(tradeEffectiveDate(a)).localeCompare(String(tradeEffectiveDate(b)))
         || byCreated(a, b))
       .slice(0, 500)
-      .map((trade) => ({
-        id: trade.id, date: tradeEffectiveDate(trade), instrument: trade.instrument,
-        direction: trade.direction, order_type: trade.order_type,
-        status: tradeStatus(trade), result: tradeResult(trade),
-        close_reason: trade.close_reason, entry_price: trade.entry_price,
-        exit_price: trade.exit_price, lot_size: trade.lot_size,
-        profit_loss: trade.profit_loss, currency: trade.currency,
-        strategy: trade.strategy, session: trade.session,
-        opened_at: trade.opened_at, closed_at: trade.closed_at,
-      }));
+      .map((trade) => {
+        const status = tradeStatus(trade);
+        const pnlBase = status === 'closed' && trade.profit_loss !== null
+          && trade.profit_loss !== undefined
+          ? fx.toBaseOrNone(Number(trade.profit_loss), trade.currency,
+            tradeEffectiveDate(trade))
+          : null;
+        return {
+          id: trade.id, date: tradeEffectiveDate(trade), instrument: trade.instrument,
+          direction: trade.direction, order_type: trade.order_type,
+          status, result: tradeResult(trade),
+          close_reason: trade.close_reason, entry_price: trade.entry_price,
+          exit_price: trade.exit_price, lot_size: trade.lot_size,
+          profit_loss: trade.profit_loss, currency: trade.currency,
+          profit_loss_base: pnlBase === null ? null : Math.round(pnlBase * 100) / 100,
+          fx_missing: status === 'closed' && trade.profit_loss !== null && pnlBase === null,
+          strategy: trade.strategy, session: trade.session,
+          opened_at: trade.opened_at, closed_at: trade.closed_at,
+        };
+      });
     const monthKeys = monthRange(period.start.slice(0, 7), period.end.slice(0, 7));
     const monthly = monthKeys.map((month) => {
       const rows = periodTrades.filter((t) => monthKeyOf(tradeEffectiveDate(t)) === month);
@@ -4189,7 +4218,7 @@ async function imageToJpeg(dataUri) {
 }
 async function reportPdf(ctx, params) {
   const report = await buildReport(ctx, params);
-  const appendix = [];
+  const appendix = report.attachments ? [] : null;
   for (const attachment of report.attachments || []) {
     const converted = attachment.data_uri ? await imageToJpeg(attachment.data_uri) : null;
     appendix.push({
@@ -4201,7 +4230,8 @@ async function reportPdf(ctx, params) {
   const blob = buildReportPdfBlob(report, appendix);
   return {
     blob,
-    filename: `finjournal-report-${report.scope}-${report.period.start}-to-${report.period.end}.pdf`,
+    filename: `FinJournal-OS-${report.scope_label || 'Combined'}-Report-`
+      + `${report.period.start}-to-${report.period.end}.pdf`,
     report,
   };
 }
@@ -4222,15 +4252,8 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
-  const subject = `FinJournal OS ${report.scope_label} report — ${report.period.label}`;
-  const text = `Hello ${ctx.profile.name || ''},\n\n`
-    + `Your FinJournal OS ${report.scope_label.toLowerCase()} report for `
-    + `${report.period.label} is attached as a PDF.${appendixNote}\n\n`
-    + 'This report was sent to your own account email address.';
-  const html = `<p>Hello ${ctx.profile.name || ''},</p>`
-    + `<p>Your FinJournal OS ${report.scope_label.toLowerCase()} report for `
-    + `${report.period.label} is attached as a PDF.${appendixNote}</p>`
-    + '<p>This report was sent to your own account email address.</p>';
+  const { subject, text, html } = buildReportEmail(
+    report, ctx.profile.name || '', filename, appendixNote);
   let result;
   try {
     result = await invokeEdge('send-email', {
