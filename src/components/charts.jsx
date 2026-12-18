@@ -172,7 +172,10 @@ export function barGradient() { return null; }
 const barDefs = () => null;
 const FILL_COLORS = {
   income: CH.income, expense: CH.expense, saving: CH.saving, debt: CH.debt,
-  debtPaid: SLATE[600], debtReceived: SLATE[300],
+  // Debt received is a distinct slate step from saving (SLATE[300])
+  // so report print CSS can recolour each series unambiguously:
+  // saving -> #2080DF, debt received/paid/movement -> #DF8F20.
+  debtPaid: SLATE[600], debtReceived: SLATE[400],
   pos: CH.green, neg: CH.red, actual: CH.actual, over: CH.over, near: CH.near,
   planned: CH.planned, under: CH.blue, regular: CH.blue, overtime: SLATE[400],
 };
@@ -347,7 +350,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
       empty={!hasAny ? 'No cash-flow data yet' : null}
       emptyHint="Record income and expenses and your monthly cash flow will chart here.">
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="26%" barGap={4}>
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[300]]])}
+        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[400]]])}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatProps} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} />
@@ -396,7 +399,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       empty={!hasAny ? 'No composition data yet' : null}
       emptyHint="Once transactions are recorded, each month’s make-up will stack up here.">
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="34%">
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[300]]])}
+        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[400]]])}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatProps} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} domain={[0, padTop]} />

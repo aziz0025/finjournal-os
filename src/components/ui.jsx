@@ -414,10 +414,10 @@ export function ErrorBox({ message, onRetry }) {
     </div>
   );
 }
-export function Stat({ label, value, sub, tone, accent }) {
+export function Stat({ label, value, sub, tone, accent, semantic }) {
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
   return (
-    <div className={`card stat ${accent ? `stat-accent-${accent}` : ''}`}>
+    <div className={`card stat ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
       <p className={`stat-value ${tone || ''}`} title={text(value)}>{value}</p>
       {sub && <p className="muted small stat-sub" title={text(sub)}>{sub}</p>}
