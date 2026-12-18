@@ -51,7 +51,7 @@ import {
 import {
   buildReportPdfBlob, buildReportEmail, formatReportDate as fmtReportDate,
 } from './lib/adapter-pdf.js';
-import { applyRestoreDefaults, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
+import { applyRestoreDefaults, pruneRestoreValues, restoreNaturalKey, sanitizeRestoreRow, sanitizedDbDetail } from './lib/restore-sanitize.js';
 import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
@@ -269,6 +269,9 @@ function mapDbError(error, fallbackStatus = 500) {
   }
   if (code === '42501' || /row-level security|permission denied/i.test(message)) {
     return new ApiError(403, 'You do not have permission to do that.', 'forbidden', error);
+  }
+  if (code === 'PGRST204' || /could not find the '[a-z_]+' column/i.test(message)) {
+    return new ApiError(422, `The backup contains a field the database does not have.${suffix}`, 'schema_mismatch', error);
   }
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -5467,6 +5470,7 @@ async function replaceUserData(ctx, parsed) {
           }
           applyRestoreDefaults('work_settings', values);
           sanitizeRestoreRow('work_settings', values);
+          pruneRestoreValues('work_settings', values);
           const { error } = await supabase.from('work_settings')
             .upsert(values, { onConflict: 'user_id' });
           if (error) throw mapDbError(error);
@@ -5519,6 +5523,7 @@ async function replaceUserData(ctx, parsed) {
         }
         applyRestoreDefaults(collection.table, values);
         if (sanitizeRestoreRow(collection.key, values) === null) continue;
+        pruneRestoreValues(collection.table, values);
         const naturalKey = restoreNaturalKey(collection.key, values);
         if (naturalKey && naturalKeys.has(naturalKey)) {
           // Duplicate on a natural unique key: keep the first row and
