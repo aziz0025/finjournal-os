@@ -140,3 +140,63 @@ export function textToBytes(text) {
 export function bytesToText(bytes) {
   return decoder.decode(bytes);
 }
+
+/* ------------------------------------------------------------------ */
+/* Backup-summary count repair (pure, unit-tested)                     */
+/*                                                                     */
+/* Live shape that broke: an older backup row whose stored counts     */
+/* carry categories/subtypes/etc. > 0 but accounts/transactions/      */
+/* trades present as 0. The old check only treated *missing* core     */
+/* keys as needing enrichment, and the merge let the stored zeros     */
+/* overwrite the manifest's real core counts.                         */
+/* ------------------------------------------------------------------ */
+export const BACKUP_CORE_COUNT_KEYS = ['accounts', 'transactions', 'trades'];
+const positiveCount = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+/** True when stored counts cannot be trusted as-is. */
+export function backupCountsNeedEnrichment(counts) {
+  if (!counts || typeof counts !== 'object' || Array.isArray(counts)) return true;
+  const values = Object.values(counts);
+  if (!values.length) return true;
+  if (BACKUP_CORE_COUNT_KEYS.some((key) => !(key in counts))) return true;
+  const anyPositive = values.some((v) => positiveCount(v) > 0);
+  if (!anyPositive) return true;
+  // Core present-but-zero while other collections have records:
+  // the core zeros are stale placeholders, not real contents.
+  return BACKUP_CORE_COUNT_KEYS.some((key) => positiveCount(counts[key]) === 0);
+}
+/**
+ * Merge count sources (stored row, manifest, data.json row counts).
+ * A positive count from any source always wins; a zero/missing value
+ * never overwrites a positive one. Later sources win ties only when
+ * positive, so pass data.json counts last (ground truth).
+ */
+export function mergeBackupCounts(...sources) {
+  const merged = {};
+  for (const source of sources) {
+    if (!source || typeof source !== 'object') continue;
+    for (const [key, value] of Object.entries(source)) {
+      const n = positiveCount(value);
+      if (n > 0) merged[key] = n;
+      else if (!(key in merged)) merged[key] = 0;
+    }
+  }
+  return merged;
+}
+/** Row counts for every array collection in a parsed data.json. */
+export function dataJsonCounts(data) {
+  const counts = {};
+  if (data && typeof data === 'object') {
+    for (const [key, value] of Object.entries(data)) {
+      if (Array.isArray(value)) counts[key] = value.length;
+    }
+  }
+  return counts;
+}
+/** Archive member lookup tolerant of a leading ./ (some tar writers). */
+export function findArchiveEntry(entries, name) {
+  return (entries || []).find((entry) => entry
+    && String(entry.name || '').replace(/^\.\//, '') === name) || null;
+}
