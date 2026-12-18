@@ -2419,3 +2419,60 @@ tbody tr:hover{background:var(--surface-2)}
     break-inside:avoid;page-break-inside:avoid}
   .fj-print-head{display:block!important}
 }
+
+/* ---------- Shopping lists / checklist (v13.4.0) ----------
+   Phone-first: big check targets, one column on small screens,
+   list picker beside the checklist on wider screens. */
+.shopping-stats{margin-bottom:16px}
+.shopping-layout{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);
+  gap:16px;align-items:start}
+.shopping-list-card{display:flex;flex-direction:column;gap:6px;width:100%;
+  text-align:left;background:var(--surface-2);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:14px;cursor:pointer;color:var(--text);
+  min-height:44px}
+.shopping-list-card:hover{border-color:var(--border-strong)}
+.shopping-list-card.active{border-color:var(--blue-line);background:var(--blue-soft)}
+.shopping-list-name{font-weight:600;overflow-wrap:anywhere}
+.shopping-actions{flex-wrap:wrap;gap:8px}
+.shopping-quick-add{display:grid;gap:12px;margin-top:18px;align-items:end;
+  grid-template-columns:minmax(0,1fr) 110px 110px auto auto}
+.shopping-quick-add .field{margin:0}
+.shopping-filters{flex-wrap:wrap;gap:12px}
+.shopping-search{width:min(240px,100%)}
+.shopping-items{list-style:none;margin:16px 0 0;padding:0}
+.shopping-item{display:flex;align-items:center;gap:12px;padding:10px 4px;
+  border-bottom:1px solid var(--border);min-height:56px}
+.shopping-item:last-child{border-bottom:none}
+.shopping-check{display:flex;align-items:center;justify-content:center;
+  width:44px;height:44px;flex:0 0 44px;cursor:pointer;position:relative}
+.shopping-check input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;
+  min-height:0}
+.shopping-check-box{display:flex;align-items:center;justify-content:center;
+  width:26px;height:26px;border-radius:7px;border:1.5px solid var(--border-strong);
+  color:#fff;background:var(--inset);pointer-events:none}
+.shopping-item.checked .shopping-check-box{background:var(--blue);
+  border-color:var(--blue)}
+.shopping-check input:focus-visible + .shopping-check-box{
+  outline:2px solid var(--blue);outline-offset:2px}
+.shopping-item-main{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.shopping-item-name{font-weight:600;overflow-wrap:anywhere}
+.shopping-item.checked .shopping-item-name{color:var(--muted);
+  text-decoration:line-through}
+.shopping-item-main .muted{overflow-wrap:anywhere}
+.shopping-item-actions{display:flex;gap:6px;flex:0 0 auto}
+.shopping-item-actions .icon-btn{width:40px;height:40px}
+@media (max-width:960px){
+  .shopping-layout{grid-template-columns:minmax(0,1fr)}
+  .shopping-lists .stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+}
+@media (max-width:640px){
+  .shopping-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shopping-lists .stack{grid-template-columns:minmax(0,1fr)}
+  .shopping-quick-add{grid-template-columns:minmax(0,1fr) 96px 96px}
+  .shopping-quick-add .field:first-child{grid-column:1/-1}
+  .shopping-quick-add .btn{min-height:44px}
+  .shopping-actions .btn{flex:1 1 calc(50% - 8px);min-height:44px}
+  .shopping-search{width:100%}
+  .shopping-filters .segmented{width:100%}
+  .shopping-filters .segmented button{flex:1;min-height:44px}
+}

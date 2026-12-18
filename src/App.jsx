@@ -11,6 +11,7 @@ const Finance = lazy(() => import('./views/Finance.jsx'));
 const Budgets = lazy(() => import('./views/Budgets.jsx'));
 const Planning = lazy(() => import('./views/Planning.jsx'));
 const WorkHours = lazy(() => import('./views/WorkHours.jsx'));
+const Shopping = lazy(() => import('./views/Shopping.jsx'));
 const Trading = lazy(() => import('./views/Trading.jsx'));
 const MarketClock = lazy(() => import('./views/MarketClock.jsx'));
 const AiAssistant = lazy(() => import('./views/AiAssistant.jsx'));
@@ -27,6 +28,7 @@ const NAV = [
   { id: 'budgets', label: 'Budgets', short: 'Budgets', icon: 'budget', module: 'budget' , group: 'Money' },
   { id: 'planning', label: 'Planning', short: 'Planning', icon: 'planning', module: 'planning' , group: 'Money' },
   { id: 'work', label: 'Work Hours', short: 'Work', icon: 'work', module: 'work' , group: 'Money' },
+  { id: 'shopping', label: 'Shopping', short: 'Shopping', icon: 'shopping', module: 'shopping' , group: 'Money' },
   { id: 'trading', label: 'Trading', short: 'Trading', icon: 'trading', module: 'trading' , group: 'Trading' },
   { id: 'clock', label: 'Market Clock', short: 'Clock', icon: 'clock' , group: 'Trading' },
   { id: 'ai', label: 'AI Assistant', short: 'AI', icon: 'ai', module: 'ai' , group: 'Insights' },
@@ -130,13 +132,15 @@ export default function App() {
     budget: user?.modules?.budget !== false,
     planning: user?.modules?.planning !== false,
     work: user?.modules?.work !== false,
+    shopping: user?.modules?.shopping !== false,
     trading: user?.modules?.trading !== false,
     ai: user?.modules?.ai !== false,
     reports: user?.modules?.reports !== false,
   }), [user]);
   // If modules object exists, respect explicit false; absent module keys default to enabled
   // only when the whole object is missing (older backend). Explicit object: missing key = off
-  // for the original modules. The v4 modules (budget/planning/work) default to enabled
+  // for the original modules. The v4 modules (budget/planning/work) and shopping
+  // (v13.4.0) default to enabled
   // unless explicitly false, so accounts created before v4 still see them; an admin
   // disabling one sends an explicit false, which is always respected.
   const effectiveModules = useMemo(() => {
@@ -146,6 +150,7 @@ export default function App() {
       budget: user.modules.budget !== false,
       planning: user.modules.planning !== false,
       work: user.modules.work !== false,
+      shopping: user.modules.shopping !== false,
       trading: Boolean(user.modules.trading),
       ai: Boolean(user.modules.ai),
       reports: Boolean(user.modules.reports),
@@ -240,6 +245,7 @@ export default function App() {
         {view === 'budgets' && effectiveModules.budget && <Budgets user={user} modules={effectiveModules} go={go} />}
         {view === 'planning' && effectiveModules.planning && <Planning user={user} modules={effectiveModules} go={go} />}
         {view === 'work' && effectiveModules.work && <WorkHours user={user} modules={effectiveModules} go={go} />}
+        {view === 'shopping' && effectiveModules.shopping && <Shopping user={user} modules={effectiveModules} go={go} />}
         {view === 'trading' && effectiveModules.trading && <Trading user={user} go={go} sub={route.sub} onSubChange={(sub) => go('trading', sub)} />}
         {view === 'clock' && <MarketClock user={user} />}
         {view === 'ai' && effectiveModules.ai && <AiAssistant />}
@@ -279,6 +285,7 @@ export default function App() {
           effectiveModules.budget && { label: 'Budget', hint: 'Plan a spending limit', icon: 'budget', run: () => quickAdd('budgets', 'budget') },
           effectiveModules.planning && { label: 'Plan', hint: 'Plan ahead, track actuals', icon: 'planning', run: () => quickAdd('planning', 'plan') },
           effectiveModules.work && { label: 'Work entry', hint: 'Shift, holiday or absence', icon: 'work', run: () => quickAdd('work', 'work') },
+          effectiveModules.shopping && { label: 'Shopping list', hint: 'Checklist with quantity and unit', icon: 'shopping', run: () => quickAdd('shopping', 'shopping') },
         ].filter(Boolean);
         return (
           <>

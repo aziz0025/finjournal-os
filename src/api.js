@@ -57,6 +57,9 @@ import {
   sanitizedDbDetail,
 } from './lib/restore-sanitize.js';
 import {
+  duplicateListName, shoppingTotals, sortShoppingItems,
+} from './lib/shopping.js';
+import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
 } from './roles.js';
@@ -222,7 +225,8 @@ export function asList(data) {
   for (const key of ['items', 'results', 'data', 'types', 'subtypes', 'categories',
     'users', 'backups', 'attachments', 'accounts', 'trading_accounts',
     'movements', 'trades', 'symbols', 'rates', 'plans', 'budgets', 'entries',
-    'goals', 'debts', 'transactions', 'transfers']) {
+    'goals', 'debts', 'transactions', 'transfers', 'shopping_lists',
+    'shopping_items', 'lists']) {
     if (Array.isArray(data[key])) return data[key];
   }
   return [];
@@ -280,6 +284,11 @@ function mapDbError(error, fallbackStatus = 500) {
     return new ApiError(422, `The backup contains a field the database does not have.${suffix}`, 'schema_mismatch', error);
   }
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
+  if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
+    return new ApiError(503, 'This part of FinJournal OS needs the latest '
+      + 'database upgrade. The administrator needs to run upgrade-v13.4.sql '
+      + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
+  }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
     return new ApiError(401, STATUS_MESSAGES[401], 'unauthorized', error);
   }
@@ -498,7 +507,7 @@ const byCreated = (a, b) => String(a.created_at || '').localeCompare(String(b.cr
 
 /* ---------------- profile / request context ---------------- */
 
-const MODULE_KEYS = ['finance', 'trading', 'ai', 'reports', 'budget', 'planning', 'work'];
+const MODULE_KEYS = ['finance', 'trading', 'ai', 'reports', 'budget', 'planning', 'work', 'shopping'];
 function normalizeModules(modules) {
   const source = modules && typeof modules === 'object' ? modules : {};
   const normalized = {};
@@ -700,6 +709,21 @@ const mapWorkEntry = (row) => ({
   entry_type: normalizeWorkEntryType(row.kind),
   shift_name: row.shift_name || '', workplace: row.workplace || '',
   notes: row.note || '', paid: row.paid !== false, created_at: row.created_at,
+});
+const mapShoppingList = (row) => ({
+  id: row.id, name: row.name || '', date: row.list_date || null,
+  list_date: row.list_date || null, store: row.store || '',
+  notes: row.notes || '', created_at: row.created_at,
+  updated_at: row.updated_at || null,
+});
+const mapShoppingItem = (row) => ({
+  id: row.id, list_id: row.list_id, name: row.name || '',
+  quantity: num(row.quantity, 1), qty: num(row.quantity, 1),
+  unit: row.unit || '', category: row.category || '',
+  note: row.note || '', checked: row.checked === true,
+  checked_at: row.checked_at || null,
+  sort_order: num(row.sort_order), created_at: row.created_at,
+  updated_at: row.updated_at || null,
 });
 const mapTradingAccount = (row) => ({
   id: row.id, broker_name: row.broker_name || '',
@@ -3041,6 +3065,300 @@ async function workReportCsv(ctx, query) {
   };
 }
 
+/* ---------------- shopping lists (v13.4.0) ----------------
+ * Checklist only: lists carry name/date/store/notes, items carry
+ * name/quantity/unit/category/note/checked. No prices, no money
+ * totals — progress is item counts (src/lib/shopping.js). Every row
+ * is owner-only (RLS + user_id filters here); an item can only be
+ * created inside a list the caller owns (checked here and enforced
+ * again by the composite (list_id, user_id) foreign key).
+ */
+
+const serializeShoppingItem = (item) => ({ ...item });
+function serializeShoppingList(list, items) {
+  const sorted = sortShoppingItems(items || []);
+  return {
+    ...list,
+    items: sorted.map(serializeShoppingItem),
+    ...shoppingTotals(sorted),
+  };
+}
+async function loadShopping(ctx) {
+  const [listRows, itemRows] = await Promise.all([
+    ownRows(ctx, 'shopping_lists'), ownRows(ctx, 'shopping_items'),
+  ]);
+  const lists = listRows.map(mapShoppingList);
+  const items = itemRows.map(mapShoppingItem);
+  const byList = new Map(lists.map((list) => [String(list.id), []]));
+  for (const item of items) {
+    if (byList.has(String(item.list_id))) byList.get(String(item.list_id)).push(item);
+  }
+  return { lists, items, byList };
+}
+const sortShoppingLists = (lists) => [...lists].sort((a, b) =>
+  String(b.date || '').localeCompare(String(a.date || ''))
+  || String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  || String(a.name).localeCompare(String(b.name)));
+
+async function shoppingListsList(ctx, query) {
+  const { lists, byList } = await loadShopping(ctx);
+  let rows = sortShoppingLists(lists);
+  const search = String(query.get('search') || '').trim().toLowerCase();
+  if (search) {
+    rows = rows.filter((list) => [list.name, list.store]
+      .some((value) => String(value || '').toLowerCase().includes(search)));
+  }
+  const store = String(query.get('store') || '').trim().toLowerCase();
+  if (store) rows = rows.filter((list) => list.store.toLowerCase() === store);
+  if (query.get('from')) {
+    const from = cleanDate(query.get('from'), { label: 'From date' });
+    rows = rows.filter((list) => list.date && list.date >= from);
+  }
+  if (query.get('to')) {
+    const to = cleanDate(query.get('to'), { label: 'To date' });
+    rows = rows.filter((list) => list.date && list.date <= to);
+  }
+  const payloads = rows.map((list) =>
+    serializeShoppingList(list, byList.get(String(list.id))));
+  return { lists: payloads, shopping_lists: payloads, items: payloads };
+}
+async function shoppingListGet(ctx, id) {
+  const list = mapShoppingList(await getOwned(ctx, 'shopping_lists', id,
+    'Shopping list not found.'));
+  const items = (await ownRows(ctx, 'shopping_items',
+    (q) => q.eq('list_id', id))).map(mapShoppingItem);
+  return serializeShoppingList(list, items);
+}
+function shoppingListValues(ctx, body, existing = null) {
+  const dateGiven = has(body, 'date') || has(body, 'list_date');
+  return {
+    name: has(body, 'name') || !existing
+      ? cleanText(body?.name, { max: 255, label: 'List name', required: true })
+      : existing.name,
+    list_date: dateGiven
+      ? cleanDate(body.date ?? body.list_date, { label: 'List date' })
+      : existing ? existing.date : ctx.today,
+    store: has(body, 'store')
+      ? cleanText(body.store, { max: 255, label: 'Store' })
+      : existing?.store || '',
+    notes: has(body, 'notes') || has(body, 'note')
+      ? cleanText(body.notes ?? body.note, { max: 10000, label: 'Notes' })
+      : existing?.notes || '',
+  };
+}
+async function shoppingListCreate(ctx, body) {
+  const row = await insertRow('shopping_lists', {
+    user_id: ctx.user.id, ...shoppingListValues(ctx, body),
+  });
+  return serializeShoppingList(mapShoppingList(row), []);
+}
+async function shoppingListUpdate(ctx, id, body) {
+  const existing = mapShoppingList(await getOwned(ctx, 'shopping_lists', id,
+    'Shopping list not found.'));
+  await updateRow('shopping_lists', id, shoppingListValues(ctx, body, existing));
+  return shoppingListGet(ctx, id);
+}
+async function shoppingListDelete(ctx, id) {
+  await getOwned(ctx, 'shopping_lists', id, 'Shopping list not found.');
+  // Items go with the list (composite FK on delete cascade).
+  await deleteRows('shopping_lists',
+    (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return { message: 'Shopping list deleted.', id };
+}
+async function shoppingListDuplicate(ctx, id, body) {
+  const source = await shoppingListGet(ctx, id);
+  const { lists } = await loadShopping(ctx);
+  const name = has(body, 'name') && !isBlank(body.name)
+    ? cleanText(body.name, { max: 255, label: 'List name', required: true })
+    : duplicateListName(source.name, lists.map((list) => list.name));
+  const resetChecked = !(body?.reset_checked === false
+    || body?.keep_checked === true);
+  const row = await insertRow('shopping_lists', {
+    user_id: ctx.user.id,
+    name,
+    list_date: has(body, 'date') || has(body, 'list_date')
+      ? cleanDate(body.date ?? body.list_date, { label: 'List date' })
+      : source.date || ctx.today,
+    store: has(body, 'store')
+      ? cleanText(body.store, { max: 255, label: 'Store' }) : source.store,
+    notes: source.notes,
+  });
+  try {
+    await insertRows('shopping_items', source.items.map((item, index) => ({
+      user_id: ctx.user.id, list_id: row.id, name: item.name,
+      quantity: item.quantity, unit: item.unit, category: item.category,
+      note: item.note,
+      checked: resetChecked ? false : item.checked,
+      checked_at: resetChecked ? null : item.checked_at,
+      sort_order: item.sort_order ?? index,
+    })));
+  } catch (error) {
+    await deleteRows('shopping_lists',
+      (q) => q.eq('id', row.id).eq('user_id', ctx.user.id),
+      { expect: 0 }).catch(() => {});
+    throw error;
+  }
+  return shoppingListGet(ctx, row.id);
+}
+async function shoppingClearChecked(ctx, id) {
+  await getOwned(ctx, 'shopping_lists', id, 'Shopping list not found.');
+  const cleared = await deleteRows('shopping_items',
+    (q) => q.eq('user_id', ctx.user.id).eq('list_id', id).eq('checked', true),
+    { expect: 0 });
+  return {
+    message: cleared
+      ? `${cleared} checked ${cleared === 1 ? 'item' : 'items'} cleared.`
+      : 'No checked items to clear.',
+    cleared,
+    list: await shoppingListGet(ctx, id),
+  };
+}
+
+function shoppingItemValues(body, existing = null) {
+  const quantityGiven = has(body, 'quantity') || has(body, 'qty');
+  const quantity = quantityGiven || !existing
+    ? cleanNumber(body?.quantity ?? body?.qty,
+      { label: 'Quantity', required: false }) ?? existing?.quantity ?? 1
+    : existing.quantity;
+  if (!(quantity > 0) || quantity > 1000000) {
+    validationError('Quantity must be greater than zero.');
+  }
+  const checkedGiven = has(body, 'checked');
+  const checked = checkedGiven ? truthy(body.checked)
+    : existing ? existing.checked : false;
+  return {
+    name: has(body, 'name') || !existing
+      ? cleanText(body?.name, { max: 255, label: 'Item name', required: true })
+      : existing.name,
+    quantity,
+    unit: has(body, 'unit')
+      ? cleanText(body.unit, { max: 50, label: 'Unit' })
+      : existing?.unit || '',
+    category: has(body, 'category')
+      ? cleanText(body.category, { max: 100, label: 'Category' })
+      : existing?.category || '',
+    note: has(body, 'note') || has(body, 'notes')
+      ? cleanText(body.note ?? body.notes, { max: 2000, label: 'Note' })
+      : existing?.note || '',
+    checked,
+    checked_at: checked
+      ? (existing?.checked && existing.checked_at
+        ? existing.checked_at : new Date().toISOString())
+      : null,
+    sort_order: has(body, 'sort_order')
+      ? Math.trunc(cleanNumber(body.sort_order,
+        { label: 'Sort order' }) ?? existing?.sort_order ?? 0)
+      : existing?.sort_order ?? 0,
+  };
+}
+async function shoppingItemsList(ctx, listId) {
+  await getOwned(ctx, 'shopping_lists', listId, 'Shopping list not found.');
+  const items = (await ownRows(ctx, 'shopping_items',
+    (q) => q.eq('list_id', listId))).map(mapShoppingItem);
+  const sorted = sortShoppingItems(items).map(serializeShoppingItem);
+  return { items: sorted, shopping_items: sorted, ...shoppingTotals(items) };
+}
+async function shoppingItemCreate(ctx, listId, body) {
+  // Quick add is the same route with only a name: quantity defaults
+  // to 1 and unit/category/note stay empty until edited.
+  await getOwned(ctx, 'shopping_lists', listId, 'Shopping list not found.');
+  const values = shoppingItemValues(body);
+  if (!has(body, 'sort_order')) {
+    const siblings = await ownRows(ctx, 'shopping_items',
+      (q) => q.eq('list_id', listId));
+    values.sort_order = siblings.reduce(
+      (max, row) => Math.max(max, num(row.sort_order) + 1), 0);
+  }
+  const row = await insertRow('shopping_items', {
+    user_id: ctx.user.id, list_id: listId, ...values,
+  });
+  return serializeShoppingItem(mapShoppingItem(row));
+}
+async function shoppingItemUpdate(ctx, itemId, body, listId = null) {
+  const existing = mapShoppingItem(await getOwned(ctx, 'shopping_items',
+    itemId, 'Shopping item not found.'));
+  if (listId && !sameId(existing.list_id, listId)) {
+    notFound('Shopping item not found.');
+  }
+  // Moving an item to another of the user's own lists is allowed.
+  let targetListId = existing.list_id;
+  if (has(body, 'list_id') && !isBlank(body.list_id)
+    && !sameId(body.list_id, existing.list_id)) {
+    await getOwned(ctx, 'shopping_lists', body.list_id,
+      'Shopping list not found.');
+    targetListId = String(body.list_id);
+  }
+  const row = await updateRow('shopping_items', itemId, {
+    ...shoppingItemValues(body, existing), list_id: targetListId,
+  });
+  return serializeShoppingItem(mapShoppingItem(row));
+}
+async function shoppingItemToggle(ctx, itemId, body, listId = null) {
+  const existing = mapShoppingItem(await getOwned(ctx, 'shopping_items',
+    itemId, 'Shopping item not found.'));
+  const checked = has(body, 'checked') ? truthy(body.checked) : !existing.checked;
+  return shoppingItemUpdate(ctx, itemId, { checked }, listId);
+}
+async function shoppingItemDelete(ctx, itemId, listId = null) {
+  const existing = mapShoppingItem(await getOwned(ctx, 'shopping_items',
+    itemId, 'Shopping item not found.'));
+  if (listId && !sameId(existing.list_id, listId)) {
+    notFound('Shopping item not found.');
+  }
+  await deleteRows('shopping_items',
+    (q) => q.eq('id', itemId).eq('user_id', ctx.user.id));
+  return { message: 'Shopping item deleted.', id: itemId, list_id: existing.list_id };
+}
+async function shoppingOverview(ctx) {
+  const { lists, items, byList } = await loadShopping(ctx);
+  const payloads = sortShoppingLists(lists).map((list) =>
+    serializeShoppingList(list, byList.get(String(list.id))));
+  const totals = shoppingTotals(items);
+  const open = payloads.filter((list) => list.remaining_items > 0);
+  return {
+    lists: payloads, shopping_lists: payloads,
+    open_lists: open,
+    lists_count: payloads.length,
+    open_lists_count: open.length,
+    completed_lists_count: payloads.filter((list) => list.complete).length,
+    ...totals,
+    totals: { lists: payloads.length, ...totals },
+  };
+}
+/** Report section: lists dated in the period (undated lists count by
+ *  creation date), item-count progress only — no prices, no money. */
+async function shoppingReportSection(ctx, period) {
+  const { lists, byList } = await loadShopping(ctx);
+  const inPeriod = lists.filter((list) => {
+    const date = list.date || String(list.created_at || '').slice(0, 10);
+    return date >= period.start && date <= period.end;
+  });
+  const payloads = sortShoppingLists(inPeriod).map((list) =>
+    serializeShoppingList(list, byList.get(String(list.id))));
+  const allItems = payloads.flatMap((list) => list.items);
+  const byCategory = new Map();
+  for (const item of allItems) {
+    const name = item.category || 'Other';
+    const row = byCategory.get(name) || {
+      name, category: name, total_items: 0, checked_items: 0, remaining_items: 0,
+    };
+    row.total_items += 1;
+    if (item.checked) row.checked_items += 1; else row.remaining_items += 1;
+    byCategory.set(name, row);
+  }
+  const totals = shoppingTotals(allItems);
+  return {
+    lists: payloads, shopping_lists: payloads, items: payloads,
+    lists_count: payloads.length,
+    ...totals,
+    totals: { lists: payloads.length, ...totals },
+    summary: { lists: payloads.length, ...totals },
+    by_category: [...byCategory.values()]
+      .sort((a, b) => b.total_items - a.total_items
+        || a.name.localeCompare(b.name)),
+  };
+}
+
 /* ---------------- trading accounts & movements ---------------- */
 
 async function tradingAccountsList(ctx) {
@@ -4168,6 +4486,11 @@ async function buildReport(ctx, params) {
     work = workReport(entries, settings, period.start, period.end);
   }
 
+  let shopping = null;
+  if (scope === 'combined' && moduleEnabled(ctx, 'shopping')) {
+    shopping = await shoppingReportSection(ctx, period);
+  }
+
   let attachments = null;
   if (includeAttachments) {
     attachments = [];
@@ -4228,7 +4551,7 @@ async function buildReport(ctx, params) {
       name: ctx.profile.name || '', email: ctx.profile.email,
       base_currency: ctx.baseCurrency,
     },
-    finance, trading, budgets, planning, work, attachments,
+    finance, trading, budgets, planning, work, shopping, attachments,
     fx_missing: fx.fxMissing,
     fx_missing_currencies: fx.missingCurrencies,
     fx_excluded: fx.excludedPayload(),
@@ -4758,6 +5081,10 @@ async function adminSystem(ctx) {
       budgets: hasCounts ? num(row.budgets_count) : null,
       plans: hasCounts ? num(row.plans_count) : null,
       work_entries: hasCounts ? num(row.work_entries_count) : null,
+      shopping_lists: row.shopping_lists_count != null
+        ? num(row.shopping_lists_count) : null,
+      shopping_items: row.shopping_items_count != null
+        ? num(row.shopping_items_count) : null,
       db_estimate_bytes: dbEstimate,
       total_bytes: num(row.total_bytes),
       total_estimate_bytes: dbEstimate === null
@@ -4932,6 +5259,11 @@ const BACKUP_COLLECTIONS = [
   { key: 'plan_transaction_links', table: 'plan_links',
     fk: { plan_id: 'plans', transaction_id: 'transactions' }, renames: {},
     columns: ['plan_id', 'transaction_id'] },
+  { key: 'shopping_lists', table: 'shopping_lists', fk: {}, renames: {},
+    columns: ['name', 'list_date', 'store', 'notes'] },
+  { key: 'shopping_items', table: 'shopping_items',
+    fk: { list_id: 'shopping_lists' }, renames: {},
+    columns: ['list_id', 'name', 'quantity', 'unit', 'category', 'note', 'checked', 'checked_at', 'sort_order'] },
   { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
     columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived'] },
   { key: 'trading_cash_movements', table: 'trading_cash_movements',
@@ -5891,6 +6223,52 @@ async function route(method, pathname, query, body, formData, onProgress) {
     }
     if (is('planning', 'plans', '*') && ['PUT', 'PATCH'].includes(method)) return planUpdate(ctx, id(2), body);
     if (is('planning', 'plans', '*') && method === 'DELETE') return planDelete(ctx, id(2));
+    notFound();
+  }
+
+  // Shopping lists / checklist (v13.4.0)
+  if (seg[0] === 'shopping') {
+    const ctx = await requireContext({ module: 'shopping' });
+    if ((is('shopping') || is('shopping', 'lists')) && method === 'GET') {
+      return shoppingListsList(ctx, query);
+    }
+    if (is('shopping', 'lists') && method === 'POST') return shoppingListCreate(ctx, body);
+    if (is('shopping', 'overview') && method === 'GET') return shoppingOverview(ctx);
+    if (is('shopping', 'lists', '*') && method === 'GET') return shoppingListGet(ctx, id(2));
+    if (is('shopping', 'lists', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return shoppingListUpdate(ctx, id(2), body);
+    }
+    if (is('shopping', 'lists', '*') && method === 'DELETE') return shoppingListDelete(ctx, id(2));
+    if (is('shopping', 'lists', '*', 'duplicate') && method === 'POST') {
+      return shoppingListDuplicate(ctx, id(2), body);
+    }
+    if (is('shopping', 'lists', '*', 'clear-checked') && method === 'POST') {
+      return shoppingClearChecked(ctx, id(2));
+    }
+    if (is('shopping', 'lists', '*', 'items') && method === 'GET') {
+      return shoppingItemsList(ctx, id(2));
+    }
+    if (is('shopping', 'lists', '*', 'items') && method === 'POST') {
+      return shoppingItemCreate(ctx, id(2), body);
+    }
+    if (is('shopping', 'lists', '*', 'items', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return shoppingItemUpdate(ctx, id(4), body, id(2));
+    }
+    if (is('shopping', 'lists', '*', 'items', '*') && method === 'DELETE') {
+      return shoppingItemDelete(ctx, id(4), id(2));
+    }
+    if (is('shopping', 'lists', '*', 'items', '*', 'toggle') && method === 'POST') {
+      return shoppingItemToggle(ctx, id(4), body, id(2));
+    }
+    if (is('shopping', 'items', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return shoppingItemUpdate(ctx, id(2), body);
+    }
+    if (is('shopping', 'items', '*') && method === 'DELETE') {
+      return shoppingItemDelete(ctx, id(2));
+    }
+    if (is('shopping', 'items', '*', 'toggle') && method === 'POST') {
+      return shoppingItemToggle(ctx, id(2), body);
+    }
     notFound();
   }
 
