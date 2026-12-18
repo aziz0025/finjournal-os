@@ -2478,3 +2478,25 @@ tbody tr:hover{background:var(--surface-2)}
   .shopping-filters .segmented{width:100%}
   .shopping-filters .segmented button{flex:1;min-height:44px}
 }
+
+/* ---------- Bank statement import (v13.6.0) ---------- */
+.statement-import-controls{display:grid;gap:12px;margin:16px 0;
+  grid-template-columns:repeat(3,minmax(0,1fr))}
+.statement-import-controls .field{margin:0;min-width:0}
+.statement-import-controls select,.statement-import-controls input{width:100%;min-width:0}
+.statement-recon{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.statement-errors{margin:8px 0 0;padding-left:20px}
+.statement-errors li{margin:6px 0;overflow-wrap:anywhere}
+.statement-import-select{margin:12px 0;flex-wrap:wrap}
+.statement-preview{min-width:860px}
+.statement-preview td{vertical-align:top}
+.statement-preview select{max-width:160px;min-height:40px}
+.statement-preview input[type="checkbox"]{width:22px;height:22px;min-height:0}
+.statement-duplicate{opacity:.72}
+.statement-confirm{display:flex;gap:10px;align-items:flex-start;margin-top:16px;
+  cursor:pointer;min-height:44px}
+.statement-confirm input{width:22px;height:22px;flex:0 0 22px;margin-top:2px}
+@media (max-width:640px){
+  .statement-import-controls{grid-template-columns:minmax(0,1fr)}
+  .statement-import-select .btn{flex:1 1 calc(50% - 8px);min-height:44px}
+}
