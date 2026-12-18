@@ -984,11 +984,11 @@ td .muted,td strong{overflow-wrap:anywhere}
 
 /* ---------- Print: formal report on paper ---------- */
 @media print{
-  @page{size:A4 portrait;margin:13mm 12mm 15mm;
+  @page{size:A4 portrait;margin:11mm 11mm 13mm;
     @bottom-left{content:"FinJournal OS | Confidential Financial Report";
-      font-family:Inter,system-ui,sans-serif;font-size:8pt;color:#6B7684}
+      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;color:#6B7684}
     @bottom-right{content:"Page " counter(page) " of " counter(pages);
-      font-family:Inter,system-ui,sans-serif;font-size:8pt;font-weight:600;color:#22364A}}
+      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;font-weight:600;color:#22364A}}
   html,body{height:auto!important;background:#fff!important}
   body{color:#0f172a;font-size:11pt;line-height:1.5}
   .sidebar,.bottom-nav,.no-print,.tabs,.btn,.modal-backdrop,.report-controls,.icon-btn,
@@ -2298,10 +2298,12 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ================================================================
-   v12.9 — PDF/print bank-statement refinement, slightly more
-   compact (standard document type: title 16pt, sections 12pt,
-   body 9.2pt, tables 8.8pt; tighter spacing/charts/cards and
-   pagination packing so the final page is never sparse) (muted palette:
+   v13.0 — PDF/print bank-statement refinement, compact standard
+   type (title 14.5pt, sections 11pt, body 8.8pt, tables 8.2pt)
+   with keep-together blocks: KPI groups, charts + legends, each
+   table and budgets/planning/work blocks stay whole on one page;
+   only a table taller than a page splits, at row boundaries with
+   a repeated header (muted palette:
    Navy #22364A, Secondary #4A657F, white/#F4F6F8, text
    #2B3440/#6B7684, border #D8DEE5, pos #2F7A5C, neg #B14A52 --
    semantic colour on small numbers only; charts muted blues/greys).
@@ -2312,33 +2314,33 @@ tbody tr:hover{background:var(--surface-2)}
    ================================================================ */
 @media print{
   html,body{background:#fff!important;color-scheme:light}
-  body{color:#2B3440;font-size:9.2pt;line-height:1.38;font-variant-numeric:tabular-nums}
+  body{color:#2B3440;font-size:8.8pt;line-height:1.36;font-variant-numeric:tabular-nums}
   :root{--bg:#ffffff;--bg-raised:#ffffff;--text:#2B3440;--muted:#6B7684;--faint:#6B7684;--border:#D8DEE5;
     --border-strong:#D8DEE5;--surface:#ffffff;--surface-2:#F4F6F8;
     --surface-3:#F4F6F8;--inset:#F4F6F8}
-  .page-head h2{font-size:16pt}
-  .section-head{border-bottom:1px solid #D8DEE5;margin:11px 0 7px}
-  .section-head h2{font-size:12pt}
+  .page-head h2{font-size:14.5pt}
+  .section-head{border-bottom:1px solid #D8DEE5;margin:9px 0 6px}
+  .section-head h2{font-size:11pt}
   .section-head h2,.page-head h2{color:#22364A}
   .muted,.section-head p,.page-head p,.card .card-sub{color:#6B7684}
   .pos{color:#2F7A5C!important}.neg{color:#B14A52!important}
   .gold,.accent{color:#4A657F}
   .card,.table-wrap,.stat,.mini-stat{border-color:#D8DEE5;color:#2B3440;border-radius:3px}
-  .card{padding:8px 11px}
-  .stat-label{color:#6B7684;font-size:7.5pt}
-  .stat-value{font-size:11pt}
+  .card{padding:7px 10px}
+  .stat-label{color:#6B7684;font-size:7pt}
+  .stat-value{font-size:10.5pt}
   .stat-value,.mini-stat-value{color:#22364A}
-  .report-kpis,.kpi-grid{gap:5px;break-inside:auto;page-break-inside:auto}
-  table{font-size:8.8pt}
-  th{background:#EEF1F4!important;color:#22364A!important;font-size:8.5pt;
+  .report-kpis,.kpi-grid{gap:4.5px;break-inside:avoid;page-break-inside:avoid}
+  table{font-size:8.2pt}
+  th{background:#EEF1F4!important;color:#22364A!important;font-size:8pt;
     border-bottom:1px solid #4A657F;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  th,td{border-bottom:1px solid #D8DEE5;padding:3px 6px}
+  th,td{border-bottom:1px solid #D8DEE5;padding:2.5px 5px}
   tbody tr:nth-child(even){background:#F4F6F8!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .badge,.status-chip{background:#F4F6F8;color:#4A657F;border-color:#D8DEE5}
   .empty{color:#6B7684}.empty-title{color:#22364A}
-  .chart-box{height:170px}.chart-box-sm{height:144px}.chart-box-lg{height:184px}
+  .chart-box{height:148px}.chart-box-sm{height:128px}.chart-box-lg{height:160px}
   .chart-legend{color:#2B3440}
   .recharts-cartesian-axis-tick text,.recharts-text{fill:#6B7684!important}
   .recharts-legend-item-text,.recharts-legend-item-text span{color:#2B3440!important}
@@ -2361,10 +2363,11 @@ tbody tr:hover{background:var(--surface-2)}
   .plan-figures{background:#F4F6F8;border-color:#D8DEE5}
   .progress,.storage-bar{border-color:#D8DEE5;background:#F4F6F8}
   a{color:#4A657F}
-  /* Packing: long tables/sections/KPI grids split across pages
+  /* Keep-together: every content block stays whole on one page;
+     only a table taller than a page splits, at row boundaries
      (thead repeats, totals keep with the last rows); headings
      never orphan at a page foot. */
-  .card,.table-wrap{break-inside:auto;page-break-inside:auto}
+  .card,.table-wrap,.print-block{break-inside:avoid;page-break-inside:avoid}
   .chart-card,.stat,.mini-stat{break-inside:avoid;page-break-inside:avoid}
   tbody tr:last-child,tfoot tr{break-before:avoid;page-break-before:avoid}
   /* No blank or footer-only trailing page from empty blocks. */
