@@ -198,6 +198,41 @@ export default function Reports({ user, modules }) {
     } catch (e) { setError(describeError(e)); } finally { setBusy(''); }
   }
 
+  // v13.0.1 — Print must never be blank on iPhone/iPad. iOS Safari
+  // paginates the app shell + break-inside:avoid blocks as blank
+  // pages, so on iOS/touch devices Print generates the SAME formal
+  // PDF as Download/Email and opens it in the PDF viewer, where the
+  // share sheet offers Print. Desktop keeps window.print().
+  async function printReport() {
+    const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!isIOS) { window.print(); return; }
+    // Open the viewer tab synchronously (inside the tap) so Safari
+    // does not block it after the PDF request finishes.
+    const viewer = window.open('', '_blank');
+    setBusy('print'); setError(''); setNotice('');
+    try {
+      const { blob, filename } = await apiBlob(`/reports/pdf?${query}${appendixQuery}`, `${fileSlug}.pdf`, { timeoutMs: 90000 });
+      const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+      const file = new File([pdfBlob], filename, { type: 'application/pdf' });
+      if (!viewer && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        setNotice('Choose Print in the share sheet to print the report.');
+      } else if (viewer) {
+        const url = URL.createObjectURL(pdfBlob);
+        viewer.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+        setNotice('Report opened as PDF — tap Share, then Print.');
+      } else {
+        saveBlob(pdfBlob, filename);
+        setNotice(`PDF downloaded: ${filename} — open it and tap Share, then Print.`);
+      }
+    } catch (e) {
+      if (viewer) viewer.close();
+      if (e?.name !== 'AbortError') setError(describeError(e));
+    } finally { setBusy(''); }
+  }
+
   async function emailPdf() {
     setBusy('email'); setError(''); setNotice('');
     try {
@@ -380,8 +415,8 @@ export default function Reports({ user, modules }) {
           <button className="btn btn-gold" disabled={Boolean(busy) || loading || !periodValid} onClick={downloadPdf}>
             <Icon name="download" size={16} />{busy === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}
           </button>
-          <button className="btn" disabled={loading} onClick={() => window.print()}>
-            <Icon name="print" size={16} />Print
+          <button className="btn" disabled={Boolean(busy) || loading || !periodValid} onClick={printReport}>
+            <Icon name="print" size={16} />{busy === 'print' ? 'Preparing print…' : 'Print'}
           </button>
           <button className="btn" disabled={Boolean(busy) || loading || !periodValid} onClick={emailPdf}>
             <Icon name="mail" size={16} />{busy === 'email' ? 'Sending…' : 'Email PDF'}
