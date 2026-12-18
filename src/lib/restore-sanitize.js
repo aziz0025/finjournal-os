@@ -25,8 +25,8 @@ export const RESTORE_DEFAULTS = {
   trades: { status: 'closed', currency: 'USD', risk_auto: true, session_auto: true, emotions: '', source: 'manual' },
   exchange_rates: { note: '' },
   work_entries: { break_minutes: 0, kind: 'work', paid: true },
-  shopping_lists: { name: '', store: '', notes: '' },
-  shopping_items: { name: '', quantity: 1, unit: '', category: '', note: '', checked: false, sort_order: 0 },
+  shopping_lists: { name: '', store: '', notes: '', is_template: false },
+  shopping_items: { name: '', quantity: 1, unit: '', type: '', subtype: '', category: '', note: '', checked: false, sort_order: 0 },
   work_settings: { contract_hours_week: 40, contract_hours_month: 173.33, daily_overtime_threshold_hours: 8, currency: 'EUR' },
 };
 
@@ -64,8 +64,8 @@ export const RESTORE_TABLE_COLUMNS = {
   trade_attachments: ['id','user_id','trade_id','file_name','storage_path','content_type','size_bytes','caption','label'],
   exchange_rates: ['id','user_id','quote_currency','base_currency','rate','rate_date','note'],
   work_entries: ['id','user_id','work_date','start_time','end_time','break_minutes','kind','absence_type','shift_name','workplace','note','paid'],
-  shopping_lists: ['id','user_id','name','list_date','store','notes'],
-  shopping_items: ['id','user_id','list_id','name','quantity','unit','category','note','checked','checked_at','sort_order'],
+  shopping_lists: ['id','user_id','name','list_date','store','notes','is_template'],
+  shopping_items: ['id','user_id','list_id','name','quantity','unit','type','subtype','category','note','checked','checked_at','sort_order'],
   work_settings: ['user_id','contract_hours_week','contract_hours_month','daily_overtime_threshold_hours','hourly_wage','currency'],
 };
 
@@ -585,6 +585,8 @@ export function sanitizeRestoreRow(collectionKey, values) {
       values.list_date = validDate(values.list_date);
       values.store = String(values.store || '');
       values.notes = String(values.notes || '');
+      // Templates (v13.5.0); older backups have no flag -> regular list.
+      values.is_template = boolOr(values.is_template) || boolOr(values.template);
       break;
     case 'shopping_items': {
       // An item whose list is not in the backup cannot be restored.
@@ -593,6 +595,10 @@ export function sanitizeRestoreRow(collectionKey, values) {
       const qty = numOr(values.quantity, 1);
       values.quantity = qty > 0 ? Math.min(qty, 1000000) : 1;
       values.unit = String(values.unit || '');
+      // Editable type/subtype (v13.5.0, free text incl. custom
+      // values); older backups simply restore them empty.
+      values.type = String(values.type || values.item_type || '').trim().slice(0, 100);
+      values.subtype = String(values.subtype || '').trim().slice(0, 100);
       values.category = String(values.category || '');
       values.note = String(values.note || '');
       values.checked = boolOr(values.checked);

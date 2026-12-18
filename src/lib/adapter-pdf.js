@@ -1717,8 +1717,9 @@ function workSection(layout, work, number) {
 }
 
 function shoppingSection(layout, shopping, number) {
-  // Checklist only (v13.4.0): item-count progress, quantity and unit
-  // per item -- no prices and no money totals anywhere.
+  // Checklist only (v13.5.0): item-count progress, quantity, unit,
+  // type, subtype and category per item (templates excluded by the
+  // report builder) -- no prices and no money totals anywhere.
   const lists = shopping.lists || shopping.shopping_lists || [];
   layout.defer((l) => l.heading(number, 'Shopping'));
   layout.block((l) => { const layout = l;
@@ -1753,7 +1754,7 @@ function shoppingSection(layout, shopping, number) {
       return;
     }
     layout.table(
-      ['Item', 'Quantity', 'Unit', 'Category', 'Checked'],
+      ['Item', 'Qty', 'Unit', 'Type', 'Subtype', 'Category', 'Checked'],
       items.map((item) => [
         {
           text: item.note ? `${item.name} (${item.note})` : (item.name || '-'),
@@ -1761,28 +1762,34 @@ function shoppingSection(layout, shopping, number) {
         },
         fmtNum(item.quantity, Number.isInteger(Number(item.quantity)) ? 0 : 2),
         item.unit || '-',
+        item.type || '-',
+        item.subtype || '-',
         item.category || '-',
         item.checked
           ? { text: 'Checked', color: POS, bold: true }
           : { text: 'Remaining', color: WARN, bold: true },
       ]),
-      [0.4, 0.14, 0.14, 0.18, 0.14],
+      [0.26, 0.08, 0.09, 0.14, 0.16, 0.14, 0.13],
       {
-        align: ['left', 'right', 'left', 'left', 'left'],
-        totals: ['Total', String(items.length), '', '',
+        align: ['left', 'right', 'left', 'left', 'left', 'left', 'left'],
+        totals: ['Total', String(items.length), '', '', '', '',
           `${list.checked_items ?? 0} checked`],
       },
     );
     });
   }
-  const byCategory = (shopping.by_category || [])
-    .filter((row) => row.total_items);
-  if (byCategory.length) {
+  for (const [key, title, label] of [
+    ['by_type', 'By type', 'Type'],
+    ['by_subtype', 'By subtype', 'Subtype'],
+    ['by_category', 'By category', 'Category'],
+  ]) {
+    const rows = (shopping[key] || []).filter((row) => row.total_items);
+    if (!rows.length) continue;
     layout.block((l) => { const layout = l;
-    layout.subheading('By category', 62);
+    layout.subheading(title, 62);
     layout.table(
-      ['Category', 'Items', 'Checked', 'Remaining'],
-      byCategory.map((row) => [
+      [label, 'Items', 'Checked', 'Remaining'],
+      rows.map((row) => [
         row.name, String(row.total_items ?? 0),
         String(row.checked_items ?? 0), String(row.remaining_items ?? 0),
       ]),

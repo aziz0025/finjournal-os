@@ -1,12 +1,61 @@
 /**
- * Shopping list / checklist (v13.4.0) — pure helpers shared by the
- * Supabase adapter (src/api.js), the Shopping view and the tests.
+ * Shopping lists / checklist / reusable templates (v13.5.0) — pure
+ * helpers shared by the Supabase adapter (src/api.js), the Shopping
+ * view and the tests.
  *
- * A shopping list is a checklist only: name / date / store on the
- * list, and name / quantity / unit / category / note / checked on
- * each item. There are deliberately NO price fields and NO money
- * totals anywhere in this module — progress is counted in items.
+ * A shopping list is a checklist only: name / date / store / notes /
+ * is_template on the list, and name / quantity / unit / type /
+ * subtype / category / note / checked on each item. Type, subtype
+ * and category are free text: the defaults below are offered in the
+ * item form (datalists), and any custom value the user types is
+ * saved on the item and offered again next time. There are
+ * deliberately NO price fields and NO money totals anywhere in this
+ * module — progress is counted in items.
+ *
+ * Templates (v13.5.0) are ordinary lists flagged is_template: save
+ * any list as a template, create a fresh unchecked list from a
+ * template, duplicate any list, or reset (uncheck) a list in place
+ * for the next shop.
  */
+
+export const SHOPPING_TYPES = [
+  'Food', 'Drink', 'Household', 'Personal care', 'Cleaning',
+  'Health & pharmacy', 'Baby & children', 'Pet', 'Other',
+];
+
+export const SHOPPING_SUBTYPES_BY_TYPE = {
+  Food: [
+    'Fruit & vegetables', 'Meat & fish', 'Dairy & eggs', 'Bakery',
+    'Pantry', 'Frozen', 'Snacks & sweets', 'Ready meals', 'Spices & oils',
+  ],
+  Drink: [
+    'Water', 'Juice', 'Soft drinks', 'Tea & coffee', 'Milk alternatives',
+    'Alcohol-free', 'Other drinks',
+  ],
+  Household: [
+    'Kitchen', 'Laundry', 'Paper goods', 'Storage', 'Tools & repairs',
+    'Batteries & bulbs', 'Other household',
+  ],
+  'Personal care': [
+    'Hair', 'Skin', 'Dental', 'Hygiene', 'Shaving', 'Cosmetics',
+  ],
+  Cleaning: [
+    'Kitchen cleaning', 'Bathroom cleaning', 'Laundry detergent',
+    'Dishwashing', 'Floor care', 'Rubbish bags', 'Other cleaning',
+  ],
+  'Health & pharmacy': [
+    'Medicine', 'Vitamins', 'First aid', 'Other health',
+  ],
+  'Baby & children': [
+    'Nappies & wipes', 'Baby food', 'Children', 'Other baby & children',
+  ],
+  Pet: ['Pet food', 'Pet care', 'Other pet'],
+  Other: ['Other'],
+};
+
+export const SHOPPING_SUBTYPES = [
+  ...new Set(Object.values(SHOPPING_SUBTYPES_BY_TYPE).flat()),
+];
 
 export const SHOPPING_CATEGORIES = [
   'Groceries', 'Fruit & vegetables', 'Meat & fish', 'Dairy & eggs',
@@ -33,6 +82,49 @@ export function shoppingQuantity(item) {
 
 export const isChecked = (item) => item?.checked === true
   || item?.checked === 1 || item?.checked === 'true';
+
+/** A reusable template is a list flagged is_template (v13.5.0). */
+export const isTemplateList = (list) => list?.is_template === true
+  || list?.is_template === 1 || list?.is_template === 'true'
+  || list?.template === true;
+
+/** Trimmed type / subtype / category of an item ('' when unset). */
+export const itemType = (item) => String(item?.type ?? item?.item_type ?? '').trim();
+export const itemSubtype = (item) => String(item?.subtype ?? '').trim();
+export const itemCategory = (item) => String(item?.category ?? '').trim();
+
+/** "Food / Dairy & eggs / Groceries" — only the parts that are set. */
+export function classificationLabel(item) {
+  return [itemType(item), itemSubtype(item), itemCategory(item)]
+    .filter(Boolean).join(' / ');
+}
+
+/**
+ * Datalist options for one classification field: the sensible
+ * defaults first, then every custom value already used on the
+ * user's items (so custom types/subtypes/categories are offered
+ * again), de-duplicated case-insensitively, order preserved.
+ */
+export function classificationOptions(field, items = [], typeValue = '') {
+  const defaults = field === 'type' ? SHOPPING_TYPES
+    : field === 'subtype'
+      ? (SHOPPING_SUBTYPES_BY_TYPE[String(typeValue || '').trim()]
+        || SHOPPING_SUBTYPES)
+      : SHOPPING_CATEGORIES;
+  const seen = new Set();
+  const options = [];
+  const add = (value) => {
+    const text = String(value || '').trim();
+    const key = text.toLowerCase();
+    if (text && !seen.has(key)) { seen.add(key); options.push(text); }
+  };
+  defaults.forEach(add);
+  for (const item of items || []) {
+    add(field === 'type' ? itemType(item)
+      : field === 'subtype' ? itemSubtype(item) : itemCategory(item));
+  }
+  return options;
+}
 
 /**
  * Checklist order: unchecked items first (what still has to be
@@ -81,6 +173,17 @@ export function formatQuantity(item) {
   return unit ? `${text} ${unit}` : text;
 }
 
+function uniqueName(base, existingNames, suffix) {
+  const taken = new Set((existingNames || [])
+    .map((n) => String(n || '').trim().toLowerCase()));
+  const first = `${base}${suffix}`;
+  if (!taken.has(first.toLowerCase())) return first;
+  for (let i = 2; ; i += 1) {
+    const candidate = `${base}${suffix} ${i}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 /** Name for a duplicated list: "Weekly shop (copy)", then "(copy 2)"… */
 export function duplicateListName(name, existingNames = []) {
   const base = String(name || '').trim() || 'Shopping list';
@@ -93,17 +196,47 @@ export function duplicateListName(name, existingNames = []) {
   }
 }
 
-/** Group items by category for display, unchecked first in each group. */
-export function groupShoppingItems(items) {
+/** Name for a template saved from a list: "Weekly shop template"… */
+export function templateListName(name, existingNames = []) {
+  const base = String(name || '').trim() || 'Shopping list';
+  if (/\btemplate$/i.test(base)) {
+    return uniqueName(base, existingNames, '');
+  }
+  return uniqueName(base, existingNames, ' template');
+}
+
+/**
+ * Suggested name for a new list created from a template: the
+ * template name without its trailing "template" word.
+ */
+export function listNameFromTemplate(name, existingNames = []) {
+  const stripped = String(name || '').trim()
+    .replace(/\s+template$/i, '').trim() || 'Shopping list';
+  const taken = new Set((existingNames || [])
+    .map((n) => String(n || '').trim().toLowerCase()));
+  if (!taken.has(stripped.toLowerCase())) return stripped;
+  return uniqueName(stripped, existingNames, ' (copy)');
+}
+
+/** Group items by type / subtype / category, unchecked first in each. */
+export function groupShoppingItemsBy(items, field = 'category') {
+  const valueOf = field === 'type' ? itemType
+    : field === 'subtype' ? itemSubtype : itemCategory;
   const groups = new Map();
   for (const item of sortShoppingItems(items)) {
-    const category = String(item?.category || '').trim() || 'Other';
-    if (!groups.has(category)) groups.set(category, []);
-    groups.get(category).push(item);
+    const name = valueOf(item) || 'Other';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(item);
   }
-  return [...groups.entries()].map(([category, rows]) => ({
-    category,
+  return [...groups.entries()].map(([name, rows]) => ({
+    name,
+    [field]: name,
     items: rows,
     ...shoppingTotals(rows),
   }));
+}
+
+/** Group items by category for display, unchecked first in each group. */
+export function groupShoppingItems(items) {
+  return groupShoppingItemsBy(items, 'category');
 }
