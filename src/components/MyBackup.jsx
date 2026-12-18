@@ -55,7 +55,8 @@ const pluralOf = (key, n) => {
 export function countsEntries(counts) {
   if (!counts || typeof counts !== 'object') return [];
   const entries = Object.entries(counts)
-    .filter(([, v]) => v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) > 0);
+    .filter(([k, v]) => v !== null && v !== undefined && Number.isFinite(Number(v))
+      && (Number(v) > 0 || ['accounts', 'transactions', 'trades'].includes(k)));
   entries.sort((a, b) => {
     const ia = COUNT_ORDER.indexOf(a[0]); const ib = COUNT_ORDER.indexOf(b[0]);
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a[0].localeCompare(b[0]);

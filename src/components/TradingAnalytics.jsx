@@ -153,10 +153,19 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
         return backendRows.map((r) => ({
           // Prefer a real name/label over a numeric weekday/hour.
-          label: String([r.name, r.label].find((v) => v != null && String(v).trim() !== '' && !/^\d+$/.test(String(v).trim()))
-            ?? (r.hour != null ? `${String(r.hour).padStart(2, '0')}:00`
+          label: (() => {
+            // Short label first: full names (Wednesday) wrap/clip in
+            // the narrow mini-bar label column.
+            const raw = [r.label, r.name].find((v) => v != null && String(v).trim() !== '' && !/^\d+$/.test(String(v).trim()));
+            if (raw != null) {
+              const full = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday']
+                .indexOf(String(raw).trim());
+              return full >= 0 ? weekdayShort[full] : String(raw).trim();
+            }
+            return r.hour != null ? `${String(r.hour).padStart(2, '0')}:00`
               : r.weekday != null ? (weekdayShort[Number(r.weekday)] ?? r.weekday)
-                : r.day ?? '—')),
+                : r.day ?? '—';
+          })(),
           value: Number(r.value ?? r.net_pnl ?? r.pnl ?? r.profit_loss ?? 0),
           count: r.count ?? r.trades ?? null,
         }));

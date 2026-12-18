@@ -46,8 +46,8 @@ function instrumentList(symbols) {
   return apiSymbols.map((sym) => {
     const base = presetFor(sym.name);
     const pipSize = Number(sym.pip_size) > 0 ? Number(sym.pip_size) : (base?.pipSize ?? 0.0001);
-    const effectiveContract = sym.pip_value > 0 && sym.pip_size > 0
-      ? sym.pip_value / sym.pip_size
+    const effectiveContract = Number(sym.pip_value) > 0 && Number(sym.pip_size) > 0
+      ? Number(sym.pip_value) / Number(sym.pip_size)
       : (Number(sym.contract_size) > 0 ? Number(sym.contract_size) : (base?.contractSize ?? 1));
     return {
       id: sym.id,
@@ -70,9 +70,9 @@ function instrumentList(symbols) {
     };
   });
 }
-const money = (v, ccy) => fmtMoney(v, ccy);
+const money = (v, ccy) => fmtMoney(Number.isFinite(Number(v)) ? Number(v) : 0, ccy || 'USD');
 /** Blank/0 override falls back to the preset value. */
-const positiveOr = (v, fallback) => (Number(v) > 0 ? Number(v) : fallback);
+const positiveOr = (v, fallback) => { const x = parseNumber(v); return Number.isFinite(x) && x > 0 ? x : fallback; };
 const pct = (fraction, digits = 1) => (fraction == null ? '—' : `${(fraction * 100).toFixed(digits)}%`);
 
 function defaults(baseCurrency) {
@@ -300,6 +300,11 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const pipLots = pipLotsInput > 0 ? pipLotsInput : 1;
   const pipLotsIsFallback = !(pipLotsInput > 0);
   const pip = pipValue({ contractSize: effContractSize, pipSize: effPipSize, lots: pipLots });
+  // 50/100-pip moves must never render blank: fall back to the
+  // per-lot value if the lots-scaled total is not a positive number.
+  const pipTotal = Number.isFinite(pip.total) && pip.total > 0 ? pip.total : pip.perLot;
+  const pipMove50 = pipTotal * 50;
+  const pipMove100 = pipTotal * 100;
   const margin = marginRequired({
     entry: n(form.entry), lots: pipLots,
     contractSize: effContractSize, leverage: n(form.leverage),
@@ -613,9 +618,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${effPipSize}`} />
             <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={money(pip.total, quote)} tone="pos"
               sub={pipLotsIsFallback ? 'per 1 lot — enter lots or size a position above' : undefined} />
-            <Result label="50-pip move" value={money(pip.total * 50, quote)}
+            <Result label="50-pip move" value={money(pipMove50, quote)}
               sub={pipLotsIsFallback ? 'profit or loss · per 1 lot' : 'profit or loss'} />
-            <Result label="100-pip move" value={money(pip.total * 100, quote)}
+            <Result label="100-pip move" value={money(pipMove100, quote)}
               sub={pipLotsIsFallback ? 'profit or loss · per 1 lot' : 'profit or loss'} />
             <Result label="Notional value" value={money(margin.notional, quote)} sub={`entry ${form.entry || '—'}`} />
             <Result label="Margin required" value={money(margin.margin, quote)} sub={`at 1:${form.leverage || 1} leverage`} />
