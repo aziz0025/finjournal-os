@@ -15,6 +15,7 @@ import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, 
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
 import StatementImport from '../components/StatementImport.jsx';
+import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import FinanceAnalytics from './FinanceAnalytics.jsx';
 
 const TABS = [
@@ -73,6 +74,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const [notice, setNotice] = useNotice();
   const [editing, setEditing] = useState(null); // {kind, item|null}
   const [showImport, setShowImport] = useState(false);
+  const [showDeleteAll, setShowDeleteAll] = useState(false);
   useQuickAdd('transaction', () => setEditing({ kind: 'transactions', item: null }));
   const [deleting, setDeleting] = useState(null); // {kind, item}
   const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
@@ -308,6 +310,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     <span className="row" style={{ flexWrap: 'wrap' }}>
                       <button className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
                         <Icon name="upload" size={16} />Import statement
+                      </button>
+                      <button className="btn btn-danger btn-sm" onClick={() => setShowDeleteAll(true)}>
+                        <Icon name="trash" size={16} />Delete all transactions
                       </button>
                       {addBtn('transactions', 'Add transaction')}
                     </span>
@@ -549,6 +554,12 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             setNotice(`Imported ${count} transaction${count === 1 ? '' : 's'} from bank statement.`);
             load();
           }} />
+      )}
+      {showDeleteAll && (
+        <DeleteAllTransactions accounts={data.accounts} go={go}
+          onClose={() => setShowDeleteAll(false)}
+          onRefresh={load}
+          onDone={(message) => { setShowDeleteAll(false); setNotice(message); load(); }} />
       )}
       {deleting && (
         <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}

@@ -9,6 +9,7 @@ import {
 import TypesManager from '../components/TypesManager.jsx';
 import { AccessHelpCard } from '../components/AdminTools.jsx';
 import MyBackup from '../components/MyBackup.jsx';
+import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
 
 export default function Settings({ user, modules, go, sub, onSubChange, onUserChange, onLogout }) {
@@ -26,6 +27,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
   const [busyProfile, setBusyProfile] = useState(false);
   const [busyPassword, setBusyPassword] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deletingTransactions, setDeletingTransactions] = useState(false);
   const [deleteForm, setDeleteForm] = useState({ password: '', confirmation: '' });
   const [deleteError, setDeleteError] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -104,7 +106,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
     { id: 'my-backup', label: 'My backup', keywords: 'backup restore download my data' },
     { id: 'modules', label: 'Modules', keywords: 'enabled finance trading reports admin' },
     { id: 'about', label: 'About', keywords: 'version finjournal' },
-    { id: 'danger', label: 'Danger zone', keywords: 'delete account remove' },
+    { id: 'danger', label: 'Danger zone', keywords: 'delete account remove transactions all' },
   ];
   const sec = useSections(sections, {
     defaultOpen: ['profile'], activeId: sub, onActiveChange: onSubChange,
@@ -270,6 +272,26 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
       </CollapsibleSection>
 
       <CollapsibleSection {...sectionProps('danger')} title="Danger zone">
+        {financeEnabled && (
+          <div className="card danger-card" style={{ marginBottom: 12 }}>
+            <div className="row">
+              <div style={{ flex: '1 1 320px' }}>
+                <h3 style={{ marginBottom: 4 }}>Delete all transactions</h3>
+                <p className="muted small" style={{ lineHeight: 1.55 }}>
+                  Permanently deletes your transactions — all accounts, or one
+                  selected account — after an exact preview, your password and
+                  typing DELETE. Transfers are kept unless you include them.
+                  Accounts, categories, types, budgets, plans, goals and debts
+                  stay. Create a backup first; this cannot be undone.
+                </p>
+              </div>
+              <button className="btn btn-danger"
+                onClick={() => setDeletingTransactions(true)}>
+                <Icon name="trash" size={16} />Delete all transactions
+              </button>
+            </div>
+          </div>
+        )}
         <div className="card danger-card">
           <div className="row">
             <div style={{ flex: '1 1 320px' }}>
@@ -292,6 +314,11 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         </div>
       </CollapsibleSection>
 
+      {deletingTransactions && (
+        <DeleteAllTransactions go={go}
+          onClose={() => setDeletingTransactions(false)}
+          onDone={(message) => { setDeletingTransactions(false); setNotice(message); }} />
+      )}
       {deletingAccount && (
         <Modal title="Delete my account permanently" onClose={closeDelete} dismissible={!deleteBusy}>
           <form onSubmit={deleteAccount}>
