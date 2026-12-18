@@ -1,39 +1,54 @@
 /* =====================================================================
- * Client-generated formal report PDF (Supabase edition, v12.6).
+ * Client-generated formal report PDF (Supabase edition, v12.7).
  *
- * A print-ready A4 document matching the Ubuntu ReportLab edition:
- * header band, title block, meta ledger (prepared for by name only --
- * never the email address), executive-summary KPI ledger, numbered
- * sections with aligned tables (shaded repeating header rows, zebra
- * rows, hairline grid, bold totals rows), right-aligned tabular
- * numbers, signed PnL, a dash for open-trade PnL, all-zero months
- * omitted, dd/mmm/yyyy dates, FX-missing footnotes, a running head
- * from page 2 and a "FinJournal OS - Page X of Y" footer on every
- * page. Optional trade-photo appendix with embedded JPEGs.
+ * Premium institutional redesign matching the printed report shape:
+ * navy header band with an emerald rule, title block, meta ledger
+ * (prepared for by name only -- never the email address), executive
+ * KPI cards (equal height per row, values shrink-to-fit, sub-labels
+ * wrap -- never clipped), numbered sections, vector charts (monthly
+ * cash flow with a net line, spending donut with centre total and
+ * legend, monthly PnL bars, horizontal breakdown bars with full
+ * long labels), aligned tables (navy repeating headers, zebra rows,
+ * hairline grid, right-aligned tabular numbers, bold totals), wide
+ * monthly / trade-register tables fitted to portrait, dd/mmm/yyyy
+ * dates, FX-missing footnotes, a running head from page 2 and a
+ * "FinJournal OS | Confidential Financial Report | Page X of Y"
+ * footer on every page. Optional trade-photo appendix.
+ *
+ * Palette (v12.7): Navy #102B46, Secondary #1E527C, Emerald #19B68B,
+ * background white / #F0F4F7, text #202C39 / #64748B, border #DCE5EC,
+ * positive #16A37A, negative #D9535D, warning #D99A36.
  *
  * No external dependencies: a minimal PDF 1.4 writer. Text is encoded
  * as proper WinAnsi bytes (octal escapes), so characters such as the
  * middle dot and accented letters render correctly instead of the
- * old UTF-8-as-WinAnsi mojibake ("A" with a circumflex, "?"). Dashes
- * are plain hyphens. Characters outside WinAnsi (e.g. Persian script)
- * cannot be shown by the built-in Helvetica and become "?".
+ * old UTF-8-as-WinAnsi mojibake. Dashes are plain hyphens. Characters
+ * outside WinAnsi (e.g. Persian script) cannot be shown by the
+ * built-in Helvetica and become "?".
  * ===================================================================== */
 
-const PAGE_W = 595.28; // A4
+const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
-const MARGIN = 45;
+const MARGIN = 42;
 const CONTENT_W = PAGE_W - MARGIN * 2;
-const BOTTOM = PAGE_H - 54; // lowest content edge (footer sits below)
+const BOTTOM = PAGE_H - 58; // lowest content edge (footer sits below)
 
-const NAVY = [0.071, 0.227, 0.373]; // #123a5f
-const BLUE = [0.078, 0.408, 0.706]; // #1468b4
-const INK = [0.086, 0.137, 0.173]; // #16232c
-const GREY = [0.357, 0.42, 0.463]; // #5b6b76
-const FAINT = [0.541, 0.6, 0.639]; // #8a99a3
-const ZEBRA = [0.957, 0.965, 0.976]; // #f4f6f9
-const HAIRLINE = [0.851, 0.878, 0.918]; // #d9e0ea
-const ROSE = [0.745, 0.294, 0.349]; // #be4b5a (negative PnL only)
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const NAVY = hex('#102B46');
+const SECONDARY = hex('#1E527C');
+const EMERALD = hex('#19B68B');
+const SURFACE = hex('#F0F4F7');
+const INK = hex('#202C39');
+const GREY = hex('#64748B');
+const BORDER = hex('#DCE5EC');
+const POS = hex('#16A37A');
+const NEG = hex('#D9535D');
+const WARN = hex('#D99A36');
 const WHITE = [1, 1, 1];
+const SLATE_LIGHT = hex('#B9C9D6');
+const SLATE_MID = hex('#8AA0B4');
+/* Donut / categorical series, inside the institutional palette. */
+const SERIES = [NAVY, EMERALD, SECONDARY, WARN, NEG, GREY, SLATE_MID, SLATE_LIGHT];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -67,6 +82,18 @@ function fmtPrice(value) {
   return n.toLocaleString('en-GB', { maximumFractionDigits: 5 });
 }
 const fmtHours = (value) => (num(value) === null ? '-' : `${fmtNum(value)} h`);
+/** Compact axis money: 950 EUR / 1.3k EUR / 1.24M EUR (sign kept). */
+function fmtCompact(value, currency) {
+  const n = num(value);
+  if (n === null) return '-';
+  const abs = Math.abs(n);
+  let short;
+  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 2 })}M`;
+  else if (abs >= 1000) short = `${(n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })}k`;
+  else short = n.toLocaleString('en-GB', { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
+  return currency ? `${short} ${currency}` : short;
+}
+const toneColor = (value) => (num(value) > 0 ? POS : num(value) < 0 ? NEG : INK);
 
 /** ISO date/datetime -> dd/mmm/yyyy (01/Jul/2025). */
 export function formatReportDate(value) {
@@ -82,6 +109,11 @@ function monthLabel(key, label) {
   }
   return String(label || key || '');
 }
+const shortMonth = (key) => {
+  const match = String(key || '').match(/^(\d{4})-(\d{2})/);
+  return match && MONTHS[Number(match[2]) - 1]
+    ? `${MONTHS[Number(match[2]) - 1]} '${match[1].slice(2)}` : String(key || '');
+};
 function cleanPeriodLabel(report) {
   const period = report.period || {};
   const label = String(period.label || '');
@@ -155,38 +187,43 @@ const WIDTHS = {
     556, 611, 611, 278, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556,
     333, 611, 556, 722, 556, 556, 500, 334, 280, 334, 584],
 };
-function textWidth(text, size, font = 'F1') {
+function textWidth(text, size, font = 'F1', tracking = 0) {
   const widths = WIDTHS[font] || WIDTHS.F1;
+  const clean = sanitizePdfText(text);
   let total = 0;
-  for (const ch of sanitizePdfText(text)) {
+  for (const ch of clean) {
     const code = ch.codePointAt(0);
     total += code >= 32 && code <= 126 ? widths[code - 32] : 556;
   }
-  return (total / 1000) * size;
+  return (total / 1000) * size + tracking * Math.max(0, clean.length - 1);
 }
-function wrapText(text, maxWidth, size, font = 'F1') {
+function wrapText(text, maxWidth, size, font = 'F1', tracking = 0) {
   const words = sanitizePdfText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [''];
   const lines = [];
   let line = '';
+  const pushLongWord = (word) => {
+    // A single over-long word is hard-split, never clipped.
+    let rest = word;
+    while (textWidth(rest, size, font, tracking) > maxWidth && rest.length > 1) {
+      let cut = rest.length - 1;
+      while (cut > 1 && textWidth(rest.slice(0, cut), size, font, tracking) > maxWidth) cut -= 1;
+      lines.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    return rest;
+  };
   for (const word of words) {
     const candidate = line ? `${line} ${word}` : word;
-    if (textWidth(candidate, size, font) <= maxWidth || !line) {
-      // A single over-long word is hard-truncated with an ellipsis.
-      if (!line && textWidth(word, size, font) > maxWidth) {
-        let cut = word;
-        while (cut.length > 1 && textWidth(`${cut}...`, size, font) > maxWidth) {
-          cut = cut.slice(0, -1);
-        }
-        lines.push(`${cut}...`);
-      } else line = candidate;
+    if (textWidth(candidate, size, font, tracking) <= maxWidth) {
+      line = candidate;
     } else {
-      lines.push(line);
-      line = word;
+      if (line) lines.push(line);
+      line = textWidth(word, size, font, tracking) > maxWidth ? pushLongWord(word) : word;
     }
   }
   if (line) lines.push(line);
-  return lines;
+  return lines.length ? lines : [''];
 }
 const truncate = (text, maxWidth, size, font = 'F1') => {
   const clean = sanitizePdfText(text);
@@ -197,6 +234,42 @@ const truncate = (text, maxWidth, size, font = 'F1') => {
   }
   return `${cut}...`;
 };
+/** Largest size <= start at which text fits maxWidth (floor min). */
+function fitSize(text, maxWidth, start, min, font = 'F2') {
+  let size = start;
+  while (size > min && textWidth(text, size, font) > maxWidth) size -= 0.5;
+  return size;
+}
+
+/* ------------------------------------------------------- chart scales */
+function niceScale(min, max, targetTicks = 4) {
+  let lo = Math.min(0, min);
+  let hi = Math.max(0, max);
+  if (lo === hi) hi = lo + 1;
+  const rawStep = (hi - lo) / targetTicks;
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude)
+    .find((s) => s >= rawStep) || 10 * magnitude;
+  lo = Math.floor(lo / step) * step;
+  hi = Math.ceil(hi / step) * step;
+  const ticks = [];
+  for (let v = lo; v <= hi + step / 1000; v += step) {
+    ticks.push(Math.round(v * 1e6) / 1e6);
+  }
+  return { lo, hi, step, ticks };
+}
+/** Indices of x labels that fit without touching (first + last kept). */
+function labelIndices(count, maxLabels) {
+  if (count <= maxLabels) return [...Array(count).keys()];
+  const step = Math.ceil(count / maxLabels);
+  const picked = [];
+  for (let i = 0; i < count; i += step) picked.push(i);
+  if (picked[picked.length - 1] !== count - 1) {
+    if (count - 1 - picked[picked.length - 1] < step * 0.7) picked.pop();
+    picked.push(count - 1);
+  }
+  return picked;
+}
 
 /* ------------------------------------------------------- layout engine */
 const rgb = (c) => `${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)}`;
@@ -204,21 +277,26 @@ const rgb = (c) => `${c[0].toFixed(3)} ${c[1].toFixed(3)} ${c[2].toFixed(3)}`;
 class Layout {
   constructor() {
     this.pages = [{ ops: [], images: [] }];
-    this.y = 40; // cursor, points from the top edge
+    this.y = 36; // cursor, points from the top edge
   }
 
   get page() { return this.pages[this.pages.length - 1]; }
 
   newPage() {
     this.pages.push({ ops: [], images: [] });
-    this.y = 58; // leave room for the running head
+    this.y = 56; // leave room for the running head
+  }
+
+  /** Start a new page unless this one is still empty (no blank pages). */
+  breakPage() {
+    if (this.page.ops.length && this.y > 60) this.newPage();
   }
 
   ensure(height) {
     if (this.y + height > BOTTOM && this.y > 60) this.newPage();
   }
 
-  rect(x, top, width, height, fill, stroke = null, lineWidth = 0.4) {
+  rect(x, top, width, height, fill, stroke = null, lineWidth = 0.5) {
     const y = PAGE_H - top - height;
     let op = '';
     if (fill) op += `${rgb(fill)} rg `;
@@ -228,24 +306,92 @@ class Layout {
     this.page.ops.push(op);
   }
 
-  line(x1, top1, x2, top2, color = HAIRLINE, width = 0.4) {
+  roundedRect(x, top, width, height, radius, fill, stroke = null, lineWidth = 0.6) {
+    const r = Math.min(radius, width / 2, height / 2);
+    const y0 = PAGE_H - top - height; // bottom
+    const y1 = PAGE_H - top; // top
+    const k = r * 0.5523;
+    const p = (px, py) => `${px.toFixed(1)} ${py.toFixed(1)}`;
+    let op = '';
+    if (fill) op += `${rgb(fill)} rg `;
+    if (stroke) op += `${rgb(stroke)} RG ${lineWidth} w `;
+    op += `${p(x + r, y0)} m ${p(x + width - r, y0)} l `
+      + `${p(x + width - r + k, y0)} ${p(x + width, y0 + r - k)} ${p(x + width, y0 + r)} c `
+      + `${p(x + width, y1 - r)} l `
+      + `${p(x + width, y1 - r + k)} ${p(x + width - r + k, y1)} ${p(x + width - r, y1)} c `
+      + `${p(x + r, y1)} l `
+      + `${p(x + r - k, y1)} ${p(x, y1 - r + k)} ${p(x, y1 - r)} c `
+      + `${p(x, y0 + r)} l `
+      + `${p(x, y0 + r - k)} ${p(x + r - k, y0)} ${p(x + r, y0)} c h `;
+    op += fill && stroke ? 'B' : fill ? 'f' : 'S';
+    this.page.ops.push(op);
+  }
+
+  line(x1, top1, x2, top2, color = BORDER, width = 0.5, dash = null) {
     this.page.ops.push(
-      `${rgb(color)} RG ${width} w ${x1.toFixed(1)} ${(PAGE_H - top1).toFixed(1)} m `
-      + `${x2.toFixed(1)} ${(PAGE_H - top2).toFixed(1)} l S`,
+      `${rgb(color)} RG ${width} w ${dash ? `[${dash}] 0 d ` : ''}`
+      + `${x1.toFixed(1)} ${(PAGE_H - top1).toFixed(1)} m `
+      + `${x2.toFixed(1)} ${(PAGE_H - top2).toFixed(1)} l S${dash ? ' [] 0 d' : ''}`,
     );
   }
 
+  polyline(points, color, width = 1.6) {
+    if (points.length < 2) return;
+    const ops = [`${rgb(color)} RG ${width} w 1 J 1 j`];
+    points.forEach(([x, top], i) => {
+      ops.push(`${x.toFixed(1)} ${(PAGE_H - top).toFixed(1)} ${i === 0 ? 'm' : 'l'}`);
+    });
+    ops.push('S');
+    this.page.ops.push(ops.join(' '));
+  }
+
+  circle(cx, top, radius, fill, stroke = null, lineWidth = 0.8) {
+    const cy = PAGE_H - top;
+    const k = radius * 0.5523;
+    const p = (px, py) => `${px.toFixed(1)} ${py.toFixed(1)}`;
+    let op = '';
+    if (fill) op += `${rgb(fill)} rg `;
+    if (stroke) op += `${rgb(stroke)} RG ${lineWidth} w `;
+    op += `${p(cx + radius, cy)} m `
+      + `${p(cx + radius, cy + k)} ${p(cx + k, cy + radius)} ${p(cx, cy + radius)} c `
+      + `${p(cx - k, cy + radius)} ${p(cx - radius, cy + k)} ${p(cx - radius, cy)} c `
+      + `${p(cx - radius, cy - k)} ${p(cx - k, cy - radius)} ${p(cx, cy - radius)} c `
+      + `${p(cx + k, cy - radius)} ${p(cx + radius, cy - k)} ${p(cx + radius, cy)} c h `;
+    op += fill && stroke ? 'B' : fill ? 'f' : 'S';
+    this.page.ops.push(op);
+  }
+
+  /** Donut slice between two angles (radians, 0 = east, CCW positive). */
+  donutSlice(cx, top, rOuter, rInner, a0, a1, fill) {
+    const cy = PAGE_H - top;
+    const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 36)));
+    const point = (r, a) => `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
+    let op = `${rgb(fill)} rg ${rgb(WHITE)} RG 1.4 w `;
+    for (let i = 0; i <= steps; i += 1) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      op += `${point(rOuter, a)} ${i === 0 ? 'm' : 'l'} `;
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      op += `${point(rInner, a)} l `;
+    }
+    op += 'h B';
+    this.page.ops.push(op);
+  }
+
   /** Draw one line; `top` is the top of the text box. */
-  text(str, x, top, { size = 9.5, font = 'F1', color = INK, align = 'left', width = 0 } = {}) {
+  text(str, x, top, {
+    size = 9.5, font = 'F1', color = INK, align = 'left', width = 0, tracking = 0,
+  } = {}) {
     const clean = sanitizePdfText(str);
     if (!clean) return;
     let drawX = x;
-    if (align === 'right') drawX = x + width - textWidth(clean, size, font);
-    else if (align === 'center') drawX = x + (width - textWidth(clean, size, font)) / 2;
+    if (align === 'right') drawX = x + width - textWidth(clean, size, font, tracking);
+    else if (align === 'center') drawX = x + (width - textWidth(clean, size, font, tracking)) / 2;
     const baseline = PAGE_H - top - size;
     this.page.ops.push(
-      `BT /${font} ${size} Tf ${rgb(color)} rg ${drawX.toFixed(1)} ${baseline.toFixed(1)} Td `
-      + `${pdfString(clean)} Tj ET`,
+      `BT /${font} ${size} Tf ${tracking} Tc ${rgb(color)} rg `
+      + `${drawX.toFixed(1)} ${baseline.toFixed(1)} Td ${pdfString(clean)} Tj ET`,
     );
   }
 
@@ -259,23 +405,82 @@ class Layout {
   }
 
   heading(number, title) {
-    this.ensure(78); // heading + rule + first content rows stay together
-    if (this.y > 70) this.y += 10;
+    this.ensure(96); // heading + rule + first content stay together
+    if (this.y > 70) this.y += 12;
     this.text(number ? `${number}. ${title}` : title, MARGIN, this.y,
-      { size: 13, font: 'F2', color: NAVY });
-    this.y += 19;
-    this.line(MARGIN, this.y, MARGIN + CONTENT_W, this.y, BLUE, 1.1);
-    this.y += 10;
+      { size: 14, font: 'F2', color: NAVY });
+    this.y += 20;
+    this.line(MARGIN, this.y, MARGIN + 56, this.y, EMERALD, 2.2);
+    this.line(MARGIN + 56, this.y, MARGIN + CONTENT_W, this.y, BORDER, 0.7);
+    this.y += 11;
   }
 
-  subheading(title) {
-    this.ensure(58);
-    if (this.y > 70) this.y += 6;
+  subheading(title, keepWith = 64) {
+    this.ensure(26 + keepWith);
+    if (this.y > 70) this.y += 8;
     this.text(title, MARGIN, this.y, { size: 11, font: 'F2', color: NAVY });
     this.y += 17;
   }
 
-  /** Label/value ledger, two pairs per row (KPI summary, meta, work). */
+  /**
+   * Unified KPI cards: equal height within each row, accent rule on
+   * top, label wraps, value shrinks to fit then wraps, sub wraps.
+   * Nothing is ever clipped. cards: {label, value, sub?, color?, accent?}
+   */
+  kpiCards(cards, cols = 3) {
+    if (!cards.length) return;
+    const gap = 7;
+    const cardW = (CONTENT_W - gap * (cols - 1)) / cols;
+    const pad = 9;
+    const valueStart = cols >= 4 ? 13 : 14.5;
+    for (let i = 0; i < cards.length; i += cols) {
+      const row = cards.slice(i, i + cols);
+      const prepared = row.map((card) => {
+        const labelLines = wrapText(String(card.label).toUpperCase(),
+          cardW - pad * 2, 7.5, 'F2', 0.4);
+        const valueSize = fitSize(card.value, cardW - pad * 2, valueStart, 10);
+        const valueLines = wrapText(card.value, cardW - pad * 2, valueSize, 'F2');
+        const subLines = card.sub ? wrapText(card.sub, cardW - pad * 2, 8) : [];
+        const height = pad + labelLines.length * 9 + 4
+           + valueLines.length * (valueSize + 2.5)
+          + (subLines.length ? 2 + subLines.length * 10 : 0) + pad - 2;
+        return { card, labelLines, valueSize, valueLines, subLines, height };
+      });
+      const rowH = Math.max(58, ...prepared.map((p) => p.height));
+      this.ensure(rowH + 4);
+      const top = this.y;
+      prepared.forEach((p, j) => {
+        const x = MARGIN + j * (cardW + gap);
+        this.roundedRect(x, top, cardW, rowH, 5, WHITE, BORDER, 0.7);
+        this.line(x + pad, top + 1.2, x + cardW - pad, top + 1.2,
+          p.card.accent || SECONDARY, 2.2);
+        let cy = top + pad + 1;
+        p.labelLines.forEach((lineText) => {
+          this.text(lineText, x + pad, cy,
+            { size: 7.5, font: 'F2', color: GREY, tracking: 0.4 });
+          cy += 9;
+        });
+        cy += 4;
+        p.valueLines.forEach((lineText) => {
+          this.text(lineText, x + pad, cy, {
+            size: p.valueSize, font: 'F2', color: p.card.color || NAVY,
+          });
+          cy += p.valueSize + 2.5;
+        });
+        if (p.subLines.length) {
+          cy += 2;
+          p.subLines.forEach((lineText) => {
+            this.text(lineText, x + pad, cy, { size: 8, color: GREY });
+            cy += 10;
+          });
+        }
+      });
+      this.y += rowH + gap;
+    }
+    this.y += 2;
+  }
+
+  /** Label/value ledger, two pairs per row (meta block). */
   ledger(pairs, fractions = [0.27, 0.23, 0.27, 0.23]) {
     const widths = fractions.map((f) => CONTENT_W * f);
     const xs = [MARGIN];
@@ -289,7 +494,7 @@ class Layout {
       const height = lines * 12 + 9;
       this.ensure(height + 2);
       const top = this.y;
-      if ((i / 2) % 2 === 1) this.rect(MARGIN, top, CONTENT_W, height, ZEBRA);
+      if ((i / 2) % 2 === 1) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
       rowPairs.forEach(([label, value], j) => {
         labelLines[j].forEach((lineText, k) => this.text(lineText, xs[j * 2] + 6,
           top + 4.5 + k * 12, { size: 9, color: GREY }));
@@ -300,39 +505,43 @@ class Layout {
       this.y += height;
       const last = i + 2 >= pairs.length;
       this.line(MARGIN, this.y, MARGIN + CONTENT_W, this.y,
-        last ? BLUE : HAIRLINE, last ? 0.9 : 0.4);
+        last ? SECONDARY : BORDER, last ? 0.9 : 0.5);
     }
     this.y += 6;
   }
 
   /**
    * Aligned table. cells: string | {text, color, bold}. align: array of
-   * 'left'|'right'|'center' per column. Header repeats on every page.
+   * 'left'|'right'|'center' per column. Header repeats on every page;
+   * the totals row never sits alone at the top of a page.
    */
   table(headers, rows, fractions, { align = [], totals = null, fontSize = 9 } = {}) {
-    const widths = fractions.map((f) => CONTENT_W * f);
+    const total = fractions.reduce((s, f) => s + f, 0);
+    const widths = fractions.map((f) => (CONTENT_W * f) / total);
     const xs = [MARGIN];
     widths.forEach((w) => xs.push(xs[xs.length - 1] + w));
-    const leading = fontSize + 2.5;
+    const leading = fontSize + 3;
     const cellLines = (cell, col, bold) => wrapText(
       typeof cell === 'object' && cell !== null ? cell.text : cell,
-      widths[col] - 10, fontSize, bold ? 'F2' : 'F1',
+      widths[col] - 11, fontSize, bold ? 'F2' : 'F1',
     );
     const rowHeight = (cells, bold) => Math.max(
-      ...cells.map((cell, col) => cellLines(cell, col, bold).length), 1,
+      ...cells.map((cell, col) => cellLines(cell, col,
+        bold || (typeof cell === 'object' && cell !== null && cell.bold)).length), 1,
     ) * leading + 7;
 
     const drawRow = (cells, { header = false, bold = false, zebra = false } = {}) => {
       const height = rowHeight(cells, header || bold);
       const top = this.y;
       if (header) this.rect(MARGIN, top, CONTENT_W, height, NAVY);
-      else if (zebra || bold) this.rect(MARGIN, top, CONTENT_W, height, ZEBRA);
+      else if (bold) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
+      else if (zebra) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
       cells.forEach((cell, col) => {
         const obj = typeof cell === 'object' && cell !== null ? cell : {};
         const cellAlign = align[col] || 'left';
         cellLines(cell, col, header || bold || obj.bold).forEach((lineText, k) => {
-          const x = cellAlign === 'right' ? xs[col] : xs[col] + 5;
-          const width = cellAlign === 'left' ? 0 : widths[col] - 5;
+          const x = cellAlign === 'right' ? xs[col] : xs[col] + 5.5;
+          const width = cellAlign === 'left' ? 0 : widths[col] - 5.5;
           this.text(lineText, x, top + 3.5 + k * leading, {
             size: fontSize,
             font: header || bold || obj.bold ? 'F2' : 'F1',
@@ -342,21 +551,25 @@ class Layout {
           });
         });
       });
-      // Grid: vertical hairlines + row separator.
       xs.forEach((x) => this.line(x, top, x, top + height,
-        header ? NAVY : HAIRLINE, 0.4));
+        header ? NAVY : BORDER, 0.4));
       this.line(MARGIN, top + height, MARGIN + CONTENT_W, top + height,
-        header ? NAVY : HAIRLINE, 0.4);
-      if (bold) this.line(MARGIN, top, MARGIN + CONTENT_W, top, BLUE, 0.9);
+        header ? NAVY : BORDER, 0.4);
+      if (bold) this.line(MARGIN, top, MARGIN + CONTENT_W, top, SECONDARY, 1);
       this.y += height;
       return height;
     };
 
     const headerHeight = rowHeight(headers, true);
-    this.ensure(headerHeight + (rows.length ? rowHeight(rows[0], false) : 0));
+    const firstRows = rows.slice(0, 2)
+      .reduce((s, r) => s + rowHeight(r, false), 0);
+    this.ensure(headerHeight + firstRows);
     drawRow(headers, { header: true });
     rows.forEach((row, index) => {
-      if (this.y + rowHeight(row, false) > BOTTOM) {
+      const isLast = index === rows.length - 1;
+      const needed = rowHeight(row, false)
+        + (isLast && totals ? rowHeight(totals, true) : 0);
+      if (this.y + needed > BOTTOM) {
         this.newPage();
         drawRow(headers, { header: true }); // repeated header row
       }
@@ -369,12 +582,220 @@ class Layout {
       }
       drawRow(totals, { bold: true });
     }
-    this.y += 8;
+    this.y += 9;
   }
 }
 
-/* ------------------------------------------------------------ sections */
+/* ------------------------------------------------------------ charts */
 const sum = (rows, key) => rows.reduce((total, row) => total + (num(row[key]) || 0), 0);
+
+/** Legend swatches + labels, wrapping onto extra rows as needed. */
+function legend(layout, items, x, top, maxWidth) {
+  let cx = x;
+  let cy = top;
+  items.forEach((item) => {
+    const w = 14 + textWidth(item.label, 8.5) + 16;
+    if (cx + w > x + maxWidth && cx > x) { cx = x; cy += 15; }
+    if (item.line) layout.line(cx, cy + 5, cx + 12, cy + 5, item.color, 2);
+    else layout.roundedRect(cx, cy + 1, 9, 9, 2, item.color);
+    layout.text(item.label, cx + 14, cy, { size: 8.5, color: INK });
+    cx += w;
+  });
+  return cy + 15;
+}
+function legendRows(items, maxWidth) {
+  let rows = 1;
+  let cx = 0;
+  items.forEach((item) => {
+    const w = 14 + textWidth(item.label, 8.5) + 16;
+    if (cx + w > maxWidth && cx > 0) { rows += 1; cx = 0; }
+    cx += w;
+  });
+  return rows;
+}
+
+/**
+ * Grouped monthly bars + net line. series: [{key,label,color}] with
+ * non-negative values; debt is always a positive magnitude. X labels
+ * are thinned so they never overlap.
+ */
+function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
+  const plotH = 128;
+  const legendItems = [...series.map((s) => ({
+    label: s.label, color: typeof s.color === 'function' ? POS : s.color,
+  })),
+    ...(lineValues ? [{ label: lineLabel, color: NAVY, line: true }] : [])];
+  const cardH = 14 + plotH + 20 + legendRows(legendItems, CONTENT_W - 28) * 15 + 10;
+  layout.ensure(cardH + 4);
+  const top = layout.y;
+  layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 6, WHITE, BORDER, 0.7);
+  const plotX0 = MARGIN + 62;
+  const plotX1 = MARGIN + CONTENT_W - 14;
+  const plotTop = top + 14;
+  const plotBottom = plotTop + plotH;
+  const allValues = series.flatMap((s) => s.values)
+    .concat(lineValues || []);
+  const scale = niceScale(Math.min(0, ...allValues), Math.max(0, ...allValues));
+  const yOf = (v) => plotBottom - ((v - scale.lo) / (scale.hi - scale.lo)) * plotH;
+  scale.ticks.forEach((tick) => {
+    const y = yOf(tick);
+    layout.line(plotX0, y, plotX1, y, BORDER, 0.5, tick === 0 ? null : '2 3');
+    layout.text(fmtCompact(tick, base), MARGIN + 6, y - 4,
+      { size: 8, color: GREY, align: 'right', width: 50 });
+  });
+  const n = labels.length;
+  const groupW = (plotX1 - plotX0) / Math.max(1, n);
+  const barW = Math.max(1.6, Math.min(13, (groupW * 0.72) / Math.max(1, series.length)));
+  const barsW = barW * series.length + (series.length - 1) * 1.2;
+  labels.forEach((label, i) => {
+    const cx = plotX0 + groupW * (i + 0.5);
+    series.forEach((s, j) => {
+      const v = s.values[i] || 0;
+      if (!v) return;
+      const x = cx - barsW / 2 + j * (barW + 1.2);
+      const yTop = yOf(Math.max(0, v));
+      const yBottom = yOf(Math.min(0, v));
+      layout.rect(x, yTop, barW, Math.max(1, yBottom - yTop),
+        typeof s.color === 'function' ? s.color(v) : s.color);
+    });
+  });
+  if (lineValues) {
+    const points = lineValues.map((v, i) => [
+      plotX0 + groupW * (i + 0.5), yOf(v || 0),
+    ]);
+    layout.polyline(points, NAVY, 1.8);
+    if (n <= 18) {
+      points.forEach(([x, y]) => layout.circle(x, y, 2.6, WHITE, NAVY, 1.4));
+    }
+  }
+  const maxLabels = Math.max(2, Math.floor((plotX1 - plotX0) / 52));
+  labelIndices(n, maxLabels).forEach((i) => {
+    const cx = plotX0 + groupW * (i + 0.5);
+    layout.text(labels[i], cx - 26, plotBottom + 6,
+      { size: 8, color: GREY, align: 'center', width: 52 });
+  });
+  legend(layout, legendItems, MARGIN + 14, plotBottom + 24, CONTENT_W - 28);
+  layout.y += cardH + 10;
+}
+
+/** Spending donut: centre total + full legend (name, share, amount). */
+function donut(layout, rows, base) {
+  const sorted = [...rows].filter((r) => num(r.amount) > 0)
+    .sort((a, b) => num(b.amount) - num(a.amount));
+  if (!sorted.length) return;
+  const grouped = sorted.length > 8
+    ? [...sorted.slice(0, 7), {
+      name: 'Other', amount: sum(sorted.slice(7), 'amount'),
+      count: sum(sorted.slice(7), 'count'),
+    }]
+    : sorted;
+  const total = sum(grouped, 'amount');
+  const legendX = MARGIN + 218;
+  const legendW = CONTENT_W - 218 - 14;
+  const prepared = grouped.map((row, i) => {
+    const nameLines = wrapText(row.name, legendW - 118, 9);
+    return { row, color: SERIES[i % SERIES.length], nameLines };
+  });
+  const legendH = prepared.reduce(
+    (s, p) => s + Math.max(21, p.nameLines.length * 11 + 8), 0);
+  const cardH = Math.max(196, legendH + 24);
+  layout.ensure(cardH + 4);
+  const top = layout.y;
+  layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 6, WHITE, BORDER, 0.7);
+  const cx = MARGIN + 112;
+  const cy = top + cardH / 2;
+  let angle = Math.PI / 2;
+  grouped.forEach((row, i) => {
+    const sweep = (num(row.amount) / total) * Math.PI * 2;
+    layout.donutSlice(cx, cy, 80, 50, angle - sweep, angle,
+      SERIES[i % SERIES.length]);
+    angle -= sweep;
+  });
+  layout.text('TOTAL', cx - 40, cy - 20,
+    { size: 7.5, font: 'F2', color: GREY, align: 'center', width: 80, tracking: 0.6 });
+  const totalText = fmtCompact(total, base);
+  layout.text(totalText, cx - 48, cy - 8, {
+    size: fitSize(totalText, 96, 15, 10), font: 'F2', color: NAVY,
+    align: 'center', width: 96,
+  });
+  layout.text(fmtMoney(total, base), cx - 48, cy + 12,
+    { size: 8, color: GREY, align: 'center', width: 96 });
+  let ly = top + (cardH - legendH) / 2;
+  prepared.forEach((p) => {
+    const rowH = Math.max(21, p.nameLines.length * 11 + 8);
+    layout.circle(legendX + 4.5, ly + 6.5, 4.5, p.color);
+    p.nameLines.forEach((lineText, k) => {
+      layout.text(lineText, legendX + 16, ly + 1 + k * 11, { size: 9, color: INK });
+    });
+    layout.text(fmtPct((num(p.row.amount) / total) * 100),
+      legendX + legendW - 118, ly + 1,
+      { size: 9, color: GREY, align: 'right', width: 48 });
+    layout.text(fmtMoney(p.row.amount, base),
+      legendX + legendW - 66, ly + 1,
+      { size: 9, font: 'F2', color: NAVY, align: 'right', width: 66 });
+    ly += rowH;
+  });
+  layout.y += cardH + 10;
+}
+
+/**
+ * Horizontal signed bars. The label column is sized to the longest
+ * label (wrapping to a second line when needed) so names such as
+ * "London-New York overlap" and "No strategy" are never clipped;
+ * values sit in their own right-hand column.
+ */
+function horizontalBars(layout, rows, base) {
+  if (!rows.length) return;
+  const valueW = 82;
+  const labelW = Math.min(152, Math.max(74,
+    ...rows.map((r) => textWidth(r.name, 8.5) + 8)));
+  const plotX0 = MARGIN + 14 + labelW;
+  const plotX1 = MARGIN + CONTENT_W - 14 - valueW;
+  const prepared = rows.map((row) => ({
+    row,
+    nameLines: wrapText(row.name, labelW - 6, 8.5),
+  }));
+  const rowsH = prepared.reduce(
+    (s, p) => s + Math.max(23, p.nameLines.length * 10.5 + 9), 0);
+  const cardH = 12 + rowsH + 20 + 8;
+  layout.ensure(cardH + 4);
+  const top = layout.y;
+  layout.roundedRect(MARGIN, top, CONTENT_W, cardH, 6, WHITE, BORDER, 0.7);
+  const values = rows.map((r) => num(r.value) || 0);
+  const scale = niceScale(Math.min(0, ...values), Math.max(0, ...values));
+  const xOf = (v) => plotX0 + ((v - scale.lo) / (scale.hi - scale.lo)) * (plotX1 - plotX0);
+  const plotTop = top + 12;
+  const plotBottom = plotTop + rowsH;
+  scale.ticks.forEach((tick) => {
+    const x = xOf(tick);
+    layout.line(x, plotTop, x, plotBottom, BORDER, 0.5, tick === 0 ? null : '2 3');
+    layout.text(fmtCompact(tick, base), x - 30, plotBottom + 5,
+      { size: 8, color: GREY, align: 'center', width: 60 });
+  });
+  let cy = plotTop;
+  prepared.forEach((p) => {
+    const rowH = Math.max(23, p.nameLines.length * 10.5 + 9);
+    const mid = cy + rowH / 2;
+    p.nameLines.forEach((lineText, k) => {
+      layout.text(lineText, MARGIN + 14,
+        mid - (p.nameLines.length * 10.5) / 2 + k * 10.5,
+        { size: 8.5, color: INK, align: 'right', width: labelW - 8 });
+    });
+    const v = num(p.row.value) || 0;
+    const x0 = xOf(Math.min(0, v));
+    const x1 = xOf(Math.max(0, v));
+    if (x1 - x0 >= 0.8) {
+      layout.roundedRect(x0, mid - 6.5, x1 - x0, 13, 3, v >= 0 ? POS : NEG);
+    }
+    layout.text(fmtSigned(v, base), plotX1 + 8, mid - 4.5, {
+      size: 9, font: 'F2', color: toneColor(v), align: 'right', width: valueW - 8,
+    });
+    cy += rowH;
+  });
+  layout.y += cardH + 10;
+}
+
+/* ------------------------------------------------------------ sections */
 const fxCurrencies = (report, section) => [...new Set([
   ...(section?.fx_missing_currencies || []),
   ...(report.fx_missing_currencies || []),
@@ -383,86 +804,251 @@ const fxCurrencies = (report, section) => [...new Set([
 function headerBlock(layout, report, scopeTitle, base) {
   const period = report.period || {};
   const prepared = report.prepared_for || report.generated_for || {};
-  // Header band.
-  layout.rect(MARGIN, layout.y, CONTENT_W, 52, NAVY);
+  const periodText = cleanPeriodLabel(report);
+  // Navy header band with an emerald rule.
+  layout.roundedRect(MARGIN, layout.y, CONTENT_W, 54, 6, NAVY);
+  layout.line(MARGIN + 14, layout.y + 50.5, MARGIN + CONTENT_W - 14,
+    layout.y + 50.5, EMERALD, 2);
   layout.text('FinJournal OS', MARGIN + 16, layout.y + 10,
     { size: 17, font: 'F2', color: WHITE });
   layout.text('Personal finance and trading journal', MARGIN + 16, layout.y + 33,
-    { size: 8.5, color: [0.75, 0.83, 0.92] });
-  layout.text('FINANCIAL REPORT', MARGIN, layout.y + 12,
-    { size: 9, font: 'F2', color: WHITE, align: 'right', width: CONTENT_W - 16 });
-  layout.text(truncate(cleanPeriodLabel(report), CONTENT_W * 0.42, 10, 'F2'),
-    MARGIN + CONTENT_W * 0.58, layout.y + 28,
-    { size: 10, font: 'F2', color: [0.75, 0.83, 0.92], align: 'right', width: CONTENT_W * 0.42 - 16 });
+    { size: 8.5, color: SLATE_LIGHT });
+  layout.text('FINANCIAL REPORT', MARGIN, layout.y + 10, {
+    size: 8.5, font: 'F2', color: EMERALD, align: 'right',
+    width: CONTENT_W - 16, tracking: 0.8,
+  });
+  const periodSize = fitSize(periodText, CONTENT_W * 0.46, 10.5, 8);
+  layout.text(periodText, MARGIN + CONTENT_W * 0.54 - 16, layout.y + 25, {
+    size: periodSize, font: 'F2', color: WHITE, align: 'right',
+    width: CONTENT_W * 0.46,
+  });
+  layout.text('CONFIDENTIAL', MARGIN, layout.y + 38, {
+    size: 7.5, font: 'F2', color: SLATE_LIGHT, align: 'right',
+    width: CONTENT_W - 16, tracking: 0.8,
+  });
   layout.y += 66;
-  layout.text(`${scopeTitle} Report`, MARGIN, layout.y, { size: 20, font: 'F2', color: INK });
-  layout.y += 27;
+  layout.text(`${scopeTitle} Report`, MARGIN, layout.y,
+    { size: 20, font: 'F2', color: NAVY });
+  layout.y += 25;
   const range = `${formatReportDate(period.start)} to ${formatReportDate(period.end)}`;
-  const subtitle = cleanPeriodLabel(report) === range
-    ? range : `${cleanPeriodLabel(report)}  ·  ${range}`;
+  const subtitle = periodText === range ? range : `${periodText}  ·  ${range}`;
   layout.text(subtitle, MARGIN, layout.y, { size: 10.5, color: GREY });
-  layout.y += 20;
+  layout.y += 16;
   // Meta ledger: name only, never the email address.
-  layout.ledger([
+  const meta = [
     ['Prepared for', prepared.name || '-'],
     ['Base currency', base || '-'],
-    ['Period', `${formatReportDate(period.start)} to ${formatReportDate(period.end)}`],
+    ['Period', range],
     ['Generated', cleanGeneratedLabel(report) || '-'],
-  ], [0.17, 0.33, 0.17, 0.33]);
+  ];
+  const colW = CONTENT_W / 2;
+  const preparedMeta = meta.map(([label, value]) => ({
+    label,
+    valueLines: wrapText(value, colW - 118, 9.5, 'F2'),
+  }));
+  const metaRows = [preparedMeta.slice(0, 2), preparedMeta.slice(2, 4)];
+  const metaH = metaRows.reduce((s, row) => s
+    + Math.max(...row.map((m) => m.valueLines.length), 1) * 12 + 10, 6);
+  layout.roundedRect(MARGIN, layout.y, CONTENT_W, metaH, 6, SURFACE, BORDER, 0.6);
+  let my = layout.y + 8;
+  metaRows.forEach((row, r) => {
+    const rowH = Math.max(...row.map((m) => m.valueLines.length), 1) * 12 + 10;
+    row.forEach((m, j) => {
+      const x = MARGIN + j * colW;
+      layout.text(m.label.toUpperCase(), x + 12, my + 1,
+        { size: 7.5, font: 'F2', color: GREY, tracking: 0.4 });
+      m.valueLines.forEach((lineText, k) => {
+        layout.text(lineText, x + 104, my + k * 12,
+          { size: 9.5, font: 'F2', color: INK });
+      });
+    });
+    my += rowH;
+    if (r === 0) layout.line(MARGIN + 12, my - 4, MARGIN + CONTENT_W - 12, my - 4, BORDER, 0.5);
+  });
+  layout.y += metaH + 8;
 }
 
-function summaryPairs(report, base) {
-  const pairs = [];
+function executiveCards(report, base) {
+  const cards = [];
   const fin = report.finance;
+  const trading = report.trading;
+  const periodText = cleanPeriodLabel(report);
   if (fin) {
-    pairs.push(
-      ['Income', fmtMoney(fin.income, base)],
-      ['Expenses', fmtMoney(fin.expenses ?? fin.expense, base)],
-      ['Net (income - expenses)', fmtSigned(fin.net, base)],
-      ['Saving movement', fmtSigned(fin.saving, base)],
-      ['Debt received (gross)', fmtMoney(fin.debt_received, base)],
-      ['Debt paid (gross)', fmtMoney(fin.debt_paid, base)],
-      [fin.debt_label || 'Debt movement (net)',
-        fmtMoney(fin.debt_movement_abs ?? fin.debt, base)],
-      ['Transactions', String(fin.transactions_count ?? 0)],
-      ['Total balance (all accounts)', fmtSigned(fin.total_balance_base, base)],
+    cards.push(
+      { label: 'Income', value: fmtMoney(fin.income, base), color: POS, accent: POS },
+      {
+        label: 'Expenses', value: fmtMoney(fin.expenses ?? fin.expense, base),
+        color: NEG, accent: NEG,
+      },
+      {
+        label: 'Net', value: fmtSigned(fin.net, base), color: toneColor(fin.net),
+        accent: NAVY, sub: 'Income minus expenses',
+      },
+      {
+        label: 'Saving movement', value: fmtSigned(fin.saving, base),
+        color: toneColor(fin.saving), accent: SECONDARY,
+        sub: 'Set aside - not an expense',
+      },
+      {
+        label: 'Debt movement',
+        value: fmtMoney(fin.debt_movement_abs ?? fin.debt, base),
+        accent: WARN,
+        sub: `Received ${fmtMoney(fin.debt_received, base)} · Paid `
+          + `${fmtMoney(fin.debt_paid, base)} · Net `
+          + `${fmtSigned((num(fin.debt_received) || 0) - (num(fin.debt_paid) || 0), base)}`,
+      },
+      {
+        label: 'Transactions', value: String(fin.transactions_count ?? 0),
+        accent: SECONDARY, sub: `in ${periodText}`,
+      },
     );
   }
-  const trading = report.trading;
-  if (trading) {
-    pairs.push(
-      ['Trading net PnL', fmtSigned(trading.net_pnl, base)],
-      ['Win rate', `${fmtPct(trading.win_rate)} (${trading.wins ?? 0}W / ${trading.losses ?? 0}L)`],
-      ['Profit factor', fmtNum(trading.profit_factor)],
-      ['Average risk-to-reward', fmtNum(trading.average_risk_reward ?? trading.average_rr)],
-      ['Max drawdown', fmtMoney(trading.max_drawdown, base)],
-      ['Closed trades', `${trading.closed_trades ?? 0} of ${trading.total_trades ?? 0}`],
+  if (fin && trading) {
+    cards.push(
+      {
+        label: 'Total balance', value: fmtSigned(fin.total_balance_base, base),
+        color: toneColor(fin.total_balance_base), accent: NAVY,
+        sub: 'All accounts, converted to base',
+      },
+      {
+        label: 'Trading net PnL', value: fmtSigned(trading.net_pnl, base),
+        color: toneColor(trading.net_pnl), accent: EMERALD,
+      },
+      {
+        label: 'Win rate', value: fmtPct(trading.win_rate), accent: SECONDARY,
+        sub: `${trading.wins ?? 0} wins / ${trading.losses ?? 0} losses`,
+      },
     );
+  } else if (fin) {
+    cards.push(
+      {
+        label: 'Debt received', value: fmtMoney(fin.debt_received, base),
+        color: POS, accent: POS,
+      },
+      {
+        label: 'Debt paid', value: fmtMoney(fin.debt_paid, base),
+        color: NEG, accent: NEG,
+      },
+      {
+        label: 'Total balance', value: fmtSigned(fin.total_balance_base, base),
+        color: toneColor(fin.total_balance_base), accent: NAVY,
+        sub: 'All accounts, converted to base',
+      },
+    );
+  } else if (trading) {
+    cards.push(...tradingCards(trading, base));
   }
   if (!fin && !trading) {
     for (const [section, label] of [[report.budgets, 'Budgets'], [report.planning, 'Planning']]) {
       if (section) {
-        pairs.push([`${label} planned`, fmtMoney(section.planned, base)],
-          [`${label} actual`, fmtMoney(section.actual, base)]);
+        cards.push(
+          { label: `${label} planned`, value: fmtMoney(section.planned, base), accent: SECONDARY },
+          { label: `${label} actual`, value: fmtMoney(section.actual, base), accent: EMERALD },
+          {
+            label: `${label} remaining`, value: fmtSigned(section.remaining, base),
+            color: toneColor(section.remaining), accent: NAVY,
+          },
+        );
       }
     }
     const totals = report.work?.totals;
     if (totals) {
-      pairs.push(['Worked hours', fmtHours(totals.worked_hours ?? totals.hours)],
-        ['Paid hours', fmtHours(totals.paid_hours)]);
+      cards.push(
+        { label: 'Worked hours', value: fmtHours(totals.worked_hours ?? totals.hours), accent: SECONDARY },
+        { label: 'Paid hours', value: fmtHours(totals.paid_hours), accent: EMERALD },
+        { label: 'Shifts', value: String(totals.shifts ?? 0), accent: NAVY },
+      );
     }
   }
-  return pairs;
+  return cards;
+}
+
+function tradingCards(trading, base) {
+  const drawdown = num(trading.max_drawdown);
+  return [
+    {
+      label: `Net PnL · ${base}`, value: fmtSigned(trading.net_pnl, base),
+      color: toneColor(trading.net_pnl), accent: EMERALD,
+    },
+    {
+      label: 'Win rate', value: fmtPct(trading.win_rate), accent: SECONDARY,
+      sub: `${trading.closed_trades ?? 0} closed trades`,
+    },
+    {
+      label: 'Profit factor',
+      value: num(trading.profit_factor) === null ? '-' : fmtNum(trading.profit_factor),
+      accent: NAVY,
+    },
+    {
+      label: 'Average RR',
+      value: num(trading.average_risk_reward ?? trading.average_rr) === null
+        ? '-' : `${fmtNum(trading.average_risk_reward ?? trading.average_rr)}R`,
+      accent: SECONDARY,
+    },
+    {
+      label: 'Max drawdown',
+      value: drawdown === null ? '-' : fmtMoney(-Math.abs(drawdown), base),
+      color: drawdown > 0 ? NEG : INK, accent: NEG,
+    },
+    { label: 'Total trades', value: String(trading.total_trades ?? 0), accent: NAVY },
+    { label: 'Closed trades', value: String(trading.closed_trades ?? 0), accent: POS },
+    { label: 'Open trades', value: String(trading.open_trades ?? 0), accent: SECONDARY },
+    { label: 'Pending trades', value: String(trading.pending_trades ?? 0), accent: WARN },
+    {
+      label: 'Cancelled trades', value: String(trading.cancelled_trades ?? 0),
+      accent: NEG, sub: 'Cancelled is not open - excluded from win rate and PnL',
+    },
+  ];
+}
+
+function breakdownTable(layout, title, rows, base) {
+  const visible = (rows || []).filter((row) => row.count || row.receive || row.payment);
+  if (!visible.length) return;
+  layout.subheading(title, 90);
+  const isDirection = title === 'By direction';
+  const amountOf = (row) => {
+    if (isDirection) {
+      const total = num(row.total ?? row.amount) || 0;
+      return row.direction === 'payment' ? -Math.abs(total) : Math.abs(total);
+    }
+    if (/debt|saving/i.test(String(row.name))) return Math.abs(num(row.net) || 0);
+    return num(row.net) || 0;
+  };
+  layout.table(
+    [title.replace(/^By /, ''), 'Received (+)', 'Paid (-)', `Amount (${base})`, 'Transactions'],
+    visible.map((row) => {
+      const amount = amountOf(row);
+      return [
+        isDirection
+          ? (row.direction === 'receive' ? 'Receive (+)' : 'Payment (-)')
+          : row.name,
+        { text: fmtSigned(row.receive), color: num(row.receive) ? POS : INK },
+        {
+          text: num(row.payment) ? fmtSigned(-Math.abs(num(row.payment))) : fmtNum(0),
+          color: num(row.payment) ? NEG : INK,
+        },
+        /debt|saving/i.test(String(row.name)) && !isDirection
+          ? { text: fmtNum(amount), color: NAVY, bold: true }
+          : { text: fmtSigned(amount), color: toneColor(amount), bold: true },
+        String(row.count ?? 0),
+      ];
+    }),
+    [0.3, 0.19, 0.19, 0.19, 0.13],
+    {
+      align: ['left', 'right', 'right', 'right', 'right'],
+      fontSize: 8.8,
+    },
+  );
 }
 
 function financeSection(layout, report, fin, base, number) {
+  if ((fin.monthly || []).length) layout.ensure(318);
   layout.heading(number, 'Finance');
   const count = fin.transactions_count ?? 0;
   let note = `${count} ${count === 1 ? 'transaction' : 'transactions'} in this period. `
-    + `All amounts are in ${base || 'the base currency'}. Saving and debt movements are `
-    + 'shown separately and are not counted as income or expenses; debt is always shown '
-    + 'as a positive amount with its direction in the label. Transfers between accounts '
-    + 'are excluded.';
+    + `Amounts in ${base || 'the base currency'}. Saving and debt are separate from `
+    + 'income and expenses; debt is positive, with its direction in the label. '
+    + 'Transfers are excluded.';
   const missing = fxCurrencies(report, fin);
   if (missing.length) {
     note += ` No exchange rate is set for ${missing.join(', ')}, so those amounts are `
@@ -473,33 +1059,70 @@ function financeSection(layout, report, fin, base, number) {
     layout.paragraph('No finance activity in this period.', { color: INK });
   }
 
-  const byType = (fin.by_type || []).filter((row) => row.count || row.receive || row.payment);
-  if (byType.length) {
-    layout.subheading('By type');
-    layout.table(
-      ['Type', 'Receive (+)', 'Payment (-)', 'Net', 'Count'],
-      byType.map((row) => [row.name, fmtNum(row.receive), fmtNum(row.payment),
-        fmtSigned(row.net), String(row.count ?? 0)]),
-      [0.34, 0.18, 0.18, 0.18, 0.12],
-      {
-        align: ['left', 'right', 'right', 'right', 'right'],
-        totals: ['Total', fmtNum(sum(byType, 'receive')), fmtNum(sum(byType, 'payment')),
-          fmtSigned(sum(byType, 'net')), String(sum(byType, 'count'))],
-      },
-    );
+  const monthlyAll = fin.monthly || [];
+  const monthlyActive = monthlyAll.filter((row) => num(row.income)
+    || num(row.expenses ?? row.expense) || num(row.saving)
+    || num(row.debt_received) || num(row.debt_paid)
+    || num(row.debt_net ?? row.debt) || num(row.net) || row.transactions_count);
+  if (monthlyActive.length) {
+    layout.subheading('Cash flow', 180);
+    layout.paragraph('Monthly income, expenses, saving and debt, with net as a line. '
+      + 'Debt bars are always positive.', { size: 9, spaceAfter: 6 });
+    const rows = monthlyAll.length > 1 ? monthlyAll : monthlyActive;
+    const hasSaving = rows.some((r) => num(r.saving));
+    const hasDebtSplit = rows.some((r) => num(r.debt_received) || num(r.debt_paid));
+    const hasDebt = !hasDebtSplit && rows.some((r) => num(r.debt_gross ?? r.debt));
+    groupedBars(layout, {
+      labels: rows.map((r) => shortMonth(r.month)),
+      base,
+      series: [
+        { label: 'Income', color: POS, values: rows.map((r) => Math.abs(num(r.income) || 0)) },
+        {
+          label: 'Expenses', color: NEG,
+          values: rows.map((r) => Math.abs(num(r.expenses ?? r.expense) || 0)),
+        },
+        ...(hasSaving ? [{
+          label: 'Saving', color: SECONDARY,
+          values: rows.map((r) => Math.abs(num(r.saving) || 0)),
+        }] : []),
+        ...(hasDebtSplit ? [
+          {
+            label: 'Debt paid', color: NAVY,
+            values: rows.map((r) => Math.abs(num(r.debt_paid) || 0)),
+          },
+          {
+            label: 'Debt received', color: SLATE_LIGHT,
+            values: rows.map((r) => Math.abs(num(r.debt_received) || 0)),
+          },
+        ] : []),
+        ...(hasDebt ? [{
+          label: 'Debt movement', color: NAVY,
+          values: rows.map((r) => Math.abs(num(r.debt_gross ?? r.debt) || 0)),
+        }] : []),
+      ],
+      lineValues: rows.map((r) => num(r.net) || 0),
+      lineLabel: 'Net',
+    });
   }
 
-  const spending = fin.spending_by_category || fin.category_spending || [];
+  const spending = (fin.spending_by_category || fin.category_spending || [])
+    .map((row) => ({
+      name: row.category_name || row.name || 'Uncategorized',
+      amount: num(row.amount) || 0,
+      count: row.count ?? 0,
+    })).filter((row) => row.amount > 0);
   if (spending.length) {
     const totalSpending = sum(spending, 'amount');
-    layout.subheading('Spending by category');
+    layout.subheading('Spending by category', 208);
+    layout.paragraph('Expense categories in this period.', { size: 9, spaceAfter: 6 });
+    donut(layout, spending, base);
     layout.table(
       ['Category', 'Transactions', `Amount (${base})`, 'Share'],
       spending.map((row) => [
-        row.category_name || row.name || 'Uncategorized',
+        row.name,
         String(row.count ?? 0),
         fmtNum(row.amount),
-        totalSpending ? fmtPct((num(row.amount) / totalSpending) * 100) : '-',
+        totalSpending ? fmtPct((row.amount / totalSpending) * 100) : '-',
       ]),
       [0.46, 0.18, 0.2, 0.16],
       {
@@ -510,43 +1133,103 @@ function financeSection(layout, report, fin, base, number) {
     );
   }
 
-  const monthlyAll = fin.monthly || [];
-  const monthly = monthlyAll.filter((row) => num(row.income) || num(row.expenses ?? row.expense)
-    || num(row.saving) || num(row.debt_net ?? row.debt) || num(row.net)
-    || row.transactions_count);
-  if (monthly.length) {
-    layout.subheading('Monthly cash flow');
-    if (monthly.length < monthlyAll.length) {
+  breakdownTable(layout, 'By type', fin.by_type, base);
+  breakdownTable(layout, 'By subtype', fin.by_subtype, base);
+  breakdownTable(layout, 'By direction', fin.by_direction, base);
+
+  const byCategory = fin.by_category || [];
+  if (byCategory.length) {
+    layout.subheading('By category', 90);
+    layout.table(
+      ['Category', 'Type', 'Subtype', 'Direction', `Amount (${base})`],
+      byCategory.map((row) => {
+        const amount = num(row.amount) || 0;
+        const kind = String(row.kind || row.type_key || '').toLowerCase();
+        return [
+          { text: row.category_name || row.name || 'Uncategorized', bold: true },
+          row.type_name || row.type || '-',
+          row.subtype_name || row.subtype || '-',
+          row.direction ? titleCase(row.direction) : '-',
+          {
+            text: kind === 'income' ? fmtSigned(amount) : fmtNum(Math.abs(amount)),
+            color: kind === 'income' ? POS : kind === 'expenses' ? NEG : NAVY,
+          },
+        ];
+      }),
+      [0.34, 0.17, 0.19, 0.13, 0.17],
+      { align: ['left', 'left', 'left', 'left', 'right'] },
+    );
+  }
+
+  if (monthlyActive.length) {
+    layout.subheading(`Monthly cash flow (${base})`, 90);
+    if (monthlyActive.length < monthlyAll.length) {
       layout.paragraph(
-        `${monthlyAll.length - monthly.length} month(s) with no activity are omitted.`,
+        `${monthlyAll.length - monthlyActive.length} month(s) with no activity are omitted.`,
         { size: 9, spaceAfter: 5 },
       );
     }
+    const hasSaving = monthlyActive.some((r) => num(r.saving));
+    const debtOf = (r) => ({
+      received: Math.abs(num(r.debt_received) || 0),
+      paid: Math.abs(num(r.debt_paid) || 0),
+      net: num(r.debt_net) ?? ((num(r.debt_received) || 0) - (num(r.debt_paid) || 0)),
+      gross: num(r.debt_gross) ?? Math.abs(num(r.debt) || 0),
+    });
+    const hasDebtSplit = monthlyActive.some(
+      (r) => r.debt_received != null || r.debt_paid != null);
+    const headers = ['Month', 'Income', 'Expenses',
+      ...(hasSaving ? ['Saving'] : []),
+      ...(hasDebtSplit
+        ? ['Debt movement', 'Debt received', 'Debt paid', 'Debt net']
+        : ['Debt movement']),
+      'Net'];
+    const fractions = headers.map((h, i) => (i === 0 ? 1.62 : h === 'Debt movement' ? 1.05 : 1));
     layout.table(
-      ['Month', 'Income', 'Expenses', 'Saving', 'Debt movement (net)', 'Net'],
-      monthly.map((row) => [
-        monthLabel(row.month, row.label),
-        fmtNum(row.income),
-        fmtNum(row.expenses ?? row.expense),
-        fmtSigned(row.saving),
-        fmtNum(Math.abs(num(row.debt_net ?? row.debt) || 0)),
-        fmtSigned(row.net),
-      ]),
-      [0.2, 0.16, 0.16, 0.16, 0.16, 0.16],
+      headers,
+      monthlyActive.map((row) => {
+        const debt = debtOf(row);
+        return [
+          { text: monthLabel(row.month, row.label), bold: true },
+          { text: fmtNum(row.income), color: num(row.income) ? POS : INK },
+          {
+            text: fmtNum(row.expenses ?? row.expense),
+            color: num(row.expenses ?? row.expense) ? NEG : INK,
+          },
+          ...(hasSaving ? [{ text: fmtSigned(row.saving), color: toneColor(row.saving) }] : []),
+          fmtNum(hasDebtSplit ? debt.received + debt.paid : debt.gross),
+          ...(hasDebtSplit ? [
+            fmtNum(debt.received),
+            fmtNum(debt.paid),
+            { text: fmtSigned(debt.net), color: toneColor(debt.net) },
+          ] : []),
+          { text: fmtSigned(row.net), color: toneColor(row.net), bold: true },
+        ];
+      }),
+      fractions,
       {
-        align: ['left', 'right', 'right', 'right', 'right', 'right'],
-        totals: ['Total', fmtNum(sum(monthly, 'income')),
-          fmtNum(monthly.reduce((t, r) => t + (num(r.expenses ?? r.expense) || 0), 0)),
-          fmtSigned(sum(monthly, 'saving')),
-          fmtNum(Math.abs(monthly.reduce((t, r) => t + (num(r.debt_net) || 0), 0))),
-          fmtSigned(sum(monthly, 'net'))],
+        align: headers.map((h, i) => (i === 0 ? 'left' : 'right')),
+        fontSize: 8.2,
+        totals: ['Total', fmtNum(sum(monthlyActive, 'income')),
+          fmtNum(monthlyActive.reduce((t, r) => t + (num(r.expenses ?? r.expense) || 0), 0)),
+          ...(hasSaving ? [fmtSigned(sum(monthlyActive, 'saving'))] : []),
+          fmtNum(monthlyActive.reduce((t, r) => {
+            const d = debtOf(r);
+            return t + (hasDebtSplit ? d.received + d.paid : d.gross);
+          }, 0)),
+          ...(hasDebtSplit ? [
+            fmtNum(monthlyActive.reduce((t, r) => t + debtOf(r).received, 0)),
+            fmtNum(monthlyActive.reduce((t, r) => t + debtOf(r).paid, 0)),
+            fmtSigned(monthlyActive.reduce((t, r) => t + debtOf(r).net, 0)),
+          ] : []),
+          fmtSigned(sum(monthlyActive, 'net'))],
       },
     );
   }
 
   const accounts = fin.accounts || [];
   if (accounts.length) {
-    layout.subheading('Account balances');
+    layout.subheading('Account balances', 90);
     layout.paragraph('Current balances at the time this report was generated, in each '
       + `account's own currency and converted to ${base}. A dash means no exchange rate `
       + 'is set for that currency, so the account is excluded from the total.',
@@ -554,12 +1237,19 @@ function financeSection(layout, report, fin, base, number) {
     layout.table(
       ['Account', 'Type', 'Currency', 'Balance (native)', `Balance (${base})`],
       accounts.map((account) => [
-        account.name || '-',
+        { text: account.name || '-', bold: true },
         titleCase(account.type),
         account.currency || '',
-        fmtSigned(account.balance),
+        {
+          text: fmtSigned(account.balance),
+          color: toneColor(account.balance),
+        },
         account.balance_base === null || account.balance_base === undefined
-          ? '-' : fmtSigned(account.balance_base),
+          ? { text: '-', color: WARN }
+          : {
+            text: fmtSigned(account.balance_base),
+            color: toneColor(account.balance_base), bold: true,
+          },
       ]),
       [0.3, 0.16, 0.14, 0.2, 0.2],
       {
@@ -573,6 +1263,7 @@ function financeSection(layout, report, fin, base, number) {
 }
 
 function tradingSection(layout, report, trading, base, number) {
+  layout.ensure(330);
   layout.heading(number, 'Trading');
   const total = trading.total_trades ?? 0;
   let note = `${total} ${total === 1 ? 'trade' : 'trades'} in this period `
@@ -586,9 +1277,32 @@ function tradingSection(layout, report, trading, base, number) {
       + 'trades are excluded from the base-currency totals (shown as a dash in the register).';
   }
   layout.paragraph(note);
+  layout.kpiCards(tradingCards(trading, base), 4);
   if (!total) {
     layout.paragraph('No trades in this period.', { color: INK });
     return;
+  }
+
+  const monthly = (trading.monthly || []).filter((row) => row.trades || num(row.net_pnl));
+  if (monthly.length) {
+    layout.subheading('Monthly PnL', 180);
+    layout.paragraph('Net trading result per month in this period.',
+      { size: 9, spaceAfter: 6 });
+    const allMonthly = trading.monthly || [];
+    const firstActive = allMonthly.findIndex((r) => r.trades || num(r.net_pnl));
+    const lastActive = allMonthly.length - 1
+      - [...allMonthly].reverse().findIndex((r) => r.trades || num(r.net_pnl));
+    const chartMonthly = allMonthly.slice(firstActive, lastActive + 1);
+    groupedBars(layout, {
+      labels: chartMonthly.map((r) => shortMonth(r.month)),
+      base,
+      series: [{
+        label: 'Net PnL', color: (v) => (v >= 0 ? POS : NEG),
+        values: chartMonthly.map((r) => num(r.net_pnl) || 0),
+      }],
+      lineValues: null,
+      lineLabel: 'Net PnL',
+    });
   }
 
   for (const [title, rows] of [
@@ -597,11 +1311,18 @@ function tradingSection(layout, report, trading, base, number) {
     ['By session', trading.by_session],
   ]) {
     if (!rows?.length) continue;
-    layout.subheading(title);
+    layout.subheading(title, 120);
+    horizontalBars(layout,
+      rows.map((row) => ({ name: row.name || '-', value: num(row.net_pnl) || 0 })),
+      base);
     layout.table(
       ['Name', 'Trades', 'Win rate', `Net PnL (${base})`],
-      rows.map((row) => [row.name, String(row.trades ?? 0), fmtPct(row.win_rate),
-        { text: fmtSigned(row.net_pnl), color: num(row.net_pnl) < 0 ? ROSE : INK }]),
+      rows.map((row) => [
+        { text: row.name || '-', bold: true },
+        String(row.trades ?? 0),
+        fmtPct(row.win_rate),
+        { text: fmtSigned(row.net_pnl), color: toneColor(row.net_pnl), bold: true },
+      ]),
       [0.42, 0.16, 0.18, 0.24],
       {
         align: ['left', 'right', 'right', 'right'],
@@ -610,13 +1331,15 @@ function tradingSection(layout, report, trading, base, number) {
     );
   }
 
-  const monthly = (trading.monthly || []).filter((row) => row.trades || num(row.net_pnl));
   if (monthly.length) {
-    layout.subheading('Monthly net PnL');
+    layout.subheading('Monthly net PnL', 90);
     layout.table(
       ['Month', 'Trades', `Net PnL (${base})`],
-      monthly.map((row) => [monthLabel(row.month, row.label), String(row.trades ?? 0),
-        { text: fmtSigned(row.net_pnl), color: num(row.net_pnl) < 0 ? ROSE : INK }]),
+      monthly.map((row) => [
+        { text: monthLabel(row.month, row.label), bold: true },
+        String(row.trades ?? 0),
+        { text: fmtSigned(row.net_pnl), color: toneColor(row.net_pnl), bold: true },
+      ]),
       [0.44, 0.24, 0.32],
       {
         align: ['left', 'right', 'right'],
@@ -628,7 +1351,8 @@ function tradingSection(layout, report, trading, base, number) {
   const trades = trading.trades || [];
   if (trades.length) {
     const shown = trades.slice(0, 300);
-    layout.subheading(`Trade register (${trades.length}${trading.trades_truncated ? '+' : ''})`);
+    layout.subheading(
+      `Trade register (${trades.length}${trading.trades_truncated ? '+' : ''})`, 90);
     layout.table(
       ['Date', 'Instrument', 'Dir.', 'Status', 'Entry', 'Exit', 'Lot',
         `PnL (${base})`, 'Strategy / Session'],
@@ -638,11 +1362,11 @@ function tradingSection(layout, report, trading, base, number) {
         // Open/pending/cancelled trades and FX-missing closes show a dash,
         // never a misleading zero or "?".
         const pnl = closed && num(pnlBase) !== null
-          ? { text: fmtSigned(pnlBase), color: num(pnlBase) < 0 ? ROSE : INK }
-          : '-';
+          ? { text: fmtSigned(pnlBase), color: toneColor(pnlBase), bold: true }
+          : { text: '-', color: GREY };
         return [
           formatReportDate(trade.date),
-          trade.instrument || '-',
+          { text: trade.instrument || '-', bold: true },
           titleCase(trade.direction),
           titleCase(trade.status) + (trade.result ? ` (${titleCase(trade.result)})` : ''),
           fmtPrice(trade.entry_price),
@@ -652,10 +1376,10 @@ function tradingSection(layout, report, trading, base, number) {
           [trade.strategy, trade.session].filter(Boolean).join(' / ') || '-',
         ];
       }),
-      [0.13, 0.13, 0.08, 0.14, 0.11, 0.11, 0.07, 0.11, 0.12],
+      [1.28, 1.12, 0.68, 1.18, 0.92, 0.92, 0.55, 1.02, 1.65],
       {
         align: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'left'],
-        fontSize: 8.5,
+        fontSize: 8.2,
         totals: ['Total', '', '', '', '', '', '', fmtSigned(trading.net_pnl), ''],
       },
     );
@@ -667,13 +1391,22 @@ function tradingSection(layout, report, trading, base, number) {
 }
 
 function budgetLikeSection(layout, section, base, number, title, detailKey) {
+  layout.ensure(196);
   layout.heading(number, title);
-  layout.ledger([
-    ['Planned', fmtMoney(section.planned, base)],
-    ['Actual', fmtMoney(section.actual, base)],
-    ['Remaining', fmtSigned(section.remaining, base)],
-    ['Progress', fmtPct(section.progress_percent ?? section.progress)],
-  ]);
+  const difference = (num(section.actual) || 0) - (num(section.planned) || 0);
+  layout.kpiCards([
+    { label: 'Planned', value: fmtMoney(section.planned, base), accent: SECONDARY },
+    { label: 'Actual', value: fmtMoney(section.actual, base), accent: EMERALD },
+    {
+      label: 'Difference (actual - planned)', value: fmtSigned(difference, base),
+      color: NAVY, accent: NAVY,
+      sub: `Remaining ${fmtSigned(section.remaining, base)}`,
+    },
+    {
+      label: 'Progress',
+      value: fmtPct(section.progress_percent ?? section.progress), accent: WARN,
+    },
+  ], 4);
   const items = section.items || section[detailKey] || [];
   if (!items.length) {
     layout.paragraph(`No ${title.toLowerCase()} in this period.`, { color: INK });
@@ -682,15 +1415,24 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
   layout.table(
     [title === 'Budgets' ? 'Budget' : 'Plan', 'Kind', 'Planned', 'Actual',
       'Remaining', 'Progress', 'Status'],
-    items.map((item) => [
-      item.name || item.title || titleCase(item.kind) || '-',
-      titleCase(item.kind),
-      fmtNum(item.planned_base),
-      fmtNum(item.actual_amount),
-      fmtSigned(item.remaining),
-      fmtPct(item.progress_percent ?? item.progress),
-      statusLabel(item.status),
-    ]),
+    items.map((item) => {
+      const status = statusLabel(item.status);
+      return [
+        { text: item.name || item.title || titleCase(item.kind) || '-', bold: true },
+        titleCase(item.kind),
+        fmtNum(item.planned_base ?? item.planned),
+        fmtNum(item.actual_amount ?? item.actual),
+        { text: fmtSigned(item.remaining), color: toneColor(item.remaining) },
+        fmtPct(item.progress_percent ?? item.progress),
+        {
+          text: status,
+          color: /exceeded|missed/i.test(status) ? NEG
+            : /near|missing/i.test(status) ? WARN
+              : /track|reached|achieved/i.test(status) ? POS : INK,
+          bold: true,
+        },
+      ];
+    }),
     [0.24, 0.13, 0.13, 0.13, 0.13, 0.11, 0.13],
     {
       align: ['left', 'left', 'right', 'right', 'right', 'right', 'left'],
@@ -701,24 +1443,59 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
 }
 
 function workSection(layout, work, number) {
+  layout.ensure(252);
   layout.heading(number, 'Work Hours');
   const totals = work.totals || {};
-  layout.ledger([
-    ['Worked hours', fmtHours(totals.worked_hours ?? totals.hours)],
-    ['Paid hours', fmtHours(totals.paid_hours)],
-    ['Overtime hours', fmtHours(totals.overtime_hours)],
-    ['Shifts', String(totals.shifts ?? 0)],
-    ['Work days', String(totals.work_days ?? 0)],
-    ['Absence days', String(totals.absence_days ?? 0)],
-    ['Holiday days', String(totals.holiday_days ?? 0)],
+  const entries = work.entries || [];
+  layout.kpiCards([
+    {
+      label: 'Worked hours', value: fmtHours(totals.worked_hours ?? totals.hours),
+      accent: SECONDARY,
+      sub: `${fmtHours(totals.paid_hours)} paid hours (incl. paid leave)`,
+    },
+    { label: 'Overtime', value: fmtHours(totals.overtime_hours), accent: WARN },
+    {
+      label: 'Shifts (work only)', value: String(totals.shifts ?? 0), accent: NAVY,
+      sub: entries.length
+        ? `${entries.length} entries in total, incl. leave and holidays` : undefined,
+    },
+    { label: 'Paid hours', value: fmtHours(totals.paid_hours), accent: EMERALD },
+    { label: 'Work days', value: String(totals.work_days ?? 0), accent: SECONDARY },
+    { label: 'Absence days', value: String(totals.absence_days ?? 0), accent: NEG },
+    { label: 'Holiday days', value: String(totals.holiday_days ?? 0), accent: POS },
     ...(totals.estimated_earnings !== null && totals.estimated_earnings !== undefined
-      ? [['Estimated earnings', fmtMoney(totals.estimated_earnings, totals.earnings_currency)]]
+      ? [{
+        label: 'Estimated earnings',
+        value: fmtMoney(totals.estimated_earnings, totals.earnings_currency),
+        accent: EMERALD,
+      }]
       : []),
-  ]);
+  ], 4);
+  if (entries.length) {
+    layout.subheading('Entries', 58);
+    layout.table(
+      ['Date', 'Type', 'Paid', 'Total hours', 'Overtime'],
+      entries.map((entry) => [
+        formatReportDate(entry.date),
+        titleCase(entry.entry_type),
+        entry.entry_type === 'absence_unpaid' || entry.paid === false
+          ? { text: 'Unpaid', color: WARN, bold: true }
+          : { text: 'Paid', color: POS, bold: true },
+        fmtHours(entry.total_hours),
+        fmtHours(entry.overtime_hours),
+      ]),
+      [0.24, 0.28, 0.16, 0.18, 0.14],
+      {
+        align: ['left', 'left', 'left', 'right', 'right'],
+        totals: ['Total', '', '', fmtHours(totals.paid_hours),
+          fmtHours(totals.overtime_hours)],
+      },
+    );
+  }
   const byType = (work.by_type || []).filter((row) => row.count || row.days
     || num(row.paid_hours ?? row.hours));
   if (byType.length) {
-    layout.subheading('By entry type');
+    layout.subheading('By entry type', 90);
     layout.table(
       ['Entry type', 'Entries', 'Paid hours'],
       byType.map((row) => [titleCase(row.entry_type), String(row.count ?? row.days ?? 0),
@@ -734,7 +1511,7 @@ function workSection(layout, work, number) {
   const weekly = (work.weekly || []).filter((row) => num(row.hours ?? row.worked_hours)
     || num(row.overtime_hours) || num(row.paid_hours));
   if (weekly.length) {
-    layout.subheading('Weekly hours');
+    layout.subheading('Weekly hours', 90);
     layout.table(
       ['Week of', 'Worked hours', 'Paid hours', 'Overtime'],
       weekly.map((row) => [formatReportDate(row.week_start),
@@ -752,7 +1529,7 @@ function workSection(layout, work, number) {
 
 /* ------------------------------------------------------------ appendix */
 function appendix(layout, images, number) {
-  layout.newPage();
+  layout.breakPage();
   layout.heading(number, 'Appendix - Trade Photos');
   if (!images.length) {
     layout.paragraph('No trade photos were recorded for trades in this period.',
@@ -764,7 +1541,7 @@ function appendix(layout, images, number) {
   images.forEach((image, index) => {
     const caption = [image.caption, image.filename].filter(Boolean).join(' - ')
       || `Trade photo ${index + 1}`;
-    if (index > 0) layout.newPage();
+    if (index > 0) layout.breakPage();
     for (const lineText of wrapText(caption, CONTENT_W, 9.5)) {
       layout.ensure(14);
       layout.text(lineText, MARGIN, layout.y, { size: 9.5, color: GREY });
@@ -802,10 +1579,10 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   const layout = new Layout();
   headerBlock(layout, report, scopeTitle, base);
 
-  const pairs = summaryPairs(report, base);
-  if (pairs.length) {
+  const cards = executiveCards(report, base);
+  if (cards.length) {
     layout.heading(null, 'Executive Summary');
-    layout.ledger(pairs);
+    layout.kpiCards(cards, 3);
   }
   let number = 0;
   if (report.finance) financeSection(layout, report, report.finance, base, ++number);
@@ -817,38 +1594,46 @@ export function buildReportPdfBlob(report, appendixImages = null) {
     budgetLikeSection(layout, report.planning, base, ++number, 'Planning', 'plans');
   }
   if (report.work) workSection(layout, report.work, ++number);
-  if (!number && !pairs.length) {
+  if (!number && !cards.length) {
     layout.paragraph('No data is available for this report period.', { color: INK });
   }
   if (appendixImages) appendix(layout, appendixImages, number + 1);
+
+  // Never emit a blank or footer-only trailing page.
+  while (layout.pages.length > 1
+    && !layout.pages[layout.pages.length - 1].ops.length) {
+    layout.pages.pop();
+  }
 
   // Page furniture, now that the page count is known.
   const totalPages = layout.pages.length;
   const reportTitle = `${scopeTitle} Report - ${cleanPeriodLabel(report)}`;
   layout.pages.forEach((pageData, index) => {
     const ops = [];
-    const footerTop = PAGE_H - 42;
-    ops.push(`${rgb(HAIRLINE)} RG 0.5 w ${MARGIN} ${(PAGE_H - footerTop).toFixed(1)} m `
-      + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - footerTop).toFixed(1)} l S`);
-    const footer = (str, x, align, width, color = GREY, font = 'F1') => {
+    ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} 44 m `
+      + `${(PAGE_W - MARGIN).toFixed(1)} 44 l S`);
+    ops.push(`${rgb(EMERALD)} RG 1.6 w ${MARGIN} 44 m ${MARGIN + 42} 44 l S`);
+    const footerText = (str, x, align, width, color = GREY, font = 'F1') => {
       const clean = sanitizePdfText(str);
       const drawX = align === 'right' ? x + width - textWidth(clean, 8, font) : x;
-      ops.push(`BT /${font} 8 Tf ${rgb(color)} rg ${drawX.toFixed(1)} 30 Td `
+      ops.push(`BT /${font} 8 Tf 0 Tc ${rgb(color)} rg ${drawX.toFixed(1)} 31 Td `
         + `${pdfString(clean)} Tj ET`);
     };
-    footer(`FinJournal OS · Page ${index + 1} of ${totalPages}`, MARGIN, 'left', 0);
-    footer(truncate(reportTitle, CONTENT_W * 0.55, 8), MARGIN + CONTENT_W * 0.45,
-      'right', CONTENT_W * 0.55);
+    footerText('FinJournal OS | Confidential Financial Report', MARGIN, 'left', 0);
+    footerText(`Page ${index + 1} of ${totalPages}`,
+      MARGIN + CONTENT_W - 120, 'right', 120, NAVY, 'F2');
     if (index > 0) { // running head
       const headBaseline = PAGE_H - 34;
-      ops.push(`BT /F2 8.5 Tf ${rgb(NAVY)} rg ${MARGIN} ${headBaseline.toFixed(1)} Td `
+      ops.push(`BT /F2 8.5 Tf 0 Tc ${rgb(NAVY)} rg ${MARGIN} ${headBaseline.toFixed(1)} Td `
         + `${pdfString('FinJournal OS')} Tj ET`);
-      const title = truncate(reportTitle, CONTENT_W * 0.6, 8);
-      ops.push(`BT /F1 8 Tf ${rgb(GREY)} rg `
+      const title = truncate(reportTitle, CONTENT_W * 0.62, 8);
+      ops.push(`BT /F1 8 Tf 0 Tc ${rgb(GREY)} rg `
         + `${(PAGE_W - MARGIN - textWidth(title, 8)).toFixed(1)} ${headBaseline.toFixed(1)} Td `
         + `${pdfString(title)} Tj ET`);
-      ops.push(`${rgb(BLUE)} RG 0.7 w ${MARGIN} ${(PAGE_H - 40).toFixed(1)} m `
-        + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 40).toFixed(1)} l S`);
+      ops.push(`${rgb(EMERALD)} RG 1.4 w ${MARGIN} ${(PAGE_H - 41).toFixed(1)} m `
+        + `${MARGIN + 42} ${(PAGE_H - 41).toFixed(1)} l S`);
+      ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN + 42} ${(PAGE_H - 41).toFixed(1)} m `
+        + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 41).toFixed(1)} l S`);
     }
     pageData.ops.push(...ops);
   });
@@ -917,9 +1702,10 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   return new Blob(chunks, { type: 'application/pdf' });
 }
 
-/* Formal report email (v12.6): subject, greeting, period, KPI summary
- * table (HTML + plain text), formal attachment name. The same KPI
- * figures as the PDF executive summary for the same period. */
+/* Formal report email (v12.7): subject, greeting, period, KPI summary
+ * table (HTML + plain text), formal attachment name. The attachment
+ * is the same generated PDF as the download (see reportPdf in
+ * api.js, which both paths share). */
 export function buildReportEmail(report, name, filename, appendixNote = '') {
   const base = report.base_currency || '';
   const period = report.period || {};
@@ -993,22 +1779,26 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   ];
   const esc = (value) => String(value ?? '').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const tableRows = rows.map(([k, v]) => '<tr>'
-    + `<td style="padding:6px 12px;border-bottom:1px solid #d9e0ea;color:#5b6b76">${esc(k)}</td>`
-    + `<td style="padding:6px 12px;border-bottom:1px solid #d9e0ea;text-align:right;`
-    + `font-weight:600;color:#16232c">${esc(v)}</td></tr>`).join('');
-  const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#16232c;'
+  const tableRows = rows.map(([k, v], i) => '<tr>'
+    + `<td style="padding:7px 12px;border-bottom:1px solid #DCE5EC;color:#64748B;`
+    + `background:${i % 2 ? '#F0F4F7' : '#ffffff'}">${esc(k)}</td>`
+    + `<td style="padding:7px 12px;border-bottom:1px solid #DCE5EC;text-align:right;`
+    + `font-weight:600;color:#102B46;font-variant-numeric:tabular-nums;`
+    + `background:${i % 2 ? '#F0F4F7' : '#ffffff'}">${esc(v)}</td></tr>`).join('');
+  const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#202C39;'
     + 'max-width:640px;margin:0 auto">'
-    + '<div style="background:#123a5f;color:#ffffff;padding:16px 20px">'
+    + '<div style="background:#102B46;color:#ffffff;padding:16px 20px;'
+    + 'border-bottom:3px solid #19B68B">'
     + '<div style="font-size:18px;font-weight:700">FinJournal OS</div>'
-    + `<div style="font-size:12px;color:#bfd4ea">${esc(scope)} Report - ${esc(label)}</div></div>`
+    + `<div style="font-size:12px;color:#B9C9D6">${esc(scope)} Report - ${esc(label)}</div></div>`
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
     + `<p>Base currency: <strong>${esc(base || '-')}</strong></p>`
     + (rows.length
       ? `<table style="border-collapse:collapse;width:100%">${tableRows}</table>` : '')
-    + (fxNote ? `<p style="color:#5b6b76">${esc(fxNote)}</p>` : '')
-    + '<p style="color:#5b6b76">This report was sent to your own account '
-    + 'email address.</p><p>FinJournal OS</p></div>';
+    + (fxNote ? `<p style="color:#64748B">${esc(fxNote)}</p>` : '')
+    + '<p style="color:#64748B">This report was sent to your own account '
+    + 'email address.</p><p>FinJournal OS</p>'
+    + '<p style="color:#64748B;font-size:12px;border-top:1px solid #DCE5EC;'
+    + 'padding-top:8px">FinJournal OS | Confidential Financial Report</p></div>';
   return { subject, text: textLines.join('\n'), html };
 }
-
