@@ -14,6 +14,7 @@ import {
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
+import StatementImport from '../components/StatementImport.jsx';
 import FinanceAnalytics from './FinanceAnalytics.jsx';
 
 const TABS = [
@@ -71,6 +72,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useNotice();
   const [editing, setEditing] = useState(null); // {kind, item|null}
+  const [showImport, setShowImport] = useState(false);
   useQuickAdd('transaction', () => setEditing({ kind: 'transactions', item: null }));
   const [deleting, setDeleting] = useState(null); // {kind, item}
   const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
@@ -302,7 +304,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
               <>
                 <SectionHead title={`Transactions — ${periodLabel}`}
                   sub={`${countLabel(transactionRows.length, 'transaction')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
-                  action={addBtn('transactions', 'Add transaction')} />
+                  action={(
+                    <span className="row" style={{ flexWrap: 'wrap' }}>
+                      <button className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
+                        <Icon name="upload" size={16} />Import statement
+                      </button>
+                      {addBtn('transactions', 'Add transaction')}
+                    </span>
+                  )} />
                 {transactionRows.length ? (
                   <>
                   <Scrollable innerClassName="table-wrap" label="Transactions table"><table>
@@ -532,6 +541,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
           onClose={() => setDebtAction(null)}
           onSaved={(msg) => { setDebtAction(null); setNotice(msg); load(); }} />
+      )}
+      {showImport && (
+        <StatementImport accounts={data.accounts} hierarchy={data.hierarchy}
+          onClose={() => setShowImport(false)}
+          onImported={(count) => {
+            setNotice(`Imported ${count} transaction${count === 1 ? '' : 's'} from bank statement.`);
+            load();
+          }} />
       )}
       {deleting && (
         <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}
