@@ -821,16 +821,18 @@ export default function Reports({ user, modules }) {
 }
 
 /**
- * Formal print document styles (v13.0), scoped to .fj-doc inside this
- * view; styles.css carries the @page footer and generic print rules.
- * On paper the preview becomes a compact bank-statement document
- * matching the generated/emailed PDF: muted navy/slate/grey only,
- * small header band and title, meta ledger, small equal-height KPI
- * cards, muted blue/grey charts (screen chart fills are recoloured
- * by fill-attribute selectors below, print only), pale slate table
- * headers, zebra rows and right-aligned tabular amounts. Semantic
- * green/red survive only on small table numbers. Screen rendering
- * is unchanged apart from the appendix.
+ * Formal print document styles (v13.1 colours; v13.0 layout),
+ * scoped to .fj-doc inside this view; styles.css carries the @page
+ * footer and generic print rules. On paper the preview becomes a
+ * compact bank-statement document matching the generated/emailed
+ * PDF: pale turquoise as the main accent with navy text/headings
+ * and light grey backgrounds/borders, small pale-turquoise header
+ * band and title, meta ledger, small equal-height KPI cards, soft
+ * turquoise charts (screen chart fills are recoloured by
+ * fill-attribute selectors below, print only), pale turquoise-tint
+ * table headers, zebra rows and right-aligned tabular amounts.
+ * Emerald/danger survive only on small table numbers. Screen
+ * rendering is unchanged apart from the appendix.
  */
 const FJ_REPORT_CSS = `
 .fj-print-head{display:none}
@@ -844,43 +846,43 @@ const FJ_REPORT_CSS = `
 .fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#64748B);font-size:.88rem}
 .fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#DCE5EC);font-size:.8125rem;color:var(--muted,#64748B)}
 @media print{
-  /* v13.0 muted bank-statement palette, compact standard type
+  /* v13.1 pale-turquoise/navy palette (colours only), compact type
      (title 14.5pt, sections 11pt, body 8.8pt, tables 8.2pt).
      Keep-together: every block (KPI group, chart + legend, each
      table with its heading, budgets/planning/work blocks) has
      break-inside:avoid, so it moves whole to the next page rather
      than splitting; only a table taller than a full page splits,
      at row boundaries with the header row repeated (thead). */
-  .fj-doc{--text:#2B3440;--muted:#6B7684;--faint:#6B7684;--border:#D8DEE5;
-    --border-strong:#D8DEE5;--surface:#ffffff;--surface-2:#F4F6F8;--surface-3:#F4F6F8;
-    --inset:#F4F6F8;color:#2B3440;font-size:8.8pt;line-height:1.36;
+  .fj-doc{--text:#202C39;--muted:#5D6B7A;--faint:#5D6B7A;--border:#DCE5EC;
+    --border-strong:#DCE5EC;--surface:#ffffff;--surface-2:#F0F4F7;--surface-3:#F0F4F7;
+    --inset:#F0F4F7;color:#202C39;font-size:8.8pt;line-height:1.36;
     width:100%;max-width:none;font-variant-numeric:tabular-nums}
   .fj-print-head{display:block;margin-bottom:7px;break-inside:avoid;page-break-inside:avoid}
   .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
-    background:#22364A;color:#fff;border-bottom:1.5px solid #8AA0B4;
+    background:#DCEEE9;color:#102B46;border-bottom:1.5px solid #7FB5AE;
     border-radius:3px;padding:6px 11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-print-brand>div{min-width:0}
-  .fj-print-wordmark{font-size:12pt;font-weight:700;color:#fff;line-height:1.15}
-  .fj-print-brandsub{font-size:7pt;color:#C7D1DB;margin-top:2px}
+  .fj-print-wordmark{font-size:12pt;font-weight:700;color:#102B46;line-height:1.15}
+  .fj-print-brandsub{font-size:7pt;color:#1E527C;margin-top:2px}
   .fj-print-doclabel{text-align:right;font-size:7pt;font-weight:700;letter-spacing:.06em;
-    text-transform:uppercase;color:#C7D1DB;flex:0 1 auto;overflow-wrap:anywhere}
-  .fj-print-docperiod{font-size:9pt;font-weight:600;letter-spacing:0;text-transform:none;color:#fff;margin-top:3px}
-  .fj-print-title{font-size:14.5pt;line-height:1.16;color:#22364A;margin:7px 0 1px}
-  .fj-print-subtitle{color:#6B7684;font-size:9pt;margin:0 0 6px}
+    text-transform:uppercase;color:#2C6E68;flex:0 1 auto;overflow-wrap:anywhere}
+  .fj-print-docperiod{font-size:9pt;font-weight:600;letter-spacing:0;text-transform:none;color:#102B46;margin-top:3px}
+  .fj-print-title{font-size:14.5pt;line-height:1.16;color:#102B46;margin:7px 0 1px}
+  .fj-print-subtitle{color:#5D6B7A;font-size:9pt;margin:0 0 6px}
   .fj-print-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;
-    background:#F4F6F8;border:1px solid #D8DEE5;border-radius:3px;padding:2px 10px;
+    background:#F0F4F7;border:1px solid #DCE5EC;border-radius:3px;padding:2px 10px;
     font-size:8.8pt;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-meta-item{display:grid;grid-template-columns:25mm minmax(0,1fr);gap:9px;align-items:baseline;padding:2px 0}
-  .fj-meta-item:nth-child(n+3){border-top:.5px solid #D8DEE5}
-  .fj-meta-label{font-size:7pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#6B7684;white-space:nowrap}
-  .fj-meta-value{color:#2B3440;font-weight:600;min-width:0;overflow-wrap:break-word}
-  .fj-doc .section-head{border-bottom:1px solid #D8DEE5;padding-bottom:3px;margin:9px 0 6px;
+  .fj-meta-item:nth-child(n+3){border-top:.5px solid #DCE5EC}
+  .fj-meta-label{font-size:7pt;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#5D6B7A;white-space:nowrap}
+  .fj-meta-value{color:#202C39;font-weight:600;min-width:0;overflow-wrap:break-word}
+  .fj-doc .section-head{border-bottom:1px solid #DCE5EC;padding-bottom:3px;margin:9px 0 6px;
     break-after:avoid;page-break-after:avoid;position:relative}
   .fj-doc .section-head::after{content:"";position:absolute;left:0;bottom:-1px;width:36px;
-    border-bottom:1.5px solid #4A657F}
-  .fj-doc .section-head h2{font-size:11pt;color:#22364A;margin:0}
-  .fj-doc .section-head p{color:#6B7684;font-size:8.5pt;margin:2px 0 0}
-  .fj-doc h3{color:#22364A;font-size:9.5pt;margin:7px 0 4px;break-after:avoid;page-break-after:avoid}
+    border-bottom:1.5px solid #45938B}
+  .fj-doc .section-head h2{font-size:11pt;color:#102B46;margin:0}
+  .fj-doc .section-head p{color:#5D6B7A;font-size:8.5pt;margin:2px 0 0}
+  .fj-doc h3{color:#102B46;font-size:9.5pt;margin:7px 0 4px;break-after:avoid;page-break-after:avoid}
   .fj-doc div.print-block[style],.fj-doc .grid[style]{margin-top:7px!important}
   .fj-doc .card{border:none!important;padding:0!important;background:#fff!important;box-shadow:none!important;
     break-inside:avoid;page-break-inside:avoid}
@@ -895,22 +897,22 @@ const FJ_REPORT_CSS = `
     break-inside:avoid;page-break-inside:avoid}
   .fj-doc .report-kpis-trading{grid-template-columns:repeat(4,minmax(0,1fr));gap:4.5px;align-items:stretch;
     break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .card.stat{border:1px solid #D8DEE5!important;border-top:1.5px solid #8AA0B4!important;
+  .fj-doc .card.stat{border:1px solid #DCE5EC!important;border-top:1.5px solid #7FB5AE!important;
     border-radius:3px!important;background:#fff!important;
     padding:5px 7px!important;height:100%;min-height:0;overflow:visible;
     display:flex;flex-direction:column;break-inside:avoid;page-break-inside:avoid;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc .card.stat::before{display:none}
-  .fj-doc .stat-label{text-transform:uppercase;letter-spacing:.05em;font-size:7pt;font-weight:700;color:#6B7684}
+  .fj-doc .stat-label{text-transform:uppercase;letter-spacing:.05em;font-size:7pt;font-weight:700;color:#5D6B7A}
   .fj-doc .stat-value{font-size:10.5pt;font-weight:700;font-variant-numeric:tabular-nums;
     margin:2px 0 1px;overflow-wrap:break-word}
   /* KPI values are navy; sign is in the number, green/red stay in tables. */
-  .fj-doc .card.stat .stat-value{color:#22364A!important}
+  .fj-doc .card.stat .stat-value{color:#102B46!important}
   .fj-doc .report-kpis-trading .stat-value{font-size:10pt}
-  .fj-doc .stat-sub{color:#6B7684;font-size:7.5pt;line-height:1.32;overflow-wrap:break-word}
-  .fj-doc .pos{color:#2F7A5C!important}.fj-doc .neg{color:#B14A52!important}
+  .fj-doc .stat-sub{color:#5D6B7A;font-size:7.5pt;line-height:1.32;overflow-wrap:break-word}
+  .fj-doc .pos{color:#0E7A5C!important}.fj-doc .neg{color:#C2434F!important}
   /* Charts: dark readable text on white, centred, never split. */
-  .fj-doc .card.chart-card{border:1px solid #D8DEE5!important;border-radius:3px!important;
+  .fj-doc .card.chart-card{border:1px solid #DCE5EC!important;border-radius:3px!important;
     padding:7px 10px!important;background:#fff!important}
   .fj-doc .chart-box-lg{height:160px!important}
   .fj-doc .chart-box-sm{height:128px!important}
@@ -918,48 +920,58 @@ const FJ_REPORT_CSS = `
   .fj-doc .report-charts .chart-card,.fj-doc .chart-box,.fj-doc .chart-box-sm,.fj-doc .chart-box-lg{
     break-inside:avoid;page-break-inside:avoid}
   .fj-doc .chart-card-head h3{margin-top:0}
-  .fj-doc .card-sub{color:#6B7684;font-size:8.5pt}
+  .fj-doc .card-sub{color:#5D6B7A;font-size:8.5pt}
   .fj-doc .recharts-wrapper{margin:0 auto}
   .fj-doc .recharts-cartesian-axis-tick text,.fj-doc .recharts-text{
-    fill:#6B7684!important;font-size:10px!important}
+    fill:#5D6B7A!important;font-size:10px!important}
   .fj-doc .recharts-legend-item-text,.fj-doc .recharts-legend-item-text span{
-    color:#2B3440!important;font-size:10.5px!important}
-  .fj-doc .chart-legend{color:#2B3440}
-  .fj-doc .chart-legend-name{color:#2B3440;white-space:normal;overflow:visible;text-overflow:clip}
-  .fj-doc .chart-legend-row .muted{color:#6B7684}
-  .fj-doc .chart-legend-row strong{color:#22364A}
+    color:#202C39!important;font-size:10.5px!important}
+  .fj-doc .chart-legend{color:#202C39}
+  .fj-doc .chart-legend-name{color:#202C39;white-space:normal;overflow:visible;text-overflow:clip}
+  .fj-doc .chart-legend-row .muted{color:#5D6B7A}
+  .fj-doc .chart-legend-row strong{color:#102B46}
   .fj-doc .legend-dot{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  /* Cash-flow expenses are pale slate (as in the generated PDF);
-     a semantic donut slice becomes a slate step, never green/red. */
-  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:#A9B8C6!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#f26d85"]{fill:#7E93A8!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#34c795"]{fill:#4A5D70!important}
-  .fj-doc .list-item{border-bottom:1px solid #D8DEE5;color:#2B3440;padding:4px 0}
-  .fj-doc .list-item .muted{color:#6B7684}
+  /* Cash-flow expenses are pale turquoise (as in the generated
+     PDF) and the net line is navy over the turquoise bars; a
+     semantic donut slice becomes a turquoise step, never
+     green/red. Legend dots match their recoloured series. */
+  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:#A9CCC6!important}
+  .fj-doc .report-charts .chart-card:first-child path[stroke="#35a2f5"],
+  .fj-doc .report-charts .chart-card:first-child circle[stroke="#35a2f5"]{stroke:#102B46!important}
+  .fj-doc .report-charts .chart-card:first-child .legend-dot[style*="rgb(242, 109, 133)"]{
+    background:#A9CCC6!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#f26d85"]{fill:#7FB5AE!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#34c795"]{fill:#2C6E68!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .legend-dot[style*="rgb(242, 109, 133)"]{
+    background:#7FB5AE!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .legend-dot[style*="rgb(52, 199, 149)"]{
+    background:#2C6E68!important}
+  .fj-doc .list-item{border-bottom:1px solid #DCE5EC;color:#202C39;padding:4px 0}
+  .fj-doc .list-item .muted{color:#5D6B7A}
   /* Donut: fixed-width wrap so the centre total sits in the ring. */
   .fj-doc .chart-donut-wrap{width:min(224px,100%);margin:0 auto}
-  .fj-doc .chart-donut-center span{color:#6B7684}
-  .fj-doc .chart-donut-center strong{color:#22364A}
+  .fj-doc .chart-donut-center span{color:#5D6B7A}
+  .fj-doc .chart-donut-center strong{color:#102B46}
   .fj-doc .chart-legend-rows{margin-top:6px}
   /* Tables: pale slate headers, zebra, fixed layout so wide tables fit. */
   .fj-doc table{width:100%!important;min-width:0!important;border-collapse:collapse;
     table-layout:fixed;font-size:8.2pt}
   .fj-doc thead{display:table-header-group}
   .fj-doc tfoot{display:table-footer-group}
-  .fj-doc th{background:#EEF1F4!important;color:#22364A!important;text-align:left;font-size:8pt;
+  .fj-doc th{background:#E6F1EE!important;color:#102B46!important;text-align:left;font-size:8pt;
     font-weight:700;line-height:1.28;white-space:normal;padding:2.5px 5px;
-    border-bottom:1px solid #4A657F;
+    border-bottom:1px solid #45938B;
     overflow-wrap:break-word;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .fj-doc td{padding:2.5px 5px;border-bottom:.5px solid #D8DEE5;color:#2B3440;
+  .fj-doc td{padding:2.5px 5px;border-bottom:.5px solid #DCE5EC;color:#202C39;
     font-variant-numeric:tabular-nums;vertical-align:top;overflow-wrap:break-word}
   .fj-doc th:not(:first-child),.fj-doc td:not(:first-child){text-align:right}
   .fj-doc td:not(:first-child){white-space:nowrap}
   .fj-doc td .muted{white-space:normal}
-  .fj-doc tbody tr:nth-child(even){background:#F4F6F8!important;
+  .fj-doc tbody tr:nth-child(even){background:#F0F4F7!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc tr{break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .badge{white-space:nowrap;border-radius:3px;background:#F4F6F8!important;
-    color:#4A657F!important;border:1px solid #D8DEE5!important;
+  .fj-doc .badge{white-space:nowrap;border-radius:3px;background:#F0F4F7!important;
+    color:#1E527C!important;border:1px solid #DCE5EC!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc .fj-table-breakdown th:nth-child(1),.fj-doc .fj-table-breakdown td:nth-child(1){width:28%}
   .fj-doc .fj-table-breakdown th:nth-child(5),.fj-doc .fj-table-breakdown td:nth-child(5){width:15%}
@@ -988,8 +1000,8 @@ const FJ_REPORT_CSS = `
   .fj-doc .fj-table-work th:nth-child(3),.fj-doc .fj-table-work td:nth-child(3){width:14%;text-align:left}
   .fj-doc .fj-table-module th:first-child,.fj-doc .fj-table-module td:first-child{width:30%;white-space:normal}
   .fj-doc .fj-table-module td{white-space:normal}
-  .fj-doc .empty{padding:7px;color:#6B7684}
-  .fj-doc .empty-title{color:#22364A}
+  .fj-doc .empty{padding:7px;color:#5D6B7A}
+  .fj-doc .empty-title{color:#102B46}
   .fj-doc img{max-width:100%;height:auto}
   .fj-doc p{orphans:3;widows:3}
   /* Keep-together (v13.0): section containers flow, but every
@@ -1006,8 +1018,8 @@ const FJ_REPORT_CSS = `
   .fj-appendix-empty{break-before:auto;page-break-before:auto;margin-top:9px;
     break-inside:avoid;page-break-inside:avoid}
   .fj-appendix-grid{grid-template-columns:1fr 1fr;gap:7px}
-  .fj-appendix figure{border:1px solid #D8DEE5;border-radius:0;padding:5px;break-inside:avoid;page-break-inside:avoid}
-  .fj-appendix figcaption{color:#6B7684;font-size:8pt;margin-top:4px}
+  .fj-appendix figure{border:1px solid #DCE5EC;border-radius:0;padding:5px;break-inside:avoid;page-break-inside:avoid}
+  .fj-appendix figcaption{color:#5D6B7A;font-size:8pt;margin-top:4px}
   /* The @page margin boxes carry the footer; the in-document footer
      would otherwise strand alone on a final page. */
   .fj-doc-footer{display:none!important}
