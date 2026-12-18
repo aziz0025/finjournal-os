@@ -1,23 +1,26 @@
 /* =====================================================================
- * Client-generated formal report PDF (Supabase edition, v13.1).
+ * Client-generated formal report PDF (Supabase edition, v13.2).
  *
  * Formal bank-statement refinement matching the printed report and
- * the emailed PDF: one soft pale-turquoise / navy / light-grey look
- * throughout, compact pale-turquoise header band with navy text,
+ * the emailed PDF: main report colour #02F7F7 at 50% transparency
+ * (blended on white as #81FBFB in this PDF, which has no alpha),
+ * compact main-colour header band with navy text,
  * modest title block, meta ledger (prepared for by name
  * only -- never the email address), small equal-height KPI cards
  * (values shrink-to-fit, sub-labels wrap -- never clipped), numbered
- * sections, vector charts in soft turquoise with navy/blue/grey steps (monthly cash flow
+ * sections, vector charts in the exact semantic fills (monthly cash flow
  * with a net line, spending donut with centre total and legend,
  * monthly PnL bars, horizontal breakdown bars with full long
- * labels), aligned tables (pale turquoise-tint repeating headers, zebra rows,
+ * labels), aligned tables (main-colour repeating headers, zebra rows,
  * horizontal hairlines, right-aligned tabular numbers, bold totals),
  * wide monthly / trade-register tables fitted to portrait,
  * dd/mmm/yyyy dates, FX-missing footnotes, a running head from
  * page 2 and a "FinJournal OS | Confidential Financial Report |
  * Page X of Y" footer on every page. Optional trade-photo appendix.
- * Emerald/danger/warning appear only on small table numbers and
- * status text, never as chart fills, KPI values or decorative accents.
+ * Semantic fills are exact in KPI cards, charts and legends;
+ * small semantic text uses darkened variants so it stays readable.
+ * No top accent line on any box/card and no heading underline
+ * accent segment anywhere in the report.
  *
  * Typography (v13.0): compact standard document sizes in Helvetica
  * (Arial equivalent) -- title 14.5pt, section headings 11pt,
@@ -37,16 +40,20 @@
  * densities and the best-balanced packing wins (fewest pages, no
  * large mid-document gaps, no sparse/blank final page).
  *
- * Palette (v13.1, colours only -- sizes/layout/pagination are
- * unchanged from v13.0.1): pale turquoise is the main accent
- * (header band #DCEEE9 with navy text, table-header tint #E6F1EE,
- * chart main / rules soft turquoise #45938B, mid #7FB5AE, pale
- * fill #A9CCC6, deep #2C6E68), Navy #102B46, Blue #1E527C,
- * background white / Light #F0F4F7, Text #202C39, muted #5D6B7A,
- * Border #DCE5EC. Emerald #19B68B, Danger #D9535D and Warning
- * #D99A36 are darkened for small text only (#0E7A5C / #C2434F /
- * #8F6214) so they stay readable in print (the raw tones are
- * under 4:1 on white); negative chart bars are muted rose-grey.
+ * Palette (v13.2, colours only -- sizes/layout/pagination are
+ * unchanged from v13.1.0): main report colour #02F7F7 at 50%
+ * transparency -- this PDF writer has no alpha, so main fills are
+ * the exact blend on white, #81FBFB (print/email CSS uses
+ * rgba(2,247,247,.5)). Exact semantic fills: Income #4DE58C,
+ * Expenses #DF2020, Saving #2080DF, Debt #DF8F20 -- KPI cards,
+ * chart bars/slices and legend swatches use them unchanged.
+ * Semantic text is darkened for print contrast (Income #2A7E4D,
+ * Expenses #C91D1D, Saving #1A66B2, Debt #915D15, all >= 4.5:1
+ * on white and Light). Text on the exact KPI fills: navy on
+ * Income/Debt, white on Expenses, near-black navy #08131F on
+ * Saving (white and navy both fail 4.5:1 on #2080DF). Navy
+ * #102B46, Blue #1E527C, background white / Light #F0F4F7,
+ * Text #202C39, muted #5D6B7A, Border #DCE5EC.
  *
  * No external dependencies: a minimal PDF 1.4 writer. Text is encoded
  * as proper WinAnsi bytes (octal escapes), so characters such as the
@@ -70,30 +77,35 @@ const SURFACE = hex('#F0F4F7'); // Light
 const INK = hex('#202C39'); // Text
 const GREY = hex('#5D6B7A');
 const BORDER = hex('#DCE5EC');
-/* Semantic tones: small table numbers / status text only, darkened
- * from Emerald #19B68B / Danger #D9535D / Warning #D99A36 so small
- * print text keeps at least 4.5:1 contrast on white and Light. */
-const POS = hex('#0E7A5C');
-const NEG = hex('#C2434F');
-const WARN = hex('#8F6214');
+/* Main report colour #02F7F7 at 50% transparency. This PDF writer
+ * emits no alpha, so main fills use the exact blend on white,
+ * #81FBFB; print/email CSS uses rgba(2,247,247,.5) instead. */
+const MAIN = hex('#81FBFB'); // #02F7F7 at 50% over white
+const MAIN_DARK = hex('#015F5F'); // main-colour text on MAIN/white
+const MAIN_LINE = hex('#017C7C'); // net line (MAIN is 1.2:1 on white)
 const WHITE = [1, 1, 1];
-/* Pale turquoise family: the main report accent (soft, formal). */
-const TURQ_PALE = hex('#DCEEE9'); // header band (navy text on top)
-const TURQ_TINT = hex('#E6F1EE'); // table-header tint
-const TURQ = hex('#45938B'); // soft turquoise: chart main + rules
-const TURQ_MID = hex('#7FB5AE');
-const TURQ_SOFT = hex('#A9CCC6'); // pale chart fill
-const TURQ_DEEP = hex('#2C6E68');
-/* Chart fills: soft turquoise main, blue/grey support, muted
- * rose-grey for negative bars -- no bright green/red/amber bars. */
-const CHART_MAIN = TURQ;
-const CHART_SECOND = hex('#5B84A6');
-const CHART_PALE = TURQ_SOFT;
-const CHART_NEG = hex('#B97A80');
-/* Donut / categorical series: turquoise, navy, blue and grey steps. */
-const SERIES = [hex('#45938B'), hex('#1E527C'), hex('#7FB5AE'),
-  hex('#A9CCC6'), hex('#2C6E68'), hex('#6E93AC'), hex('#C7DDD9'),
-  hex('#93A9B8')];
+/* Exact semantic fills (KPI cards, charts, legends -- unchanged). */
+const FILL_INCOME = hex('#4DE58C');
+const FILL_EXPENSES = hex('#DF2020');
+const FILL_SAVING = hex('#2080DF');
+const FILL_DEBT = hex('#DF8F20');
+/* Darkened semantic text variants, >= 4.5:1 on white and Light. */
+const POS = hex('#2A7E4D'); // Income text
+const NEG = hex('#C91D1D'); // Expenses text
+const WARN = hex('#915D15'); // Debt / warning text
+const SAVING_TEXT = hex('#1A66B2');
+/* KPI card fill + readable text on that exact fill. */
+const SEMANTIC_KPI = {
+  income: { fill: FILL_INCOME, text: NAVY },
+  expenses: { fill: FILL_EXPENSES, text: WHITE },
+  saving: { fill: FILL_SAVING, text: hex('#08131F') },
+  debt: { fill: FILL_DEBT, text: NAVY },
+};
+const CHART_MAIN = MAIN;
+/* Donut / categorical series: main colour, then the exact semantic
+ * fills, then navy/grey steps. */
+const SERIES = [MAIN, FILL_EXPENSES, FILL_SAVING, FILL_DEBT,
+  FILL_INCOME, NAVY, GREY, hex('#A9B8C6')];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -531,8 +543,8 @@ class Layout {
     this.text(number ? `${number}. ${title}` : title, MARGIN, this.y,
       { size: 11, font: 'F2', color: NAVY });
     this.y += 13.5;
-    this.line(MARGIN, this.y, MARGIN + 36, this.y, TURQ, 1.4);
-    this.line(MARGIN + 36, this.y, MARGIN + CONTENT_W, this.y, BORDER, 0.6);
+    // No heading underline accent segment (v13.2): one neutral hairline.
+    this.line(MARGIN, this.y, MARGIN + CONTENT_W, this.y, BORDER, 0.6);
     this.y += this.sp(6);
   }
 
@@ -544,11 +556,12 @@ class Layout {
   }
 
   /**
-   * Unified KPI cards: equal height within each row, one quiet turquoise
-   * rule on top of every card (no per-card accent colours), label
-   * wraps, value shrinks to fit then wraps, sub wraps. Nothing is
-   * ever clipped. cards: {label, value, sub?} -- value colour is
-   * always navy; sign is carried by the +/- in the value itself.
+   * Unified KPI cards: equal height within each row, NO top accent
+   * line on any card (v13.2), label wraps, value shrinks to fit
+   * then wraps, sub wraps. Nothing is ever clipped.
+   * cards: {label, value, sub?, semantic?} -- a semantic card
+   * (income/expenses/saving/debt) is filled with the exact semantic
+   * colour and readable text on it; other cards stay white/navy.
    */
   kpiCards(cards, cols = 3) {
     if (!cards.length) return;
@@ -575,26 +588,27 @@ class Layout {
       const top = this.y;
       prepared.forEach((p, j) => {
         const x = MARGIN + j * (cardW + gap);
-        this.roundedRect(x, top, cardW, rowH, 3, WHITE, BORDER, 0.6);
-        this.line(x + pad, top + 1, x + cardW - pad, top + 1,
-          TURQ_MID, 1.1);
+        const sem = SEMANTIC_KPI[p.card.semantic];
+        this.roundedRect(x, top, cardW, rowH, 3,
+          sem ? sem.fill : WHITE, sem ? sem.fill : BORDER, 0.6);
         let cy = top + this.sp(pad) + 1;
         p.labelLines.forEach((lineText) => {
           this.text(lineText, x + pad, cy,
-            { size: 7, font: 'F2', color: GREY, tracking: 0.35 });
+            { size: 7, font: 'F2', color: sem ? sem.text : GREY, tracking: 0.35 });
           cy += 8.5;
         });
         cy += this.sp(2);
         p.valueLines.forEach((lineText) => {
           this.text(lineText, x + pad, cy, {
-            size: p.valueSize, font: 'F2', color: NAVY,
+            size: p.valueSize, font: 'F2', color: sem ? sem.text : NAVY,
           });
           cy += p.valueSize + 1.5;
         });
         if (p.subLines.length) {
           cy += this.sp(1);
           p.subLines.forEach((lineText) => {
-            this.text(lineText, x + pad, cy, { size: 7.5, color: GREY });
+            this.text(lineText, x + pad, cy,
+              { size: 7.5, color: sem ? sem.text : GREY });
             cy += 9;
           });
         }
@@ -629,7 +643,7 @@ class Layout {
       this.y += height;
       const last = i + 2 >= pairs.length;
       this.line(MARGIN, this.y, MARGIN + CONTENT_W, this.y,
-        last ? TURQ : BORDER, last ? 0.9 : 0.5);
+        BORDER, last ? 0.9 : 0.5);
     }
     this.y += this.sp(5);
   }
@@ -657,7 +671,7 @@ class Layout {
     const drawRow = (cells, { header = false, bold = false, zebra = false } = {}) => {
       const height = rowHeight(cells, header || bold);
       const top = this.y;
-      if (header) this.rect(MARGIN, top, CONTENT_W, height, TURQ_TINT);
+      if (header) this.rect(MARGIN, top, CONTENT_W, height, MAIN);
       else if (bold) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
       else if (zebra) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
       cells.forEach((cell, col) => {
@@ -677,8 +691,8 @@ class Layout {
       });
       // Bank-statement grid: horizontal hairlines only, no verticals.
       this.line(MARGIN, top + height, MARGIN + CONTENT_W, top + height,
-        header ? TURQ : BORDER, header ? 0.8 : 0.4);
-      if (bold) this.line(MARGIN, top, MARGIN + CONTENT_W, top, TURQ, 0.8);
+        BORDER, header ? 0.8 : 0.4);
+      if (bold) this.line(MARGIN, top, MARGIN + CONTENT_W, top, BORDER, 0.8);
       this.y += height;
       return height;
     };
@@ -753,9 +767,9 @@ function legendRows(items, maxWidth) {
 function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
   const plotH = 74 * layout.density;
   const legendItems = [...series.map((s) => ({
-    label: s.label, color: typeof s.color === 'function' ? CHART_MAIN : s.color,
+    label: s.label, color: typeof s.color === 'function' ? FILL_INCOME : s.color,
   })),
-    ...(lineValues ? [{ label: lineLabel, line: true }] : [])];
+    ...(lineValues ? [{ label: lineLabel, line: true, color: MAIN_LINE }] : [])];
   const cardH = layout.sp(8) + plotH + 15 + legendRows(legendItems, CONTENT_W - 24) * 11.5 + layout.sp(5);
   layout.ensure(cardH + 4);
   const top = layout.y;
@@ -794,9 +808,9 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
     const points = lineValues.map((v, i) => [
       plotX0 + groupW * (i + 0.5), yOf(v || 0),
     ]);
-    layout.polyline(points, NAVY, 1.4);
+    layout.polyline(points, MAIN_LINE, 1.4);
     if (n <= 18) {
-      points.forEach(([x, y]) => layout.circle(x, y, 2.2, WHITE, NAVY, 1.1));
+      points.forEach(([x, y]) => layout.circle(x, y, 2.2, WHITE, MAIN_LINE, 1.1));
     }
   }
   const maxLabels = Math.max(2, Math.floor((plotX1 - plotX0) / 52));
@@ -916,7 +930,7 @@ function horizontalBars(layout, rows, base) {
     const x0 = xOf(Math.min(0, v));
     const x1 = xOf(Math.max(0, v));
     if (x1 - x0 >= 0.8) {
-      layout.roundedRect(x0, mid - 3.5, x1 - x0, 7, 2, v >= 0 ? CHART_MAIN : CHART_NEG);
+      layout.roundedRect(x0, mid - 3.5, x1 - x0, 7, 2, v >= 0 ? FILL_INCOME : FILL_EXPENSES);
     }
     layout.text(fmtSigned(v, base), plotX1 + 8, mid - 4.5, {
       size: 8.2, font: 'F2', color: toneColor(v), align: 'right', width: valueW - 8,
@@ -936,16 +950,14 @@ function headerBlock(layout, report, scopeTitle, base) {
   const period = report.period || {};
   const prepared = report.prepared_for || report.generated_for || {};
   const periodText = cleanPeriodLabel(report);
-  // Compact pale-turquoise header band, navy text, turquoise rule.
-  layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, TURQ_PALE);
-  layout.line(MARGIN + 12, layout.y + 31.5, MARGIN + CONTENT_W - 12,
-    layout.y + 31.5, TURQ_MID, 1.2);
+  // Compact main-colour header band, navy text, no accent rule.
+  layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, MAIN);
   layout.text('FinJournal OS', MARGIN + 13, layout.y + 6,
     { size: 12.5, font: 'F2', color: NAVY });
   layout.text('Personal finance and trading journal', MARGIN + 13, layout.y + 20,
     { size: 7.5, color: SECONDARY });
   layout.text('FINANCIAL REPORT', MARGIN, layout.y + 6, {
-    size: 7.5, font: 'F2', color: TURQ_DEEP, align: 'right',
+    size: 7.5, font: 'F2', color: MAIN_DARK, align: 'right',
     width: CONTENT_W - 13, tracking: 0.8,
   });
   const periodSize = fitSize(periodText, CONTENT_W * 0.46, 9, 7.5);
@@ -1003,9 +1015,10 @@ function executiveCards(report, base) {
   const periodText = cleanPeriodLabel(report);
   if (fin) {
     cards.push(
-      { label: 'Income', value: fmtMoney(fin.income, base) },
+      { label: 'Income', value: fmtMoney(fin.income, base), semantic: 'income' },
       {
         label: 'Expenses', value: fmtMoney(fin.expenses ?? fin.expense, base),
+        semantic: 'expenses',
       },
       {
         label: 'Net', value: fmtSigned(fin.net, base),
@@ -1013,10 +1026,10 @@ function executiveCards(report, base) {
       },
       {
         label: 'Saving movement', value: fmtSigned(fin.saving, base),
-        sub: 'Set aside - not an expense',
+        sub: 'Set aside - not an expense', semantic: 'saving',
       },
       {
-        label: 'Debt movement',
+        label: 'Debt movement', semantic: 'debt',
         value: fmtMoney(fin.debt_movement_abs ?? fin.debt, base),
         sub: `Received ${fmtMoney(fin.debt_received, base)} · Paid `
           + `${fmtMoney(fin.debt_paid, base)} · Net `
@@ -1046,9 +1059,11 @@ function executiveCards(report, base) {
     cards.push(
       {
         label: 'Debt received', value: fmtMoney(fin.debt_received, base),
+        semantic: 'debt',
       },
       {
         label: 'Debt paid', value: fmtMoney(fin.debt_paid, base),
+        semantic: 'debt',
       },
       {
         label: 'Total balance', value: fmtSigned(fin.total_balance_base, base),
@@ -1144,7 +1159,10 @@ function breakdownTable(layout, title, rows, base) {
           color: num(row.payment) ? NEG : INK,
         },
         /debt|saving/i.test(String(row.name)) && !isDirection
-          ? { text: fmtNum(amount), color: NAVY, bold: true }
+          ? {
+            text: fmtNum(amount), bold: true,
+            color: /debt/i.test(String(row.name)) ? WARN : SAVING_TEXT,
+          }
           : { text: fmtSigned(amount), color: toneColor(amount), bold: true },
         String(row.count ?? 0),
       ];
@@ -1193,27 +1211,27 @@ function financeSection(layout, report, fin, base, number) {
       labels: rows.map((r) => shortMonth(r.month)),
       base,
       series: [
-        { label: 'Income', color: CHART_MAIN, values: rows.map((r) => Math.abs(num(r.income) || 0)) },
+        { label: 'Income', color: FILL_INCOME, values: rows.map((r) => Math.abs(num(r.income) || 0)) },
         {
-          label: 'Expenses', color: CHART_PALE,
+          label: 'Expenses', color: FILL_EXPENSES,
           values: rows.map((r) => Math.abs(num(r.expenses ?? r.expense) || 0)),
         },
         ...(hasSaving ? [{
-          label: 'Saving', color: CHART_SECOND,
+          label: 'Saving', color: FILL_SAVING,
           values: rows.map((r) => Math.abs(num(r.saving) || 0)),
         }] : []),
         ...(hasDebtSplit ? [
           {
-            label: 'Debt paid', color: TURQ_MID,
+            label: 'Debt paid', color: FILL_DEBT,
             values: rows.map((r) => Math.abs(num(r.debt_paid) || 0)),
           },
           {
-            label: 'Debt received', color: TURQ_SOFT,
+            label: 'Debt received', color: FILL_DEBT,
             values: rows.map((r) => Math.abs(num(r.debt_received) || 0)),
           },
         ] : []),
         ...(hasDebt ? [{
-          label: 'Debt movement', color: TURQ_MID,
+          label: 'Debt movement', color: FILL_DEBT,
           values: rows.map((r) => Math.abs(num(r.debt_gross ?? r.debt) || 0)),
         }] : []),
       ],
@@ -1275,7 +1293,8 @@ function financeSection(layout, report, fin, base, number) {
           row.direction ? titleCase(row.direction) : '-',
           {
             text: kind === 'income' ? fmtSigned(amount) : fmtNum(Math.abs(amount)),
-            color: kind === 'income' ? POS : kind === 'expenses' ? NEG : NAVY,
+            color: kind === 'income' ? POS : kind === 'expenses' ? NEG
+              : kind === 'saving' ? SAVING_TEXT : kind === 'debt' ? WARN : NAVY,
           },
         ];
       }),
@@ -1321,11 +1340,17 @@ function financeSection(layout, report, fin, base, number) {
             text: fmtNum(row.expenses ?? row.expense),
             color: num(row.expenses ?? row.expense) ? NEG : INK,
           },
-          ...(hasSaving ? [{ text: fmtSigned(row.saving), color: toneColor(row.saving) }] : []),
-          fmtNum(hasDebtSplit ? debt.received + debt.paid : debt.gross),
+          ...(hasSaving ? [{
+            text: fmtSigned(row.saving),
+            color: num(row.saving) ? SAVING_TEXT : INK,
+          }] : []),
+          {
+            text: fmtNum(hasDebtSplit ? debt.received + debt.paid : debt.gross),
+            color: (hasDebtSplit ? debt.received + debt.paid : debt.gross) ? WARN : INK,
+          },
           ...(hasDebtSplit ? [
-            fmtNum(debt.received),
-            fmtNum(debt.paid),
+            { text: fmtNum(debt.received), color: debt.received ? WARN : INK },
+            { text: fmtNum(debt.paid), color: debt.paid ? WARN : INK },
             { text: fmtSigned(debt.net), color: toneColor(debt.net) },
           ] : []),
           { text: fmtSigned(row.net), color: toneColor(row.net), bold: true },
@@ -1426,7 +1451,7 @@ function tradingSection(layout, report, trading, base, number) {
       labels: chartMonthly.map((r) => shortMonth(r.month)),
       base,
       series: [{
-        label: 'Net PnL', color: (v) => (v >= 0 ? CHART_MAIN : CHART_NEG),
+        label: 'Net PnL', color: (v) => (v >= 0 ? FILL_INCOME : FILL_EXPENSES),
         values: chartMonthly.map((r) => num(r.net_pnl) || 0),
       }],
       lineValues: null,
@@ -1807,9 +1832,9 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   const reportTitle = `${scopeTitle} Report - ${cleanPeriodLabel(report)}`;
   layout.pages.forEach((pageData, index) => {
     const ops = [];
+    // No footer accent segment (v13.2): one neutral hairline.
     ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} 38 m `
-      + `${(PAGE_W - MARGIN).toFixed(1)} 44 l S`);
-    ops.push(`${rgb(TURQ)} RG 1.1 w ${MARGIN} 38 m ${MARGIN + 32} 38 l S`);
+      + `${(PAGE_W - MARGIN).toFixed(1)} 38 l S`);
     const footerText = (str, x, align, width, color = GREY, font = 'F1') => {
       const clean = sanitizePdfText(str);
       const drawX = align === 'right' ? x + width - textWidth(clean, 7.5, font) : x;
@@ -1827,9 +1852,8 @@ export function buildReportPdfBlob(report, appendixImages = null) {
       ops.push(`BT /F1 7.5 Tf 0 Tc ${rgb(GREY)} rg `
         + `${(PAGE_W - MARGIN - textWidth(title, 7.5)).toFixed(1)} ${headBaseline.toFixed(1)} Td `
         + `${pdfString(title)} Tj ET`);
-      ops.push(`${rgb(TURQ)} RG 1 w ${MARGIN} ${(PAGE_H - 37).toFixed(1)} m `
-        + `${MARGIN + 32} ${(PAGE_H - 37).toFixed(1)} l S`);
-      ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN + 32} ${(PAGE_H - 41).toFixed(1)} m `
+      // No running-head accent segment (v13.2): one neutral hairline.
+      ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} ${(PAGE_H - 37).toFixed(1)} m `
         + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 37).toFixed(1)} l S`);
     }
     pageData.ops.push(...ops);
@@ -1899,7 +1923,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   return new Blob(chunks, { type: 'application/pdf' });
 }
 
-/* Formal report email (v13.1): subject, greeting, period, KPI summary
+/* Formal report email (v13.2 colours): subject, greeting, period, KPI summary
  * table (HTML + plain text), formal attachment name. The attachment
  * is the same generated PDF as the download (see reportPdf in
  * api.js, which both paths share). */
@@ -1923,12 +1947,12 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   const rows = [];
   const fin = report.finance;
   if (fin) {
-    rows.push(['Income', money(fin.income)],
-      ['Expenses', money(fin.expenses ?? fin.expense)],
+    rows.push(['Income', money(fin.income), 'income'],
+      ['Expenses', money(fin.expenses ?? fin.expense), 'expenses'],
       ['Net (income - expenses)', money(fin.net, true)],
-      ['Saving movement', money(fin.saving, true)],
+      ['Saving movement', money(fin.saving, true), 'saving'],
       [fin.debt_label || 'Debt movement (net)',
-        money(fin.debt_movement_abs ?? fin.debt)],
+        money(fin.debt_movement_abs ?? fin.debt), 'debt'],
       ['Transactions', String(fin.transactions_count ?? 0)],
       ['Total balance (all accounts)',
         money(fin.total_balance_base ?? fin.accounts_total_base, true)]);
@@ -1976,18 +2000,27 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   ];
   const esc = (value) => String(value ?? '').replace(/&/g, '&amp;')
     .replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const tableRows = rows.map(([k, v], i) => '<tr>'
-    + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;color:#5D6B7A;`
-    + `background:${i % 2 ? '#F0F4F7' : '#ffffff'}">${esc(k)}</td>`
-    + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;text-align:right;`
-    + `font-weight:600;color:#102B46;font-variant-numeric:tabular-nums;`
-    + `background:${i % 2 ? '#F0F4F7' : '#ffffff'}">${esc(v)}</td></tr>`).join('');
+  // Semantic KPI rows carry the exact fill with readable text on it
+  // (same pairing as the PDF KPI cards); other rows stay zebra.
+  const emailKpi = {
+    income: ['#4DE58C', '#102B46'], expenses: ['#DF2020', '#FFFFFF'],
+    saving: ['#2080DF', '#08131F'], debt: ['#DF8F20', '#102B46'],
+  };
+  const tableRows = rows.map(([k, v, semantic], i) => {
+    const [bg, fg] = emailKpi[semantic]
+      || [i % 2 ? '#F0F4F7' : '#ffffff', null];
+    return '<tr>'
+      + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;`
+      + `color:${fg || '#5D6B7A'};background:${bg}">${esc(k)}</td>`
+      + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;text-align:right;`
+      + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
+      + `background:${bg}">${esc(v)}</td></tr>`;
+  }).join('');
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#202C39;'
     + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
-    + '<div style="background:#DCEEE9;color:#102B46;padding:8px 13px;'
-    + 'border-bottom:2px solid #7FB5AE">'
+    + '<div style="background:rgba(2,247,247,.5);color:#102B46;padding:8px 13px">'
     + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
-    + `<div style="font-size:12px;color:#2C6E68">${esc(scope)} Report - ${esc(label)}</div></div>`
+    + `<div style="font-size:12px;color:#015F5F">${esc(scope)} Report - ${esc(label)}</div></div>`
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
     + `<p>Base currency: <strong>${esc(base || '-')}</strong></p>`
     + (rows.length
