@@ -77,6 +77,149 @@ export function pruneRestoreValues(table, values) {
   return removed;
 }
 
+// ---------------------------------------------------------------------------
+// PGRST204 self-healing (v13.3.3).
+//
+// pruneRestoreValues() above removes keys that are not columns in
+// setup.sql, but the LIVE database can still drift from setup.sql (an
+// upgrade step not run, a column renamed, PostgREST's schema cache
+// stale): PostgREST then rejects the whole restore write with
+// PGRST204 "Could not find the '<column>' column of '<table>' in the
+// schema cache" even though every payload column is valid on paper.
+// Instead of failing the restore, drop exactly the named column from
+// the payload(s) and retry, preserving every other value. A
+// PostgREST insert/upsert/update is atomic, so a rejected attempt
+// wrote nothing and retrying cannot duplicate rows.
+//
+// Bounds and guards, so this can never loop or lose ownership:
+//   * at most PGRST204_MAX_DROPS columns are dropped per write;
+//   * each column is dropped at most once;
+//   * the error's table must match the table being written;
+//   * the named column must actually be present in the payload;
+//   * id / user_id are never dropped -- a row without its owner is
+//     worse than a failed restore, so that stays a hard failure
+//     naming table.column (see sanitizedDbDetail / mapDbError).
+// If dropping leaves an update payload empty (every column it was
+// going to set is absent live), the write is a no-op success: there
+// is literally nothing left to update.
+
+export const PGRST204_MAX_DROPS = 40;
+export const PGRST204_PROTECTED_COLUMNS = ['id', 'user_id'];
+
+/**
+ * Parse a PostgREST PGRST204 schema-cache error into {table, column},
+ * or null when the error is not one. Accepts the standard message
+ * (optionally schema-qualified table) with or without the code, but
+ * never a different error code.
+ */
+export function parsePgrst204(error) {
+  if (!error || typeof error !== 'object') return null;
+  const code = String(error.code || '').trim();
+  if (code && code !== 'PGRST204') return null;
+  const message = String(error.message || '');
+  const match = message.match(
+    /could not find the '([a-z_][a-z0-9_]*)' column of '(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)' in the schema cache/i,
+  ) || message.match(
+    /could not find the '([a-z_][a-z0-9_]*)' column/i,
+  );
+  if (!match) return null;
+  return { column: match[1], table: match[2] || null };
+}
+
+/**
+ * Copy of a payload (single row object, or array of row objects for a
+ * bulk insert) with `column` removed from every row that has it.
+ * The input is never mutated, so the caller's rows keep the value if
+ * the retry ultimately fails. Returns {payload, dropped}.
+ */
+export function dropRestorePayloadColumn(payload, column) {
+  if (Array.isArray(payload)) {
+    let dropped = false;
+    const next = payload.map((row) => {
+      if (!row || typeof row !== 'object'
+        || !Object.prototype.hasOwnProperty.call(row, column)) return row;
+      dropped = true;
+      const copy = { ...row };
+      delete copy[column];
+      return copy;
+    });
+    return { payload: dropped ? next : payload, dropped };
+  }
+  if (payload && typeof payload === 'object'
+    && Object.prototype.hasOwnProperty.call(payload, column)) {
+    const copy = { ...payload };
+    delete copy[column];
+    return { payload: copy, dropped: true };
+  }
+  return { payload, dropped: false };
+}
+
+/**
+ * Run one restore write with adaptive PGRST204 retry.
+ * `run(payload)` performs the write and returns (or resolves to) a
+ * Supabase-style {data, error} result; it must build a FRESH query
+ * on every call, as Supabase query builders are single-use. A thrown
+ * PGRST204-shaped error is treated like a returned one; any other
+ * throw propagates. Resolves to {data, error, payload,
+ * droppedColumns, attempts}: on success error is null, on final
+ * failure error is the last database error (the caller maps it with
+ * mapDbError so the user sees the specific table.column).
+ */
+export async function runWithPgrst204Retry(table, payload, run, {
+  maxDrops = PGRST204_MAX_DROPS,
+  protectedColumns = PGRST204_PROTECTED_COLUMNS,
+} = {}) {
+  let current = payload;
+  const droppedColumns = [];
+  for (;;) {
+    // An update whose every column was dropped has nothing to set.
+    if (droppedColumns.length > 0 && current
+      && typeof current === 'object' && !Array.isArray(current)
+      && Object.keys(current).length === 0) {
+      return {
+        data: null, error: null, payload: current, droppedColumns,
+        attempts: droppedColumns.length,
+      };
+    }
+    let result;
+    try {
+      result = await run(current);
+    } catch (thrown) {
+      if (!parsePgrst204(thrown)) throw thrown;
+      result = { data: null, error: thrown };
+    }
+    const error = result?.error || null;
+    const attempts = droppedColumns.length + 1;
+    if (!error) {
+      return {
+        data: result?.data ?? null, error: null, payload: current,
+        droppedColumns, attempts,
+      };
+    }
+    const parsed = parsePgrst204(error);
+    if (!parsed
+      || (parsed.table && parsed.table !== table)
+      || protectedColumns.includes(parsed.column)
+      || droppedColumns.includes(parsed.column)
+      || droppedColumns.length >= maxDrops) {
+      return {
+        data: result?.data ?? null, error, payload: current,
+        droppedColumns, attempts,
+      };
+    }
+    const { payload: next, dropped } = dropRestorePayloadColumn(
+      current, parsed.column);
+    if (!dropped) {
+      return {
+        data: result?.data ?? null, error, payload: current,
+        droppedColumns, attempts,
+      };
+    }
+    droppedColumns.push(parsed.column);
+    current = next;
+  }
+}
+
 const normalizeSymbol = (name) => String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** Natural unique key for a restore row, or null when unconstrained. */
@@ -458,12 +601,20 @@ export function sanitizedDbDetail(error) {
   const message = String(error.message || '');
   const parts = [];
   if (/^\d{5}$/.test(code) || /^PGRST\d+$/.test(code)) parts.push(code);
-  const relation = message.match(/relation "([a-z_]+)"/i)?.[1]
-    || message.match(/table "([a-z_]+)"/i)?.[1]
-    || message.match(/'[a-z_]+' column of '([a-z_]+)'/i)?.[1];
+  // A PGRST204 that survived adaptive retry names its table.column
+  // exactly, so the final failure is specific, never generic.
+  const pgrst204 = parsePgrst204(error);
+  if (pgrst204?.table && pgrst204?.column) {
+    parts.push(`${pgrst204.table}.${pgrst204.column}`);
+    return parts.join(', ');
+  }
+  const relation = message.match(/relation "([a-z0-9_]+)"/i)?.[1]
+    || message.match(/table "([a-z0-9_]+)"/i)?.[1]
+    || message.match(/find the table '(?:[a-z0-9_]+\.)?([a-z0-9_]+)'/i)?.[1]
+    || message.match(/'[a-z0-9_]+' column of '([a-z0-9_]+)'/i)?.[1];
   const constraint = message.match(/constraint "([a-z0-9_]+)"/i)?.[1];
-  const column = message.match(/column "([a-z_]+)"/i)?.[1]
-    || message.match(/find the '([a-z_]+)' column/i)?.[1];
+  const column = message.match(/column "([a-z0-9_]+)"/i)?.[1]
+    || message.match(/find the '([a-z0-9_]+)' column/i)?.[1];
   if (relation && column) parts.push(`${relation}.${column}`);
   else if (relation) parts.push(`table ${relation}`);
   else if (column) parts.push(`column ${column}`);
