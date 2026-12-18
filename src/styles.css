@@ -986,9 +986,9 @@ td .muted,td strong{overflow-wrap:anywhere}
 @media print{
   @page{size:A4 portrait;margin:11mm 11mm 13mm;
     @bottom-left{content:"FinJournal OS | Confidential Financial Report";
-      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;color:#6B7684}
+      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;color:#5D6B7A}
     @bottom-right{content:"Page " counter(page) " of " counter(pages);
-      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;font-weight:600;color:#22364A}}
+      font-family:Inter,system-ui,sans-serif;font-size:7.5pt;font-weight:600;color:#102B46}}
   html,body{height:auto!important;background:#fff!important}
   body{color:#0f172a;font-size:11pt;line-height:1.5}
   .sidebar,.bottom-nav,.no-print,.tabs,.btn,.modal-backdrop,.report-controls,.icon-btn,
@@ -1037,8 +1037,8 @@ td .muted,td strong{overflow-wrap:anywhere}
   .chart-tooltip,.recharts-tooltip-wrapper{display:none!important}
   .recharts-cartesian-axis-tick text{font-size:12px!important;fill:#334155!important}
   .recharts-legend-item-text{color:#334155!important;font-size:12px!important}
-  .report-preview-head{margin-bottom:12px;border-bottom:2px solid #1468b4;padding-bottom:12px}
-  .report-preview-head h2{font-size:20pt;color:#0f172a}
+  .report-preview-head{margin-bottom:12px;border-bottom:2px solid #7FB5AE;padding-bottom:12px}
+  .report-preview-head h2{font-size:20pt;color:#102B46}
   .list-item{border-bottom:1px solid #e2e8f0;padding:8px 0}
   .plan-figures{background:#f8fafc;border-color:#e2e8f0}
   .progress,.storage-bar{border:1px solid #e2e8f0;background:#f1f5f9;
@@ -2298,71 +2298,76 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ================================================================
-   v13.0 — PDF/print bank-statement refinement, compact standard
-   type (title 14.5pt, sections 11pt, body 8.8pt, tables 8.2pt)
-   with keep-together blocks: KPI groups, charts + legends, each
-   table and budgets/planning/work blocks stay whole on one page;
-   only a table taller than a page splits, at row boundaries with
-   a repeated header (muted palette:
-   Navy #22364A, Secondary #4A657F, white/#F4F6F8, text
-   #2B3440/#6B7684, border #D8DEE5, pos #2F7A5C, neg #B14A52 --
-   semantic colour on small numbers only; charts muted blues/greys).
-   Compact type and spacing, pale slate table headers. Print-only;
+   v13.1 — report colours only (v13.0 sizes/layout/pagination
+   unchanged): pale turquoise main accent (header band #DCEEE9,
+   table tint #E6F1EE, chart main/rules #45938B), Navy #102B46,
+   Blue #1E527C, white/Light #F0F4F7, Text #202C39, muted
+   #5D6B7A, Border #DCE5EC, pos #0E7A5C, neg #C2434F -- semantic
+   colour on small numbers only; charts soft turquoise + navy/blue/
+   grey. Keep-together blocks as v13.0.
+   Compact type and spacing, pale turquoise-tint table headers. Print-only;
    screen design is unchanged. The report-specific rules live in
    Reports.jsx (.fj-doc); these are the generic print rules every
    page shares, and they win over the older print blocks above.
    ================================================================ */
 @media print{
   html,body{background:#fff!important;color-scheme:light}
-  body{color:#2B3440;font-size:8.8pt;line-height:1.36;font-variant-numeric:tabular-nums}
-  :root{--bg:#ffffff;--bg-raised:#ffffff;--text:#2B3440;--muted:#6B7684;--faint:#6B7684;--border:#D8DEE5;
-    --border-strong:#D8DEE5;--surface:#ffffff;--surface-2:#F4F6F8;
-    --surface-3:#F4F6F8;--inset:#F4F6F8}
+  body{color:#202C39;font-size:8.8pt;line-height:1.36;font-variant-numeric:tabular-nums}
+  :root{--bg:#ffffff;--bg-raised:#ffffff;--text:#202C39;--muted:#5D6B7A;--faint:#5D6B7A;--border:#DCE5EC;
+    --border-strong:#DCE5EC;--surface:#ffffff;--surface-2:#F0F4F7;
+    --surface-3:#F0F4F7;--inset:#F0F4F7}
   .page-head h2{font-size:14.5pt}
-  .section-head{border-bottom:1px solid #D8DEE5;margin:9px 0 6px}
+  .section-head{border-bottom:1px solid #DCE5EC;margin:9px 0 6px}
   .section-head h2{font-size:11pt}
-  .section-head h2,.page-head h2{color:#22364A}
-  .muted,.section-head p,.page-head p,.card .card-sub{color:#6B7684}
-  .pos{color:#2F7A5C!important}.neg{color:#B14A52!important}
-  .gold,.accent{color:#4A657F}
-  .card,.table-wrap,.stat,.mini-stat{border-color:#D8DEE5;color:#2B3440;border-radius:3px}
+  .section-head h2,.page-head h2{color:#102B46}
+  .muted,.section-head p,.page-head p,.card .card-sub{color:#5D6B7A}
+  .pos{color:#0E7A5C!important}.neg{color:#C2434F!important}
+  .gold,.accent{color:#2C6E68}
+  .card,.table-wrap,.stat,.mini-stat{border-color:#DCE5EC;color:#202C39;border-radius:3px}
   .card{padding:7px 10px}
-  .stat-label{color:#6B7684;font-size:7pt}
+  .stat-label{color:#5D6B7A;font-size:7pt}
   .stat-value{font-size:10.5pt}
-  .stat-value,.mini-stat-value{color:#22364A}
+  .stat-value,.mini-stat-value{color:#102B46}
   .report-kpis,.kpi-grid{gap:4.5px;break-inside:avoid;page-break-inside:avoid}
   table{font-size:8.2pt}
-  th{background:#EEF1F4!important;color:#22364A!important;font-size:8pt;
-    border-bottom:1px solid #4A657F;
+  th{background:#E6F1EE!important;color:#102B46!important;font-size:8pt;
+    border-bottom:1px solid #45938B;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  th,td{border-bottom:1px solid #D8DEE5;padding:2.5px 5px}
-  tbody tr:nth-child(even){background:#F4F6F8!important;
+  th,td{border-bottom:1px solid #DCE5EC;padding:2.5px 5px}
+  tbody tr:nth-child(even){background:#F0F4F7!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  .badge,.status-chip{background:#F4F6F8;color:#4A657F;border-color:#D8DEE5}
-  .empty{color:#6B7684}.empty-title{color:#22364A}
+  .badge,.status-chip{background:#F0F4F7;color:#1E527C;border-color:#DCE5EC}
+  .empty{color:#5D6B7A}.empty-title{color:#102B46}
   .chart-box{height:148px}.chart-box-sm{height:128px}.chart-box-lg{height:160px}
-  .chart-legend{color:#2B3440}
-  .recharts-cartesian-axis-tick text,.recharts-text{fill:#6B7684!important}
-  .recharts-legend-item-text,.recharts-legend-item-text span{color:#2B3440!important}
-  .chart-legend-name{color:#2B3440}
-  .chart-donut-center strong{color:#22364A}
+  .chart-legend{color:#202C39}
+  .recharts-cartesian-axis-tick text,.recharts-text{fill:#5D6B7A!important}
+  .recharts-legend-item-text,.recharts-legend-item-text span{color:#202C39!important}
+  .chart-legend-name{color:#202C39}
+  .chart-donut-center strong{color:#102B46}
   /* Screen chart fills recoloured on paper only (fill/stroke
-     attribute selectors): bright blue/green become slate-navy,
-     bright red becomes dusty rose-grey, the donut lead becomes
-     solid slate-navy. Slate steps already on screen stay as-is. */
-  path[fill="#35a2f5"],path[fill="#34c795"]{fill:#33506E!important}
-  path[fill="#f26d85"]{fill:#A67C80!important}
-  path[fill="rgba(53,162,245,.55)"]{fill:#2E4A63!important}
-  path[stroke="#35a2f5"]{stroke:#33506E!important}
-  path[stroke="#34c795"]{stroke:#33506E!important}
-  path[stroke="#f26d85"]{stroke:#A67C80!important}
+     attribute selectors): bright blue/green become soft turquoise
+     (the report chart main), bright red becomes muted rose-grey,
+     amber becomes muted warning, the donut lead becomes deep
+     turquoise, pale blue area fills become pale turquoise.
+     Slate/grey steps already on screen stay as-is. */
+  path[fill="#35a2f5"],path[fill="#34c795"]{fill:#45938B!important}
+  path[fill="#f26d85"]{fill:#B97A80!important}
+  path[fill="#e8ba57"]{fill:#D9B36C!important}
+  path[fill="rgba(53,162,245,.55)"]{fill:#2C6E68!important}
+  path[fill="rgba(53,162,245,.15)"]{fill:rgba(69,147,139,.15)!important}
+  path[stroke="#35a2f5"]{stroke:#45938B!important}
+  path[stroke="#34c795"]{stroke:#45938B!important}
+  path[stroke="#f26d85"]{stroke:#B97A80!important}
+  path[stroke="#e8ba57"]{stroke:#D9B36C!important}
+  circle[stroke="#35a2f5"],circle[stroke="#34c795"]{stroke:#45938B!important}
   .legend-dot[style*="rgb(53, 162, 245)"],.legend-dot[style*="rgb(52, 199, 149)"]{
-    background:#33506E!important}
-  .legend-dot[style*="rgb(242, 109, 133)"]{background:#A67C80!important}
-  .list-item{border-bottom:1px solid #D8DEE5;padding:4px 0}
-  .plan-figures{background:#F4F6F8;border-color:#D8DEE5}
-  .progress,.storage-bar{border-color:#D8DEE5;background:#F4F6F8}
-  a{color:#4A657F}
+    background:#45938B!important}
+  .legend-dot[style*="rgb(242, 109, 133)"]{background:#B97A80!important}
+  .legend-dot[style*="rgb(232, 186, 87)"]{background:#D9B36C!important}
+  .list-item{border-bottom:1px solid #DCE5EC;padding:4px 0}
+  .plan-figures{background:#F0F4F7;border-color:#DCE5EC}
+  .progress,.storage-bar{border-color:#DCE5EC;background:#F0F4F7}
+  a{color:#1E527C}
   /* Keep-together: every content block stays whole on one page;
      only a table taller than a page splits, at row boundaries
      (thead repeats, totals keep with the last rows); headings
@@ -2384,12 +2389,12 @@ tbody tr:hover{background:var(--surface-2)}
    opens the generated PDF instead (see Reports.jsx). */
 @media print{
   html,body{height:auto!important;min-height:0!important;overflow:visible!important;
-    background:#fff!important;color:#2B3440!important}
+    background:#fff!important;color:#202C39!important}
   .shell{display:block!important;min-height:0!important;height:auto!important}
   .main{display:block!important;position:static!important;overflow:visible!important;
     height:auto!important;min-height:0!important}
   .report-preview,.fj-doc{display:block!important;position:static!important;
-    visibility:visible!important;opacity:1!important;color:#2B3440!important}
+    visibility:visible!important;opacity:1!important;color:#202C39!important}
   .card,.table-wrap,.print-block,.grid,.report-charts,.report-breakdowns,
   .report-breakdown-charts,section{break-inside:auto!important;page-break-inside:auto!important}
   .stat,.mini-stat,.chart-card,.report-kpis,.report-kpis-trading,figure,tr{
