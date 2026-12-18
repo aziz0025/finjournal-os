@@ -4959,8 +4959,11 @@ function backupSummary(row) {
     warnings: [],
   };
 }
+const BACKUP_CORE_COUNTS = ['accounts', 'transactions', 'trades'];
 const backupCountsMissing = (counts) => !counts || typeof counts !== 'object'
-  || Object.values(counts).every((value) => !num(value));
+  || Object.values(counts).every((value) => !num(value))
+  // Older summaries may carry some counts yet omit the core three.
+  || BACKUP_CORE_COUNTS.some((key) => !(key in counts));
 /**
  * Legacy rows may lack counts/app_version metadata. Lazily read the
  * archive's manifest.json once, show its real values, and backfill the
@@ -4985,8 +4988,25 @@ async function enrichBackupSummary(ctx, row) {
     const manifest = JSON.parse(bytesToText(manifestEntry.bytes));
     if (!manifest || manifest.format !== BACKUP_FORMAT) return backupSummary(row);
     const updates = {};
-    if (countsMissing && manifest.counts && typeof manifest.counts === 'object') {
-      updates.counts = manifest.counts;
+    if (countsMissing) {
+      const rowCounts = row.counts && typeof row.counts === 'object' ? row.counts : {};
+      const rowReal = Object.values(rowCounts).some((value) => num(value));
+      let merged = rowReal
+        ? { ...(manifest.counts && typeof manifest.counts === 'object' ? manifest.counts : {}), ...rowCounts }
+        : { ...(manifest.counts && typeof manifest.counts === 'object' ? manifest.counts : {}) };
+      if (BACKUP_CORE_COUNTS.some((key) => !(key in merged))) {
+        // Manifest itself predates core counts: count data.json rows.
+        const dataEntry = entries.find((entry) => entry.name === 'data.json');
+        if (dataEntry) {
+          try {
+            const data = JSON.parse(bytesToText(dataEntry.bytes));
+            for (const key of BACKUP_CORE_COUNTS) {
+              if (!(key in merged) && Array.isArray(data?.[key])) merged[key] = data[key].length;
+            }
+          } catch { /* keep manifest counts */ }
+        }
+      }
+      if (Object.keys(merged).length) updates.counts = merged;
     }
     if (!row.app_version && typeof manifest.app_version === 'string'
       && manifest.app_version) {
