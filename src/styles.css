@@ -2374,3 +2374,25 @@ tbody tr:hover{background:var(--surface-2)}
   .report-preview>*:last-child{margin-bottom:0!important}
   .fj-doc-footer{display:none!important}
 }
+
+/* v13.0.1 — print must never render blank (iPhone showed 10 blank
+   pages). iOS Safari paginates flex shells and break-inside:avoid
+   blocks taller than a page as empty pages. Print now flows as a
+   plain block document; only small blocks (KPI cards, charts,
+   figures, rows) keep together — large cards/tables may split at
+   row boundaries with repeated headers. On iOS the Print button
+   opens the generated PDF instead (see Reports.jsx). */
+@media print{
+  html,body{height:auto!important;min-height:0!important;overflow:visible!important;
+    background:#fff!important;color:#2B3440!important}
+  .shell{display:block!important;min-height:0!important;height:auto!important}
+  .main{display:block!important;position:static!important;overflow:visible!important;
+    height:auto!important;min-height:0!important}
+  .report-preview,.fj-doc{display:block!important;position:static!important;
+    visibility:visible!important;opacity:1!important;color:#2B3440!important}
+  .card,.table-wrap,.print-block,.grid,.report-charts,.report-breakdowns,
+  .report-breakdown-charts,section{break-inside:auto!important;page-break-inside:auto!important}
+  .stat,.mini-stat,.chart-card,.report-kpis,.report-kpis-trading,figure,tr{
+    break-inside:avoid;page-break-inside:avoid}
+  .fj-print-head{display:block!important}
+}
