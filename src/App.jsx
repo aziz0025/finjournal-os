@@ -285,7 +285,7 @@ export default function App() {
           effectiveModules.budget && { label: 'Budget', hint: 'Plan a spending limit', icon: 'budget', run: () => quickAdd('budgets', 'budget') },
           effectiveModules.planning && { label: 'Plan', hint: 'Plan ahead, track actuals', icon: 'planning', run: () => quickAdd('planning', 'plan') },
           effectiveModules.work && { label: 'Work entry', hint: 'Shift, holiday or absence', icon: 'work', run: () => quickAdd('work', 'work') },
-          effectiveModules.shopping && { label: 'Shopping list', hint: 'Checklist with quantity and unit', icon: 'shopping', run: () => quickAdd('shopping', 'shopping') },
+          effectiveModules.shopping && { label: 'Shopping list', hint: 'Checklist with quantity, unit and type', icon: 'shopping', run: () => quickAdd('shopping', 'shopping') },
         ].filter(Boolean);
         return (
           <>

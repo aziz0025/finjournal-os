@@ -2420,7 +2420,7 @@ tbody tr:hover{background:var(--surface-2)}
   .fj-print-head{display:block!important}
 }
 
-/* ---------- Shopping lists / checklist (v13.4.0) ----------
+/* ---------- Shopping lists / checklist / templates (v13.5.0) ----------
    Phone-first: big check targets, one column on small screens,
    list picker beside the checklist on wider screens. */
 .shopping-stats{margin-bottom:16px}
@@ -2435,10 +2435,11 @@ tbody tr:hover{background:var(--surface-2)}
 .shopping-list-name{font-weight:600;overflow-wrap:anywhere}
 .shopping-actions{flex-wrap:wrap;gap:8px}
 .shopping-quick-add{display:grid;gap:12px;margin-top:18px;align-items:end;
-  grid-template-columns:minmax(0,1fr) 110px 110px auto auto}
+  grid-template-columns:minmax(0,1fr) 100px 100px 130px auto auto}
 .shopping-quick-add .field{margin:0}
 .shopping-filters{flex-wrap:wrap;gap:12px}
 .shopping-search{width:min(240px,100%)}
+.shopping-type-filter{width:auto;max-width:100%}
 .shopping-items{list-style:none;margin:16px 0 0;padding:0}
 .shopping-item{display:flex;align-items:center;gap:12px;padding:10px 4px;
   border-bottom:1px solid var(--border);min-height:56px}
@@ -2468,11 +2469,12 @@ tbody tr:hover{background:var(--surface-2)}
 @media (max-width:640px){
   .shopping-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .shopping-lists .stack{grid-template-columns:minmax(0,1fr)}
-  .shopping-quick-add{grid-template-columns:minmax(0,1fr) 96px 96px}
+  .shopping-quick-add{grid-template-columns:repeat(3,minmax(0,1fr))}
   .shopping-quick-add .field:first-child{grid-column:1/-1}
   .shopping-quick-add .btn{min-height:44px}
   .shopping-actions .btn{flex:1 1 calc(50% - 8px);min-height:44px}
   .shopping-search{width:100%}
+  .shopping-type-filter{width:100%}
   .shopping-filters .segmented{width:100%}
   .shopping-filters .segmented button{flex:1;min-height:44px}
 }

@@ -57,7 +57,9 @@ import {
   sanitizedDbDetail,
 } from './lib/restore-sanitize.js';
 import {
-  duplicateListName, shoppingTotals, sortShoppingItems,
+  duplicateListName, groupShoppingItemsBy, isTemplateList,
+  listNameFromTemplate, shoppingTotals, sortShoppingItems,
+  templateListName,
 } from './lib/shopping.js';
 import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
@@ -713,13 +715,15 @@ const mapWorkEntry = (row) => ({
 const mapShoppingList = (row) => ({
   id: row.id, name: row.name || '', date: row.list_date || null,
   list_date: row.list_date || null, store: row.store || '',
-  notes: row.notes || '', created_at: row.created_at,
+  notes: row.notes || '', is_template: row.is_template === true,
+  template: row.is_template === true, created_at: row.created_at,
   updated_at: row.updated_at || null,
 });
 const mapShoppingItem = (row) => ({
   id: row.id, list_id: row.list_id, name: row.name || '',
   quantity: num(row.quantity, 1), qty: num(row.quantity, 1),
-  unit: row.unit || '', category: row.category || '',
+  unit: row.unit || '', type: row.type || '', item_type: row.type || '',
+  subtype: row.subtype || '', category: row.category || '',
   note: row.note || '', checked: row.checked === true,
   checked_at: row.checked_at || null,
   sort_order: num(row.sort_order), created_at: row.created_at,
@@ -3065,11 +3069,17 @@ async function workReportCsv(ctx, query) {
   };
 }
 
-/* ---------------- shopping lists (v13.4.0) ----------------
- * Checklist only: lists carry name/date/store/notes, items carry
- * name/quantity/unit/category/note/checked. No prices, no money
- * totals — progress is item counts (src/lib/shopping.js). Every row
- * is owner-only (RLS + user_id filters here); an item can only be
+/* ---------------- shopping lists (v13.5.0) ----------------
+ * Checklist only: lists carry name/date/store/notes/is_template,
+ * items carry name/quantity/unit/type/subtype/category/note/checked
+ * (type/subtype/category are editable free text with sensible
+ * defaults in the form; custom values persist on the item). No
+ * prices, no money totals — progress is item counts
+ * (src/lib/shopping.js). Templates are lists flagged is_template:
+ * save-as-template copies a list into a template, create-from-
+ * template copies it back into a fresh unchecked list, duplicate
+ * copies any list, reset unchecks a list in place. Every row is
+ * owner-only (RLS + user_id filters here); an item can only be
  * created inside a list the caller owns (checked here and enforced
  * again by the composite (list_id, user_id) foreign key).
  */
@@ -3118,9 +3128,22 @@ async function shoppingListsList(ctx, query) {
     const to = cleanDate(query.get('to'), { label: 'To date' });
     rows = rows.filter((list) => list.date && list.date <= to);
   }
+  // ?is_template=true|false (or ?templates=only|exclude) filters the
+  // reusable templates in or out; without it every list is returned
+  // with its is_template flag so the UI can split them itself.
+  const templateFilter = query.get('is_template') ?? query.get('templates');
+  if (templateFilter !== null && templateFilter !== '') {
+    const want = ['true', '1', 'only', 'yes'].includes(
+      String(templateFilter).toLowerCase());
+    rows = rows.filter((list) => isTemplateList(list) === want);
+  }
   const payloads = rows.map((list) =>
     serializeShoppingList(list, byList.get(String(list.id))));
-  return { lists: payloads, shopping_lists: payloads, items: payloads };
+  return {
+    lists: payloads, shopping_lists: payloads, items: payloads,
+    templates: payloads.filter(isTemplateList),
+    regular_lists: payloads.filter((list) => !isTemplateList(list)),
+  };
 }
 async function shoppingListGet(ctx, id) {
   const list = mapShoppingList(await getOwned(ctx, 'shopping_lists', id,
@@ -3144,6 +3167,9 @@ function shoppingListValues(ctx, body, existing = null) {
     notes: has(body, 'notes') || has(body, 'note')
       ? cleanText(body.notes ?? body.note, { max: 10000, label: 'Notes' })
       : existing?.notes || '',
+    is_template: has(body, 'is_template') || has(body, 'template')
+      ? truthy(body.is_template ?? body.template)
+      : Boolean(existing?.is_template),
   };
 }
 async function shoppingListCreate(ctx, body) {
@@ -3181,12 +3207,21 @@ async function shoppingListDuplicate(ctx, id, body) {
       : source.date || ctx.today,
     store: has(body, 'store')
       ? cleanText(body.store, { max: 255, label: 'Store' }) : source.store,
-    notes: source.notes,
+    notes: has(body, 'notes') || has(body, 'note')
+      ? cleanText(body.notes ?? body.note, { max: 10000, label: 'Notes' })
+      : source.notes,
+    // Duplicating a template makes another template unless the
+    // caller says otherwise; create-from-template is the route that
+    // turns a template back into a regular shopping list.
+    is_template: has(body, 'is_template') || has(body, 'template')
+      ? truthy(body.is_template ?? body.template)
+      : Boolean(source.is_template),
   });
   try {
     await insertRows('shopping_items', source.items.map((item, index) => ({
       user_id: ctx.user.id, list_id: row.id, name: item.name,
-      quantity: item.quantity, unit: item.unit, category: item.category,
+      quantity: item.quantity, unit: item.unit, type: item.type || '',
+      subtype: item.subtype || '', category: item.category,
       note: item.note,
       checked: resetChecked ? false : item.checked,
       checked_at: resetChecked ? null : item.checked_at,
@@ -3199,6 +3234,55 @@ async function shoppingListDuplicate(ctx, id, body) {
     throw error;
   }
   return shoppingListGet(ctx, row.id);
+}
+async function shoppingSaveAsTemplate(ctx, id, body) {
+  const source = await shoppingListGet(ctx, id);
+  const { lists } = await loadShopping(ctx);
+  const name = has(body, 'name') && !isBlank(body.name)
+    ? cleanText(body.name, { max: 255, label: 'Template name', required: true })
+    : templateListName(source.name, lists.map((list) => list.name));
+  // A template copy starts unchecked and keeps every item's
+  // quantity/unit/type/subtype/category; the source list is untouched.
+  return shoppingListDuplicate(ctx, id, {
+    name, is_template: true, reset_checked: true,
+    date: has(body, 'date') || has(body, 'list_date')
+      ? (body.date ?? body.list_date) : source.date,
+    store: has(body, 'store') ? body.store : source.store,
+  });
+}
+async function shoppingCreateFromTemplate(ctx, id, body) {
+  const source = await shoppingListGet(ctx, id);
+  if (!isTemplateList(source)) {
+    validationError('This list is not a template. Save it as a template first.');
+  }
+  const { lists } = await loadShopping(ctx);
+  const name = has(body, 'name') && !isBlank(body.name)
+    ? cleanText(body.name, { max: 255, label: 'List name', required: true })
+    : listNameFromTemplate(source.name, lists.map((list) => list.name));
+  // The new list is a regular list for the next shop: unchecked,
+  // dated today unless the caller picks a date; template unchanged.
+  return shoppingListDuplicate(ctx, id, {
+    name, is_template: false, reset_checked: true,
+    date: has(body, 'date') || has(body, 'list_date')
+      ? (body.date ?? body.list_date) : ctx.today,
+    store: has(body, 'store') ? body.store : source.store,
+  });
+}
+async function shoppingResetList(ctx, id) {
+  await getOwned(ctx, 'shopping_lists', id, 'Shopping list not found.');
+  const rows = await unwrap(supabase.from('shopping_items')
+    .update({ checked: false, checked_at: null })
+    .eq('user_id', ctx.user.id).eq('list_id', id).eq('checked', true)
+    .select('id'));
+  const reset = Array.isArray(rows) ? rows.length : 0;
+  return {
+    message: reset
+      ? `${reset} ${reset === 1 ? 'item' : 'items'} unchecked — ready for the next shop.`
+      : 'Nothing to reset — every item is already unchecked.',
+    reset,
+    unchecked: reset,
+    list: await shoppingListGet(ctx, id),
+  };
 }
 async function shoppingClearChecked(ctx, id) {
   await getOwned(ctx, 'shopping_lists', id, 'Shopping list not found.');
@@ -3234,6 +3318,12 @@ function shoppingItemValues(body, existing = null) {
     unit: has(body, 'unit')
       ? cleanText(body.unit, { max: 50, label: 'Unit' })
       : existing?.unit || '',
+    type: has(body, 'type') || has(body, 'item_type')
+      ? cleanText(body.type ?? body.item_type, { max: 100, label: 'Type' })
+      : existing?.type || '',
+    subtype: has(body, 'subtype')
+      ? cleanText(body.subtype, { max: 100, label: 'Subtype' })
+      : existing?.subtype || '',
     category: has(body, 'category')
       ? cleanText(body.category, { max: 100, label: 'Category' })
       : existing?.category || '',
@@ -3310,52 +3400,56 @@ async function shoppingItemDelete(ctx, itemId, listId = null) {
   return { message: 'Shopping item deleted.', id: itemId, list_id: existing.list_id };
 }
 async function shoppingOverview(ctx) {
-  const { lists, items, byList } = await loadShopping(ctx);
+  const { lists, byList } = await loadShopping(ctx);
   const payloads = sortShoppingLists(lists).map((list) =>
     serializeShoppingList(list, byList.get(String(list.id))));
-  const totals = shoppingTotals(items);
-  const open = payloads.filter((list) => list.remaining_items > 0);
+  // Templates are reusable starting points, not shopping in
+  // progress: overview counts/progress cover regular lists only.
+  const regular = payloads.filter((list) => !isTemplateList(list));
+  const templates = payloads.filter(isTemplateList);
+  const totals = shoppingTotals(regular.flatMap((list) => list.items));
+  const open = regular.filter((list) => list.remaining_items > 0);
   return {
-    lists: payloads, shopping_lists: payloads,
+    lists: regular, shopping_lists: regular,
+    all_lists: payloads, templates,
     open_lists: open,
-    lists_count: payloads.length,
+    lists_count: regular.length,
+    templates_count: templates.length,
     open_lists_count: open.length,
-    completed_lists_count: payloads.filter((list) => list.complete).length,
+    completed_lists_count: regular.filter((list) => list.complete).length,
     ...totals,
-    totals: { lists: payloads.length, ...totals },
+    totals: { lists: regular.length, templates: templates.length, ...totals },
   };
 }
 /** Report section: lists dated in the period (undated lists count by
  *  creation date), item-count progress only — no prices, no money. */
 async function shoppingReportSection(ctx, period) {
   const { lists, byList } = await loadShopping(ctx);
-  const inPeriod = lists.filter((list) => {
+  // Templates are not shopping done in the period, so they stay out
+  // of the report totals (counted separately as templates_count).
+  const templates = lists.filter(isTemplateList);
+  const inPeriod = lists.filter((list) => !isTemplateList(list)).filter((list) => {
     const date = list.date || String(list.created_at || '').slice(0, 10);
     return date >= period.start && date <= period.end;
   });
   const payloads = sortShoppingLists(inPeriod).map((list) =>
     serializeShoppingList(list, byList.get(String(list.id))));
   const allItems = payloads.flatMap((list) => list.items);
-  const byCategory = new Map();
-  for (const item of allItems) {
-    const name = item.category || 'Other';
-    const row = byCategory.get(name) || {
-      name, category: name, total_items: 0, checked_items: 0, remaining_items: 0,
-    };
-    row.total_items += 1;
-    if (item.checked) row.checked_items += 1; else row.remaining_items += 1;
-    byCategory.set(name, row);
-  }
+  const breakdown = (field) => groupShoppingItemsBy(allItems, field)
+    .map(({ items: _items, progress_percent: _pct, complete: _done, ...row }) => row)
+    .sort((a, b) => b.total_items - a.total_items
+      || a.name.localeCompare(b.name));
   const totals = shoppingTotals(allItems);
   return {
     lists: payloads, shopping_lists: payloads, items: payloads,
     lists_count: payloads.length,
+    templates_count: templates.length,
     ...totals,
-    totals: { lists: payloads.length, ...totals },
-    summary: { lists: payloads.length, ...totals },
-    by_category: [...byCategory.values()]
-      .sort((a, b) => b.total_items - a.total_items
-        || a.name.localeCompare(b.name)),
+    totals: { lists: payloads.length, templates: templates.length, ...totals },
+    summary: { lists: payloads.length, templates: templates.length, ...totals },
+    by_type: breakdown('type'),
+    by_subtype: breakdown('subtype'),
+    by_category: breakdown('category'),
   };
 }
 
@@ -5260,10 +5354,10 @@ const BACKUP_COLLECTIONS = [
     fk: { plan_id: 'plans', transaction_id: 'transactions' }, renames: {},
     columns: ['plan_id', 'transaction_id'] },
   { key: 'shopping_lists', table: 'shopping_lists', fk: {}, renames: {},
-    columns: ['name', 'list_date', 'store', 'notes'] },
+    columns: ['name', 'list_date', 'store', 'notes', 'is_template'] },
   { key: 'shopping_items', table: 'shopping_items',
     fk: { list_id: 'shopping_lists' }, renames: {},
-    columns: ['list_id', 'name', 'quantity', 'unit', 'category', 'note', 'checked', 'checked_at', 'sort_order'] },
+    columns: ['list_id', 'name', 'quantity', 'unit', 'type', 'subtype', 'category', 'note', 'checked', 'checked_at', 'sort_order'] },
   { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
     columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived'] },
   { key: 'trading_cash_movements', table: 'trading_cash_movements',
@@ -6226,7 +6320,7 @@ async function route(method, pathname, query, body, formData, onProgress) {
     notFound();
   }
 
-  // Shopping lists / checklist (v13.4.0)
+  // Shopping lists / checklist / templates (v13.5.0)
   if (seg[0] === 'shopping') {
     const ctx = await requireContext({ module: 'shopping' });
     if ((is('shopping') || is('shopping', 'lists')) && method === 'GET') {
@@ -6241,6 +6335,16 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('shopping', 'lists', '*') && method === 'DELETE') return shoppingListDelete(ctx, id(2));
     if (is('shopping', 'lists', '*', 'duplicate') && method === 'POST') {
       return shoppingListDuplicate(ctx, id(2), body);
+    }
+    if (is('shopping', 'lists', '*', 'save-as-template') && method === 'POST') {
+      return shoppingSaveAsTemplate(ctx, id(2), body);
+    }
+    if (is('shopping', 'lists', '*', 'create-from-template') && method === 'POST') {
+      return shoppingCreateFromTemplate(ctx, id(2), body);
+    }
+    if ((is('shopping', 'lists', '*', 'reset')
+      || is('shopping', 'lists', '*', 'uncheck-all')) && method === 'POST') {
+      return shoppingResetList(ctx, id(2));
     }
     if (is('shopping', 'lists', '*', 'clear-checked') && method === 'POST') {
       return shoppingClearChecked(ctx, id(2));
