@@ -335,15 +335,15 @@ export default function Reports({ user, modules }) {
 
   // Balanced KPI cards: always a multiple of three (3 across, no orphan card).
   const finKpis = fin ? [
-    { label: 'Income', value: fmtMoney(fin.income, base), tone: 'pos' },
-    { label: 'Expenses', value: fmtMoney(fin.expense, base), tone: 'neg' },
+    { label: 'Income', value: fmtMoney(fin.income, base), tone: 'pos', semantic: 'income' },
+    { label: 'Expenses', value: fmtMoney(fin.expense, base), tone: 'neg', semantic: 'expenses' },
     { label: 'Net', value: fmtMoney(fin.net, base), tone: toneOf(fin.net), sub: 'Income minus expenses' },
     ...(finSaving !== undefined ? [{
       label: 'Saving movement', value: fmtMoney(finSaving, base), tone: toneOf(finSaving),
-      sub: 'Set aside — not an expense',
+      sub: 'Set aside — not an expense', semantic: 'saving',
     }] : []),
     ...(finDebt !== undefined ? [{
-      label: 'Debt movement', value: fmtMoney(finDebt, base),
+      label: 'Debt movement', value: fmtMoney(finDebt, base), semantic: 'debt',
       sub: debtSplitLabel(fin, base) || 'Received + paid movement, shown positive — separate from income',
     }] : []),
     ...(finReceived !== undefined && finPaid !== undefined ? [{
@@ -528,7 +528,7 @@ export default function Reports({ user, modules }) {
             <>
               <SectionHead title="Finance" sub={`${countLabel(fin.transactions_count ?? 0, 'transaction')} in this period. Saving and debt movements are shown separately; transfers are never double-counted.`} />
               <div className="report-kpis print-block">
-                {finKpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} tone={k.tone} sub={k.sub} />)}
+                {finKpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} tone={k.tone} sub={k.sub} semantic={k.semantic} />)}
               </div>
 
               {!finHasActivity ? (
@@ -570,7 +570,7 @@ export default function Reports({ user, modules }) {
                               <td><span className={`badge badge-${typeKeyOf(typeName)}`}>{typeName}</span></td>
                               <td>{c.subtype_name || c.subtype || '—'}</td>
                               <td>{dir ? <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(dir)}</span> : '—'}</td>
-                              <td className={dir === 'receive' || typeKeyOf(typeName) === 'income' ? 'pos' : typeKeyOf(typeName) === 'expenses' || dir === 'payment' ? 'neg' : ''}>
+                              <td className={typeKeyOf(typeName) === 'saving' ? 'saving-text' : typeKeyOf(typeName) === 'debt' ? 'debt-text' : dir === 'receive' || typeKeyOf(typeName) === 'income' ? 'pos' : typeKeyOf(typeName) === 'expenses' || dir === 'payment' ? 'neg' : ''}>
                                 {dir ? fmtSignedMoney(c.amount, base, dir) : fmtMoney(c.amount, base)}
                               </td>
                             </tr>
@@ -594,11 +594,11 @@ export default function Reports({ user, modules }) {
                           <td><strong>{monthLabel(m.month)}</strong></td>
                           <td className="pos">{fmtMoney(m.income, base)}</td>
                           <td className="neg">{fmtMoney(m.expense, base)}</td>
-                          {monthlyHasSaving && <td>{fmtMoney(Math.abs(Number(firstDefined(m.saving, m.savings, 0))), base)}</td>}
-                          {monthlyHasDebt && <td>{fmtMoney(debtMovement(m).gross ?? debtMagnitude(m) ?? 0, base)}</td>}
+                          {monthlyHasSaving && <td className="saving-text">{fmtMoney(Math.abs(Number(firstDefined(m.saving, m.savings, 0))), base)}</td>}
+                          {monthlyHasDebt && <td className="debt-text">{fmtMoney(debtMovement(m).gross ?? debtMagnitude(m) ?? 0, base)}</td>}
                           {monthlyHasDebtSplit && <>
-                            <td>{fmtMoney(debtMovement(m).received || 0, base)}</td>
-                            <td>{fmtMoney(debtMovement(m).paid || 0, base)}</td>
+                            <td className="debt-text">{fmtMoney(debtMovement(m).received || 0, base)}</td>
+                            <td className="debt-text">{fmtMoney(debtMovement(m).paid || 0, base)}</td>
                             <td>{fmtDebtNet(debtMovement(m).net, base)}</td>
                           </>}
                           <td className={toneOf(m.net)}><strong>{fmtMoney(m.net, base)}</strong></td>
@@ -821,18 +821,22 @@ export default function Reports({ user, modules }) {
 }
 
 /**
- * Formal print document styles (v13.1 colours; v13.0 layout),
+ * Formal print document styles (v13.2 colours; v13.0 layout),
  * scoped to .fj-doc inside this view; styles.css carries the @page
  * footer and generic print rules. On paper the preview becomes a
  * compact bank-statement document matching the generated/emailed
- * PDF: pale turquoise as the main accent with navy text/headings
- * and light grey backgrounds/borders, small pale-turquoise header
- * band and title, meta ledger, small equal-height KPI cards, soft
- * turquoise charts (screen chart fills are recoloured by
- * fill-attribute selectors below, print only), pale turquoise-tint
- * table headers, zebra rows and right-aligned tabular amounts.
- * Emerald/danger survive only on small table numbers. Screen
- * rendering is unchanged apart from the appendix.
+ * PDF: main report colour #02F7F7 at 50% transparency
+ * (rgba(2,247,247,.5)) for the header band and table headers with
+ * navy text/headings and light grey backgrounds/borders, meta
+ * ledger, small equal-height KPI cards (semantic cards filled
+ * with the exact Income #4DE58C / Expenses #DF2020 / Saving
+ * #2080DF / Debt #DF8F20, readable text on each), charts in the
+ * same exact semantic fills (screen chart fills are recoloured by
+ * fill-attribute selectors below, print only), zebra rows and
+ * right-aligned tabular amounts. No top accent line on any
+ * box/card and no heading underline accent segment. Semantic
+ * small text uses darkened variants. Screen rendering is
+ * unchanged apart from the appendix.
  */
 const FJ_REPORT_CSS = `
 .fj-print-head{display:none}
@@ -846,7 +850,7 @@ const FJ_REPORT_CSS = `
 .fj-appendix-missing{padding:32px 12px;text-align:center;color:var(--muted,#64748B);font-size:.88rem}
 .fj-doc-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:24px;padding-top:8px;border-top:1px solid var(--border,#DCE5EC);font-size:.8125rem;color:var(--muted,#64748B)}
 @media print{
-  /* v13.1 pale-turquoise/navy palette (colours only), compact type
+  /* v13.2 main-colour/semantic palette (colours only), compact type
      (title 14.5pt, sections 11pt, body 8.8pt, tables 8.2pt).
      Keep-together: every block (KPI group, chart + legend, each
      table with its heading, budgets/planning/work blocks) has
@@ -859,13 +863,13 @@ const FJ_REPORT_CSS = `
     width:100%;max-width:none;font-variant-numeric:tabular-nums}
   .fj-print-head{display:block;margin-bottom:7px;break-inside:avoid;page-break-inside:avoid}
   .fj-print-brand{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;
-    background:#DCEEE9;color:#102B46;border-bottom:1.5px solid #7FB5AE;
+    background:rgba(2,247,247,.5);color:#102B46;border-bottom:1.5px solid rgba(2,247,247,.5);
     border-radius:3px;padding:6px 11px;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-print-brand>div{min-width:0}
   .fj-print-wordmark{font-size:12pt;font-weight:700;color:#102B46;line-height:1.15}
   .fj-print-brandsub{font-size:7pt;color:#1E527C;margin-top:2px}
   .fj-print-doclabel{text-align:right;font-size:7pt;font-weight:700;letter-spacing:.06em;
-    text-transform:uppercase;color:#2C6E68;flex:0 1 auto;overflow-wrap:anywhere}
+    text-transform:uppercase;color:#015F5F;flex:0 1 auto;overflow-wrap:anywhere}
   .fj-print-docperiod{font-size:9pt;font-weight:600;letter-spacing:0;text-transform:none;color:#102B46;margin-top:3px}
   .fj-print-title{font-size:14.5pt;line-height:1.16;color:#102B46;margin:7px 0 1px}
   .fj-print-subtitle{color:#5D6B7A;font-size:9pt;margin:0 0 6px}
@@ -878,8 +882,8 @@ const FJ_REPORT_CSS = `
   .fj-meta-value{color:#202C39;font-weight:600;min-width:0;overflow-wrap:break-word}
   .fj-doc .section-head{border-bottom:1px solid #DCE5EC;padding-bottom:3px;margin:9px 0 6px;
     break-after:avoid;page-break-after:avoid;position:relative}
-  .fj-doc .section-head::after{content:"";position:absolute;left:0;bottom:-1px;width:36px;
-    border-bottom:1.5px solid #45938B}
+  /* No heading underline accent segment (v13.2). */
+  .fj-doc .section-head::after{display:none}
   .fj-doc .section-head h2{font-size:11pt;color:#102B46;margin:0}
   .fj-doc .section-head p{color:#5D6B7A;font-size:8.5pt;margin:2px 0 0}
   .fj-doc h3{color:#102B46;font-size:9.5pt;margin:7px 0 4px;break-after:avoid;page-break-after:avoid}
@@ -897,7 +901,7 @@ const FJ_REPORT_CSS = `
     break-inside:avoid;page-break-inside:avoid}
   .fj-doc .report-kpis-trading{grid-template-columns:repeat(4,minmax(0,1fr));gap:4.5px;align-items:stretch;
     break-inside:avoid;page-break-inside:avoid}
-  .fj-doc .card.stat{border:1px solid #DCE5EC!important;border-top:1.5px solid #7FB5AE!important;
+  .fj-doc .card.stat{border:1px solid #DCE5EC!important;border-top:1.5px solid #DCE5EC!important;
     border-radius:3px!important;background:#fff!important;
     padding:5px 7px!important;height:100%;min-height:0;overflow:visible;
     display:flex;flex-direction:column;break-inside:avoid;page-break-inside:avoid;
@@ -906,11 +910,31 @@ const FJ_REPORT_CSS = `
   .fj-doc .stat-label{text-transform:uppercase;letter-spacing:.05em;font-size:7pt;font-weight:700;color:#5D6B7A}
   .fj-doc .stat-value{font-size:10.5pt;font-weight:700;font-variant-numeric:tabular-nums;
     margin:2px 0 1px;overflow-wrap:break-word}
-  /* KPI values are navy; sign is in the number, green/red stay in tables. */
+  /* Neutral KPI values are navy. Semantic KPI cards are filled
+     with the exact semantic colour, readable text on the fill:
+     navy on Income/Debt, white on Expenses, near-black navy on
+     Saving (white/navy both fail 4.5:1 on #2080DF). */
   .fj-doc .card.stat .stat-value{color:#102B46!important}
+  .fj-doc .card.stat.stat-semantic-income{background:#4DE58C!important;border-color:#4DE58C!important}
+  .fj-doc .card.stat.stat-semantic-expenses{background:#DF2020!important;border-color:#DF2020!important}
+  .fj-doc .card.stat.stat-semantic-saving{background:#2080DF!important;border-color:#2080DF!important}
+  .fj-doc .card.stat.stat-semantic-debt{background:#DF8F20!important;border-color:#DF8F20!important}
+  .fj-doc .card.stat.stat-semantic-income .stat-label,
+  .fj-doc .card.stat.stat-semantic-income .stat-value,
+  .fj-doc .card.stat.stat-semantic-income .stat-sub,
+  .fj-doc .card.stat.stat-semantic-debt .stat-label,
+  .fj-doc .card.stat.stat-semantic-debt .stat-value,
+  .fj-doc .card.stat.stat-semantic-debt .stat-sub{color:#102B46!important}
+  .fj-doc .card.stat.stat-semantic-expenses .stat-label,
+  .fj-doc .card.stat.stat-semantic-expenses .stat-value,
+  .fj-doc .card.stat.stat-semantic-expenses .stat-sub{color:#FFFFFF!important}
+  .fj-doc .card.stat.stat-semantic-saving .stat-label,
+  .fj-doc .card.stat.stat-semantic-saving .stat-value,
+  .fj-doc .card.stat.stat-semantic-saving .stat-sub{color:#08131F!important}
   .fj-doc .report-kpis-trading .stat-value{font-size:10pt}
   .fj-doc .stat-sub{color:#5D6B7A;font-size:7.5pt;line-height:1.32;overflow-wrap:break-word}
-  .fj-doc .pos{color:#0E7A5C!important}.fj-doc .neg{color:#C2434F!important}
+  .fj-doc .pos{color:#2A7E4D!important}.fj-doc .neg{color:#C91D1D!important}
+  .fj-doc .saving-text{color:#1A66B2!important}.fj-doc .debt-text{color:#915D15!important}
   /* Charts: dark readable text on white, centred, never split. */
   .fj-doc .card.chart-card{border:1px solid #DCE5EC!important;border-radius:3px!important;
     padding:7px 10px!important;background:#fff!important}
@@ -931,21 +955,38 @@ const FJ_REPORT_CSS = `
   .fj-doc .chart-legend-row .muted{color:#5D6B7A}
   .fj-doc .chart-legend-row strong{color:#102B46}
   .fj-doc .legend-dot{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  /* Cash-flow expenses are pale turquoise (as in the generated
-     PDF) and the net line is navy over the turquoise bars; a
-     semantic donut slice becomes a turquoise step, never
-     green/red. Legend dots match their recoloured series. */
-  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:#A9CCC6!important}
+  /* Cash flow (first chart card): exact semantic fills, as in the
+     generated PDF -- Income #4DE58C, Expenses #DF2020, Saving
+     #2080DF, Debt paid/received/movement #DF8F20; the net line is
+     darkened main colour #017C7C (main at 50% is 1.2:1 on white).
+     Recharts legend icons are paths with the series fill, so they
+     recolour with the bars. */
+  .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:#4DE58C!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:#DF2020!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#cbd5e1"]{fill:#2080DF!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#475569"]{fill:#DF8F20!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#94a3b8"]{fill:#DF8F20!important}
   .fj-doc .report-charts .chart-card:first-child path[stroke="#35a2f5"],
-  .fj-doc .report-charts .chart-card:first-child circle[stroke="#35a2f5"]{stroke:#102B46!important}
-  .fj-doc .report-charts .chart-card:first-child .legend-dot[style*="rgb(242, 109, 133)"]{
-    background:#A9CCC6!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#f26d85"]{fill:#7FB5AE!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) path[fill="#34c795"]{fill:#2C6E68!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .legend-dot[style*="rgb(242, 109, 133)"]{
-    background:#7FB5AE!important}
-  .fj-doc .report-charts .chart-card:nth-child(2) .legend-dot[style*="rgb(52, 199, 149)"]{
-    background:#2C6E68!important}
+  .fj-doc .report-charts .chart-card:first-child circle[stroke="#35a2f5"]{stroke:#017C7C!important}
+  /* Spending donut (second chart card): same series palette as the
+     PDF donut, by slice/legend position -- main colour at 50%,
+     then the exact semantic fills, then navy/grey steps. */
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(1) path{fill:rgba(2,247,247,.5)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(2) path{fill:#DF2020!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(3) path{fill:#2080DF!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(4) path{fill:#DF8F20!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(5) path{fill:#4DE58C!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(6) path{fill:#102B46!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(7) path{fill:#5D6B7A!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .recharts-pie-sector:nth-child(8) path{fill:#A9B8C6!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(1) .legend-dot{background:rgba(2,247,247,.5)!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(2) .legend-dot{background:#DF2020!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(3) .legend-dot{background:#2080DF!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(4) .legend-dot{background:#DF8F20!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(5) .legend-dot{background:#4DE58C!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(6) .legend-dot{background:#102B46!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(7) .legend-dot{background:#5D6B7A!important}
+  .fj-doc .report-charts .chart-card:nth-child(2) .chart-legend-row:nth-child(8) .legend-dot{background:#A9B8C6!important}
   .fj-doc .list-item{border-bottom:1px solid #DCE5EC;color:#202C39;padding:4px 0}
   .fj-doc .list-item .muted{color:#5D6B7A}
   /* Donut: fixed-width wrap so the centre total sits in the ring. */
@@ -958,9 +999,9 @@ const FJ_REPORT_CSS = `
     table-layout:fixed;font-size:8.2pt}
   .fj-doc thead{display:table-header-group}
   .fj-doc tfoot{display:table-footer-group}
-  .fj-doc th{background:#E6F1EE!important;color:#102B46!important;text-align:left;font-size:8pt;
+  .fj-doc th{background:rgba(2,247,247,.5)!important;color:#102B46!important;text-align:left;font-size:8pt;
     font-weight:700;line-height:1.28;white-space:normal;padding:2.5px 5px;
-    border-bottom:1px solid #45938B;
+    border-bottom:1px solid #DCE5EC;
     overflow-wrap:break-word;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-doc td{padding:2.5px 5px;border-bottom:.5px solid #DCE5EC;color:#202C39;
     font-variant-numeric:tabular-nums;vertical-align:top;overflow-wrap:break-word}
@@ -973,6 +1014,13 @@ const FJ_REPORT_CSS = `
   .fj-doc .badge{white-space:nowrap;border-radius:3px;background:#F0F4F7!important;
     color:#1E527C!important;border:1px solid #DCE5EC!important;
     print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .fj-doc .badge-income{background:#4DE58C!important;color:#102B46!important;border-color:#4DE58C!important}
+  .fj-doc .badge-expenses,.fj-doc .badge-expense{background:#DF2020!important;color:#FFFFFF!important;border-color:#DF2020!important}
+  .fj-doc .badge-saving{background:#2080DF!important;color:#08131F!important;border-color:#2080DF!important}
+  .fj-doc .badge-debt{background:#DF8F20!important;color:#102B46!important;border-color:#DF8F20!important}
+  .fj-doc .status-chip.status-on-track,.fj-doc .status-chip.status-done{color:#2A7E4D!important}
+  .fj-doc .status-chip.status-exceeded,.fj-doc .status-chip.status-missed{color:#C91D1D!important}
+  .fj-doc .status-chip.status-near{color:#915D15!important}
   .fj-doc .fj-table-breakdown th:nth-child(1),.fj-doc .fj-table-breakdown td:nth-child(1){width:28%}
   .fj-doc .fj-table-breakdown th:nth-child(5),.fj-doc .fj-table-breakdown td:nth-child(5){width:15%}
   .fj-doc .fj-table-category th:nth-child(1),.fj-doc .fj-table-category td:nth-child(1){width:30%}
