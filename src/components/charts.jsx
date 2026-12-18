@@ -109,9 +109,14 @@ export const DONUT_NEUTRALS = [
 const REDUCED = typeof window !== 'undefined'
   && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const ANIM = REDUCED
-  ? { isAnimationActive: false }
-  : { isAnimationActive: true, animationDuration: 180, animationEasing: 'ease-out' };
+export const ANIM = {
+  get isAnimationActive() {
+    return !REDUCED && !(typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('print').matches);
+  },
+  animationDuration: 180, animationEasing: 'ease-out',
+};
 
 const num = (v) => {
   const n = Number(v ?? 0);
@@ -215,7 +220,7 @@ const xProps = { tick, axisLine: { stroke: CH.axis }, tickLine: false, tickMargi
    forcing every label, and right padding keeps the last label's
    right half inside the SVG — "Dec ’26" clipped in the narrow
    Money composition card before this. */
-const xCatProps = { ...xProps, interval: 'preserveStartEnd', padding: { left: 4, right: 20 } };
+const xCatProps = { ...xProps, interval: 'preserveStartEnd', minTickGap: 28, padding: { left: 4, right: 20 } };
 const yProps = { tick, axisLine: false, tickLine: false, tickMargin: 6 };
 const cursorBar = { fill: 'rgba(53,162,245,.06)' };
 const cursorLine = { stroke: 'rgba(100,116,139,.45)', strokeDasharray: '4 4' };
@@ -581,8 +586,8 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
   const data = (rows || [])
     .map((r) => ({ ...r, name: r.name ?? '—', value: num(r.value ?? r.net_pnl ?? r.amount ?? 0) }))
     .sort((a, b) => b.value - a.value);
-  const height = Math.max(196, Math.min(460, data.length * 42 + 56));
-  const labelW = Math.min(132, Math.max(76, ...data.map((r) => String(r.name).length * 7.2)));
+  const height = Math.max(150, Math.min(460, data.length * 42 + 56));
+  const labelW = Math.min(178, Math.max(76, ...data.map((r) => String(r.name).length * 7.4)));
   return (
     <div className="card chart-card">
       <div className="chart-card-head"><div className="chart-card-titles">
@@ -595,8 +600,8 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
               {barDefs(uid, [['pos', CH.green], ['neg', CH.red]], { horizontal: true })}
               <CartesianGrid {...gridHProps} />
               <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)} />
-              <YAxis type="category" dataKey="name" width={labelW} tick={tick} axisLine={false} tickLine={false}
-                tickFormatter={(v) => truncate(v, 19)} />
+              <YAxis type="category" dataKey="name" width={labelW} tick={tickSmall} axisLine={false} tickLine={false}
+                tickFormatter={(v) => truncate(v, 26)} />
               <Tooltip cursor={cursorBar} content={(
                 <ChartTooltip base={base} rename={() => valueName}
                   footer={(row) => [
