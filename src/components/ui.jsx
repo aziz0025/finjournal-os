@@ -525,27 +525,38 @@ function PickerPopover({ open, anchorRef, onClose, label, children }) {
 /**
  * MonthPicker — button + popover (year stepper, 3x4 month grid,
  * This month, Clear when not required). Emits yyyy-mm or ''.
- * The label is always real text ("December 2026"); when empty the
- * current month is shown muted (all-time filters).
+ * With a placeholder (Finance filter: placeholder="All time") an
+ * empty value shows that placeholder as the active state — never the
+ * current month — and the popover offers it as a selectable option
+ * that clears the month; picking a month deactivates it. Without a
+ * placeholder (required form fields) an empty value shows the
+ * current month muted, as before.
  */
-export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', required, className = '', style, disabled }) {
+export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', required, placeholder, className = '', style, disabled }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef(null);
   const shown = value || currentMonth();
+  const showPlaceholder = !value && Boolean(placeholder);
   const [viewYear, setViewYear] = useState(() => Number(shown.slice(0, 4)));
   const close = useCallback(() => setOpen(false), []);
   const pick = (v) => { onChange(v); setOpen(false); };
   return (
-    <span className={`month-picker ${value ? 'has-value' : 'is-placeholder'} ${className}`} style={style}>
+    <span className={`month-picker ${value ? 'has-value' : showPlaceholder ? 'is-all-time' : 'is-placeholder'} ${className}`} style={style}>
       <button type="button" ref={btnRef} className="month-picker-btn" disabled={disabled}
         aria-haspopup="dialog" aria-expanded={open} aria-required={required || undefined}
-        aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}` : `${ariaLabel} (all time — tap to pick ${monthLabelLong(shown)} or another month)`}
+        aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}`
+          : showPlaceholder ? `${ariaLabel}: ${placeholder}`
+          : `${ariaLabel}: ${monthLabelLong(shown)}`}
         onClick={() => { setViewYear(Number(shown.slice(0, 4))); setOpen((o) => !o); }}>
         <Icon name="calendar" size={16} />
-        <span className="month-picker-text">{monthLabelLong(shown)}</span>
+        <span className="month-picker-text">{showPlaceholder ? placeholder : monthLabelLong(shown)}</span>
         <Icon name="chevronDown" size={16} />
       </button>
       <PickerPopover open={open} anchorRef={btnRef} onClose={close} label={ariaLabel}>
+        {placeholder && !required && (
+          <button type="button" aria-pressed={!value} onClick={() => pick('')}
+            className={`month-btn picker-all-time ${!value ? 'selected' : ''}`}>{placeholder}</button>
+        )}
         <div className="picker-head">
           <button type="button" className="picker-nav-btn" aria-label="Previous year"
             onClick={() => setViewYear((y) => y - 1)}><Icon name="chevronLeft" size={18} /></button>
@@ -564,7 +575,7 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
           })}
         </div>
         <div className="picker-foot">
-          {!required && (
+          {!required && !placeholder && (
             <button type="button" className="btn btn-ghost picker-action" onClick={() => pick('')}>Clear</button>
           )}
           <span className="spacer" />
