@@ -66,6 +66,10 @@ import {
   transactionInBulkScope, transferInBulkScope,
 } from './lib/bulk-delete.js';
 import {
+  isTransactionPayload, isTransferPayload, runEntryConversion,
+  transactionBodyFromTransfer, transferBodyFromTransaction,
+} from './lib/convert-entry.js';
+import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
 } from './roles.js';
@@ -332,6 +336,14 @@ async function getOwned(ctx, table, id, message = 'Not found.') {
   if (error) throw mapDbError(error);
   if (!data) notFound(message);
   return data;
+}
+/** Owned row or null (no 404) — for cross-table conversion lookups. */
+async function getOwnedOrNull(ctx, table, id) {
+  if (id === null || id === undefined || id === '') return null;
+  const { data, error } = await supabase.from(table).select('*')
+    .eq('id', id).eq('user_id', ctx.user.id).maybeSingle();
+  if (error) throw mapDbError(error);
+  return data || null;
 }
 async function insertRow(table, values) {
   return unwrap(supabase.from(table).insert(values).select('*').single());
@@ -1741,9 +1753,29 @@ async function transactionsList(ctx, query) {
 }
 
 async function transactionUpdate(ctx, id, body) {
+  // Changing the Type to Transfer converts the record (v13.7.3): a
+  // real transfer is created and this transaction is deleted. The
+  // form sends convert_to explicitly; a transfer-shaped body
+  // (from/to accounts) means the same thing.
+  if (body?.convert_to === 'transfer'
+    || (!has(body, 'convert_to') && isTransferPayload(body))) {
+    return convertTransactionToTransfer(ctx, id, body);
+  }
+  if (has(body, 'convert_to') && body.convert_to !== 'transaction') {
+    validationError('convert_to must be "transfer" or "transaction".');
+  }
   const hierarchy = await loadHierarchy(ctx);
   const { categoriesById } = await loadCategories(ctx);
-  const existingRow = await getOwned(ctx, 'transactions', id);
+  const existingRow = await getOwnedOrNull(ctx, 'transactions', id);
+  if (!existingRow) {
+    // Editing a transfer from the Transactions list and changing its
+    // Type to Income/Expenses/… used to PUT /transactions/<transfer-id>
+    // and fail with "Not found." — convert it instead.
+    const transferRow = await getOwnedOrNull(ctx, 'transfers', id);
+    if (transferRow) return convertTransferToTransaction(ctx, id, body, transferRow);
+    notFound('This transaction could not be found. It may have been '
+      + 'deleted already — refresh the list and try again.');
+  }
   const existing = mapTransaction(existingRow);
   const hierarchyTouched = has(body, 'type_id') || has(body, 'subtype_id')
     || has(body, 'category_id') || has(body, 'type');
@@ -1893,7 +1925,29 @@ async function transferCreate(ctx, body) {
   return serializeTransfer(mapTransfer(row), new Map(accounts.map((a) => [String(a.id), a])));
 }
 async function transferUpdate(ctx, id, body) {
-  const existing = mapTransfer(await getOwned(ctx, 'transfers', id));
+  // Changing the Type away from Transfer converts the record
+  // (v13.7.3): a real transaction is created and this transfer is
+  // deleted.
+  if (body?.convert_to === 'transaction'
+    || (!has(body, 'convert_to') && isTransactionPayload(body))) {
+    return convertTransferToTransaction(ctx, id, body);
+  }
+  if (has(body, 'convert_to') && body.convert_to !== 'transfer') {
+    validationError('convert_to must be "transfer" or "transaction".');
+  }
+  const existingRow = await getOwnedOrNull(ctx, 'transfers', id);
+  if (!existingRow) {
+    // Editing a transaction and changing its Type to Transfer used to
+    // PUT /transfers/<transaction-id> and fail with "Not found.
+    // (not_found)" — convert it instead (also fixes a cached old form).
+    const transactionRow = await getOwnedOrNull(ctx, 'transactions', id);
+    if (transactionRow) {
+      return convertTransactionToTransfer(ctx, id, body, transactionRow);
+    }
+    notFound('This transfer could not be found. It may have been '
+      + 'deleted already — refresh the list and try again.');
+  }
+  const existing = mapTransfer(existingRow);
   const values = await validateTransfer(ctx, body, existing);
   const row = await updateRow('transfers', id, values);
   const accounts = await loadAccounts(ctx);
@@ -1903,6 +1957,156 @@ async function transferDelete(ctx, id) {
   await getOwned(ctx, 'transfers', id);
   await deleteRows('transfers', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
   return { message: 'Transfer deleted.', id };
+}
+
+/* ---- converting between transaction and transfer (v13.7.3) ----
+ *
+ * Editing an entry and changing its Type across the
+ * transaction/transfer boundary moves it between tables: create the
+ * new record first (fully validated before anything is written),
+ * then delete the original with the same side effects as a normal
+ * delete, and compensate if the delete fails (restore goal/debt
+ * amounts and planning links from snapshots, remove the new record)
+ * so the money is never counted twice. Balances are computed from
+ * transactions + transfers, so removing the original and adding the
+ * converted record is exactly what makes them correct — e.g. a
+ * 500 payment from VR Bank edited to Transfer VR Bank -> Cash leaves
+ * VR Bank -500 (as before) and adds Cash +500, with no leftover
+ * expense. See src/lib/convert-entry.js for the orchestration and
+ * the clear error messages for every failure mode.
+ */
+async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
+  const existing = mapTransaction(existingRow || await getOwned(
+    ctx, 'transactions', id,
+    'This transaction could not be found. It may have been deleted '
+    + 'already — refresh the list and try again.'));
+  const merged = transferBodyFromTransaction(existing, body || {});
+  if (!has(body, 'category_id') && merged.category_id) {
+    // No category was chosen for the transfer: keep the original
+    // category only if it really is a transfer category, otherwise
+    // drop it instead of failing or attaching a mismatched category.
+    const categoryRow = await getOwnedOrNull(ctx, 'categories', merged.category_id);
+    if (!categoryRow || mapCategory(categoryRow).type !== 'transfer') {
+      merged.category_id = null;
+    }
+  }
+  // Snapshots for compensation if deleting the original fails part-way.
+  const [planLinks, goalSnapshot, debtSnapshot] = await Promise.all([
+    ownRows(ctx, 'plan_links', (q) => q.eq('transaction_id', existing.id)),
+    existing.goal_id ? getOwnedOrNull(ctx, 'goals', existing.goal_id) : null,
+    existing.debt_id ? getOwnedOrNull(ctx, 'debts', existing.debt_id) : null,
+  ]);
+  const stages = { debtOpeningCleared: false, planLinksDeleted: false };
+  const created = await runEntryConversion({
+    fromLabel: 'transaction', toLabel: 'transfer', originalId: existing.id,
+    createNew: () => transferCreate(ctx, merged),
+    deleteOriginal: async () => {
+      if (existing.debt_event === 'opening' && existing.debt_id) {
+        // Same as deleting a debt opening transaction: the debt
+        // becomes record-only (the transfer now moves the money).
+        await unwrap(supabase.from('debts')
+          .update({ opening_transaction_id: null, record_only: true })
+          .eq('id', existing.debt_id).eq('user_id', ctx.user.id));
+        stages.debtOpeningCleared = true;
+      }
+      await adjustGoalDebtForTx(ctx, existing, -1);
+      await deleteRows('plan_links',
+        (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', existing.id),
+        { expect: 0 });
+      stages.planLinksDeleted = true;
+      await deleteRows('transactions',
+        (q) => q.eq('id', existing.id).eq('user_id', ctx.user.id));
+    },
+    restoreOriginal: async () => {
+      const stillThere = await getOwnedOrNull(ctx, 'transactions', existing.id);
+      if (!stillThere) return;
+      if (goalSnapshot) {
+        await updateRow('goals', goalSnapshot.id,
+          { current_amount: goalSnapshot.current_amount });
+      }
+      if (debtSnapshot) {
+        await updateRow('debts', debtSnapshot.id, {
+          paid_amount: debtSnapshot.paid_amount,
+          ...(stages.debtOpeningCleared ? {
+            opening_transaction_id: debtSnapshot.opening_transaction_id,
+            record_only: debtSnapshot.record_only,
+          } : {}),
+        });
+      }
+      if (stages.planLinksDeleted && planLinks.length) {
+        const current = await ownRows(ctx, 'plan_links',
+          (q) => q.eq('transaction_id', existing.id));
+        const present = new Set(current.map((row) => String(row.id)));
+        const missing = planLinks.filter((row) => !present.has(String(row.id)));
+        if (missing.length) await insertRows('plan_links', missing);
+      }
+    },
+    deleteNew: async (createdTransfer) => {
+      await deleteRows('transfers',
+        (q) => q.eq('id', createdTransfer.id).eq('user_id', ctx.user.id));
+    },
+  });
+  await audit('transaction.converted_to_transfer', {
+    transaction_id: existing.id, transfer_id: created.id,
+    amount: created.amount, date: created.date,
+  });
+  return { ...created, converted_from_transaction_id: existing.id };
+}
+
+async function convertTransferToTransaction(ctx, id, body, existingRow = null) {
+  const existing = mapTransfer(existingRow || await getOwned(
+    ctx, 'transfers', id,
+    'This transfer could not be found. It may have been deleted '
+    + 'already — refresh the list and try again.'));
+  const merged = transactionBodyFromTransfer(existing, body || {});
+  if (!has(body, 'category_id') && merged.category_id) {
+    // No category was chosen for the transaction: keep the transfer
+    // category only if it belongs to the newly chosen type.
+    const [hierarchy, { categoriesById }] = await Promise.all([
+      loadHierarchy(ctx), loadCategories(ctx),
+    ]);
+    const category = categoriesById.get(String(merged.category_id));
+    const categorySubtype = category?.subtype_id != null
+      ? hierarchy.subtypesById.get(String(category.subtype_id)) : null;
+    const categoryTypeId = categorySubtype?.type_id ?? null;
+    if (!category || category.type === 'transfer'
+      || (merged.type_id && categoryTypeId
+        && !sameId(categoryTypeId, merged.type_id))) {
+      merged.category_id = null;
+    }
+  }
+  // Snapshots so compensation can restore goal/debt totals exactly
+  // if deleting the original transfer fails after the transaction
+  // (and its goal/debt effect) was created.
+  const [goalSnapshot, debtSnapshot] = await Promise.all([
+    merged.goal_id ? getOwnedOrNull(ctx, 'goals', merged.goal_id) : null,
+    merged.debt_id ? getOwnedOrNull(ctx, 'debts', merged.debt_id) : null,
+  ]);
+  const created = await runEntryConversion({
+    fromLabel: 'transfer', toLabel: 'transaction', originalId: existing.id,
+    createNew: () => transactionCreate(ctx, merged),
+    deleteOriginal: async () => {
+      await deleteRows('transfers',
+        (q) => q.eq('id', existing.id).eq('user_id', ctx.user.id));
+    },
+    deleteNew: async (createdTransaction) => {
+      await deleteRows('transactions',
+        (q) => q.eq('id', createdTransaction.id).eq('user_id', ctx.user.id));
+      if (goalSnapshot) {
+        await updateRow('goals', goalSnapshot.id,
+          { current_amount: goalSnapshot.current_amount });
+      }
+      if (debtSnapshot) {
+        await updateRow('debts', debtSnapshot.id,
+          { paid_amount: debtSnapshot.paid_amount });
+      }
+    },
+  });
+  await audit('transfer.converted_to_transaction', {
+    transfer_id: existing.id, transaction_id: created.id,
+    amount: created.amount, date: created.date,
+  });
+  return { ...created, converted_from_transfer_id: existing.id };
 }
 
 /* ---------------- finance: delete all transactions (v13.6.1) ----------------
