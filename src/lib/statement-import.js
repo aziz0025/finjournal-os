@@ -252,21 +252,31 @@ export function statementPeriodOf(text) {
 
 export function detectBank(text) {
   const s = String(text || '').toLowerCase();
-  if (/revolut/.test(s)) return 'revolut';
-  if (/\bn26\b|n26 bank/.test(s)) return 'n26';
-  if (/volksbank|raiffeisen|vr[ -]?bank|vr[ -]?banking/.test(s)) return 'vrbank';
-  // VR Bank Kontoauszug layout fingerprints.
-  if (/kontoauszug/.test(s) && /buchungstag/.test(s) && /wertstellung|valuta/.test(s)) {
-    return 'vrbank';
-  }
+  // Structural fingerprints first (v13.7.0): a booking description
+  // can mention another bank ("Überweisung eigenes Konto N26" on a
+  // VR Bank statement, "VR Bank" as counterparty on an N26
+  // statement) and must not misidentify the file's own bank.
   if (/bezeichnung auftragskonto|name zahlungsbeteiligter|saldo nach buchung/.test(s)) {
     return 'vrbank';
   }
   if (/empf(ä|ae)nger/.test(s) && /verwendungszweck/.test(s) && /transaktionstyp/.test(s)) {
     return 'n26';
   }
-  if (/money out/.test(s) && /money in/.test(s)) return 'revolut';
   if (/started date/.test(s) && /completed date/.test(s)) return 'revolut';
+  if (/money out/.test(s) && /money in/.test(s)) return 'revolut';
+  if (/kontoauszug/.test(s) && /buchungstag/.test(s) && /wertstellung|valuta/.test(s)) {
+    return 'vrbank';
+  }
+  // Bank name in the statement header area (first lines), before
+  // any booking text can mention a counterparty bank.
+  const head = s.slice(0, 1200);
+  if (/revolut/.test(head)) return 'revolut';
+  if (/\bn26\b|n26 bank/.test(head)) return 'n26';
+  if (/volksbank|raiffeisen|vr[ -]?bank|vr[ -]?banking/.test(head)) return 'vrbank';
+  // Last resort: a bank name anywhere in the file.
+  if (/revolut/.test(s)) return 'revolut';
+  if (/\bn26\b|n26 bank/.test(s)) return 'n26';
+  if (/volksbank|raiffeisen|vr[ -]?bank|vr[ -]?banking/.test(s)) return 'vrbank';
   return 'generic';
 }
 
