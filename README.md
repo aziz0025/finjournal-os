@@ -5,7 +5,9 @@ cloud so you and your friends and family (about 20 people) can use it
 from any phone, tablet, or computer — **with no home server to run**.
 
 - Personal accounting: accounts, income, expenses, saving, debt,
-  transfers, budgets, planning, goals, work hours, multi-currency.
+  transfers, budgets, planning, goals, work hours, shopping lists
+  and reusable templates (checklists with quantity, unit, type,
+  subtype and category — no prices), multi-currency.
 - Forex journal: manual trade records with screenshots, strategy,
   session, risk, emotions, and analytics (win rate, profit factor,
   drawdown, performance by strategy / instrument / session).
@@ -475,3 +477,538 @@ blocking or activating a user emails them automatically. Data from
 the Ubuntu-server edition does **not** move automatically; use
 personal backup export/import per user if you want to copy data, and
 do not enter the same data in both editions.
+
+
+---
+
+## Upgrade to v13.4.0 (Shopping lists)
+
+v13.4.0 adds the **Shopping** module: multiple shopping lists
+(name, date, store), each a checklist of items with quantity, unit,
+category and note that you check off as you shop — no prices. It is
+on by default for everyone and can be switched off per person in
+Admin → Users. Lists are private per user (even the admin cannot
+see them), and they are included in Combined reports and in
+personal backup/restore.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** Supabase Dashboard → **SQL Editor** → **New query**
+   → paste all of `upgrade-v13.4.sql` → **Run**. Expect
+   "Success. No rows returned". Safe to run twice, deletes nothing.
+   Check `select value from public.app_meta where key =
+   'schema_version';` — it must show `13.4.0`.
+3. **Edge Function:** redeploy `admin-actions` from
+   `edge-functions/admin-actions.ts` (Verify JWT ON), so the Admin
+   module toggle knows the Shopping flag.
+4. **GitHub code:** upload the changed files, wait for the Pages
+   deploy to go green, hard-refresh, and confirm version
+   **13.4.0**. Open **Shopping**, create a list, quick-add an item
+   with quantity and unit, and check it off.
+
+
+## Upgrade to v13.5.0 (Shopping types, subtypes and templates)
+
+v13.5.0 extends **Shopping**: every item now has an editable
+**Type** (Food, Drink, Household, Personal care, …), **Subtype**
+and **Category**. The item form suggests sensible defaults, and
+any custom value you type is saved on the item and offered again
+next time. Lists can be reused: **Save as template** keeps a
+reusable copy, **Create list from template** starts a fresh
+unchecked list for the next shop, **Duplicate** copies any list,
+and **Reset (uncheck all)** readies the same list again. Existing
+lists and items are preserved exactly as they are, templates are
+not counted in Shopping progress or reports, and there are still
+no prices anywhere. Reports (preview, PDF/print, email, Shopping
+CSV) and personal backup/restore include type, subtype, category
+and templates.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** Supabase Dashboard → **SQL Editor** → **New query**
+   → paste all of `upgrade-v13.5.sql` → **Run**. Expect
+   "Success. No rows returned". Safe to run twice, deletes nothing,
+   and keeps every existing list and item. Check
+   `select value from public.app_meta where key =
+   'schema_version';` — it must show `13.5.0`.
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files, wait for the Pages
+   deploy to go green, hard-refresh, and confirm version
+   **13.5.0**. Open **Shopping**, edit an item's type/subtype/
+   category, save a list as a template, and create a list from it.
+
+
+## Upgrade to v13.6.0 (bank statement import)
+
+v13.6.0 adds **Import statement** to Finance → Transactions:
+VR Bank (Volksbank/Raiffeisen), N26 and Revolut statements as
+**PDF or CSV**, plus a generic CSV fallback. Choose the account
+explicitly (there is no default), leave the bank on auto-detect or
+override it, and pick the file. You then get a preview — date,
+description, signed amount, Receive/Payment, editable
+Type/Subtype/Category per row (sensible guesses such as
+Gehalt → Income/Salary and REWE/EDEKA/Aldi/Lidl → Groceries) and an
+include checkbox per row. Duplicates (same account, date, amount
+and description as an existing transaction, or repeated in the
+file) are flagged and excluded by default. When the statement
+prints opening/closing balances, a reconciliation line shows
+opening + bookings versus the printed closing balance and
+highlights any difference; importing despite a mismatch, a
+currency mismatch, or a failed duplicate check needs an explicit
+"I want to import anyway" tick. German amounts (`1.234,56`,
+`45,67-`, `45,67 S`/`H`, Soll/Haben and Money out/in columns) are
+read exactly in cents; ambiguous rows are listed as errors and
+never guessed or imported. Pending bookings (Revolut CSV rows
+without a completed date and the PDF Pending section) are listed
+as excluded and never imported. Imported transactions keep the chosen
+account and its currency and carry a note naming the bank and
+file. Partial failures are reported per row. PDF reading uses
+pdf.js, loaded lazily only when a PDF is imported, so the main
+bundle stays light. Scanned/image PDFs have no text layer and
+cannot be imported — use the bank's text PDF or CSV export.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.6.0 adds no tables or
+   columns; imported bookings are ordinary transactions.
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files (including
+   `package.json`/`package-lock.json` for the new `pdfjs-dist`
+   dependency), wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.6.0**. Open
+   **Finance → Transactions → Import statement**, choose the
+   account, and try a statement PDF or CSV; check the preview,
+   duplicates and reconciliation before confirming the import.
+
+
+## Upgrade to v13.6.1 (delete all transactions)
+
+v13.6.1 adds **Delete all transactions** to **Finance →
+Transactions** and to **Settings → Danger zone**. Choose all
+accounts or one selected account and review the exact preview
+first: transaction count, date range, and per-currency
+Receive/Payment/Net plus Income/Expenses totals (never converted
+or mixed). Transfers are counted separately and are **kept unless
+you tick "Also delete transfers"** (off by default); with one
+account selected, a transfer counts when that account is either
+side, so deleting it also changes the other account's balance —
+the dialog names those accounts. The dialog offers **Create backup
+now** (creates a My backup and starts its download) and a link to
+**My backup**. Deleting requires your account password again and
+typing `DELETE` exactly, and the counts are rechecked at delete
+time: if they changed since the preview, nothing is deleted and
+you review the updated preview. Only your own transactions are
+removed; accounts, categories, types, budgets, plans, goals and
+debts stay (Planning links to deleted transactions are removed,
+linked goal/debt amounts are adjusted back, and a debt whose
+opening transaction is deleted becomes record-only). Each table is
+removed with one atomic database statement, partial failures are
+reported with the exact deleted counts, and the deletion is
+written to the audit log.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.6.1 adds no tables, columns or
+   functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files, wait for the Pages
+   deploy to go green, hard-refresh, and confirm version
+   **13.6.1**. Open **Finance → Transactions → Delete all
+   transactions**, check the preview for all accounts and for one
+   account, and cancel — nothing is deleted until you enter your
+   password, type DELETE and confirm.
+
+## Upgrade to v13.7.1 (single-file statement import restored)
+
+v13.7.1 removes the v13.7.0 multi-file statement import and its
+internal-transfer detection and restores the v13.6.1 behaviour:
+**Finance → Transactions → Import statement** takes **one
+statement file at a time** (VR Bank, N26 or Revolut, PDF or CSV),
+you choose the account yourself, review the preview (bookings,
+duplicates, row errors and reconciliation against the printed
+opening/closing balances), edit Type/Subtype/Category per row, and
+confirm — nothing is saved until you confirm. Imported bookings
+are recorded as income/expense transactions only; no transfer
+pairing is detected or created by the import. **Delete all
+transactions** (v13.6.1) is unchanged and stays available in
+Finance → Transactions and Settings → Danger zone. No
+existing data is changed by this upgrade: transactions and
+transfers already recorded stay exactly as they are.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.1 adds or removes no
+   tables, columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.1.txt` and delete
+   `src/lib/statement-match.js` and
+   `tests/v137-multi-statement-transfer.test.js` from the
+   repository, wait for the Pages deploy to go green, hard-refresh,
+   and confirm version **13.7.1**. Open **Finance → Transactions
+   → Import statement** and check that one file can be chosen,
+   then cancel — nothing is imported until you confirm.
+
+## Upgrade to v13.7.2 (FinJournal Bank Tool robot CSV import)
+
+v13.7.2 teaches **Finance → Transactions → Import statement** to read
+the FinJournal Bank Tool robot's own output files. Statement dates in
+`dd/mmm/yyyy` form (e.g. `23/Jul/2025`, also `23-Jul-2025`) are now
+read exactly, in robot files and in generic CSVs alike.
+
+- **transactions.csv** (semicolon-delimited, UTF-8 BOM) is detected
+  by its exact header signature before any bank detection, so its
+  rows are never misread as a single-bank statement. `date_iso` is
+  preferred and cross-checked against `date`; `signed_amount` is
+  authoritative and cross-checked against the unsigned `amount` and
+  the `direction` (Receive/Payment) — a row that disagrees is a row
+  error, never guessed. Rows are split by bank (VR Bank / Revolut /
+  N26) with an account selector per bank, pre-selected when an
+  account name clearly matches that bank (including the robot
+  account hint's last 4 digits in the account name/notes). Import
+  stays disabled until every included bank is mapped, and is
+  **blocked** with a clear warning if a bank is mapped to an account
+  that clearly belongs to a different bank (e.g. Revolut rows mapped
+  to an account named "N26"). The single Account/Bank selectors are
+  hidden for robot files so they cannot mislead. Duplicates are
+  checked per mapped account, Type/Subtype/Category come from the
+  file (description guess only for unknown names), and the preview
+  shows a Bank column.
+- **transfers.csv** is detected the same way. From-bank and to-bank
+  are each mapped to an account (auto-matched, wrong-bank accounts
+  blocked, From and To must be different accounts), duplicates are
+  checked against existing transfers, and confirming creates real
+  internal transfers — never income/expense — reporting created and
+  failed rows.
+- Single-file VR Bank / N26 / Revolut PDF + CSV statement import is
+  unchanged otherwise, as is Delete all transactions. No existing
+  data is changed by this upgrade.
+
+1. **Back up first.** Settings → My backup → create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.2 adds or removes no tables,
+   columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.2.txt`, wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.7.2**. Open **Finance →
+   Transactions → Import statement**, choose the robot
+   `transactions.csv`, check that each bank is mapped to its own
+   account in the preview, then confirm — or cancel; nothing is
+   imported until you confirm. Repeat with `transfers.csv` for the
+   internal transfers.
+
+## Upgrade to v13.7.3 (edit transaction <-> Transfer conversion fix)
+
+v13.7.3 fixes editing an entry and changing its Type across the
+transaction/transfer boundary, which previously failed with
+"Not found. (not_found)": the edit form sent the original record's id
+to the other table's endpoint (for example `PUT /transfers/<id>` for a
+transaction edited into a Transfer), where no such record exists.
+
+- **Transaction -> Transfer:** edit a transaction, change Type to
+  Transfer, choose From/To accounts (From starts as the transaction's
+  account) and save. A real internal transfer is created with the
+  edited amount, date, description, notes and transfer category, and
+  the original transaction is deleted — no duplicate, balances
+  correct (for example a 500 payment from VR Bank becomes Transfer
+  VR Bank -> Cash 500: VR Bank stays -500, Cash gains +500, and the
+  expense disappears). A category from the old type is never carried
+  onto the transfer; pick a transfer category or none. Switching the
+  Type back before saving restores the original category. Linked
+  goal/debt effects are reversed exactly as when the transaction is
+  deleted, planning links to it are removed, and a debt whose opening
+  transaction is converted becomes record-only.
+- **Transfer -> transaction:** edit a transfer from the Transactions
+  list, change Type to Income/Expenses/Saving/Debt and save. A real
+  transaction is created (account and amount start as the transfer's
+  From account and sent amount, in that account's currency; date,
+  description and notes are preserved) and the transfer is deleted.
+  The transfer fee and received (cross-currency) amount have no
+  transaction equivalent, so check the amount/account before saving.
+- If creating the new record fails, nothing is changed. If deleting
+  the original fails after the new record was created, the new record
+  is removed again and goal/debt/planning effects are restored, so no
+  duplicate is left; only if that rollback itself fails does the error
+  name both records so the duplicate can be deleted manually.
+  Conversions are written to the audit log. No existing data is
+  changed by this upgrade itself.
+
+1. **Back up first.** Settings -> My backup -> create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.3 adds or removes no tables,
+   columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.3.txt`, wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.7.3**. Then edit a
+   transaction, change its Type to Transfer, choose the To account
+   and save — it should become a real transfer with the original
+   transaction gone. Edit that transfer from the Transactions list
+   and change its Type back to check the reverse direction.
+
+## Upgrade to v13.7.4 (one Finance filter for every tab)
+
+The Finance top filter now has five dimensions — **Period, Type,
+Subtype, Category and Account** — each multi-select (Category and
+Account are new, with the same picker, chips and Clear-all as
+Type/Subtype). Nothing selected still means **no filtering at all**
+(All time, all types/subtypes/categories/accounts). Once anything is
+selected, **every Finance tab and the KPI cards follow exactly the
+same filter**: Accounts, Transactions, Transfers, Types, Budgets,
+Goals, Debts, Calendar, Analytics and the KPI cards. The exact
+semantics (also documented in `src/lib/finance-filter.js`):
+
+- **Transactions** must match every selected dimension. A selected
+  category also matches its sub-categories; an uncategorized entry
+  never matches a category filter.
+- **Transfers** match the period, the category, and — with an Account
+  filter — when **either** the From or the To account is selected.
+  They belong to Transfer → Internal Transfer, so a Type/Subtype
+  filter includes them only when Transfer / Internal Transfer is
+  selected (or nothing is selected); selecting only other types hides
+  every transfer. Transfers are **never** income or expenses and never
+  enter the Income/Expenses/Net/Saving/Debt totals. Where a transfer
+  total is shown it is side-aware: with an Account filter only the
+  selected side(s) count (To = received, From = paid including fee);
+  with no Account filter both sides count, so the net is just the
+  fee/FX difference.
+- **Accounts / Total balance:** with an Account filter only the
+  selected accounts are listed. Each balance stays the **true overall
+  balance, labelled "not period-filtered"** — period/type/subtype/
+  category filters never change it. Under it, each account shows its
+  **filtered movement** (received / paid / net / entry count) from the
+  filtered transactions plus its side of the filtered transfers.
+  Total balance is the sum of the selected accounts' true balances
+  (all accounts when none are selected) and is labelled as such.
+- **Types:** counts and totals per type/subtype come from the filtered
+  transactions, plus filtered transfers under Transfer → Internal
+  Transfer. The type manager below still lists every type because it
+  edits the structure itself.
+- **Budgets (Finance tab):** budgets whose period overlaps the
+  selected period (all budgets when All time) and whose
+  account/category/type/subtype scope matches — an **unscoped** budget
+  (no account/category/…) shows under any selection, a scoped one must
+  match (category scope also matches parent/sub-categories). The kind
+  implies a type (expense/category/monthly/yearly → Expenses, income →
+  Income, saving → Saving, debt repayment → Debt), so a Type filter
+  excluding it hides the budget. **Actual/progress are computed from
+  the filtered transactions only**; planned stays as set. (Trading
+  budgets keep their trade-PnL actual, as trades have no
+  type/category/account.)
+- **Goals:** target and saved-so-far stay the true overall figures.
+  A Type filter excluding Saving (or a Subtype filter with no Saving
+  subtype) hides goals; period/category/account selections narrow the
+  **filtered contribution** (linked Saving transactions matching the
+  filter) shown under each goal. Goals have no account of their own,
+  so an Account filter narrows the contribution, not the goal list.
+- **Debts:** amount/paid/remaining stay true overall. A debt on an
+  unselected account, or a Type/Subtype filter excluding Debt / its
+  subtype (Debt I Owe / Debt Owed To Me), hides it (record-only debts
+  with no account always show). Period/category narrow the **filtered
+  movement** (received / paid / net from linked Debt transactions).
+- **Calendar:** displays the selected period month (the current month
+  when All time, labelled as the navigation month); inside it only
+  filtered transactions/transfers appear in day cells, category
+  totals and the cash-flow chart. The cash-flow chart follows the
+  period exactly: the selected month alone, or every month containing
+  filtered entries when All time.
+- **Analytics:** every chart and total follows the filter. The
+  6/12/24-month range selector applies only when no period is
+  selected; a selected period overrides it. Budget-vs-actual follows
+  the Budgets rules above. Current balance and the balance trend are
+  true balances of the selected accounts — type/subtype/category
+  filters never rewrite balance history.
+- **KPI cards:** Income/Expenses/Net/Saving/Debt/Received/Paid come
+  from the filtered transactions; a Transfers card shows the filtered
+  transfer count/received/paid/net; Total balance follows the
+  Accounts rule above.
+- Forms and pickers still list every account/goal/debt (so you can
+  always record into any account); only the tab views and totals are
+  filtered. No existing data is changed by this upgrade.
+
+1. **Back up first.** Settings -> My backup -> create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.4 adds or removes no tables,
+   columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.4.txt`, wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.7.4**. Then in Finance pick
+   e.g. one month + one category + one account and check that every
+   tab (Accounts movement, Transactions, Transfers, Types, Budgets,
+   Goals, Debts, Calendar, Analytics) and the KPI cards narrow to the
+   same entries, that account balances still show the true overall
+   balance, and that Clear all filters brings everything back.
+
+## Upgrade to v13.7.5 (Finance calculations are filtered-only)
+
+v13.7.5 fixes the calculation scope of the Finance top filter. In
+v13.7.4 the KPI income/expenses followed the filter, but account
+cards and Total balance still showed the overall balance, so e.g.
+Dec 2024 with VR Bank + Cash selected showed income 1062.16,
+expenses 20.99, net 1041.17 and one 500 transfer VR Bank -> Cash,
+yet account cards -4.50 / 925.50 and Total balance 921.00.
+
+The rule now (exact semantics in `src/lib/finance-filter.js`):
+
+- **Any filter active** (Period, Type, Subtype, Category or Account):
+  every amount displayed in Finance — KPI cards, account cards, Total
+  balance, and the Accounts, Transactions, Transfers, Types, Budgets,
+  Goals, Debts, Calendar and Analytics tabs — is calculated **only**
+  from the transactions + transfers remaining after the top filter.
+  Opening balances, overall balances, true goal progress, true debt
+  remaining and unfiltered history are never mixed in, and filtered
+  figures are labelled filtered.
+- **Account cards / Total balance (filtered):** each card's main
+  amount is its filtered net movement (filtered transactions plus its
+  side of filtered transfers, opening excluded); Total balance is the
+  sum of the listed cards. The example above now shows VR Bank
+  **541.17** (1062.16 - 20.99 - 500), Cash **500.00**, total
+  **1041.17**. With only VR Bank selected the total is 541.17 (only
+  the selected transfer side counts).
+- **No filter active:** amounts are the overall amounts. Each
+  account's opening balance is included as an entry and labelled
+  "opening balance included"; the example accounts show -4.50 /
+  925.50 and total 921.00 again.
+- **KPI cards:** Income/Expenses/Net/Saving/Debt from filtered
+  transactions (transfers are never income or expenses);
+  Received/Paid and Total balance also include filtered transfer
+  sides, so Received - Paid reconciles with the filtered total.
+- **Budgets:** filtered actual, filtered progress and filtered
+  remaining-vs-planned from filtered transactions only; planned is
+  the budget setting. Trading-budget PnL is excluded while filters
+  are active (filtered actual 0, labelled), because it is not a
+  transaction/transfer.
+- **Goals:** filtered contribution with filtered progress/remaining
+  against the target; overall saved-so-far is not shown while
+  filtered. **Debts:** only filtered received/paid/net while
+  filtered — no overall amount/paid/remaining/progress.
+- **Types/Calendar:** type, subtype, direction and category totals
+  and calendar day net movement from filtered entries only
+  (transfer sides included in movement, never in income/expenses).
+- **Analytics:** while filtered, every chart/total derives from the
+  filtered set alone, the 6/12/24-month selector is paused, the
+  trend is cumulative filtered net movement starting at 0, and the
+  balance card is the filtered total. Unfiltered, the range selector
+  windows the charts and balance figures are overall.
+- Edit forms, pay/apply actions, pickers and non-Finance views
+  (Dashboard, Reports, AI summary) keep the true overall fields they
+  need, under explicit `overall_*` names; Finance displays never read
+  them while a filter is active. No existing data is changed.
+
+1. **Back up first.** Settings -> My backup -> create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.5 adds or removes no tables,
+   columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.5.txt`, wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.7.5**. Then in Finance pick
+   Dec 2024 + VR Bank + Cash (or any month + accounts) and check the
+   account cards and Total balance equal the filtered net movements,
+   then Clear all filters and check overall balances return with
+   opening balances labelled included.
+
+## Upgrade to v13.7.6 (responsive fit on phone, tablet and desktop)
+
+v13.7.6 fixes tables being clipped off-screen (Finance Transactions
+lost its right-hand columns on a phone, and Date / Direction /
+Amount / Edit / Delete on a tablet, and Amount wrapped on desktop)
+and audits the whole app the same way. Layout only — no data,
+calculation or feature changes, and print/PDF output is unchanged.
+
+- **Phone:** Finance Transactions and Transfers — and every other
+  wide table (Types breakdown, month-by-month analytics, work
+  shifts and work report, audit log, storage per user, trading
+  account movements, exchange rates, statement-import preview,
+  delete-all totals) — render as stacked cards. Every field is
+  shown with its label and Edit/Delete are full-width buttons.
+  Nothing scrolls sideways and nothing is hidden (the movements
+  Note column, previously hidden on phones, is shown again).
+- **Tablet:** the sidebar becomes the icon rail (same navigation,
+  labels as tooltips) so tables get the full content width;
+  Transactions/Transfers keep **all** columns in a compact table,
+  the trade journal uses its stacked cards, and the statement
+  preview / month-by-month tables use cards inside the wider modal.
+- **Desktop:** fixed-layout tables with proportional column shares;
+  amounts and dates never wrap.
+- **Proportional scaling:** type size, card padding, gaps, button
+  and control heights and chart heights scale per breakpoint
+  (phone / tablet / desktop). Phone touch targets stay at least
+  40px and text stays readable — nothing is shrunk to fit.
+- Verified with a seeded demo screenshot audit of every page and
+  tab (Dashboard, Finance all tabs, Budgets, Planning, Work,
+  Shopping, Trading all tabs, Market Clock, AI, Reports, Settings,
+  Admin, sign-in/register/forgot) at 393×852, 1032×1376 and
+  1440×900: zero horizontal overflow or clipped controls after
+  the fix. See `RESPONSIVE-AUDIT-v13.7.6.md`.
+
+1. **Back up first.** Settings -> My backup -> create/download, and
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.7.6 adds or removes no tables,
+   columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no change needed (only the version header
+   comment changed), so redeploying them is not required.
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.7.6.txt`, wait for the Pages deploy to go green,
+   hard-refresh, and confirm version **13.7.6**. Then open Finance
+   -> Transactions on your phone (cards with every field and
+   Edit/Delete), on your tablet (all columns visible), and on the
+   computer (amounts on one line).
+
+## Upgrade to v13.8.0 (professional redesign)
+
+v13.8.0 redesigns the whole app as one formal ledger system:
+solid navy surfaces lifted one step from the page, hairline
+borders that clearly separate cards, one lively blue, semantic
+colour only where sign or status is the meaning, tabular
+numbers, sentence-case labels and compact controls. English
+only, dark theme only, no gradients, glow, gold or glass, and
+the same navigation (desktop sidebar, tablet icon rail, phone
+bottom navigation). No feature, calculation, filter or data
+changes; print/PDF report output is unchanged (the redesign
+layer is screen-only).
+
+- Clearer hierarchy: page titles with a rule, quiet section
+  heads, the total-balance figure as the one memorable element,
+  compact quick-action rows instead of empty tiles.
+- Accessibility: primary-button white-on-blue contrast raised
+  from 3.64:1 to 5.14:1 (WCAG AA), muted/faint text at AA on
+  card surfaces, selected tabs/navigation marked by a bar as
+  well as colour, 44px touch targets, 16px phone inputs (no
+  iOS focus zoom), visible focus rings, reduced-motion support
+  and a skip-to-content link.
+- Responsive fit kept and re-verified with the seeded-demo
+  screenshot audit of every page/tab at 393x852, 1032x1376 and
+  1440x900: zero horizontal overflow before and after. See
+  `REDESIGN-v13.8.0-AUDIT.md`.
+
+Design guidance consulted (guidance only, no code copied):
+UI/UX Pro Max by Next Level Builder (MIT), Anthropic
+frontend-design skill (Apache-2.0), Vercel agent-skills
+react-best-practices (MIT) and web-design-guidelines, and
+PyModel react-frontend-skills ui-design/react (MIT). Where a
+suggestion conflicted with the formal blue identity (for
+example glassmorphism for fintech dashboards), the identity
+won; the audit file maps each source to what was applied.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.8.0 adds or removes no
+   tables, columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no redeploy needed (only the version
+   header comment changed).
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.8.0.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.8.0**. Then
+   check Dashboard, Finance and Trading on phone, tablet and
+   computer.
