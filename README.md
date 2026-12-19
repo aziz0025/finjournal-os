@@ -1017,6 +1017,22 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
+## Upgrade to v13.10.1 (modern borderless grouped panels)
+
+Design-only pass; no data, schema, feature or calculation change.
+The grouped stat panels keep **one large panel** around the small
+boxes, but the internal divider lines inside the panel are removed
+and the coloured side accent lines (green/red/other) on stat and
+hero boxes are removed everywhere. Separation is by spacing,
+typography and a subtle hover surface only. Inner mini-boxes
+(debt figures, account minis, tool results, backup meta, card
+fields, hero chips, risk figures) likewise lose their borders and
+sit on a quiet inset surface; alerts keep a uniform border with
+no thick side line. English-only, dark-only, formal blue, same
+navigation; screen-only CSS, print/PDF unchanged. No SQL, no Edge
+Function redeploy (version header only). Back up first, upload the
+changed files, wait for Pages, hard-refresh and confirm **13.10.1**.
+
 ## Upgrade to v13.10.0 (analytics range + grouped panels)
 
 v13.10.0 adds two things; no data, schema or calculation-rule
