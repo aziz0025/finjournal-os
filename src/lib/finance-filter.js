@@ -1,12 +1,25 @@
 /* =====================================================================
- * FinJournal OS — unified Finance top filter (v13.7.4).
+ * FinJournal OS — unified Finance top filter (v13.7.5).
  *
  * ONE filter drives every Finance tab and the KPI cards:
  *   Period (month, ''/null = All time) + Type + Subtype + Category +
  *   Account, each multi-select. Nothing selected in a dimension means
  *   NO filtering on that dimension (the long-standing default).
  *
- * Exact semantics (also documented in README "Upgrade to v13.7.4"):
+ * Calculation rule (v13.7.5, also README "Upgrade to v13.7.5"):
+ *   When ANY top filter is active, every amount displayed in Finance
+ *   is calculated ONLY from the transactions + transfers remaining
+ *   after that filter. Overall balances, opening balances, true goal
+ *   progress, true debt remaining and unfiltered history are never
+ *   mixed into a filtered Finance figure. When NO filter is active,
+ *   Finance amounts are the overall amounts and each account's
+ *   opening balance is included as an entry, labelled as included.
+ *   Settings that are not calculations (a budget's planned amount, a
+ *   goal's target) may still be shown beside a filtered actual /
+ *   contribution, with progress/remaining explicitly labelled
+ *   filtered. Master lists for forms/pickers and non-Finance views
+ *   (Dashboard, Reports) keep their overall figures under explicit
+ *   overall_* fields; Finance displays never read those when filtered.
  *
  * Transactions
  *   A transaction is in the filtered set only if it matches EVERY
@@ -25,94 +38,81 @@
  *   Transfer is among the selected subtypes. Selecting only other
  *   types/subtypes therefore excludes every transfer.
  *   Transfers are NEVER income or expenses and never enter the
- *   Income/Expenses/Net/Saving/Debt KPI totals (no double counting).
- *   Where a transfer total is shown (Types, Calendar, Analytics
- *   breakdowns) it is side-aware: with an account filter, only the
- *   selected side(s) contribute (To side = receive, From side =
- *   payment including fee); with no account filter both sides
- *   contribute, so net is just the fee / FX difference.
+ *   Income/Expenses/Net/Saving/Debt totals (no double counting).
+ *   They DO enter account net movement, the filtered total,
+ *   Received/Paid, direction totals, Types, Calendar and Analytics
+ *   movement, side-aware: with an account filter, only the selected
+ *   side(s) contribute (To side = receive, From side = payment
+ *   including fee); with no account filter both sides contribute, so
+ *   net is just the fee / FX difference.
  *
  * Accounts tab / Total balance KPI
  *   With an account filter only the selected accounts are listed.
- *   Each balance stays the TRUE overall balance (opening + every
- *   transaction and transfer, all time) — period/type/subtype/category
- *   filters never change it, and the UI labels it as not filtered.
- *   Beside it, each account shows its FILTERED movement
- *   (receive / payment / net / entry count) computed from the filtered
- *   transactions on that account plus that account's side of the
- *   filtered transfers, in the account's own currency and in base.
- *   Total balance = sum of the true balances of the selected accounts
- *   (all accounts when none are selected), labelled accordingly.
+ *   Filtered: each card's main amount is that account's filtered net
+ *   movement (filtered transactions + its side of filtered transfers,
+ *   opening excluded) and Total balance is the sum of the listed
+ *   cards' filtered net movements. Example: Dec 2024, VR Bank + Cash,
+ *   income 1062.16, expenses 20.99, one 500 transfer VR -> Cash gives
+ *   VR Bank 541.17, Cash 500.00, total 1041.17 — never the overall
+ *   -4.50 / 925.50 / 921.00. Unfiltered: each card is the overall
+ *   balance (opening entry included and labelled) and the total is
+ *   the sum of overall balances.
  *
  * Types tab
- *   Counts and totals per type/subtype come from the filtered
- *   transactions, plus the Transfer / Internal Transfer row from the
+ *   Counts and totals per type/subtype/direction come from the
+ *   filtered transactions, plus Transfer / Internal Transfer from the
  *   filtered transfers when transfers are included (see gate above).
  *   The type manager below the totals still lists every type, because
  *   it edits the structure itself, not the filtered view.
  *
  * Budgets tab (inside Finance)
- *   A budget is shown when its period overlaps the selected period
- *   (every budget when All time) and its scope matches the filter:
- *   a budget scoped to an account/category/type/subtype must match the
- *   selection (category scope also matches ancestor/descendant
- *   categories); an UNSCOPED budget (no account/category/...) is shown
- *   under any selection of that dimension. The budget kind also
- *   implies a type (expense/category/monthly/yearly -> Expenses,
- *   income -> Income, saving -> Saving, debt_repayment -> Debt;
- *   investment/trading imply none): a Type filter that excludes the
- *   implied type hides the budget. Actual/progress are always computed
- *   from the FILTERED transactions only (intersected with the budget's
- *   own period), never from unfiltered history. Planned stays as set.
+ *   Visibility: period overlap + scope match (unscoped budgets show
+ *   under any selection; kind implies its type). Filtered actual,
+ *   filtered progress and filtered remaining-vs-planned are computed
+ *   from the filtered transactions only (intersected with the
+ *   budget's own period/scope). Trading-budget PnL is not a
+ *   transaction/transfer, so while any filter is active its Finance
+ *   filtered actual is 0 and labelled excluded; unfiltered it keeps
+ *   its overall trade-PnL actual. Planned stays as set.
  *
  * Goals tab
- *   Goals carry no account/category of their own in the schema; if a
- *   goal ever has account_id, an account filter must include it, and
- *   an unset account matches every account selection. A Type filter
- *   that excludes Saving, or a Subtype filter with no Saving subtype,
- *   hides goals (their implied type is Saving). Period/category/
- *   account selections do not hide a goal; they narrow its FILTERED
- *   contribution: linked Saving transactions in the filtered set
- *   (payment +, receive -). Target and true current amount/progress
- *   are unchanged and labelled as overall.
+ *   Visibility: Saving type/subtype gate (+ account_id if ever set).
+ *   Filtered: the main amount is the filtered contribution (linked
+ *   Saving transactions in the filtered set, payment +, receive -),
+ *   with filtered progress/remaining against the target setting; the
+ *   true saved-so-far/progress are not shown. Unfiltered: overall
+ *   saved-so-far, target, progress and remaining.
  *
  * Debts tab
- *   A debt scoped to an account is hidden when an account filter does
- *   not include that account (record-only debts with no account are
- *   shown). A Type filter that excludes Debt, or a Subtype filter that
- *   excludes the debt's subtype (Debt I Owe / Debt Owed To Me, from its
- *   direction), hides it. Period/category selections do not hide a
- *   debt; they narrow its FILTERED movement: linked Debt transactions
- *   in the filtered set (received / paid / net, opening included).
- *   Amount, paid and remaining stay the true overall figures.
+ *   Visibility: account + Debt type/subtype gate (record-only debts
+ *   always show). Filtered: only filtered received / paid / net from
+ *   linked Debt transactions in the filtered set are shown — no true
+ *   amount, paid, remaining or progress. Unfiltered: overall amount,
+ *   paid, remaining and progress.
  *
  * Calendar tab
- *   The calendar displays one month: the selected period month, or the
- *   current month when All time (navigation default, labelled in the
- *   UI). Within that month only filtered transactions and filtered
- *   transfers appear, in the day cells, the category totals and the
- *   cash-flow chart. The cash-flow chart follows the period exactly:
- *   the selected month alone, or every month containing filtered
- *   entries when All time.
+ *   The calendar displays one month: the selected period month, or
+ *   the current month when All time (navigation default, labelled).
+ *   Within that month only filtered transactions/transfers appear;
+ *   day net movement includes transfer sides. The cash-flow chart
+ *   follows the top filter exactly: the selected month alone, or
+ *   every month containing filtered entries when All time.
  *
  * Analytics tab
- *   Every chart and total is computed from the filtered set. The
- *   6/12/24-month range selector applies only when no period is
- *   selected; a selected period overrides it and analytics shows that
- *   month alone. Budget-vs-actual follows the Budgets rules above
- *   (actual from filtered transactions inside the analytics window).
- *   The balance trend and Current balance are TRUE balances (selected
- *   accounts only when an account filter is set); type/subtype/
- *   category filters never rewrite balance history.
+ *   Filtered: every chart/total/trend comes from the filtered set
+ *   alone; the 6/12/24-month selector is paused, the trend is the
+ *   cumulative filtered net movement starting at 0 (opening and
+ *   unfiltered history excluded), and the balance card is the
+ *   filtered total. Unfiltered: the range selector windows the
+ *   charts, while Current balance and the balance trend are the
+ *   overall balances (opening included).
  *
  * KPI cards
- *   Income / Expenses / Net / Saving / Debt / Received / Paid come
- *   from the filtered transactions only. Total balance follows the
- *   Accounts rule above. Transfers never enter these totals.
- *
- * Master lists used by forms and pickers (all accounts for a dropdown,
- * all goals/debts for linking) are deliberately NOT filtered; only the
- * Finance tab views and totals above follow the top filter.
+ *   Income / Expenses / Net / Saving / Debt come from the filtered
+ *   transactions; Received / Paid and Total balance also include the
+ *   filtered transfer sides, so Received - Paid reconciles with the
+ *   filtered total (opening excluded). Unfiltered, Total balance is
+ *   the overall total including opening balances.
  *
  * FX: base amounts use the caller's FxContext (dated rate on or before
  * the entry date, through base only). Entries with no applicable rate
@@ -167,6 +167,9 @@ export function isFinanceFilterActive(filter) {
   return Boolean(f.month || f.typeIds.length || f.subtypeIds.length
     || f.categoryIds.length || f.accountIds.length);
 }
+
+export const financeCalculationScope = (filter) => (
+  isFinanceFilterActive(filter) ? 'filtered' : 'overall');
 
 export function financeFilterCount(filter) {
   const f = normalizeFinanceFilter(filter);
@@ -432,6 +435,7 @@ export function transferBaseMovement(transfers, filter, accountsById, fx) {
   let receive = 0;
   let payment = 0;
   let excluded = 0;
+  const excludedCurrencies = new Set();
   for (const transfer of transfers || []) {
     const sides = transferSideAmounts(transfer, filter, accountsById);
     for (const [side, add] of [[sides.receive, (v) => { receive += v; }],
@@ -440,6 +444,7 @@ export function transferBaseMovement(transfers, filter, accountsById, fx) {
       const base = fx?.toBaseOrNone(side.amount, side.currency, transfer.date);
       if (base === null || base === undefined) {
         excluded += 1;
+        if (side.currency) excludedCurrencies.add(side.currency);
         fx?.recordExcluded?.(side.currency, side.amount, true);
       } else add(base);
     }
@@ -449,6 +454,7 @@ export function transferBaseMovement(transfers, filter, accountsById, fx) {
     receive: r2(receive), payment: r2(payment),
     net: r2(receive - payment), gross: r2(receive + payment),
     fx_excluded_count: excluded,
+    fx_excluded_currencies: [...excludedCurrencies].sort(),
   };
 }
 
@@ -457,10 +463,12 @@ export function receivedPaidTotals(transactions, fx) {
   let received = 0;
   let paid = 0;
   let excluded = 0;
+  const excludedCurrencies = new Set();
   for (const tx of transactions || []) {
     const base = fx?.toBaseOrNone(num(tx.amount), tx.currency, tx.date);
     if (base === null || base === undefined) {
       excluded += 1;
+      if (tx.currency) excludedCurrencies.add(tx.currency);
       fx?.recordExcluded?.(tx.currency, tx.amount, true);
       continue;
     }
@@ -470,7 +478,81 @@ export function receivedPaidTotals(transactions, fx) {
   return {
     received: r2(received), paid: r2(paid), net: r2(received - paid),
     count: (transactions || []).length, fx_excluded_count: excluded,
+    fx_excluded_currencies: [...excludedCurrencies].sort(),
   };
+}
+
+/**
+ * Received/paid over the filtered entries: transactions (all
+ * directions) plus the selected sides of the filtered transfers.
+ * Received - Paid is the filtered net movement and reconciles with
+ * the sum of the listed account cards / filtered total.
+ */
+export function entryReceivedPaidTotals(transactions, transfers, filter, accountsById, fx) {
+  const txTotals = receivedPaidTotals(transactions, fx);
+  const transferTotals = transferBaseMovement(transfers, filter, accountsById, fx);
+  return {
+    received: r2(txTotals.received + transferTotals.receive),
+    paid: r2(txTotals.paid + transferTotals.payment),
+    net: r2(txTotals.net + transferTotals.net),
+    transactions_received: txTotals.received,
+    transactions_paid: txTotals.paid,
+    transactions_net: txTotals.net,
+    transfer_receive: transferTotals.receive,
+    transfer_payment: transferTotals.payment,
+    transfer_net: transferTotals.net,
+    count: txTotals.count + transferTotals.count,
+    transactions_count: txTotals.count,
+    transfers_count: transferTotals.count,
+    fx_excluded_count: txTotals.fx_excluded_count + transferTotals.fx_excluded_count,
+    fx_excluded_currencies: [...new Set([
+      ...(txTotals.fx_excluded_currencies || []),
+      ...(transferTotals.fx_excluded_currencies || []),
+    ])].sort(),
+  };
+}
+
+/** By-direction totals incl. selected transfer sides. */
+export function directionTotalsWithTransfers(transactions, transfers, filter, accountsById, fx) {
+  const rows = {
+    receive: breakdownRow('Receive', { direction: 'receive' }),
+    payment: breakdownRow('Payment', { direction: 'payment' }),
+  };
+  for (const tx of transactions || []) {
+    const row = rows[tx.direction === 'receive' ? 'receive' : 'payment'];
+    const base = fx?.toBaseOrNone(num(tx.amount), tx.currency, tx.date);
+    if (base === null || base === undefined) {
+      row.fx_excluded_count += 1;
+      fx?.recordExcluded?.(tx.currency, tx.amount, true);
+      continue;
+    }
+    row[row.direction] += base;
+    row.net += row.direction === 'receive' ? base : -base;
+    row.count += 1;
+    row.transactions_count += 1;
+  }
+  for (const transfer of transfers || []) {
+    const sides = transferSideAmounts(transfer, filter, accountsById);
+    for (const [side, direction] of [[sides.receive, 'receive'], [sides.payment, 'payment']]) {
+      if (!side) continue;
+      const row = rows[direction];
+      const base = fx?.toBaseOrNone(side.amount, side.currency, transfer.date);
+      if (base === null || base === undefined) {
+        row.fx_excluded_count += 1;
+        fx?.recordExcluded?.(side.currency, side.amount, true);
+        continue;
+      }
+      row[direction] += base;
+      row.net += direction === 'receive' ? base : -base;
+      row.count += 1;
+      row.transfers_count += 1;
+    }
+  }
+  return Object.values(rows).map((row) => ({
+    ...row,
+    receive: r2(row.receive), payment: r2(row.payment), net: r2(row.net),
+    amount: r2(row.receive + row.payment), total: r2(row.receive + row.payment),
+  }));
 }
 
 /**
@@ -487,6 +569,7 @@ export function accountFilteredMovement(account, transactions, transfers, accoun
   let paymentBase = 0;
   let count = 0;
   let excluded = 0;
+  const excludedCurrencies = new Set();
   for (const tx of transactions || []) {
     if (!sameFinanceId(tx.account_id, account?.id)) continue;
     count += 1;
@@ -494,10 +577,12 @@ export function accountFilteredMovement(account, transactions, transfers, accoun
     const base = fx?.toBaseOrNone(num(tx.amount), tx.currency, tx.date);
     if (own === null || own === undefined) {
       excluded += 1;
+      if (tx.currency) excludedCurrencies.add(tx.currency);
       fx?.recordExcluded?.(tx.currency, tx.amount, true);
     } else if (tx.direction === 'receive') receive += own;
     else payment += own;
     if (base === null || base === undefined) {
+      if (tx.currency) excludedCurrencies.add(tx.currency);
       if (own !== null && own !== undefined) excluded += 1;
     } else if (tx.direction === 'receive') receiveBase += base;
     else paymentBase += base;
@@ -508,16 +593,20 @@ export function accountFilteredMovement(account, transactions, transfers, accoun
       const amount = num(transfer.to_amount ?? transfer.amount);
       receive += amount;
       const base = fx?.toBaseOrNone(amount, account.currency, transfer.date);
-      if (base === null || base === undefined) excluded += 1;
-      else receiveBase += base;
+      if (base === null || base === undefined) {
+        excluded += 1;
+        if (account.currency) excludedCurrencies.add(account.currency);
+      } else receiveBase += base;
     }
     if (sameFinanceId(transfer.from_account_id, account?.id)) {
       count += 1;
       const amount = num(transfer.amount) + num(transfer.fee);
       payment += amount;
       const base = fx?.toBaseOrNone(amount, account.currency, transfer.date);
-      if (base === null || base === undefined) excluded += 1;
-      else paymentBase += base;
+      if (base === null || base === undefined) {
+        excluded += 1;
+        if (account.currency) excludedCurrencies.add(account.currency);
+      } else paymentBase += base;
     }
   }
   return {
@@ -525,10 +614,11 @@ export function accountFilteredMovement(account, transactions, transfers, accoun
     receive_base: r2(receiveBase), payment_base: r2(paymentBase),
     net_base: r2(receiveBase - paymentBase),
     count, fx_excluded_count: excluded,
+    fx_excluded_currencies: [...excludedCurrencies].sort(),
   };
 }
 
-/** True-balance total over the selected accounts (all when none). */
+/** Overall-balance total over selected accounts (non-Finance views). */
 export function selectedAccountTotals(accountPayloads, filterInput) {
   const filter = normalizeFinanceFilter(filterInput);
   const selected = (accountPayloads || [])
@@ -546,6 +636,96 @@ export function selectedAccountTotals(accountPayloads, filterInput) {
     scope: filter.accountIds.length ? 'selected' : 'all',
     account_ids: selected.map((a) => a.id),
     count: selected.length,
+    total_balance_base: r2(totalBase),
+    total_balance_by_currency: byCurrency,
+    fx_excluded_currencies: [...fxExcludedCurrencies].sort(),
+  };
+}
+
+export const overallAccountTotals = selectedAccountTotals;
+
+/**
+ * What an account card displays in Finance (v13.7.5).
+ * Filtered: main amount = filtered net movement only (opening and
+ * overall balance excluded). Unfiltered: main amount = the overall
+ * balance from `overallPayload` (serializeAccount), which includes
+ * the opening balance as an entry; opening_included labels that.
+ */
+export function accountDisplayAmount(account, overallPayload, transactions, transfers, accountsById, fx, filterInput) {
+  const filter = normalizeFinanceFilter(filterInput);
+  const scope = financeCalculationScope(filter);
+  const movement = accountFilteredMovement(account, transactions, transfers, accountsById, fx);
+  const opening = num(account?.opening_balance);
+  if (scope === 'filtered') {
+    return {
+      scope,
+      selected: accountMatchesFinanceFilter(account, filter),
+      movement,
+      filtered_movement: movement,
+      opening_included: false,
+      opening_balance_included: null,
+      display_amount: movement.net,
+      display_amount_base: movement.net_base,
+      display_receive: movement.receive,
+      display_payment: movement.payment,
+      display_receive_base: movement.receive_base,
+      display_payment_base: movement.payment_base,
+      fx_excluded_count: movement.fx_excluded_count,
+      fx_excluded_currencies: movement.fx_excluded_currencies || [],
+    };
+  }
+  const overallBalance = overallPayload?.balance ?? (opening + movement.net);
+  const overallBase = overallPayload?.balance_base ?? null;
+  return {
+    scope,
+    selected: accountMatchesFinanceFilter(account, filter),
+    movement,
+    filtered_movement: movement,
+    opening_included: true,
+    opening_balance_included: r2(opening),
+    display_amount: r2(overallBalance),
+    display_amount_base: overallBase === null || overallBase === undefined
+      ? null : r2(overallBase),
+    display_receive: movement.receive,
+    display_payment: movement.payment,
+    display_receive_base: movement.receive_base,
+    display_payment_base: movement.payment_base,
+    fx_excluded_count: movement.fx_excluded_count,
+    fx_excluded_currencies: overallPayload?.fx_missing_currencies
+      || movement.fx_excluded_currencies || [],
+  };
+}
+
+/**
+ * Finance total over the listed account cards: sum of their display
+ * amounts (filtered net movements when filtered; overall balances,
+ * opening included, when unfiltered).
+ */
+export function accountDisplayTotals(displayPayloads, filterInput) {
+  const filter = normalizeFinanceFilter(filterInput);
+  const scope = financeCalculationScope(filter);
+  const listed = (displayPayloads || [])
+    .filter((a) => accountMatchesFinanceFilter(a, filter));
+  const byCurrency = {};
+  const fxExcludedCurrencies = new Set();
+  let totalBase = 0;
+  for (const payload of listed) {
+    byCurrency[payload.currency] = r2(
+      (byCurrency[payload.currency] || 0) + num(payload.display_amount));
+    if (payload.display_amount_base === null || payload.display_amount_base === undefined) {
+      fxExcludedCurrencies.add(payload.currency);
+    } else totalBase += num(payload.display_amount_base);
+    for (const currency of payload.fx_excluded_currencies || []) {
+      fxExcludedCurrencies.add(currency);
+    }
+  }
+  return {
+    scope,
+    calculation_scope: scope,
+    account_scope: filter.accountIds.length ? 'selected' : 'all',
+    account_ids: listed.map((a) => a.id),
+    count: listed.length,
+    opening_included: scope === 'overall',
     total_balance_base: r2(totalBase),
     total_balance_by_currency: byCurrency,
     fx_excluded_currencies: [...fxExcludedCurrencies].sort(),
@@ -760,4 +940,193 @@ export function debtFilteredMovement(debt, transactions, index, fx) {
     net_base: r2(receivedBase - paidBase),
     count, fx_excluded_count: excluded,
   };
+}
+
+/* ---------------- filtered display amounts (v13.7.5) ---------------- */
+
+/**
+ * Goal card amounts. Filtered: main amount/progress/remaining derive
+ * from the filtered contribution only (target is the goal setting).
+ * Unfiltered: overall saved-so-far/progress/remaining.
+ */
+export function goalDisplayAmounts(goal, transactions, index, fx, filterInput, overallPayload = null) {
+  const scope = financeCalculationScope(filterInput);
+  const contribution = goalFilteredContribution(goal, transactions, index, fx);
+  const target = num(goal?.target_amount);
+  if (scope === 'filtered') {
+    return {
+      scope,
+      contribution,
+      filtered_contribution: contribution.contribution,
+      filtered_contribution_base: contribution.contribution_base,
+      filtered_contribution_count: contribution.count,
+      display_amount: contribution.contribution,
+      display_amount_base: contribution.contribution_base,
+      display_progress_percent: target > 0
+        ? r2((contribution.contribution / target) * 100) : null,
+      display_remaining: r2(target - contribution.contribution),
+      fx_excluded_count: contribution.fx_excluded_count,
+    };
+  }
+  const current = num(goal?.current_amount);
+  return {
+    scope,
+    contribution,
+    filtered_contribution: contribution.contribution,
+    filtered_contribution_base: contribution.contribution_base,
+    filtered_contribution_count: contribution.count,
+    display_amount: r2(current),
+    display_amount_base: overallPayload?.current_amount_base ?? null,
+    display_progress_percent: target > 0 ? r2((current / target) * 100) : null,
+    display_remaining: r2(target - current),
+    fx_excluded_count: contribution.fx_excluded_count,
+  };
+}
+
+/**
+ * Debt card amounts. Filtered: only filtered received/paid/net (no
+ * true amount/paid/remaining/progress). Unfiltered: overall
+ * amount/paid/remaining/progress.
+ */
+export function debtDisplayAmounts(debt, transactions, index, fx, filterInput, overallPayload = null) {
+  const scope = financeCalculationScope(filterInput);
+  const movement = debtFilteredMovement(debt, transactions, index, fx);
+  if (scope === 'filtered') {
+    return {
+      scope,
+      movement,
+      filtered_movement: movement,
+      display_received: movement.received,
+      display_paid: movement.paid,
+      display_net: movement.net,
+      display_amount: null,
+      display_remaining: null,
+      display_progress_percent: null,
+      fx_excluded_count: movement.fx_excluded_count,
+    };
+  }
+  const amount = num(debt?.amount);
+  const paid = num(debt?.paid_amount);
+  const remaining = overallPayload?.remaining_amount ?? (amount - paid);
+  return {
+    scope,
+    movement,
+    filtered_movement: movement,
+    display_received: movement.received,
+    display_paid: movement.paid,
+    display_net: movement.net,
+    display_amount: r2(amount),
+    display_paid_amount: r2(paid),
+    display_remaining: r2(remaining),
+    display_progress_percent: amount > 0 ? r2((paid / amount) * 100) : null,
+    fx_excluded_count: movement.fx_excluded_count,
+  };
+}
+
+/**
+ * Budget card amounts from a serializeBudget payload whose actual was
+ * computed from the filtered transactions. Filtered progress/
+ * remaining/status are against the planned setting and labelled
+ * filtered by the UI; a trading budget's trade PnL is excluded while
+ * filtered (actual forced to 0 here as a second guard).
+ */
+export function budgetDisplayAmounts(budgetPayload, filterInput) {
+  const scope = financeCalculationScope(filterInput);
+  const plannedBase = budgetPayload?.planned_base ?? null;
+  const tradingExcluded = scope === 'filtered' && budgetPayload?.kind === 'trading';
+  const actual = tradingExcluded ? 0 : num(budgetPayload?.actual_amount);
+  const progress = plannedBase === null || plannedBase === undefined
+    ? null
+    : (num(plannedBase) === 0 ? (actual > 0 ? 100 : 0)
+      : r2((actual / num(plannedBase)) * 100));
+  return {
+    scope,
+    trading_excluded: tradingExcluded,
+    display_actual: r2(actual),
+    display_planned_base: plannedBase === null || plannedBase === undefined
+      ? null : r2(plannedBase),
+    display_progress_percent: progress,
+    display_remaining: plannedBase === null || plannedBase === undefined
+      ? null : r2(num(plannedBase) - actual),
+    display_difference: plannedBase === null || plannedBase === undefined
+      ? null : r2(actual - num(plannedBase)),
+    display_status: tradingExcluded ? 'on_track' : (budgetPayload?.status || null),
+    display_alerts: tradingExcluded ? [] : (budgetPayload?.alerts || []),
+  };
+}
+
+/** Inclusive YYYY-MM month list from start to end (both YYYY-MM). */
+export function financeMonthRange(start, end) {
+  if (!MONTH_RE.test(String(start || '')) || !MONTH_RE.test(String(end || ''))
+    || start > end) return [];
+  const months = [];
+  let [year, month] = start.split('-').map(Number);
+  const [endYear, endMonth] = end.split('-').map(Number);
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    months.push(`${year}-${String(month).padStart(2, '0')}`);
+    month += 1;
+    if (month > 12) { month = 1; year += 1; }
+    if (months.length > 600) break;
+  }
+  return months;
+}
+
+/** Months containing filtered entries, as a continuous range. */
+export function filteredEntryMonths(transactions, transfers, filterInput) {
+  const filter = normalizeFinanceFilter(filterInput);
+  if (filter.month) return [filter.month];
+  const months = [...new Set([
+    ...(transactions || []).map((tx) => String(tx.date || '').slice(0, 7)),
+    ...(transfers || []).map((t) => String(t.date || '').slice(0, 7)),
+  ].filter((m) => MONTH_RE.test(m)))].sort();
+  if (!months.length) return [];
+  return financeMonthRange(months[0], months[months.length - 1]);
+}
+
+/**
+ * Cumulative filtered net movement by month, starting at 0: opening
+ * balances and unfiltered history are never included. The final
+ * point equals the filtered total (Received - Paid).
+ */
+export function filteredCumulativeTrend(transactions, transfers, filter, accountsById, fx, monthKeys = null) {
+  const months = monthKeys?.length
+    ? monthKeys : filteredEntryMonths(transactions, transfers, filter);
+  const events = [];
+  for (const tx of transactions || []) {
+    const base = fx?.toBaseOrNone(num(tx.amount), tx.currency, tx.date);
+    if (base === null || base === undefined) {
+      fx?.recordExcluded?.(tx.currency, tx.amount, true);
+      continue;
+    }
+    events.push({
+      month: String(tx.date || '').slice(0, 7),
+      delta: tx.direction === 'receive' ? base : -base,
+    });
+  }
+  for (const transfer of transfers || []) {
+    const sides = transferSideAmounts(transfer, filter, accountsById);
+    for (const [side, sign] of [[sides.receive, 1], [sides.payment, -1]]) {
+      if (!side) continue;
+      const base = fx?.toBaseOrNone(side.amount, side.currency, transfer.date);
+      if (base === null || base === undefined) {
+        fx?.recordExcluded?.(side.currency, side.amount, true);
+        continue;
+      }
+      events.push({ month: String(transfer.date || '').slice(0, 7), delta: sign * base });
+    }
+  }
+  let cumulative = 0;
+  return months.map((month) => {
+    const monthNet = events
+      .filter((event) => event.month === month)
+      .reduce((sum, event) => sum + event.delta, 0);
+    cumulative += monthNet;
+    return {
+      month,
+      net_movement: r2(monthNet),
+      cumulative_net_movement: r2(cumulative),
+      balance: r2(cumulative),
+      balance_base: r2(cumulative),
+    };
+  });
 }
