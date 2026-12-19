@@ -44,18 +44,21 @@ export default function Dashboard({ user, modules, go }) {
   }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work, modules.shopping]);
   useEffect(() => { load(); }, [load]);
 
-  const balances = summary?.total_balance_by_currency
-    ? Object.entries(summary.total_balance_by_currency)
+  // Dashboard is not Finance-filtered: it always shows overall
+  // balances (opening included) from the explicit overall_* fields.
+  const balances = summary?.overall_total_balance_by_currency
+    ? Object.entries(summary.overall_total_balance_by_currency)
     : [];
   const convertedBalances = balances.map(([cur, amt]) => ({
     currency: cur, native: Number(amt) || 0,
     baseAmount: convertToBase(amt, cur, base, rates, today()),
   }));
   const totalBase = num(firstDefined(
-    summary?.total_balance_base, summary?.total_balance, summary?.net_worth, summary?.balance_base,
+    summary?.overall_total_balance_base, summary?.total_balance_all_base,
   )) ?? (convertedBalances.length && convertedBalances.every((b) => b.baseAmount !== null)
     ? convertedBalances.reduce((sum, b) => sum + b.baseAmount, 0) : null);
-  const fxMissing = fxMissingOf(summary);
+  const fxMissing = summary?.dashboard_fx_missing_currencies
+    || fxMissingOf(summary);
   const debtTotal = summary ? debtMagnitude(summary) : undefined;
   const equity = equityChartRows(analytics?.equity_curve || []);
   // Composition shares only make sense in one currency: convert to base first,

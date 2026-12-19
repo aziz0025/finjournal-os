@@ -11,11 +11,10 @@ import {
   normalizeFinanceFilter,
 } from '../lib/finance-filter.js';
 import {
-  accountBaseBalance as accountBaseBalanceOf, clampPercent, convertedToBase,
-  convertToBase, countLabel, crossRate, currentMonth, debtMagnitude, debtSplitLabel,
-  fmtDate, fmtMoney, fmtRate, fmtSignedMoney, fxMissingOf, humanLabel, monthLabel,
-  normalizeBreakdown, normalizeDebtRows, parseNumber, positiveAmountError,
-  statusChipClass, today,
+  clampPercent, convertedToBase, convertToBase, countLabel, crossRate,
+  currentMonth, debtMagnitude, debtSplitLabel, fmtDate, fmtMoney, fmtRate,
+  fmtSignedMoney, fxMissingOf, humanLabel, monthLabel, normalizeBreakdown,
+  normalizeDebtRows, parseNumber, positiveAmountError, statusChipClass, today,
 } from '../utils.js';
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
@@ -41,11 +40,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     if (sub && TABS.some(([id]) => id === sub)) setTabState(sub);
   }, [sub]);
   const setTab = (id) => { setTabState(id); onSubChange?.(id); };
-  // Unified top filter (v13.7.4): Period + Type + Subtype + Category +
-  // Account drive EVERY Finance tab and the KPI cards with exactly the
-  // same semantics (src/lib/finance-filter.js). Default is NO filtering
-  // at all — all time, all types/subtypes/categories/accounts — until
-  // the user explicitly selects something. Filters survive hash
+  // Unified top filter (v13.7.5): Period + Type + Subtype + Category +
+  // Account drive EVERY Finance tab and the KPI cards. When ANY filter
+  // is active every displayed Finance amount is calculated ONLY from
+  // the filtered transactions + transfers (opening/overall excluded);
+  // with no filter amounts are overall, opening included and labelled
+  // (src/lib/finance-filter.js). Default is NO filtering at all — all
+  // time, all types/subtypes/categories/accounts — until the user
+  // explicitly selects something. Filters survive hash
   // navigation away and back (sessionStorage); a fresh session still
   // defaults to NO filtering.
   const [savedFilters] = useState(() => {
@@ -172,41 +174,40 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const budgetRows = useMemo(() => (summary?.budgets || []).map((b) => ({
     ...b,
     label: b.name || b.category_name || (b.category_id ? categoryName(b.category_id) : null) || humanLabel(b.kind, 'Budget'),
-    planned: Number(firstDefined(b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
-    actual: Number(firstDefined(b.actual_amount, b.actual, 0)),
-    progress: firstDefined(b.progress_percent, b.progress, b.progress_pct, b.percent_used),
+    planned: Number(firstDefined(b.display_planned_base, b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
+    actual: Number(firstDefined(b.display_actual, b.actual_amount, b.actual, 0)),
+    progress: firstDefined(b.display_progress_percent, b.progress_percent, b.progress, b.progress_pct, b.percent_used),
+    displayRemaining: firstDefined(b.display_remaining, b.remaining),
+    displayStatus: firstDefined(b.display_status, b.status),
   })),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [summary, data.categories]);
 
-  // One FX rule everywhere (v10.3): a foreign account with no rate is
-  // EXCLUDED from base totals with a warning — its card never shows an
-  // approximate 1:1 conversion, and the banner lists the same currencies.
-  const accountBaseBalance = (a) => accountBaseBalanceOf(a, base, {
-    missingCurrencies: fxMissingOf(summary), rates, date: today(),
-  });
-  // Accounts tab: only selected accounts are listed; balances stay the
-  // true overall balance, filtered movement rides along in the summary.
+  // v13.7.5 calculation scope: any active top filter => filtered-only
+  // amounts; no filter => overall amounts with opening included.
+  const filterActive = activeFilterCount > 0;
+  const calculationScope = summary?.calculation_scope
+    || (filterActive ? 'filtered' : 'overall');
+  // Accounts tab: only selected accounts are listed. Identity/editing
+  // uses the master account rows; every displayed amount comes from
+  // the summary display fields (filtered net movement, or overall
+  // balance with opening included when unfiltered).
   const visibleAccounts = data.accounts
     .filter((a) => accountMatchesFinanceFilter(a, financeFilter));
   const summaryAccountById = new Map(
     (summary?.accounts || []).map((a) => [String(a.id), a]),
   );
-  const fxMissing = [...new Set([
-    ...fxMissingOf(summary),
-    ...visibleAccounts
-      .filter((a) => a.currency && a.currency !== base && accountBaseBalance(a) === null)
-      .map((a) => a.currency),
-  ])];
+  // FX warnings follow the same scope: filtered entries when filtered,
+  // overall balances only when unfiltered — never mixed.
+  const fxMissing = fxMissingOf(summary);
   const totalBalanceBase = (() => {
-    // Selected accounts' true balances (all accounts when none selected).
-    const provided = firstDefined(summary?.total_balance_base, summary?.total_balance, summary?.net_worth);
-    if (provided !== undefined) return Number(provided);
-    const parts = visibleAccounts.map(accountBaseBalance);
-    return parts.length && parts.every((v) => v !== null) ? parts.reduce((x, y) => x + y, 0) : null;
+    const provided = firstDefined(summary?.total_balance_base);
+    return provided !== undefined ? Number(provided) : null;
   })();
-  const balanceScopeLabel = accountIds.length
+  const accountScopeLabel = accountIds.length
     ? `Selected accounts (${visibleAccounts.length})` : 'All accounts';
+  const balanceScopeLabel = filterActive
+    ? `Filtered · ${accountScopeLabel}` : `Overall · ${accountScopeLabel}`;
 
   // Saving / Debt movements are reported separately — never folded into
   // income or expenses. Shown when the backend aggregates provide them.
@@ -226,7 +227,19 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const goalRows = useMemo(() => {
     if (Array.isArray(summary?.goals_filtered)) {
       const master = new Map(data.goals.map((g) => [String(g.id), g]));
-      return summary.goals_filtered.map((g) => ({ ...master.get(String(g.id)), ...g }));
+      // Master current/target stay on the row for Edit; the card
+      // displays only the summary display_* amounts for the scope.
+      return summary.goals_filtered.map((g) => ({
+        ...g, ...master.get(String(g.id)),
+        display_amount: g.display_amount,
+        display_amount_base: g.display_amount_base,
+        display_progress_percent: g.display_progress_percent,
+        display_remaining: g.display_remaining,
+        filtered_contribution: g.filtered_contribution,
+        filtered_contribution_base: g.filtered_contribution_base,
+        filtered_contribution_count: g.filtered_contribution_count,
+        calculation_scope: g.calculation_scope,
+      }));
     }
     return data.goals.filter((g) => goalMatchesFinanceFilter(g, financeFilter, hierarchyIndex));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,10 +247,25 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const debtRows = useMemo(() => {
     if (Array.isArray(summary?.debts_filtered)) {
       const master = new Map(data.debts.map((d) => [String(d.id), d]));
-      return summary.debts_filtered.map((d) => ({
-        ...master.get(String(d.id)), ...d,
-        remaining: d.remaining ?? d.remaining_amount,
-      }));
+      // Master amount/paid/remaining stay on the row for Edit and the
+      // pay/apply actions; the card displays only display_* amounts.
+      return summary.debts_filtered.map((d) => {
+        const masterRow = master.get(String(d.id)) || {};
+        return {
+          ...d, ...masterRow,
+          remaining: masterRow.remaining ?? masterRow.remaining_amount
+            ?? d.overall_remaining_amount,
+          display_received: d.display_received,
+          display_paid: d.display_paid,
+          display_net: d.display_net,
+          display_amount: d.display_amount,
+          display_paid_amount: d.display_paid_amount,
+          display_remaining: d.display_remaining,
+          display_progress_percent: d.display_progress_percent,
+          filtered_movement: d.filtered_movement,
+          calculation_scope: d.calculation_scope,
+        };
+      });
     }
     return data.debts.filter((d) => debtMatchesFinanceFilter(d, financeFilter, hierarchyIndex));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,7 +312,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
           <span>
             <strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
-            Those balances cannot be converted into {base} yet. Add a dated rate in{' '}
+            Those {filterActive ? 'filtered amounts' : 'amounts'} cannot be converted into {base} yet and are excluded from {base} totals. Add a dated rate in{' '}
             <button type="button" className="link-btn" onClick={() => go && go('settings', 'exchange-rates')}>Settings → Exchange rates</button>{' '}
             (1 {base} = ? {fxMissing[0]}), dated on or before the transactions it should convert.
           </span>
@@ -293,30 +321,35 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
       {summary && (
         <div className="kpi-grid" style={{ marginBottom: 20 }}>
-          <Stat accent="income" label={`Income · ${periodLabel}`} value={fmtMoney(summary.income, base)} tone="pos" />
-          <Stat accent="expense" label={`Expenses · ${periodLabel}`} value={fmtMoney(summary.expense, base)} tone="neg" />
-          <Stat accent="trading" label={`Net · ${periodLabel}`} value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
+          <Stat accent="income" label={`Income · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.income, base)} tone="pos"
+            sub={filterActive ? 'Filtered transactions only — transfers are never income' : 'All transactions — transfers are never income'} />
+          <Stat accent="expense" label={`Expenses · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.expense, base)} tone="neg"
+            sub={filterActive ? 'Filtered transactions only — transfers are never expenses' : 'All transactions — transfers are never expenses'} />
+          <Stat accent="trading" label={`Net · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)}
+            sub="Income minus expenses" />
           {savingTotal !== undefined && (
-            <Stat label={`Saving movement · ${periodLabel}`} value={fmtMoney(savingTotal, base)}
+            <Stat label={`Saving movement · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(savingTotal, base)}
               sub="Set aside — not an expense" />
           )}
           {debtTotal !== undefined && (
-            <Stat label={`Debt movement · ${periodLabel}`} value={fmtMoney(debtTotal, base)}
+            <Stat label={`Debt movement · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(debtTotal, base)}
               sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive — separate from income'} />
           )}
           {totalBalanceBase !== null && (
             <Stat accent="saving" label={`Total balance · ${balanceScopeLabel}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
-              sub={fxMissing.length
-                ? `True overall balance, not period-filtered · excludes unconverted ${fxMissing.join(', ')}`
-                : 'True overall balance — period/type/category filters do not change it'} />
+              sub={filterActive
+                ? `Sum of the listed accounts' filtered net movements — opening and overall balances excluded${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`
+                : `Overall balance of all accounts — opening balances included${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`} />
           )}
           {receivedTotal !== undefined && paidTotal !== undefined && (
-            <Stat label={`Received (+) / Paid (−) · ${periodLabel}`}
+            <Stat label={`Received (+) / Paid (−) · ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
               value={`${fmtSignedMoney(receivedTotal, base, 'receive')} / ${fmtSignedMoney(paidTotal, base, 'payment')}`}
-              sub="Filtered transactions, all directions — transfers excluded" />
+              sub={filterActive
+                ? 'Filtered transactions + filtered transfer sides — Received minus Paid is the filtered total'
+                : 'All transactions + transfer sides, opening excluded'} />
           )}
           {summary.transfers_count !== undefined && (
-            <Stat label={`Transfers · ${periodLabel}`} value={countLabel(summary.transfers_count, 'transfer')}
+            <Stat label={`Transfers · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={countLabel(summary.transfers_count, 'transfer')}
               sub={`Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)} — never income or expenses`} />
           )}
         </div>
@@ -341,34 +374,47 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             {tab === 'accounts' && (
               <>
                 <SectionHead title="Accounts, wallets & cash"
-                  sub={accountIds.length
-                    ? `Showing ${countLabel(visibleAccounts.length, 'selected account')}. Balances are the true overall balance (not period-filtered); the filtered movement under each balance follows the top filter.`
-                    : `Balances are the true overall balance (not period-filtered) and include every recorded transaction and transfer. The filtered movement under each balance follows the top filter. Foreign-currency balances also show their ${base} value.`}
+                  sub={filterActive
+                    ? `Showing ${countLabel(visibleAccounts.length, accountIds.length ? 'selected account' : 'account')}. Each main amount is the filtered net movement from the filtered transactions + transfers only — opening and overall balances are excluded while filters are active.`
+                    : `No filters: each main amount is the overall balance, with the opening balance included as an entry. Foreign-currency balances also show their ${base} value.`}
                   action={addBtn('accounts', 'Add account')} />
                 {visibleAccounts.length ? (
                   <div className="grid grid-3">
                     {visibleAccounts.map((a) => {
-                      const baseBal = accountBaseBalance(a);
-                      const movement = summaryAccountById.get(String(a.id))?.filtered_movement;
+                      const display = summaryAccountById.get(String(a.id));
+                      const movement = display?.filtered_movement;
+                      const mainAmount = firstDefined(
+                        display?.display_amount, movement?.net,
+                        filterActive ? 0 : (a.balance ?? a.opening_balance),
+                      );
+                      const mainBase = display?.display_amount_base;
+                      const fxExcluded = (display?.fx_excluded_count || 0) > 0
+                        || (a.currency !== base && mainBase == null);
                       return (
                         <div className="card" key={a.id}>
                           <div className="row"><strong>{a.name}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
-                          <p className="stat-label" style={{ marginTop: 12 }}>Overall balance — not period-filtered</p>
-                          <p className={`stat-value ${toneOf(a.balance ?? a.opening_balance)}`}>{fmtMoney(a.balance ?? a.opening_balance, a.currency)}</p>
-                          {a.currency !== base && (baseBal !== null
-                            ? <p className="muted small">≈ {fmtMoney(baseBal, base)} at the latest rate</p>
-                            : <p><span className="badge badge-pending fx-warning">No {a.currency} exchange rate — excluded from {base} totals, add a rate in Settings</span></p>)}
+                          <p className="stat-label" style={{ marginTop: 12 }}>
+                            {filterActive
+                              ? `Filtered net movement · ${periodLabel}`
+                              : 'Overall balance — opening balance included'}
+                          </p>
+                          <p className={`stat-value ${toneOf(mainAmount)}`}>{fmtMoney(mainAmount, a.currency)}</p>
+                          {a.currency !== base && (mainBase != null && !fxExcluded
+                            ? <p className="muted small">≈ {fmtMoney(mainBase, base)}{filterActive ? ' from the filtered entries' : ' at the latest rate'}</p>
+                            : <p><span className="badge badge-pending fx-warning">No {a.currency} exchange rate for some entries — excluded from {base} totals, add a rate in Settings</span></p>)}
                           {movement && (
                             <p className="muted small">
-                              Filtered movement · {periodLabel}:{' '}
+                              {filterActive ? 'Filtered entries' : 'All entries'} · {periodLabel}:{' '}
                               <span className="pos">+{fmtMoney(movement.receive, a.currency)}</span>{' / '}
                               <span className="neg">−{fmtMoney(movement.payment, a.currency)}</span>{' · Net '}
                               <strong className={toneOf(movement.net)}>{fmtMoney(movement.net, a.currency)}</strong>
                               {` · ${countLabel(movement.count, 'entry', 'entries')}`}
-                              {a.currency !== base && ` · ≈ Net ${fmtMoney(movement.net_base, base)}`}
+                              {a.currency !== base && movement.net_base != null && ` · ≈ Net ${fmtMoney(movement.net_base, base)}`}
                             </p>
                           )}
-                          <p className="muted small">Opening: {fmtMoney(a.opening_balance, a.currency)}</p>
+                          {filterActive
+                            ? <p className="muted small">Opening balance excluded while filters are active.</p>
+                            : <p className="muted small">Opening balance entry included: {fmtMoney(display?.opening_balance_included ?? a.opening_balance, a.currency)}</p>}
                         </div>
                       );
                     })}
@@ -381,16 +427,21 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                 {(summary?.total_balance_by_currency || totalBalanceBase !== null) && (
                   <div className="card" style={{ marginTop: 16 }}>
                     <h3>Total balance — {balanceScopeLabel.toLowerCase()}</h3>
-                    <p className="muted small">True overall balance of {accountIds.length ? 'the selected accounts' : 'all accounts'}; period, type, subtype and category filters do not change it.</p>
+                    <p className="muted small">
+                      {filterActive
+                        ? `Sum of the listed accounts' filtered net movements only. Opening and overall balances are not included while any filter is active.`
+                        : 'Overall balance of all accounts, opening balances included.'}
+                    </p>
                     {totalBalanceBase !== null && (
                       <div className="list-item"><span><strong>{balanceScopeLabel}, in {base}</strong></span>
                         <strong className={toneOf(totalBalanceBase)}>{fmtMoney(totalBalanceBase, base)}</strong></div>
                     )}
                     {Object.entries(summary?.total_balance_by_currency || {}).map(([c, v]) => {
-                      const converted = c === base ? null : convertToBase(v, c, base, rates, today());
+                      const converted = !filterActive && c !== base
+                        ? convertToBase(v, c, base, rates, today()) : null;
                       return (
                         <div className="list-item" key={c}>
-                          <span>{c}{fxMissing.includes(c) && <span className="badge badge-pending fx-warning" style={{ marginLeft: 8 }}>rate missing — excluded from {base} total</span>}</span>
+                          <span>{c}{filterActive ? ' filtered net' : ''}{fxMissing.includes(c) && <span className="badge badge-pending fx-warning" style={{ marginLeft: 8 }}>rate missing — excluded from {base} total</span>}</span>
                           <strong>{fmtMoney(v, c)}{converted !== null && <span className="muted small"> · ≈ {fmtMoney(converted, base)}</span>}</strong>
                         </div>
                       );
@@ -403,7 +454,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             {tab === 'transactions' && (
               <>
                 <SectionHead title={`Transactions — ${periodLabel}`}
-                  sub={`${countLabel(transactionRows.length, 'transaction')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
+                  sub={`${countLabel(transactionRows.length, 'entry', 'entries')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}${summary ? ` · Received ${fmtMoney(summary.received || 0, base)} · Paid ${fmtMoney(summary.paid || 0, base)} · Net movement ${fmtMoney(summary.net_movement || 0, base)}${activeFilterCount ? ' (filtered only, opening excluded)' : ' (opening excluded)'}` : ''}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
                   action={(
                     <span className="row" style={{ flexWrap: 'wrap' }}>
                       <button className="btn btn-ghost btn-sm" onClick={() => setShowImport(true)}>
@@ -492,7 +543,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             {tab === 'transfers' && (
               <>
                 <SectionHead title={`Transfers — ${periodLabel}`}
-                  sub={`${countLabel(filteredTransfers.length, 'transfer')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Move money between your own accounts (Transfer → Internal Transfer); with an Account filter, a transfer shows when either side is selected. Transfers are never counted as income or expenses.`}
+                  sub={`${countLabel(filteredTransfers.length, 'transfer')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}${summary ? ` · Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)}${accountIds.length ? ' (selected account sides only)' : ''}` : ''}. Move money between your own accounts (Transfer → Internal Transfer); with an Account filter, a transfer shows when either side is selected. Transfers are never counted as income or expenses.`}
                   action={addBtn('transfers', 'New transfer')} />
                 {filteredTransfers.length ? (
                   <Scrollable innerClassName="table-wrap" label="Transfers table"><table>
@@ -514,40 +565,49 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
             {tab === 'budgets' && (
               <>
-                <SectionHead title={`Budgets — ${periodLabel}`}
-                  sub={month
-                    ? `Budgets overlapping ${periodLabel} whose account/category/type scope matches your filters (unscoped budgets always show). Actual and progress come from the filtered transactions only.`
-                    : 'All budgets whose account/category/type scope matches your filters (unscoped budgets always show). Actual and progress come from the filtered transactions only.'}
+                <SectionHead title={`Budgets — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
+                  sub={filterActive
+                    ? `Budgets whose period/scope matches your filters (unscoped budgets always show). Filtered actual, filtered progress and filtered remaining come from the filtered transactions only; planned is the budget setting. Trading PnL is excluded while filters are active.`
+                    : 'No filters: overall actual and progress for each budget period; planned is the budget setting.'}
                   action={go && (!modules || modules.budget !== false)
                     ? <button className="btn btn-gold btn-sm" onClick={() => go('budgets')}>Open Budgets</button> : null} />
                 {budgetRows.length ? (
                   <div className="grid grid-2">
                     {budgetRows.map((b, i) => {
-                      const pct = b.progress != null
-                        ? (Math.abs(Number(b.progress)) <= 1 ? Number(b.progress) * 100 : Number(b.progress))
+                      const pct = b.display_progress_percent != null
+                        ? Number(b.display_progress_percent)
                         : (b.planned > 0 ? (b.actual / b.planned) * 100 : 0);
+                      const remaining = b.displayRemaining != null
+                        ? Number(b.displayRemaining) : (b.planned - b.actual);
                       return (
                         <div className="card budget-card" key={b.id || `${b.label}-${i}`}>
                           <div className="row"><strong>{b.label}</strong>
                             {b.kind && <span className="badge">{String(b.kind).replace(/_/g, ' ')}</span>}
-                            {b.status && <span className={`status-chip ${statusChipClass(b.status)}`}>{humanLabel(b.status)}</span>}
+                            {b.displayStatus && <span className={`status-chip ${statusChipClass(b.displayStatus)}`}>{filterActive ? 'Filtered: ' : ''}{humanLabel(b.displayStatus)}</span>}
                           </div>
-                          <p style={{ marginTop: 12 }}>
+                          <p className="stat-label" style={{ marginTop: 12 }}>
+                            {filterActive ? 'Filtered actual' : 'Overall actual'}
+                          </p>
+                          <p>
                             <strong className={b.actual > b.planned && b.planned > 0 ? 'neg' : ''}>{fmtMoney(b.actual, base)}</strong>
                             <span className="muted"> of {fmtMoney(b.planned, b.planned_base != null ? base : (b.currency || base))} planned</span>
                           </p>
                           <Progress value={b.actual} max={b.planned} />
                           <p className="muted small" style={{ marginTop: 8 }}>
-                            {b.planned > 0 ? `${Math.round(clampPercent(pct))}% used · ` : ''}
-                            {b.actual > b.planned && b.planned > 0
-                              ? `Over by ${fmtMoney(b.actual - b.planned, base)}`
-                              : `${fmtMoney(Math.max(0, b.planned - b.actual), base)} remaining`}
+                            {b.planned > 0 ? `${Math.round(clampPercent(pct))}% ${filterActive ? 'filtered progress' : 'used'} · ` : ''}
+                            {remaining < 0
+                              ? `${filterActive ? 'Filtered over by' : 'Over by'} ${fmtMoney(Math.abs(remaining), base)}`
+                              : `${fmtMoney(Math.max(0, remaining), base)} ${filterActive ? 'filtered remaining vs planned' : 'remaining'}`}
                           </p>
                           <p className="muted small">
                             {b.start_date && b.end_date
                               ? `Budget period ${fmtDate(b.start_date)} – ${fmtDate(b.end_date)} · `
                               : ''}
-                            Actual from filtered transactions
+                            {b.trading_excluded
+                              ? 'Trading PnL excluded while Finance filters are active — filtered actual from transactions only'
+                              : filterActive
+                                ? 'Actual from filtered transactions only'
+                                : 'Actual from all transactions in the budget period'}
                             {b.account_id ? ` · Account: ${accountName(b.account_id)}` : ''}
                             {b.category_id ? ` · Category: ${b.category_name || categoryName(b.category_id)}` : ''}
                           </p>
@@ -573,29 +633,46 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
             {tab === 'goals' && (
               <>
-                <SectionHead title={`Savings goals — ${periodLabel}`}
-                  sub="Target and saved-so-far are the true overall figures. The filtered contribution under each goal counts linked Saving transactions matching the top filter."
+                <SectionHead title={`Savings goals — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
+                  sub={filterActive
+                    ? 'Each main amount is the filtered contribution from linked Saving transactions matching the top filter only, with filtered progress/remaining against the target. Overall saved-so-far is not shown while filters are active.'
+                    : 'No filters: overall saved-so-far, target, progress and remaining.'}
                   action={addBtn('goals', 'Add goal')} />
                 {goalRows.length ? (
-                  <div className="grid grid-2">{goalRows.map((g) => (
+                  <div className="grid grid-2">{goalRows.map((g) => {
+                    const displayAmount = firstDefined(
+                      g.display_amount,
+                      filterActive ? g.filtered_contribution : g.current_amount, 0,
+                    );
+                    const progress = g.display_progress_percent != null
+                      ? Number(g.display_progress_percent)
+                      : (g.target_amount > 0
+                        ? (Number(displayAmount) / Number(g.target_amount)) * 100 : 0);
+                    return (
                     <div className="card" key={g.id}>
                       <div className="row"><strong>{g.name}</strong><span className="spacer" />{rowActions('goals', g)}</div>
-                      <p style={{ marginTop: 12 }}><strong>{fmtMoney(g.current_amount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)}</span></p>
-                      <Progress value={g.current_amount} max={g.target_amount} />
+                      <p className="stat-label" style={{ marginTop: 12 }}>
+                        {filterActive ? `Filtered contribution · ${periodLabel}` : 'Saved so far — overall'}
+                      </p>
+                      <p><strong className={toneOf(displayAmount)}>{fmtMoney(displayAmount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)} target</span></p>
+                      <Progress value={displayAmount} max={g.target_amount} />
                       <p className="muted small" style={{ marginTop: 8 }}>
-                        {g.target_amount > 0 ? `${clampPercent((Number(g.current_amount) / Number(g.target_amount)) * 100).toFixed(0)}% saved overall` : ''}
+                        {g.target_amount > 0 ? `${clampPercent(progress).toFixed(0)}% ${filterActive ? 'filtered progress' : 'saved overall'}` : ''}
+                        {g.display_remaining != null
+                          ? ` · ${fmtMoney(Math.max(0, Number(g.display_remaining)), g.currency)} ${filterActive ? 'filtered remaining to target' : 'remaining'}`
+                          : ''}
                         {g.target_date ? ` · target ${fmtDate(g.target_date)}` : ''}
                       </p>
-                      {g.filtered_contribution !== undefined && (
+                      {filterActive && (
                         <p className="muted small">
-                          Filtered contribution · {periodLabel}:{' '}
-                          <strong className={toneOf(g.filtered_contribution)}>{fmtMoney(g.filtered_contribution, g.currency)}</strong>
-                          {` · ${countLabel(g.filtered_contribution_count || 0, 'saving transaction')}`}
-                          {g.currency !== base && g.filtered_contribution_base !== undefined
-                            && ` · ≈ ${fmtMoney(g.filtered_contribution_base, base)}`}
+                          {countLabel(g.filtered_contribution_count || 0, 'saving transaction')} matching the filters
+                          {g.currency !== base && g.display_amount_base != null
+                            && ` · ≈ ${fmtMoney(g.display_amount_base, base)}`}
+                          {' · Overall saved-so-far excluded while filters are active.'}
                         </p>
                       )}
-                    </div>))}
+                    </div>);
+                  })}
                   </div>
                 ) : <div className="card"><Empty
                   title={data.goals.length ? 'No goals match these filters' : 'No savings goals yet'}
@@ -607,14 +684,17 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
             {tab === 'debts' && (
               <>
-                <SectionHead title={`Debts — ${periodLabel}`}
-                  sub="Amount, paid and remaining are the true overall figures; the filtered movement on each card follows the top filter. Borrowing adds money to your account; lending takes money out."
+                <SectionHead title={`Debts — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
+                  sub={filterActive
+                    ? 'Only filtered received / paid / net from linked Debt transactions matching the top filter are shown. Overall amount, paid and remaining are excluded while filters are active.'
+                    : 'No filters: overall amount, paid, remaining and progress. Borrowing adds money to your account; lending takes money out.'}
                   action={addBtn('debts', 'Add debt')} />
                 {debtRows.length ? (
                   <div className="grid grid-2">{debtRows.map((d) => {
                     const remainingRaw = d.remaining ?? (Number(d.amount) - Number(d.paid_amount || 0));
                     const remaining = Math.max(0, Number(remainingRaw) || 0);
                     const owedToMe = d.direction === 'owed_to_me' || d.direction === 'receivable';
+                    const movement = d.filtered_movement || {};
                     return (
                       <div className="card debt-card" key={d.id}>
                         <div className="debt-card-head">
@@ -624,31 +704,38 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                             {owedToMe ? 'Debt Owed To Me' : 'Debt I Owe'}
                           </span>
                         </div>
-                        <div className="debt-figures">
-                          <div className="debt-figure"><div className="stat-label">Amount</div><strong>{fmtMoney(d.amount, d.currency)}</strong></div>
-                          <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received' : 'Paid'}</div><strong>{fmtMoney(d.paid_amount || 0, d.currency)}</strong></div>
-                          <div className="debt-figure"><div className="stat-label">Remaining</div><strong>{fmtMoney(remaining, d.currency)}</strong></div>
-                        </div>
-                        <Progress value={d.paid_amount || 0} max={d.amount} />
+                        {filterActive ? (
+                          <>
+                            <div className="debt-figures">
+                              <div className="debt-figure"><div className="stat-label">Filtered received</div><strong>{fmtMoney(d.display_received ?? movement.received ?? 0, d.currency)}</strong></div>
+                              <div className="debt-figure"><div className="stat-label">Filtered paid</div><strong>{fmtMoney(d.display_paid ?? movement.paid ?? 0, d.currency)}</strong></div>
+                              <div className="debt-figure"><div className="stat-label">Filtered net</div><strong className={toneOf(d.display_net ?? movement.net)}>{fmtMoney(d.display_net ?? movement.net ?? 0, d.currency)}</strong></div>
+                            </div>
+                            <p className="muted small">
+                              {countLabel(movement.count || 0, 'debt transaction')} matching the filters · {periodLabel}.
+                              Overall amount/remaining excluded while filters are active.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <div className="debt-figures">
+                              <div className="debt-figure"><div className="stat-label">Amount — overall</div><strong>{fmtMoney(d.display_amount ?? d.amount, d.currency)}</strong></div>
+                              <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received — overall' : 'Paid — overall'}</div><strong>{fmtMoney(d.display_paid_amount ?? d.paid_amount ?? 0, d.currency)}</strong></div>
+                              <div className="debt-figure"><div className="stat-label">Remaining — overall</div><strong>{fmtMoney(d.display_remaining ?? remaining, d.currency)}</strong></div>
+                            </div>
+                            <Progress value={d.display_paid_amount ?? d.paid_amount ?? 0} max={d.display_amount ?? d.amount} />
+                          </>
+                        )}
                         <p className="debt-meta">
                           {d.applied_to_account
-                            ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || 'account'}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
+                            ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || accountName(d.account_id)}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
                             : d.record_only
                               ? 'Record only — no account balance was changed.'
                               : 'Not applied to an account yet — the balance has not changed.'}
                           {d.due_date ? ` Due ${fmtDate(d.due_date)}.` : ''}
-                          {Number(remainingRaw) < 0 ? ` Overpaid by ${fmtMoney(Math.abs(Number(remainingRaw)), d.currency)}.` : ''}
+                          {!filterActive && Number(remainingRaw) < 0 ? ` Overpaid by ${fmtMoney(Math.abs(Number(remainingRaw)), d.currency)}.` : ''}
                           {d.notes ? ` ${d.notes}` : ''}
                         </p>
-                        {d.filtered_movement && (
-                          <p className="muted small">
-                            Filtered movement · {periodLabel}: Received{' '}
-                            <strong>{fmtMoney(d.filtered_movement.received, d.currency)}</strong>
-                            {' · Paid '}<strong>{fmtMoney(d.filtered_movement.paid, d.currency)}</strong>
-                            {' · Net '}<strong className={toneOf(d.filtered_movement.net)}>{fmtMoney(d.filtered_movement.net, d.currency)}</strong>
-                            {` · ${countLabel(d.filtered_movement.count, 'debt transaction')}`}
-                          </p>
-                        )}
                         <div className="debt-actions">
                           {!d.applied_to_account && (
                             <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
@@ -774,10 +861,10 @@ function FinanceFilterBar({
         )}
       </div>
       {activeFilterCount === 0 ? (
-        <p className="filter-summary">No filters — showing everything in every tab. Choose a period, type, subtype, category or account only when you want to narrow the view; every Finance tab and total follows the same filter.</p>
+        <p className="filter-summary">No filters — overall amounts in every tab, opening balances included. Choose a period, type, subtype, category or account to narrow the view; then every Finance amount is calculated only from the filtered transactions + transfers.</p>
       ) : (
         <div className="filter-chips" aria-label="Active filters">
-          <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active in every tab:</span>
+          <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active — all Finance amounts are filtered-only (opening/overall excluded):</span>
           {month && chip('period', month, monthLabel(month), () => setMonth(''))}
           {typeIds.map((id) => chip('type', id, typeName(id),
             () => setTypeIds(typeIds.filter((x) => String(x) !== String(id)))))}
@@ -856,7 +943,7 @@ function FilterSheet({
     },
     account: {
       title: 'Filter by account', count: accountIds.length, allLabel: 'All accounts',
-      hint: 'Choose one or more accounts. Nothing selected means all accounts are shown. A transfer shows when either its From or its To account is selected. Account balances stay the true overall balance.',
+      hint: 'Choose one or more accounts. Nothing selected means all accounts are shown. A transfer shows when either its From or its To account is selected, and only the selected side counts. While any filter is active, account amounts are filtered net movements — opening and overall balances are excluded.',
       clear: () => setAccountIds([]),
     },
   }[kind];
@@ -990,12 +1077,12 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
     <>
       <SectionHead title={`Types & Subtypes — ${periodLabel}`}
         sub={activeFilterCount
-          ? 'Counts and totals from the filtered transactions, plus filtered transfers under Transfer → Internal Transfer. Amounts in '
+          ? 'Filtered counts and totals from the filtered transactions only, plus filtered transfers under Transfer → Internal Transfer. Amounts in '
             + `${base}. The manager below still lists every type because it edits the structure.`
-          : `Counts and totals from every transaction, plus transfers under Transfer → Internal Transfer. Amounts in ${base}.`}
+          : `Overall counts and totals from every transaction, plus transfers under Transfer → Internal Transfer. Amounts in ${base}.`}
         action={go ? <button className="btn btn-ghost btn-sm" onClick={() => go('settings', 'types')}>Open in Settings</button> : null} />
-      {table('By type', sortedTypes, (row) => row.name)}
-      {table('By subtype', subtypeRows, (row) => {
+      {table(activeFilterCount ? 'By type — filtered' : 'By type — overall', sortedTypes, (row) => row.name)}
+      {table(activeFilterCount ? 'By subtype — filtered' : 'By subtype — overall', subtypeRows, (row) => {
         const parent = typeName(row.type_id);
         return parent && !String(row.name).startsWith(parent)
           ? `${parent} · ${row.name}` : row.name;
@@ -1021,8 +1108,10 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
     <>
       <SectionHead title={`Financial calendar — ${monthLabel(month)}`}
         sub={periodMonth
-          ? `Only transactions and transfers matching your filters in ${periodLabel}. Saving, debt and transfer movements are shown separately; transfers never count as income or expenses.`
-          : `All time is selected, so the calendar shows the current month (${monthLabel(month)}) as its navigation month — pick a period above to view another month. Only entries matching your other filters appear.`} />
+          ? `Only transactions and transfers matching your filters in ${periodLabel}; every amount is filtered-only and opening/overall balances are excluded. Day net movement includes transfer sides; transfers never count as income or expenses.`
+          : activeFilterCount
+            ? `All time is selected, so the calendar shows the current month (${monthLabel(month)}) as its navigation month — pick a period above to view another month. Only entries matching your other filters appear, and every amount is filtered-only.`
+            : `No filters: the calendar shows the current month (${monthLabel(month)}) as its navigation month — pick a period above to view another month. Day amounts are that month's entries; opening balances are not part of a calendar day.`} />
       <div className="card">
         <div className="cal-grid">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div className="cal-head" key={d}>{d}</div>)}
@@ -1035,8 +1124,9 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
               ?? (Array.isArray(d?.transfers) ? d.transfers.length : 0);
             const saving = firstDefined(d?.saving, d?.savings);
             const debt = d?.debt;
+            const netMovement = firstDefined(d?.net_movement, d?.net);
             const hasAny = d && (Number(d.income) || Number(d.expense) || Number(saving)
-              || Number(debt) || transferCount);
+              || Number(debt) || transferCount || Number(netMovement));
             return (
               <div className={`cal-day ${key === today() ? 'today' : ''}`} key={key}>
                 <div className="d">{day}</div>
@@ -1052,7 +1142,7 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
                         {` (${countLabel(transferCount, 'transfer')})`}
                       </span>
                     )}
-                    <span className={`amt ${toneOf(d.net)}`}><strong>{fmtMoney(d.net, base)}</strong></span>
+                    <span className={`amt ${toneOf(netMovement)}`} title="Net movement: received minus paid, including transfer sides"><strong>{fmtMoney(netMovement, base)}</strong></span>
                     {count ? <span className="amt muted">{countLabel(count, 'txn')}</span> : null}
                   </>
                 ) : <span className="muted">·</span>}
@@ -1063,14 +1153,14 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
       </div>
 
       <SectionHead title={`Cash-flow analysis — ${periodLabel}`}
-        sub={periodMonth
-          ? 'Income vs expenses for the selected period and filters, with saving and debt movements shown separately.'
-          : 'Income vs expenses for every month containing entries matching your filters, with saving and debt movements shown separately.'} />
-      <CashFlowChart rows={normalizeDebtRows(summary?.cashflow_filtered || summary?.cashflow || [])} base={base} />
+        sub={activeFilterCount
+          ? 'Filtered income vs expenses from the filtered transactions only, with saving, debt and transfer movements shown separately. Opening and overall balances are excluded.'
+          : 'Overall income vs expenses for every month containing entries, with saving, debt and transfer movements shown separately.'} />
+      <CashFlowChart rows={normalizeDebtRows(summary?.cashflow_filtered || [])} base={base} />
       {breakdown.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
-          <h3>By category — {monthLabel(month)}{activeFilterCount ? ' (filtered)' : ''}</h3>
-          <p className="muted small">Filtered transactions and filtered transfer categories only.</p>
+          <h3>By category — {monthLabel(month)} (filtered)</h3>
+          <p className="muted small">Transactions and transfer categories in this calendar month matching the top filter only.</p>
           {breakdown.map((c) => {
             const raw = c.raw || {};
             const path = [raw.type_name || c.type, raw.subtype_name, raw.direction ? directionLabel(raw.direction) : null]

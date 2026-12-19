@@ -21,8 +21,10 @@ export default function FinanceAnalytics({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Same unified Finance top filter as every other tab (v13.7.4). A
-  // selected period overrides the 6/12/24-month range selector.
+  // Same unified Finance top filter as every other tab (v13.7.5).
+  // While ANY filter is active every amount is filtered-only and the
+  // 6/12/24-month range selector is paused; unfiltered, the selector
+  // windows the charts and balance figures are overall.
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
@@ -45,8 +47,8 @@ export default function FinanceAnalytics({
   const budget = (data?.budget_vs_actual || []).map((b) => ({
     label: `${b.name || b.category || humanLabel(b.kind)}${b.month ? ` · ${monthLabel(b.month)}` : ''}`,
     name: b.name || b.category || humanLabel(b.kind),
-    planned: Number(firstDefined(b.planned, b.planned_amount, 0)),
-    actual: Number(firstDefined(b.actual, b.actual_amount, 0)),
+    planned: Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0)),
+    actual: Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0)),
   }));
   const balance = (data?.balance_trend || []).map((p) => ({
     label: fmtDate(p.date), date: p.date,
@@ -62,22 +64,26 @@ export default function FinanceAnalytics({
   const monthlyHasTransfers = monthly.some((m) => Number(m.transfers_count ?? 0) > 0);
   const hasAny = monthly.some((m) => Number(m.income) || Number(m.expense) || Number(m.saving ?? m.savings ?? 0) || Number(m.debt ?? 0) || Number(m.transfers_count ?? 0))
     || spending.length || budget.length || balance.length;
-  const rangeLabel = periodMonth ? periodLabel : `${months} months`;
-  const balanceScope = data?.balance_scope === 'selected'
+  const filterActive = activeFilterCount > 0;
+  const rangeLabel = periodMonth ? periodLabel
+    : filterActive ? 'Filtered entries' : `${months} months`;
+  const accountScope = data?.account_scope === 'selected'
     ? 'Selected accounts' : 'All accounts';
+  const balanceScope = filterActive
+    ? `Filtered · ${accountScope}` : `Overall · ${accountScope}`;
 
   return (
     <div>
-      <SectionHead title={`Finance analytics — ${rangeLabel}`}
-        sub={periodMonth
-          ? `Every chart and total follows the top filter for ${periodLabel} (the range selector is paused while a period is selected) — amounts in ${base}. Debt is a positive movement, never negative; transfers are separate and never income or expenses.`
-          : `Cash flow, spending, budgets and balance over time, following the top filter — all amounts in ${base}. Debt is shown as a positive movement (paid + received), never negative; transfers are separate.`}
+      <SectionHead title={`Finance analytics — ${rangeLabel}${filterActive ? ' · Filtered' : ''}`}
+        sub={filterActive
+          ? `Every chart, total and trend is calculated only from the filtered transactions + transfers (range selector paused; opening and overall balances excluded) — amounts in ${base}. Debt is a positive movement, never negative; transfers are separate and never income or expenses.`
+          : `No filters: cash flow, spending and budgets over the selected range, with overall balance (opening included) — all amounts in ${base}. Debt is shown as a positive movement (paid + received), never negative; transfers are separate.`}
         action={(
           <div className="segmented" role="group" aria-label="Range in months">
             {[6, 12, 24].map((m) => (
-              <button key={m} className={months === m && !periodMonth ? 'active' : ''}
-                disabled={Boolean(periodMonth)}
-                title={periodMonth ? 'Clear the Period filter to use the range selector' : undefined}
+              <button key={m} className={months === m && !filterActive ? 'active' : ''}
+                disabled={filterActive}
+                title={filterActive ? 'Clear all Finance filters to use the range selector' : undefined}
                 onClick={() => setMonths(m)}>{m} months</button>
             ))}
           </div>
@@ -102,14 +108,14 @@ export default function FinanceAnalytics({
       ) : (
         <>
           <div className="kpi-grid">
-            <Stat accent="income" label={`Income · ${rangeLabel}`} value={fmtMoney(totals.income, base)} tone="pos" />
-            <Stat accent="expense" label={`Expenses · ${rangeLabel}`} value={fmtMoney(totals.expense, base)} tone="neg" />
-            <Stat accent="trading" label={`Net · ${rangeLabel}`} value={fmtMoney(totals.net, base)} tone={toneOf(totals.net)} sub="Income minus expenses — transfers excluded" />
+            <Stat accent="income" label={`Income · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.income, base)} tone="pos" />
+            <Stat accent="expense" label={`Expenses · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.expense, base)} tone="neg" />
+            <Stat accent="trading" label={`Net · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.net, base)} tone={toneOf(totals.net)} sub="Income minus expenses — transfers are never income or expenses" />
             {savingTotal != null && (
-              <Stat label="Saving movement" value={fmtMoney(Math.abs(Number(savingTotal) || 0), base)} sub="Set aside — not an expense" />
+              <Stat label={`Saving movement${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(Math.abs(Number(savingTotal) || 0), base)} sub="Set aside — not an expense" />
             )}
             {debtTotal !== undefined && (
-              <Stat label="Debt movement" value={fmtMoney(debtTotal, base)}
+              <Stat label={`Debt movement${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(debtTotal, base)}
                 sub={debtSplitLabel(totals, base) || debtSplitLabel(data, base) || 'Received + paid movement, shown positive'} />
             )}
             {totals.transfers_count !== undefined && (
@@ -117,11 +123,11 @@ export default function FinanceAnalytics({
                 value={`${totals.transfers_count} transfer${totals.transfers_count === 1 ? '' : 's'}`}
                 sub={`Received ${fmtMoney(totals.transfer_receive || 0, base)} · Paid ${fmtMoney(totals.transfer_payment || 0, base)} · Net ${fmtMoney(totals.transfer_net || 0, base)}`} />
             )}
-            <Stat label={`Current balance · ${balanceScope}`} value={fmtMoney(firstDefined(totals.balance_base, totals.balance, data.total_balance_base), base)}
+            <Stat label={`${filterActive ? 'Filtered total balance' : 'Current balance'} · ${balanceScope}`} value={fmtMoney(firstDefined(totals.balance_base, totals.balance, data.total_balance_base), base)}
               tone={toneOf(firstDefined(totals.balance_base, totals.balance, data.total_balance_base))}
-              sub={fxMissing.length
-                ? `True overall balance, not period-filtered · excludes unconverted ${fxMissing.join(', ')}`
-                : `True overall balance of ${balanceScope.toLowerCase()}, converted to ${base} — type/category filters do not change it`} />
+              sub={filterActive
+                ? `Sum of filtered net movements only — opening and overall balances excluded${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`
+                : `Overall balance of all accounts, opening balances included${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`} />
           </div>
 
           <div style={{ marginTop: 16 }}><CashFlowChart rows={monthly} base={base} /></div>
@@ -163,7 +169,7 @@ export default function FinanceAnalytics({
               title="Money composition"
               sub={`How each month is made up in ${base} — saving and debt are positive movements, separate from income and expenses.`} />
             <RankedBars rows={spending.slice(0, 10)} base={base} limit={10}
-              title="Top spending categories" sub={`Largest filtered expense categories · ${rangeLabel}, in ${base}.`}
+              title="Top spending categories" sub={`Largest ${filterActive ? 'filtered ' : ''}expense categories · ${rangeLabel}, in ${base}.`}
               emptyTitle="No categorised spending yet"
               emptyHint="Categorise your expenses and the ranking will appear here." />
           </div>
@@ -176,16 +182,20 @@ export default function FinanceAnalytics({
                 if (month) acc.set(month, { month, net: pt.balance });
                 return acc;
               }, new Map()).values()]}
-              base={base} title="Balance trend"
-              sub={`True balance of ${balanceScope.toLowerCase()} over time, converted to ${base}. Type, subtype and category filters never rewrite balance history.`}
-              emptyTitle="No balance trend yet"
-              emptyHint="Record transactions across at least two months and your balance trend will chart here."
-              minPoints={2} valueName="Balance" />
+              base={base} title={filterActive ? 'Filtered cumulative net movement' : 'Balance trend'}
+              sub={filterActive
+                ? `Cumulative filtered net movement from 0, in ${base} — opening and overall balances excluded. The final point is the filtered total.`
+                : `Overall balance over time, opening balances included, converted to ${base}.`}
+              emptyTitle={filterActive ? 'No filtered trend yet' : 'No balance trend yet'}
+              emptyHint="Record transactions across at least two months and the trend will chart here."
+              minPoints={2} valueName={filterActive ? 'Filtered net movement' : 'Balance'} />
           </div>
 
           <div className="chart-pair" style={{ marginTop: 16 }}>
-            <PlannedActualChart rows={budget} base={base} title="Budget vs actual"
-              sub="Budgets overlapping this period with a matching scope; actual from filtered transactions only. Full budget management lives in the Budgets view."
+            <PlannedActualChart rows={budget} base={base} title={filterActive ? 'Budget vs filtered actual' : 'Budget vs actual'}
+              sub={filterActive
+                ? 'Matching budgets; filtered actual from filtered transactions only (trading PnL excluded), planned is the budget setting. Full budget management lives in the Budgets view.'
+                : 'Budgets overlapping this range; overall actual against planned. Full budget management lives in the Budgets view.'}
               emptyTitle="No budgets yet"
               emptyHint="Create a budget in the Budgets view and planned vs actual will chart here." />
             <TrendArea
@@ -193,17 +203,21 @@ export default function FinanceAnalytics({
                 const key = b.month || '';
                 if (!key) return acc;
                 acc[key] = acc[key] || { month: key, planned: 0, actual: 0 };
-                acc[key].planned += Number(firstDefined(b.planned, b.planned_amount, 0));
-                acc[key].actual += Number(firstDefined(b.actual, b.actual_amount, 0));
+                acc[key].planned += Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0));
+                acc[key].actual += Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0));
                 return acc;
               }, {})).sort((a, b) => String(a.month).localeCompare(String(b.month)))}
-              base={base} title="Budget trend"
-              sub="Total planned vs actual budget per month." />
+              base={base} title={filterActive ? 'Budget trend — filtered actual' : 'Budget trend'}
+              sub={filterActive
+                ? 'Total planned vs filtered actual budget per month.'
+                : 'Total planned vs actual budget per month.'} />
           </div>
 
           {(data.by_type || data.by_subtype || data.by_direction) && (
             <div className="grid grid-3" style={{ marginTop: 16 }}>
-              {[['By type', data.by_type], ['By subtype', data.by_subtype], ['By direction', data.by_direction]]
+              {[[filterActive ? 'By type — filtered' : 'By type', data.by_type],
+                [filterActive ? 'By subtype — filtered' : 'By subtype', data.by_subtype],
+                [filterActive ? 'By direction — filtered' : 'By direction', data.by_direction]]
                 .filter(([, rows]) => rows && (Array.isArray(rows) ? rows.length : Object.keys(rows).length))
                 .map(([title, rows]) => {
                   const list = Array.isArray(rows) ? rows : Object.entries(rows).map(([name, v]) =>
@@ -232,7 +246,10 @@ export default function FinanceAnalytics({
 
           {monthly.length > 0 && (
             <>
-              <SectionHead title="Month by month" sub={`All amounts in ${base}.`} />
+              <SectionHead title={`Month by month${filterActive ? ' — filtered' : ''}`}
+                sub={filterActive
+                  ? `Filtered amounts only in ${base}; net movement includes transfer sides, opening excluded.`
+                  : `All amounts in ${base}; net movement includes transfer sides, opening excluded.`} />
               <div className="table-wrap"><table>
                 <thead><tr>
                   <th>Month</th><th>Income</th><th>Expenses</th>
@@ -240,7 +257,7 @@ export default function FinanceAnalytics({
                   {monthlyHasDebt && <th>Debt movement</th>}
                   {monthlyHasDebtSplit && <><th>Debt received</th><th>Debt paid</th><th>Debt net</th></>}
                   {monthlyHasTransfers && <th>Transfers net</th>}
-                  <th>Net</th><th>Savings rate</th>
+                  <th>Net</th><th>Net movement</th><th>Savings rate</th>
                 </tr></thead>
                 <tbody>{[...monthly].reverse().map((m) => {
                   const inc = Number(m.income || 0); const net = Number(m.net ?? inc - Number(m.expense || 0));
@@ -261,6 +278,7 @@ export default function FinanceAnalytics({
                           <span className="muted small"> ({m.transfers_count || 0})</span></td>
                       )}
                       <td className={toneOf(net)}><strong>{fmtMoney(net, base)}</strong></td>
+                      <td className={toneOf(m.net_movement)}>{fmtMoney(m.net_movement ?? net, base)}</td>
                       <td>{inc > 0 ? `${((net / inc) * 100).toFixed(1)}%` : '—'}</td>
                     </tr>
                   );
