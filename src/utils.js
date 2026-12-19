@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '13.7.5';
+export const APP_VERSION = '13.7.6';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };

@@ -2522,3 +2522,298 @@ tbody tr:hover{background:var(--surface-2)}
 @media (max-width:640px){
   .bulk-delete-backup .btn{flex:1 1 calc(50% - 8px);min-height:44px}
 }
+
+/* ================================================================
+   v13.7.6 — responsive tables: nothing clipped off-screen.
+   Phone (393px) Transactions/Transfers (and every other wide
+   table) render as stacked cards with every field labelled and
+   Edit/Delete visible; tablet (1032px) keeps compact tables with
+   ALL columns inside the viewport (icon-rail sidebar frees the
+   width the 240px sidebar was stealing); desktop amounts never
+   wrap. Screen only — print/PDF layout is untouched.
+   ================================================================ */
+@media screen{
+  /* No table may force horizontal scrolling any more. */
+  table{min-width:0}
+  th{white-space:normal;line-height:1.3}
+  td,th{overflow-wrap:break-word}
+  td .muted,td strong{overflow-wrap:break-word}
+  .statement-preview,.statement-preview-robot,.statement-preview-transfers,
+  .bulk-delete-table,.audit-table,.journal-table{min-width:0}
+  .bulk-delete-table td,.bulk-delete-table th{white-space:normal}
+  .audit-cell{min-width:0}
+  .audit-when{white-space:normal;min-width:0}
+  td.date-cell,th.date-cell{min-width:0;white-space:nowrap}
+  .date-cell strong{white-space:nowrap;overflow-wrap:normal}
+
+  /* Amounts: one line, tabular, right-aligned in tables. */
+  .amount-cell{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+  .amount-cell strong,.amount-cell .muted{white-space:nowrap;overflow-wrap:normal}
+  .amount-cell .fx-warning{white-space:normal;overflow-wrap:anywhere;text-align:left}
+  th.amount-cell{text-align:right}
+  .row-actions{flex-wrap:nowrap;gap:8px}
+  .actions-cell .btn-sm{padding:4px 8px;white-space:nowrap}
+
+  /* Fixed-layout tables: column shares always sum to the wrap. */
+  .fit-table,.tx-table,.transfer-table,.breakdown-table,.monthly-table,
+  .work-table,.work-report-table,.audit-table,.storage-table,
+  .acct-movements-table,.rates-table,.bulk-delete-table,
+  .statement-preview{width:100%;table-layout:fixed}
+  .fit-table th,.fit-table td{overflow-wrap:anywhere}
+  .tx-table th,.tx-table td,.transfer-table th,.transfer-table td{padding:10px 10px}
+  .tx-table th:nth-child(1),.tx-table td:nth-child(1){width:9.5%}
+  .tx-table th:nth-child(2),.tx-table td:nth-child(2){width:24%}
+  .tx-table th:nth-child(3),.tx-table td:nth-child(3){width:18%}
+  .tx-table th:nth-child(4),.tx-table td:nth-child(4){width:12.5%}
+  .tx-table th:nth-child(5),.tx-table td:nth-child(5){width:11%}
+  .tx-table th:nth-child(6),.tx-table td:nth-child(6){width:14%}
+  .tx-table th:nth-child(7),.tx-table td:nth-child(7){width:11%}
+  .transfer-table th:nth-child(1),.transfer-table td:nth-child(1){width:9.5%}
+  .transfer-table th:nth-child(2),.transfer-table td:nth-child(2){width:15%}
+  .transfer-table th:nth-child(3),.transfer-table td:nth-child(3){width:15%}
+  .transfer-table th:nth-child(4),.transfer-table td:nth-child(4){width:12%}
+  .transfer-table th:nth-child(5),.transfer-table td:nth-child(5){width:16%}
+  .transfer-table th:nth-child(6),.transfer-table td:nth-child(6){width:9%}
+  .transfer-table th:nth-child(7),.transfer-table td:nth-child(7){width:12.5%}
+  .transfer-table th:nth-child(8),.transfer-table td:nth-child(8){width:11%}
+  .breakdown-table th:nth-child(1),.breakdown-table td:nth-child(1){width:26%}
+  .breakdown-table th:nth-child(2),.breakdown-table td:nth-child(2){width:16%}
+  .breakdown-table th:nth-child(n+3),.breakdown-table td:nth-child(n+3){width:14.5%}
+  .work-table th:nth-child(1),.work-table td:nth-child(1){width:12%}
+  .work-table th:nth-child(2),.work-table td:nth-child(2){width:11%}
+  .work-table th:nth-child(3),.work-table td:nth-child(3){width:16%}
+  .work-table th:nth-child(4),.work-table td:nth-child(4){width:12%}
+  .work-table th:nth-child(5),.work-table td:nth-child(5){width:8%}
+  .work-table th:nth-child(6),.work-table td:nth-child(6){width:9%}
+  .work-table th:nth-child(7),.work-table td:nth-child(7){width:10%}
+  .work-table th:nth-child(8),.work-table td:nth-child(8){width:9%}
+  .work-table th:nth-child(9),.work-table td:nth-child(9){width:13%}
+  .work-report-table th:nth-child(1),.work-report-table td:nth-child(1){width:14%}
+  .work-report-table th:nth-child(2),.work-report-table td:nth-child(2){width:14%}
+  .work-report-table th:nth-child(3),.work-report-table td:nth-child(3){width:22%}
+  .work-report-table th:nth-child(4),.work-report-table td:nth-child(4){width:16%}
+  .work-report-table th:nth-child(5),.work-report-table td:nth-child(5){width:13%}
+  .work-report-table th:nth-child(6),.work-report-table td:nth-child(6){width:11%}
+  .work-report-table th:nth-child(7),.work-report-table td:nth-child(7){width:10%}
+  .audit-table th:nth-child(1),.audit-table td:nth-child(1){width:18%}
+  .audit-table th:nth-child(2),.audit-table td:nth-child(2){width:18%}
+  .audit-table th:nth-child(3),.audit-table td:nth-child(3){width:24%}
+  .audit-table th:nth-child(4),.audit-table td:nth-child(4){width:40%}
+  .storage-table th:nth-child(1),.storage-table td:nth-child(1){width:26%}
+  .storage-table th:nth-child(2),.storage-table td:nth-child(2){width:15%}
+  .storage-table th:nth-child(3),.storage-table td:nth-child(3){width:17%}
+  .storage-table th:nth-child(4),.storage-table td:nth-child(4){width:14%}
+  .storage-table th:nth-child(5),.storage-table td:nth-child(5){width:14%}
+  .storage-table th:nth-child(6),.storage-table td:nth-child(6){width:14%}
+  .acct-movements-table th:nth-child(1),.acct-movements-table td:nth-child(1){width:18%}
+  .acct-movements-table th:nth-child(2),.acct-movements-table td:nth-child(2){width:20%}
+  .acct-movements-table th:nth-child(3),.acct-movements-table td:nth-child(3){width:20%}
+  .acct-movements-table th:nth-child(4),.acct-movements-table td:nth-child(4){width:24%}
+  .acct-movements-table th:nth-child(5),.acct-movements-table td:nth-child(5){width:18%}
+  .rates-table th:nth-child(1),.rates-table td:nth-child(1){width:22%}
+  .rates-table th:nth-child(2),.rates-table td:nth-child(2){width:20%}
+  .rates-table th:nth-child(3),.rates-table td:nth-child(3){width:20%}
+  .rates-table th:nth-child(4),.rates-table td:nth-child(4){width:20%}
+  .rates-table th:nth-child(5),.rates-table td:nth-child(5){width:18%}
+  .rr-table th:nth-child(1),.rr-table td:nth-child(1){width:24%}
+  .rr-table th:nth-child(2),.rr-table td:nth-child(2){width:12%}
+  .rr-table th:nth-child(3),.rr-table td:nth-child(3){width:20%}
+  .rr-table th:nth-child(4),.rr-table td:nth-child(4){width:22%}
+  .rr-table th:nth-child(5),.rr-table td:nth-child(5){width:22%}
+  .statement-preview select{width:100%;max-width:none;min-width:0}
+  .statement-preview th:nth-child(1),.statement-preview td:nth-child(1){width:5%}
+  .statement-preview th:nth-child(2),.statement-preview td:nth-child(2){width:11%}
+  .statement-preview th:nth-child(3),.statement-preview td:nth-child(3){width:24%}
+  .statement-preview th:nth-child(4),.statement-preview td:nth-child(4){width:13%}
+  .statement-preview th:nth-child(5),.statement-preview td:nth-child(5){width:12%}
+  .statement-preview th:nth-child(6),.statement-preview td:nth-child(6){width:12%}
+  .statement-preview th:nth-child(7),.statement-preview td:nth-child(7){width:12%}
+  .statement-preview th:nth-child(8),.statement-preview td:nth-child(8){width:11%}
+  .statement-preview-robot th:nth-child(1),.statement-preview-robot td:nth-child(1){width:4%}
+  .statement-preview-robot th:nth-child(2),.statement-preview-robot td:nth-child(2){width:9%}
+  .statement-preview-robot th:nth-child(3),.statement-preview-robot td:nth-child(3){width:13%}
+  .statement-preview-robot th:nth-child(4),.statement-preview-robot td:nth-child(4){width:20%}
+  .statement-preview-robot th:nth-child(5),.statement-preview-robot td:nth-child(5){width:11%}
+  .statement-preview-robot th:nth-child(6),.statement-preview-robot td:nth-child(6){width:10%}
+  .statement-preview-robot th:nth-child(7),.statement-preview-robot td:nth-child(7){width:11%}
+  .statement-preview-robot th:nth-child(8),.statement-preview-robot td:nth-child(8){width:11%}
+  .statement-preview-robot th:nth-child(9),.statement-preview-robot td:nth-child(9){width:11%}
+  .statement-preview-transfers th:nth-child(1),.statement-preview-transfers td:nth-child(1){width:5%}
+  .statement-preview-transfers th:nth-child(2),.statement-preview-transfers td:nth-child(2){width:11%}
+  .statement-preview-transfers th:nth-child(3),.statement-preview-transfers td:nth-child(3){width:18%}
+  .statement-preview-transfers th:nth-child(4),.statement-preview-transfers td:nth-child(4){width:18%}
+  .statement-preview-transfers th:nth-child(5),.statement-preview-transfers td:nth-child(5){width:14%}
+  .statement-preview-transfers th:nth-child(6),.statement-preview-transfers td:nth-child(6){width:34%}
+  .modal-wide{max-width:min(960px,calc(100vw - 32px))}
+
+  /* Tablet and below: icon-rail sidebar (same navigation, labels
+     become tooltips) so tables get the full content width;
+     trade journal uses its stacked cards; compact table cells. */
+  @media(max-width:1100px){
+    .sidebar{width:78px;flex-basis:78px;padding:20px 12px 16px}
+    .sidebar .brand h1,.sidebar .brand p,.sidebar .nav span,
+    .sidebar .app-version,.nav-group-label,.user-chip-text{display:none}
+    .sidebar .brand{justify-content:center;padding:0 0 16px}
+    .nav button{justify-content:center;padding:12px 8px;min-height:44px}
+    .nav button.active::before{left:-12px}
+    .user-chip{justify-content:center;padding:4px 0 12px}
+    .main{padding:28px 24px 56px}
+    .journal-table-region{display:none}
+    .journal-cards{display:flex;flex-direction:column;gap:12px}
+    .tx-table,.transfer-table,.breakdown-table,.work-table,
+    .work-report-table,.audit-table,.storage-table,.monthly-table{font-size:.8125rem}
+    .tx-table th,.tx-table td,.transfer-table th,.transfer-table td,
+    .breakdown-table th,.breakdown-table td,.work-table th,.work-table td,
+    .audit-table th,.audit-table td,.storage-table th,.storage-table td,
+    .monthly-table th,.monthly-table td{padding:8px 6px}
+    .tx-table .badge,.transfer-table .badge{padding:4px 6px}
+  }
+  @media(max-width:640px){
+    .main{padding:20px 16px calc(104px + env(safe-area-inset-bottom))}
+    .fit-table{font-size:.8125rem}
+    .fit-table th,.fit-table td{padding:8px 6px}
+  }
+
+  /* Stacked cards: every field labelled, actions full-width —
+     no horizontal scrolling, nothing clipped. */
+  @media(max-width:760px){
+    .card-table-wrap{border:none;background:transparent;box-shadow:none;border-radius:0;overflow:visible}
+    .scroll-region:has(>.card-table-wrap)::before,.scroll-region:has(>.card-table-wrap)::after,
+    .scroll-region:has(>.card-table-wrap) .scroll-hint{display:none}
+    .scroll-region:has(>.card-table-wrap) .scroll-region-inner{overflow:visible}
+    table.card-table{display:block;width:100%}
+    table.card-table thead{display:none}
+    table.card-table tbody{display:block}
+    table.card-table tbody tr{display:block;background:var(--surface);
+      border:1px solid var(--border);border-radius:var(--radius);
+      padding:10px 16px;margin-bottom:12px}
+    table.card-table tbody tr:last-child{margin-bottom:0}
+    table.card-table td{display:grid;width:auto!important;grid-template-columns:118px minmax(0,1fr);
+      column-gap:12px;align-items:start;text-align:left;
+      padding:6px 0;border-bottom:1px solid var(--border);min-width:0}
+    table.card-table td:last-child{border-bottom:none}
+    table.card-table td::before{content:attr(data-label);color:var(--faint);
+      font-size:.75rem;font-weight:600;line-height:1.4;padding-top:2px;
+      overflow-wrap:break-word}
+    table.card-table td[data-label=""]{grid-template-columns:minmax(0,1fr);padding-top:10px}
+    table.card-table td[data-label=""]::before{content:none}
+    table.card-table .amount-cell{text-align:left}
+    table.card-table .actions-cell .row-actions{display:flex;width:100%}
+    table.card-table .actions-cell .btn{flex:1 1 0;min-height:44px}
+    table.card-table td select{width:100%;min-width:0}
+    table.card-table .movements-note{display:grid}
+  }
+  /* Widest tables (statement preview, month-by-month) card earlier,
+     so tablet modals/pages fit too. */
+  @media(max-width:1100px){
+    .card-table-wrap-wide{border:none;background:transparent;box-shadow:none;border-radius:0;overflow:visible}
+    .scroll-region:has(>.card-table-wrap-wide)::before,.scroll-region:has(>.card-table-wrap-wide)::after,
+    .scroll-region:has(>.card-table-wrap-wide) .scroll-hint{display:none}
+    .scroll-region:has(>.card-table-wrap-wide) .scroll-region-inner{overflow:visible}
+    table.card-table-wide{display:block;width:100%}
+    table.card-table-wide thead{display:none}
+    table.card-table-wide tbody{display:block}
+    table.card-table-wide tbody tr{display:block;background:var(--surface);
+      border:1px solid var(--border);border-radius:var(--radius);
+      padding:10px 16px;margin-bottom:12px}
+    table.card-table-wide tbody tr:last-child{margin-bottom:0}
+    table.card-table-wide td{display:grid;width:auto!important;grid-template-columns:118px minmax(0,1fr);
+      column-gap:12px;align-items:start;text-align:left;
+      padding:6px 0;border-bottom:1px solid var(--border);min-width:0}
+    table.card-table-wide td:last-child{border-bottom:none}
+    table.card-table-wide td::before{content:attr(data-label);color:var(--faint);
+      font-size:.75rem;font-weight:600;line-height:1.4;padding-top:2px;
+      overflow-wrap:break-word}
+    table.card-table-wide td[data-label=""]{grid-template-columns:minmax(0,1fr);padding-top:10px}
+    table.card-table-wide td[data-label=""]::before{content:none}
+    table.card-table-wide .amount-cell{text-align:left}
+    table.card-table-wide .actions-cell .row-actions{display:flex;width:100%}
+    table.card-table-wide .actions-cell .btn{flex:1 1 0;min-height:44px}
+    table.card-table-wide td select{width:100%;min-width:0}
+    table.card-table-wide .movements-note{display:grid}
+  }
+
+  /* Proportional scaling per breakpoint: type, spacing, cards,
+     controls and charts sized for the screen — not only fitted.
+     Phone keeps >=40px touch targets and readable text. */
+  @media(max-width:640px){
+    html{font-size:15px}
+    .card{padding:16px}
+    .grid,.kpi-grid,.stack{gap:12px}
+    .section-head{margin:24px 0 12px}
+    .page-head h2{font-size:1.375rem}
+    .stat-value{font-size:1.25rem}
+    .btn{min-height:46px;padding:10px 16px}
+    .btn-sm{min-height:40px;padding:8px 12px}
+    .icon-btn{width:40px;height:40px}
+    .tabs button{min-height:44px;padding:10px 14px}
+    table.card-table td{font-size:.9375rem}
+    .chart-box{height:240px}.chart-box-sm{height:200px}.chart-box-lg{height:264px}
+    .modal-body{padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  }
+  @media(min-width:641px) and (max-width:1100px){
+    html{font-size:16px}
+    .card{padding:18px}
+    .grid,.kpi-grid,.stack{gap:14px}
+    .section-head{margin:26px 0 12px}
+    .page-head h2{font-size:1.5rem}
+    .stat-value{font-size:1.375rem}
+    .btn{min-height:42px;padding:9px 16px}
+    .btn-sm{min-height:38px}
+    .icon-btn{width:38px;height:38px}
+    .tabs button{min-height:42px;padding:9px 14px}
+    .chart-box{height:280px}.chart-box-sm{height:224px}.chart-box-lg{height:320px}
+    .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+  }
+  @media(min-width:1101px){
+    html{font-size:16px}
+    .card{padding:20px}
+    .grid,.kpi-grid,.stack{gap:16px}
+    .page-head h2{font-size:1.625rem}
+    .stat-value{font-size:1.5rem}
+    .btn{min-height:40px}
+    .chart-box{height:300px}.chart-box-sm{height:240px}.chart-box-lg{height:340px}
+  }
+
+  /* Shopping quick-add: 6-column grid overflowed the tablet
+     content column (Add buttons off-screen). Stack it earlier. */
+  @media(max-width:1100px){
+    .shopping-quick-add{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .shopping-quick-add .field:first-child{grid-column:1/-1}
+    .shopping-quick-add .btn{min-height:44px}
+    .section-nav{flex-wrap:wrap}
+  }
+  /* Tab strips wrap instead of hiding tabs off-screen on phones. */
+  @media(max-width:760px){
+    .tabs{flex-wrap:wrap;width:100%}
+    .tabs button{flex:1 1 auto}
+    .trading-tabs button{flex:1 1 40%}
+    .stat{padding:14px}
+    .stat-value{font-size:clamp(1.0625rem,4.4vw,1.25rem);
+      overflow-wrap:normal;word-break:keep-all}
+    .hero-balance{overflow-wrap:normal;word-break:keep-all}
+  }
+
+  @media(max-width:1100px){
+    .sidebar .user-chip{display:flex;justify-content:center}
+    .sidebar .user-chip-text{display:none}
+  }
+  @media(max-width:760px){
+    table.card-table td>*{grid-column:2;justify-self:start;min-width:0}
+    table.card-table td[data-label=""]>*{grid-column:1;justify-self:stretch}
+    table.card-table td select{justify-self:stretch}
+    table.card-table td .row-actions{justify-self:stretch}
+  }
+  @media(max-width:1100px){
+    table.card-table-wide td>*{grid-column:2;justify-self:start;min-width:0}
+    table.card-table-wide td[data-label=""]>*{grid-column:1;justify-self:stretch}
+    table.card-table-wide td select{justify-self:stretch}
+  }
+  .fit-table td *{overflow-wrap:anywhere}
+  .fit-table .badge{white-space:normal}
+  .trade-card-pnl .stat-label{margin-right:6px}
+  @media(min-width:641px){
+    .kpi-grid .stat-value{font-size:clamp(1.125rem,1.7vw,1.375rem);
+      overflow-wrap:normal;word-break:keep-all}
+  }
+}
