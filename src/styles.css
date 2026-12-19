@@ -2510,38 +2510,3 @@ tbody tr:hover{background:var(--surface-2)}
 @media (max-width:640px){
   .bulk-delete-backup .btn{flex:1 1 calc(50% - 8px);min-height:44px}
 }
-
-/* ---------- Multi-file statement import + transfers (v13.7.0) ---------- */
-.statement-file-card{border:1px solid var(--border);border-radius:12px;
-  padding:14px;margin:14px 0;background:var(--surface)}
-.statement-file-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.statement-file-head .spacer{flex:1}
-.statement-file-controls{display:grid;gap:12px;margin:12px 0;
-  grid-template-columns:repeat(2,minmax(0,1fr))}
-.statement-file-controls .field{margin:0;min-width:0}
-.statement-file-controls select{width:100%;min-width:0}
-.statement-filters{display:grid;gap:12px;margin:12px 0;
-  grid-template-columns:repeat(3,minmax(0,1fr))}
-.statement-filters .field{margin:0;min-width:0}
-.statement-filters select{width:100%;min-width:0}
-.statement-pairs{margin:10px 0 0;padding:0;list-style:none;
-  display:flex;flex-direction:column;gap:12px}
-.statement-pair{border:1px solid var(--border);border-radius:10px;
-  padding:10px 12px;background:var(--surface)}
-.statement-pair-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;
-  margin-bottom:4px}
-.statement-pair-accounts{display:flex;gap:10px;align-items:end;flex-wrap:wrap;
-  margin-top:8px}
-.statement-pair-accounts label{display:flex;flex-direction:column;gap:4px;
-  font-size:.85rem;color:var(--muted)}
-.statement-pair-accounts select{min-height:40px;max-width:220px}
-.statement-pair-actions{margin-top:8px;flex-wrap:wrap}
-.statement-match-select{display:flex;gap:6px;align-items:center;
-  font-size:.82rem;color:var(--muted);cursor:pointer;min-height:40px}
-.statement-match-select input{width:20px;height:20px;flex:0 0 20px}
-@media (max-width:640px){
-  .statement-file-controls,.statement-filters{grid-template-columns:minmax(0,1fr)}
-  .statement-pair-actions .btn{flex:1 1 100%;min-height:44px}
-  .statement-pair-accounts select{max-width:100%;width:100%}
-  .statement-pair-accounts label{flex:1 1 100%}
-}
