@@ -2,8 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, asList, describeError } from '../api.js';
 import {
   DIRECTIONS, categoriesOf, defaultDirection, describeTransaction, directionLabel,
-  idOrNull, legacyTypeOf, loadHierarchy, normalizeDirection, subtypesOf, typeColor, typeKeyOf,
+  groupCategories, idOrNull, legacyTypeOf, loadHierarchy, normalizeDirection,
+  subtypesOf, typeColor, typeKeyOf,
 } from '../financeTypes.js';
+import {
+  accountMatchesFinanceFilter, debtMatchesFinanceFilter,
+  filterFinanceTransfers, financeHierarchyIndex, goalMatchesFinanceFilter,
+  normalizeFinanceFilter,
+} from '../lib/finance-filter.js';
 import {
   accountBaseBalance as accountBaseBalanceOf, clampPercent, convertedToBase,
   convertToBase, countLabel, crossRate, currentMonth, debtMagnitude, debtSplitLabel,
@@ -35,10 +41,13 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     if (sub && TABS.some(([id]) => id === sub)) setTabState(sub);
   }, [sub]);
   const setTab = (id) => { setTabState(id); onSubChange?.(id); };
-  // v7.2 filters: default is NO filtering at all — all time, all types,
-  // all subtypes — until the user explicitly selects something.
-  // Period/filters survive hash navigation away and back (sessionStorage);
-  // a fresh session still defaults to NO filtering — all time, all types.
+  // Unified top filter (v13.7.4): Period + Type + Subtype + Category +
+  // Account drive EVERY Finance tab and the KPI cards with exactly the
+  // same semantics (src/lib/finance-filter.js). Default is NO filtering
+  // at all — all time, all types/subtypes/categories/accounts — until
+  // the user explicitly selects something. Filters survive hash
+  // navigation away and back (sessionStorage); a fresh session still
+  // defaults to NO filtering.
   const [savedFilters] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('fj-finance-filters') || 'null') || {}; }
     catch { return {}; }
@@ -46,22 +55,42 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const [month, setMonth] = useState(savedFilters.month || ''); // '' = All time
   const [typeIds, setTypeIds] = useState(Array.isArray(savedFilters.typeIds) ? savedFilters.typeIds : []);
   const [subtypeIds, setSubtypeIds] = useState(Array.isArray(savedFilters.subtypeIds) ? savedFilters.subtypeIds : []);
+  const [categoryIds, setCategoryIds] = useState(Array.isArray(savedFilters.categoryIds) ? savedFilters.categoryIds : []);
+  const [accountIds, setAccountIds] = useState(Array.isArray(savedFilters.accountIds) ? savedFilters.accountIds : []);
   useEffect(() => {
     try {
       sessionStorage.setItem('fj-finance-filters',
-        JSON.stringify({ month, typeIds, subtypeIds }));
+        JSON.stringify({ month, typeIds, subtypeIds, categoryIds, accountIds }));
     } catch { /* storage unavailable */ }
-  }, [month, typeIds, subtypeIds]);
-  const [filterSheet, setFilterSheet] = useState(null); // 'type' | 'subtype'
+  }, [month, typeIds, subtypeIds, categoryIds, accountIds]);
+  const [filterSheet, setFilterSheet] = useState(null); // 'type'|'subtype'|'category'|'account'
   const calendarMonth = month || currentMonth();
   const periodLabel = month ? monthLabel(month) : 'All time';
+  const financeFilter = normalizeFinanceFilter({
+    month: month || null, typeIds, subtypeIds, categoryIds, accountIds,
+  });
   const filterQuery = [
     month ? `month=${month}` : '',
     typeIds.length ? `type_ids=${typeIds.join(',')}` : '',
     subtypeIds.length ? `subtype_ids=${subtypeIds.join(',')}` : '',
+    categoryIds.length ? `category_ids=${categoryIds.join(',')}` : '',
+    accountIds.length ? `account_ids=${accountIds.join(',')}` : '',
   ].filter(Boolean).join('&');
-  const activeFilterCount = (month ? 1 : 0) + typeIds.length + subtypeIds.length;
-  const clearFilters = () => { setMonth(''); setTypeIds([]); setSubtypeIds([]); };
+  // Calendar displays one month (selected period, else current month)
+  // and applies every other filter dimension inside it.
+  const calendarQuery = [
+    `month=${calendarMonth}`,
+    typeIds.length ? `type_ids=${typeIds.join(',')}` : '',
+    subtypeIds.length ? `subtype_ids=${subtypeIds.join(',')}` : '',
+    categoryIds.length ? `category_ids=${categoryIds.join(',')}` : '',
+    accountIds.length ? `account_ids=${accountIds.join(',')}` : '',
+  ].filter(Boolean).join('&');
+  const activeFilterCount = (month ? 1 : 0) + typeIds.length + subtypeIds.length
+    + categoryIds.length + accountIds.length;
+  const clearFilters = () => {
+    setMonth(''); setTypeIds([]); setSubtypeIds([]);
+    setCategoryIds([]); setAccountIds([]);
+  };
   const [data, setData] = useState({
     accounts: [], categories: [], transactions: [], transfers: [], budgets: [], goals: [], debts: [],
     hierarchy: { types: [], subtypes: [], categories: [] },
@@ -83,17 +112,21 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
+      // Master lists (accounts/categories/goals/debts) stay unfiltered
+      // for forms and pickers; transactions, transfers, summary and
+      // calendar all receive the same top filter. Filtered budgets,
+      // goals and debts for the tabs arrive inside the summary.
       const [accounts, categories, transactions, transfers, goals, debts, sum, cal] = await Promise.all([
         api('/accounts'), api('/categories?include_archived=true'),
-        api(`/transactions?limit=2000${filterQuery ? `&${filterQuery}` : ''}`), api('/transfers'),
+        api(`/transactions?limit=2000${filterQuery ? `&${filterQuery}` : ''}`),
+        api(`/transfers?limit=2000${filterQuery ? `&${filterQuery}` : ''}`),
         api('/goals'), api('/debts'),
         api(`/finance/summary${filterQuery ? `?${filterQuery}` : ''}`),
-        api(`/finance/calendar?month=${calendarMonth}${typeIds.length ? `&type_ids=${typeIds.join(',')}` : ''}${subtypeIds.length ? `&subtype_ids=${subtypeIds.join(',')}` : ''}`),
+        api(`/finance/calendar?${calendarQuery}`),
       ]);
-      // Budgets (now a full module) and exchange rates are best-effort here:
-      // Finance must keep working even if either overview is unavailable.
-      const [budgetsRes, ratesRes] = await Promise.allSettled([api(`/budgets?month=${calendarMonth}`), api('/exchange-rates')]);
-      const budgets = budgetsRes.status === 'fulfilled' ? budgetsRes.value : [];
+      // Exchange rates are best-effort here: Finance must keep working
+      // even if they are unavailable.
+      const [ratesRes] = await Promise.allSettled([api('/exchange-rates')]);
       setRates(ratesRes.status === 'fulfilled'
         ? (Array.isArray(ratesRes.value) ? ratesRes.value : (ratesRes.value?.rates || [])) : []);
       const cats = asList(categories);
@@ -101,14 +134,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       setData({
         accounts: asList(accounts), categories: cats, transactions: asList(transactions),
         transfers: asList(transfers),
-        budgets: Array.isArray(budgets) ? budgets : (budgets?.budgets || budgets?.items || asList(budgets)),
+        budgets: sum?.budgets || [],
         goals: asList(goals), debts: asList(debts),
         hierarchy,
       });
       setSummary(sum); setCalendar(cal);
     } catch (e) { setError(describeError(e)); } finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month, typeIds.join(','), subtypeIds.join(',')]);
+  }, [month, typeIds.join(','), subtypeIds.join(','), categoryIds.join(','), accountIds.join(',')]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setTxLimit(100); }, [filterQuery]);
 
@@ -132,19 +165,19 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     load();
   }
 
-  const budgetRows = useMemo(() => {
-    const fromSummary = summary?.budgets || [];
-    const rows = fromSummary.length ? fromSummary
-      : data.budgets.filter((b) => !b.month || b.month === calendarMonth);
-    return rows.map((b) => ({
-      ...b,
-      label: b.name || b.category_name || (b.category_id ? categoryName(b.category_id) : null) || humanLabel(b.kind, 'Budget'),
-      planned: Number(firstDefined(b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
-      actual: Number(firstDefined(b.actual_amount, b.actual, 0)),
-      progress: firstDefined(b.progress_percent, b.progress, b.progress_pct, b.percent_used),
-    }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summary, data.budgets, calendarMonth]);
+  const hierarchyIndex = useMemo(
+    () => financeHierarchyIndex(data.hierarchy),
+    [data.hierarchy],
+  );
+  const budgetRows = useMemo(() => (summary?.budgets || []).map((b) => ({
+    ...b,
+    label: b.name || b.category_name || (b.category_id ? categoryName(b.category_id) : null) || humanLabel(b.kind, 'Budget'),
+    planned: Number(firstDefined(b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
+    actual: Number(firstDefined(b.actual_amount, b.actual, 0)),
+    progress: firstDefined(b.progress_percent, b.progress, b.progress_pct, b.percent_used),
+  })),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [summary, data.categories]);
 
   // One FX rule everywhere (v10.3): a foreign account with no rate is
   // EXCLUDED from base totals with a warning — its card never shows an
@@ -152,31 +185,63 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const accountBaseBalance = (a) => accountBaseBalanceOf(a, base, {
     missingCurrencies: fxMissingOf(summary), rates, date: today(),
   });
+  // Accounts tab: only selected accounts are listed; balances stay the
+  // true overall balance, filtered movement rides along in the summary.
+  const visibleAccounts = data.accounts
+    .filter((a) => accountMatchesFinanceFilter(a, financeFilter));
+  const summaryAccountById = new Map(
+    (summary?.accounts || []).map((a) => [String(a.id), a]),
+  );
   const fxMissing = [...new Set([
     ...fxMissingOf(summary),
-    ...data.accounts
+    ...visibleAccounts
       .filter((a) => a.currency && a.currency !== base && accountBaseBalance(a) === null)
       .map((a) => a.currency),
   ])];
   const totalBalanceBase = (() => {
+    // Selected accounts' true balances (all accounts when none selected).
     const provided = firstDefined(summary?.total_balance_base, summary?.total_balance, summary?.net_worth);
     if (provided !== undefined) return Number(provided);
-    const parts = data.accounts.map(accountBaseBalance);
+    const parts = visibleAccounts.map(accountBaseBalance);
     return parts.length && parts.every((v) => v !== null) ? parts.reduce((x, y) => x + y, 0) : null;
   })();
+  const balanceScopeLabel = accountIds.length
+    ? `Selected accounts (${visibleAccounts.length})` : 'All accounts';
 
   // Saving / Debt movements are reported separately — never folded into
   // income or expenses. Shown when the backend aggregates provide them.
   const savingTotal = summary ? firstDefined(summary.saving, summary.savings, summary.saving_net, summary.by_type?.saving) : undefined;
   const debtTotal = summary ? debtMagnitude(summary) : undefined;
-  const filteredTransfers = useMemo(() => {
-    const transferType = data.hierarchy.types.find((t) => typeKeyOf(t) === 'transfer');
-    const internalIds = data.hierarchy.subtypes
-      .filter((st) => String(st.type_id) === String(transferType?.id)).map((st) => String(st.id));
-    if (typeIds.length && transferType && !typeIds.map(String).includes(String(transferType.id))) return [];
-    if (subtypeIds.length && !subtypeIds.map(String).some((id) => internalIds.includes(id))) return [];
-    return data.transfers.filter((t) => !month || String(t.date || '').startsWith(month));
-  }, [data.transfers, data.hierarchy, month, typeIds, subtypeIds]);
+  // Same helper the adapter uses, so the tab can never drift from the
+  // server-filtered list (period + either-side account + category,
+  // gated by Transfer / Internal Transfer type/subtype selection).
+  const filteredTransfers = useMemo(
+    () => filterFinanceTransfers(data.transfers, financeFilter, hierarchyIndex),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.transfers, hierarchyIndex, filterQuery],
+  );
+  // Goals/Debts tabs: filtered views from the summary (visibility +
+  // filtered contribution/movement), merged over the master rows so
+  // Edit/Delete keep every field. Fallback: same visibility helper.
+  const goalRows = useMemo(() => {
+    if (Array.isArray(summary?.goals_filtered)) {
+      const master = new Map(data.goals.map((g) => [String(g.id), g]));
+      return summary.goals_filtered.map((g) => ({ ...master.get(String(g.id)), ...g }));
+    }
+    return data.goals.filter((g) => goalMatchesFinanceFilter(g, financeFilter, hierarchyIndex));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary, data.goals, hierarchyIndex, filterQuery]);
+  const debtRows = useMemo(() => {
+    if (Array.isArray(summary?.debts_filtered)) {
+      const master = new Map(data.debts.map((d) => [String(d.id), d]));
+      return summary.debts_filtered.map((d) => ({
+        ...master.get(String(d.id)), ...d,
+        remaining: d.remaining ?? d.remaining_amount,
+      }));
+    }
+    return data.debts.filter((d) => debtMatchesFinanceFilter(d, financeFilter, hierarchyIndex));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary, data.debts, hierarchyIndex, filterQuery]);
   // Transfers also appear in the Transactions list (Transfer → Internal
   // Transfer) so they can be edited from there; they stay excluded from
   // income/expense totals and keep their own from/to record.
@@ -195,17 +260,21 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       </div>
       <FinanceFilterBar
         month={month} setMonth={setMonth}
-        hierarchy={data.hierarchy}
+        hierarchy={data.hierarchy} accounts={data.accounts}
         typeIds={typeIds} setTypeIds={setTypeIds}
         subtypeIds={subtypeIds} setSubtypeIds={setSubtypeIds}
+        categoryIds={categoryIds} setCategoryIds={setCategoryIds}
+        accountIds={accountIds} setAccountIds={setAccountIds}
         activeFilterCount={activeFilterCount} clearFilters={clearFilters}
         openSheet={setFilterSheet}
       />
       {filterSheet && (
         <FilterSheet
-          kind={filterSheet} hierarchy={data.hierarchy}
+          kind={filterSheet} hierarchy={data.hierarchy} accounts={data.accounts}
           typeIds={typeIds} setTypeIds={setTypeIds}
           subtypeIds={subtypeIds} setSubtypeIds={setSubtypeIds}
+          categoryIds={categoryIds} setCategoryIds={setCategoryIds}
+          accountIds={accountIds} setAccountIds={setAccountIds}
           onClose={() => setFilterSheet(null)}
         />
       )}
@@ -228,21 +297,27 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           <Stat accent="expense" label={`Expenses · ${periodLabel}`} value={fmtMoney(summary.expense, base)} tone="neg" />
           <Stat accent="trading" label={`Net · ${periodLabel}`} value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
           {savingTotal !== undefined && (
-            <Stat label="Saving movement" value={fmtMoney(savingTotal, base)}
-              sub={`Set aside · ${periodLabel} — not an expense`} />
+            <Stat label={`Saving movement · ${periodLabel}`} value={fmtMoney(savingTotal, base)}
+              sub="Set aside — not an expense" />
           )}
           {debtTotal !== undefined && (
-            <Stat label="Debt movement" value={fmtMoney(debtTotal, base)}
+            <Stat label={`Debt movement · ${periodLabel}`} value={fmtMoney(debtTotal, base)}
               sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive — separate from income'} />
           )}
           {totalBalanceBase !== null && (
-            <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
-              sub={fxMissing.length ? `Overall balance, not filtered · excludes unconverted ${fxMissing.join(', ')}` : 'Overall balance — not affected by filters'} />
+            <Stat accent="saving" label={`Total balance · ${balanceScopeLabel}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
+              sub={fxMissing.length
+                ? `True overall balance, not period-filtered · excludes unconverted ${fxMissing.join(', ')}`
+                : 'True overall balance — period/type/category filters do not change it'} />
           )}
           {receivedTotal !== undefined && paidTotal !== undefined && (
-            <Stat label="Received (+) / Paid (−)"
+            <Stat label={`Received (+) / Paid (−) · ${periodLabel}`}
               value={`${fmtSignedMoney(receivedTotal, base, 'receive')} / ${fmtSignedMoney(paidTotal, base, 'payment')}`}
-              sub="All directions, transfers excluded" />
+              sub="Filtered transactions, all directions — transfers excluded" />
+          )}
+          {summary.transfers_count !== undefined && (
+            <Stat label={`Transfers · ${periodLabel}`} value={countLabel(summary.transfers_count, 'transfer')}
+              sub={`Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)} — never income or expenses`} />
           )}
         </div>
       )}
@@ -251,41 +326,64 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}
       </Scrollable>
 
-      {tab === 'analytics' ? <FinanceAnalytics base={base} />
-        : tab === 'types' ? (
+      {tab === 'analytics' ? (
+        <FinanceAnalytics base={base} filterQuery={filterQuery}
+          periodLabel={periodLabel} periodMonth={month}
+          activeFilterCount={activeFilterCount} />
+      ) : loading ? <Loading /> : (
           <>
-            <SectionHead title="Types & Subtypes"
-              sub="The same manager as in Settings — changes here apply everywhere."
-              action={go ? <button className="btn btn-ghost btn-sm" onClick={() => go('settings', 'types')}>Open in Settings</button> : null} />
-            <TypesManager onChanged={load} />
-          </>
-        ) : loading ? <Loading /> : (
-          <>
+            {tab === 'types' && (
+              <TypesTab summary={summary} hierarchy={data.hierarchy} base={base}
+                periodLabel={periodLabel} activeFilterCount={activeFilterCount}
+                go={go} onChanged={load} />
+            )}
+
             {tab === 'accounts' && (
               <>
-                <SectionHead title="Accounts, wallets & cash" sub={`Balances include your recorded transactions and transfers. Foreign-currency balances also show their ${base} value.`} action={addBtn('accounts', 'Add account')} />
-                {data.accounts.length ? (
+                <SectionHead title="Accounts, wallets & cash"
+                  sub={accountIds.length
+                    ? `Showing ${countLabel(visibleAccounts.length, 'selected account')}. Balances are the true overall balance (not period-filtered); the filtered movement under each balance follows the top filter.`
+                    : `Balances are the true overall balance (not period-filtered) and include every recorded transaction and transfer. The filtered movement under each balance follows the top filter. Foreign-currency balances also show their ${base} value.`}
+                  action={addBtn('accounts', 'Add account')} />
+                {visibleAccounts.length ? (
                   <div className="grid grid-3">
-                    {data.accounts.map((a) => {
+                    {visibleAccounts.map((a) => {
                       const baseBal = accountBaseBalance(a);
+                      const movement = summaryAccountById.get(String(a.id))?.filtered_movement;
                       return (
                         <div className="card" key={a.id}>
                           <div className="row"><strong>{a.name}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
+                          <p className="stat-label" style={{ marginTop: 12 }}>Overall balance — not period-filtered</p>
                           <p className={`stat-value ${toneOf(a.balance ?? a.opening_balance)}`}>{fmtMoney(a.balance ?? a.opening_balance, a.currency)}</p>
                           {a.currency !== base && (baseBal !== null
                             ? <p className="muted small">≈ {fmtMoney(baseBal, base)} at the latest rate</p>
                             : <p><span className="badge badge-pending fx-warning">No {a.currency} exchange rate — excluded from {base} totals, add a rate in Settings</span></p>)}
+                          {movement && (
+                            <p className="muted small">
+                              Filtered movement · {periodLabel}:{' '}
+                              <span className="pos">+{fmtMoney(movement.receive, a.currency)}</span>{' / '}
+                              <span className="neg">−{fmtMoney(movement.payment, a.currency)}</span>{' · Net '}
+                              <strong className={toneOf(movement.net)}>{fmtMoney(movement.net, a.currency)}</strong>
+                              {` · ${countLabel(movement.count, 'entry', 'entries')}`}
+                              {a.currency !== base && ` · ≈ Net ${fmtMoney(movement.net_base, base)}`}
+                            </p>
+                          )}
                           <p className="muted small">Opening: {fmtMoney(a.opening_balance, a.currency)}</p>
                         </div>
                       );
                     })}
                   </div>
-                ) : <div className="card"><Empty title="No accounts yet" hint="Add a bank account, cash, or a crypto wallet to get started." /></div>}
+                ) : <div className="card"><Empty
+                  title={data.accounts.length ? 'No accounts match these filters' : 'No accounts yet'}
+                  hint={data.accounts.length
+                    ? 'Clear the Account filter to see every account again.'
+                    : 'Add a bank account, cash, or a crypto wallet to get started.'} /></div>}
                 {(summary?.total_balance_by_currency || totalBalanceBase !== null) && (
                   <div className="card" style={{ marginTop: 16 }}>
-                    <h3>Total balance</h3>
+                    <h3>Total balance — {balanceScopeLabel.toLowerCase()}</h3>
+                    <p className="muted small">True overall balance of {accountIds.length ? 'the selected accounts' : 'all accounts'}; period, type, subtype and category filters do not change it.</p>
                     {totalBalanceBase !== null && (
-                      <div className="list-item"><span><strong>All accounts, in {base}</strong></span>
+                      <div className="list-item"><span><strong>{balanceScopeLabel}, in {base}</strong></span>
                         <strong className={toneOf(totalBalanceBase)}>{fmtMoney(totalBalanceBase, base)}</strong></div>
                     )}
                     {Object.entries(summary?.total_balance_by_currency || {}).map(([c, v]) => {
@@ -393,7 +491,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
             {tab === 'transfers' && (
               <>
-                <SectionHead title="Transfers" sub="Move money between your own accounts (Transfer → Internal Transfer). Transfers are never counted as income or expenses." action={addBtn('transfers', 'New transfer')} />
+                <SectionHead title={`Transfers — ${periodLabel}`}
+                  sub={`${countLabel(filteredTransfers.length, 'transfer')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}. Move money between your own accounts (Transfer → Internal Transfer); with an Account filter, a transfer shows when either side is selected. Transfers are never counted as income or expenses.`}
+                  action={addBtn('transfers', 'New transfer')} />
                 {filteredTransfers.length ? (
                   <Scrollable innerClassName="table-wrap" label="Transfers table"><table>
                     <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
@@ -408,14 +508,16 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         <td>{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td>{t.description || '—'}</td>
                         <td>{rowActions('transfers', t)}</td></tr>))}
                     </tbody></table></Scrollable>
-                ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to the Transfer type — clear the Type/Subtype filter or include Transfer to see them." : "Transfers between your accounts will appear here."} /></div>}
+                ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to Transfer → Internal Transfer — include them in the Type/Subtype filter, or check the period, category and account filters." : "Transfers between your accounts will appear here."} /></div>}
               </>
             )}
 
             {tab === 'budgets' && (
               <>
-                <SectionHead title={`Budgets — ${monthLabel(calendarMonth)}`}
-                  sub="Budgets now have their own view: expense, income, saving, investment, debt repayment, trading, category, monthly and yearly budgets with progress and status."
+                <SectionHead title={`Budgets — ${periodLabel}`}
+                  sub={month
+                    ? `Budgets overlapping ${periodLabel} whose account/category/type scope matches your filters (unscoped budgets always show). Actual and progress come from the filtered transactions only.`
+                    : 'All budgets whose account/category/type scope matches your filters (unscoped budgets always show). Actual and progress come from the filtered transactions only.'}
                   action={go && (!modules || modules.budget !== false)
                     ? <button className="btn btn-gold btn-sm" onClick={() => go('budgets')}>Open Budgets</button> : null} />
                 {budgetRows.length ? (
@@ -441,13 +543,24 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                               ? `Over by ${fmtMoney(b.actual - b.planned, base)}`
                               : `${fmtMoney(Math.max(0, b.planned - b.actual), base)} remaining`}
                           </p>
+                          <p className="muted small">
+                            {b.start_date && b.end_date
+                              ? `Budget period ${fmtDate(b.start_date)} – ${fmtDate(b.end_date)} · `
+                              : ''}
+                            Actual from filtered transactions
+                            {b.account_id ? ` · Account: ${accountName(b.account_id)}` : ''}
+                            {b.category_id ? ` · Category: ${b.category_name || categoryName(b.category_id)}` : ''}
+                          </p>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="card"><Empty title="No budgets for this month"
-                    hint="Create expense, income, saving or category budgets in the Budgets view and track actual progress against them here." /></div>
+                  <div className="card"><Empty
+                    title={activeFilterCount ? 'No budgets match these filters' : 'No budgets yet'}
+                    hint={activeFilterCount
+                      ? 'No budget period overlaps the selected period with a matching account/category/type scope. Clear a filter to see more budgets.'
+                      : 'Create expense, income, saving or category budgets in the Budgets view and track actual progress against them here.'} /></div>
                 )}
                 {go && (!modules || modules.budget !== false) && (
                   <p className="muted small" style={{ marginTop: 16 }}>
@@ -460,30 +573,45 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
             {tab === 'goals' && (
               <>
-                <SectionHead title="Savings goals" action={addBtn('goals', 'Add goal')} />
-                {data.goals.length ? (
-                  <div className="grid grid-2">{data.goals.map((g) => (
+                <SectionHead title={`Savings goals — ${periodLabel}`}
+                  sub="Target and saved-so-far are the true overall figures. The filtered contribution under each goal counts linked Saving transactions matching the top filter."
+                  action={addBtn('goals', 'Add goal')} />
+                {goalRows.length ? (
+                  <div className="grid grid-2">{goalRows.map((g) => (
                     <div className="card" key={g.id}>
                       <div className="row"><strong>{g.name}</strong><span className="spacer" />{rowActions('goals', g)}</div>
                       <p style={{ marginTop: 12 }}><strong>{fmtMoney(g.current_amount, g.currency)}</strong><span className="muted"> of {fmtMoney(g.target_amount, g.currency)}</span></p>
                       <Progress value={g.current_amount} max={g.target_amount} />
                       <p className="muted small" style={{ marginTop: 8 }}>
-                        {g.target_amount > 0 ? `${clampPercent((Number(g.current_amount) / Number(g.target_amount)) * 100).toFixed(0)}% saved` : ''}
+                        {g.target_amount > 0 ? `${clampPercent((Number(g.current_amount) / Number(g.target_amount)) * 100).toFixed(0)}% saved overall` : ''}
                         {g.target_date ? ` · target ${fmtDate(g.target_date)}` : ''}
                       </p>
+                      {g.filtered_contribution !== undefined && (
+                        <p className="muted small">
+                          Filtered contribution · {periodLabel}:{' '}
+                          <strong className={toneOf(g.filtered_contribution)}>{fmtMoney(g.filtered_contribution, g.currency)}</strong>
+                          {` · ${countLabel(g.filtered_contribution_count || 0, 'saving transaction')}`}
+                          {g.currency !== base && g.filtered_contribution_base !== undefined
+                            && ` · ≈ ${fmtMoney(g.filtered_contribution_base, base)}`}
+                        </p>
+                      )}
                     </div>))}
                   </div>
-                ) : <div className="card"><Empty title="No savings goals yet" hint="Set a target and track your progress toward it. Link Saving transactions to a goal when you record them." /></div>}
+                ) : <div className="card"><Empty
+                  title={data.goals.length ? 'No goals match these filters' : 'No savings goals yet'}
+                  hint={data.goals.length
+                    ? 'Goals belong to the Saving type — include Saving in the Type filter (or a Saving subtype) to see them.'
+                    : 'Set a target and track your progress toward it. Link Saving transactions to a goal when you record them.'} /></div>}
               </>
             )}
 
             {tab === 'debts' && (
               <>
-                <SectionHead title="Debts"
-                  sub="Borrowing adds money to your account; lending takes money out. Record a payment or a received repayment on each debt and the account and remaining amount update together."
+                <SectionHead title={`Debts — ${periodLabel}`}
+                  sub="Amount, paid and remaining are the true overall figures; the filtered movement on each card follows the top filter. Borrowing adds money to your account; lending takes money out."
                   action={addBtn('debts', 'Add debt')} />
-                {data.debts.length ? (
-                  <div className="grid grid-2">{data.debts.map((d) => {
+                {debtRows.length ? (
+                  <div className="grid grid-2">{debtRows.map((d) => {
                     const remainingRaw = d.remaining ?? (Number(d.amount) - Number(d.paid_amount || 0));
                     const remaining = Math.max(0, Number(remainingRaw) || 0);
                     const owedToMe = d.direction === 'owed_to_me' || d.direction === 'receivable';
@@ -512,6 +640,15 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           {Number(remainingRaw) < 0 ? ` Overpaid by ${fmtMoney(Math.abs(Number(remainingRaw)), d.currency)}.` : ''}
                           {d.notes ? ` ${d.notes}` : ''}
                         </p>
+                        {d.filtered_movement && (
+                          <p className="muted small">
+                            Filtered movement · {periodLabel}: Received{' '}
+                            <strong>{fmtMoney(d.filtered_movement.received, d.currency)}</strong>
+                            {' · Paid '}<strong>{fmtMoney(d.filtered_movement.paid, d.currency)}</strong>
+                            {' · Net '}<strong className={toneOf(d.filtered_movement.net)}>{fmtMoney(d.filtered_movement.net, d.currency)}</strong>
+                            {` · ${countLabel(d.filtered_movement.count, 'debt transaction')}`}
+                          </p>
+                        )}
                         <div className="debt-actions">
                           {!d.applied_to_account && (
                             <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
@@ -530,11 +667,19 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                       </div>
                     );
                   })}</div>
-                ) : <div className="card"><Empty title="No debts recorded" hint="When you borrow money it is added to your account; when you lend money it is taken out — and the remaining amount is tracked here." /></div>}
+                ) : <div className="card"><Empty
+                  title={data.debts.length ? 'No debts match these filters' : 'No debts recorded'}
+                  hint={data.debts.length
+                    ? 'Debts belong to the Debt type and their account — check the Type, Subtype and Account filters.'
+                    : 'When you borrow money it is added to your account; when you lend money it is taken out — and the remaining amount is tracked here.'} /></div>}
               </>
             )}
 
-            {tab === 'calendar' && <CalendarView calendar={calendar} summary={summary} month={calendarMonth} base={base} />}
+            {tab === 'calendar' && (
+              <CalendarView calendar={calendar} summary={summary} month={calendarMonth}
+                base={base} periodMonth={month} periodLabel={periodLabel}
+                activeFilterCount={activeFilterCount} />
+            )}
           </>
         )}
 
@@ -572,7 +717,12 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   );
 }
 
-function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, subtypeIds, setSubtypeIds, activeFilterCount, clearFilters, openSheet }) {
+function FinanceFilterBar({
+  month, setMonth, hierarchy, accounts,
+  typeIds, setTypeIds, subtypeIds, setSubtypeIds,
+  categoryIds, setCategoryIds, accountIds, setAccountIds,
+  activeFilterCount, clearFilters, openSheet,
+}) {
   const typeName = (id) => hierarchy.types.find((t) => String(t.id) === String(id))?.name || 'Type';
   const subtypeLabel = (id) => {
     const sub = hierarchy.subtypes.find((st) => String(st.id) === String(id));
@@ -580,6 +730,24 @@ function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, sub
     const parent = hierarchy.types.find((t) => String(t.id) === String(sub.type_id));
     return parent ? `${parent.name} · ${sub.name}` : sub.name;
   };
+  const categoryLabel = (id) => {
+    const cat = (hierarchy.categories || []).find((c) => String(c.id) === String(id));
+    if (!cat) return 'Category';
+    return cat.label || cat.name;
+  };
+  const accountLabel = (id) => accounts.find((a) => String(a.id) === String(id))?.name || 'Account';
+  const groups = [
+    ['type', 'Type', typeIds, 'All types'],
+    ['subtype', 'Subtype', subtypeIds, 'All subtypes'],
+    ['category', 'Category', categoryIds, 'All categories'],
+    ['account', 'Account', accountIds, 'All accounts'],
+  ];
+  const chip = (key, id, label, remove) => (
+    <button key={`${key}-${id}`} type="button" className="filter-chip"
+      onClick={remove} aria-label={`Remove ${key} filter ${label}`}>
+      {label}<span aria-hidden="true">×</span>
+    </button>
+  );
   return (
     <div className="card filter-bar" role="region" aria-label="Finance filters">
       <div className="filter-bar-row">
@@ -590,18 +758,15 @@ function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, sub
               onChange={(v) => setMonth(v || '')} />
           </div>
         </div>
-        <div className="filter-group">
-          <span className="filter-label">Type</span>
-          <button type="button" className={`filter-btn filter-select ${typeIds.length ? 'active' : ''}`} onClick={() => openSheet('type')} aria-haspopup="dialog">
-            {typeIds.length ? `${typeIds.length} selected` : 'All types'}<Icon name="chevronDown" size={16} />
-          </button>
-        </div>
-        <div className="filter-group">
-          <span className="filter-label">Subtype</span>
-          <button type="button" className={`filter-btn filter-select ${subtypeIds.length ? 'active' : ''}`} onClick={() => openSheet('subtype')} aria-haspopup="dialog">
-            {subtypeIds.length ? `${subtypeIds.length} selected` : 'All subtypes'}<Icon name="chevronDown" size={16} />
-          </button>
-        </div>
+        {groups.map(([kind, label, ids, allLabel]) => (
+          <div className="filter-group" key={kind}>
+            <span className="filter-label">{label}</span>
+            <button type="button" className={`filter-btn filter-select ${ids.length ? 'active' : ''}`}
+              onClick={() => openSheet(kind)} aria-haspopup="dialog">
+              {ids.length ? `${ids.length} selected` : allLabel}<Icon name="chevronDown" size={16} />
+            </button>
+          </div>
+        ))}
         {activeFilterCount > 0 && (
           <button type="button" className="btn btn-ghost filter-clear" onClick={clearFilters}>
             Clear all filters
@@ -609,37 +774,35 @@ function FinanceFilterBar({ month, setMonth, hierarchy, typeIds, setTypeIds, sub
         )}
       </div>
       {activeFilterCount === 0 ? (
-        <p className="filter-summary">No filters — showing everything. Choose a period, type or subtype only when you want to narrow the view.</p>
+        <p className="filter-summary">No filters — showing everything in every tab. Choose a period, type, subtype, category or account only when you want to narrow the view; every Finance tab and total follows the same filter.</p>
       ) : (
         <div className="filter-chips" aria-label="Active filters">
-          <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active:</span>
-          {month && (
-            <button type="button" className="filter-chip" onClick={() => setMonth('')} aria-label={`Remove period filter ${monthLabel(month)}`}>
-              {monthLabel(month)}<span aria-hidden="true">×</span>
-            </button>
-          )}
-          {typeIds.map((id) => (
-            <button key={`t-${id}`} type="button" className="filter-chip"
-              onClick={() => { setTypeIds(typeIds.filter((x) => String(x) !== String(id))); }}
-              aria-label={`Remove type filter ${typeName(id)}`}>
-              {typeName(id)}<span aria-hidden="true">×</span>
-            </button>
-          ))}
-          {subtypeIds.map((id) => (
-            <button key={`s-${id}`} type="button" className="filter-chip"
-              onClick={() => setSubtypeIds(subtypeIds.filter((x) => String(x) !== String(id)))}
-              aria-label={`Remove subtype filter ${subtypeLabel(id)}`}>
-              {subtypeLabel(id)}<span aria-hidden="true">×</span>
-            </button>
-          ))}
+          <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active in every tab:</span>
+          {month && chip('period', month, monthLabel(month), () => setMonth(''))}
+          {typeIds.map((id) => chip('type', id, typeName(id),
+            () => setTypeIds(typeIds.filter((x) => String(x) !== String(id)))))}
+          {subtypeIds.map((id) => chip('subtype', id, subtypeLabel(id),
+            () => setSubtypeIds(subtypeIds.filter((x) => String(x) !== String(id)))))}
+          {categoryIds.map((id) => chip('category', id, categoryLabel(id),
+            () => setCategoryIds(categoryIds.filter((x) => String(x) !== String(id)))))}
+          {accountIds.map((id) => chip('account', id, accountLabel(id),
+            () => setAccountIds(accountIds.filter((x) => String(x) !== String(id)))))}
         </div>
       )}
     </div>
   );
 }
 
-function FilterSheet({ kind, hierarchy, typeIds, setTypeIds, subtypeIds, setSubtypeIds, onClose }) {
-  const isType = kind === 'type';
+function FilterSheet({
+  kind, hierarchy, accounts,
+  typeIds, setTypeIds, subtypeIds, setSubtypeIds,
+  categoryIds, setCategoryIds, accountIds, setAccountIds, onClose,
+}) {
+  const [search, setSearch] = useState('');
+  const toggleIn = (ids, setIds) => (id) => {
+    const on = ids.map(String).includes(String(id));
+    setIds(on ? ids.filter((x) => String(x) !== String(id)) : [...ids, id]);
+  };
   const toggleType = (id) => {
     const on = typeIds.map(String).includes(String(id));
     const next = on ? typeIds.filter((x) => String(x) !== String(id)) : [...typeIds, id];
@@ -651,10 +814,9 @@ function FilterSheet({ kind, hierarchy, typeIds, setTypeIds, subtypeIds, setSubt
       setSubtypeIds(subtypeIds.filter((x) => allowed.has(String(x))));
     }
   };
-  const toggleSubtype = (id) => {
-    const on = subtypeIds.map(String).includes(String(id));
-    setSubtypeIds(on ? subtypeIds.filter((x) => String(x) !== String(id)) : [...subtypeIds, id]);
-  };
+  const toggleSubtype = toggleIn(subtypeIds, setSubtypeIds);
+  const toggleCategory = toggleIn(categoryIds, setCategoryIds);
+  const toggleAccount = toggleIn(accountIds, setAccountIds);
   const visibleTypes = hierarchy.types.filter((t) => !t.archived || typeIds.map(String).includes(String(t.id)));
   const subtypeGroups = visibleTypes
     .filter((t) => !typeIds.length || typeIds.map(String).includes(String(t.id)))
@@ -664,60 +826,188 @@ function FilterSheet({ kind, hierarchy, typeIds, setTypeIds, subtypeIds, setSubt
         && (!st.archived || subtypeIds.map(String).includes(String(st.id)))),
     }))
     .filter((g) => g.subs.length);
-  const selectedCount = isType ? typeIds.length : subtypeIds.length;
+  const needle = search.trim().toLowerCase();
+  const categoryGroups = groupCategories(
+    (hierarchy.categories || []).filter((c) => !c.archived
+      || categoryIds.map(String).includes(String(c.id))),
+    hierarchy,
+  ).map((group) => ({
+    ...group,
+    options: group.options.filter((c) => !needle
+      || `${group.label} ${c.name}`.toLowerCase().includes(needle)),
+  })).filter((g) => g.options.length);
+  const visibleAccounts = accounts.filter((a) => !a.archived
+    || accountIds.map(String).includes(String(a.id)));
+  const config = {
+    type: {
+      title: 'Filter by type', count: typeIds.length, allLabel: 'All types',
+      hint: 'Choose one or more types. Nothing selected means all types are shown in every tab. Transfers appear only when Transfer is selected (or no type is selected).',
+      clear: () => { setTypeIds([]); setSubtypeIds([]); },
+    },
+    subtype: {
+      title: 'Filter by subtype', count: subtypeIds.length, allLabel: 'All subtypes',
+      hint: `Choose one or more subtypes. Nothing selected means all subtypes are shown. Transfers appear only when Internal Transfer is selected (or no subtype is selected).${typeIds.length ? ' Showing subtypes of your selected types.' : ''}`,
+      clear: () => setSubtypeIds([]),
+    },
+    category: {
+      title: 'Filter by category', count: categoryIds.length, allLabel: 'All categories',
+      hint: 'Choose one or more categories. Nothing selected means all categories are shown. A selected category also matches its sub-categories. Category combines with the other filters (all must match).',
+      clear: () => setCategoryIds([]),
+    },
+    account: {
+      title: 'Filter by account', count: accountIds.length, allLabel: 'All accounts',
+      hint: 'Choose one or more accounts. Nothing selected means all accounts are shown. A transfer shows when either its From or its To account is selected. Account balances stay the true overall balance.',
+      clear: () => setAccountIds([]),
+    },
+  }[kind];
+  const option = (id, on, onToggle, content) => (
+    <label key={id} className={`filter-option ${on ? 'active' : ''}`}>
+      <input type="checkbox" checked={on} onChange={() => onToggle(id)} />
+      {content}
+    </label>
+  );
   return (
-    <Modal title={isType ? 'Filter by type' : 'Filter by subtype'} onClose={onClose}>
-      <p className="muted small" style={{ marginTop: 0 }}>
-        {isType
-          ? 'Choose one or more types. Nothing selected means all types are shown.'
-          : 'Choose one or more subtypes. Nothing selected means all subtypes are shown.'}
-        {!isType && typeIds.length > 0 ? ' Showing subtypes of your selected types.' : ''}
-      </p>
+    <Modal title={config.title} onClose={onClose}>
+      <p className="muted small" style={{ marginTop: 0 }}>{config.hint}</p>
+      {kind === 'category' && (
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search categories" aria-label="Search categories"
+          style={{ width: '100%', marginBottom: 12 }} />
+      )}
       <div className="filter-options">
-        {isType ? visibleTypes.map((t) => {
-          const on = typeIds.map(String).includes(String(t.id));
-          return (
-            <label key={t.id} className={`filter-option ${on ? 'active' : ''}`}>
-              <input type="checkbox" checked={on} onChange={() => toggleType(t.id)} />
-              <span className="filter-dot" style={{ background: typeColor(t) }} />
-              <span>{t.name}{t.archived ? ' (archived)' : ''}</span>
-            </label>
-          );
-        }) : subtypeGroups.map(({ type, subs }) => (
+        {kind === 'type' && visibleTypes.map((t) => option(
+          t.id, typeIds.map(String).includes(String(t.id)), toggleType,
+          <>
+            <span className="filter-dot" style={{ background: typeColor(t) }} />
+            <span>{t.name}{t.archived ? ' (archived)' : ''}</span>
+          </>,
+        ))}
+        {kind === 'subtype' && subtypeGroups.map(({ type, subs }) => (
           <div key={type.id} className="filter-group-block">
             <div className="filter-group-title">
               <span className="filter-dot" style={{ background: typeColor(type) }} />{type.name}
             </div>
-            {subs.map((st) => {
-              const on = subtypeIds.map(String).includes(String(st.id));
-              return (
-                <label key={st.id} className={`filter-option ${on ? 'active' : ''}`}>
-                  <input type="checkbox" checked={on} onChange={() => toggleSubtype(st.id)} />
-                  <span>{type.name} · {st.name}{st.archived ? ' (archived)' : ''}</span>
-                </label>
-              );
-            })}
+            {subs.map((st) => option(
+              st.id, subtypeIds.map(String).includes(String(st.id)), toggleSubtype,
+              <span>{type.name} · {st.name}{st.archived ? ' (archived)' : ''}</span>,
+            ))}
           </div>
         ))}
-        {!isType && !subtypeGroups.length && (
+        {kind === 'subtype' && !subtypeGroups.length && (
           <p className="muted small">No subtypes for the selected types yet — add them in Settings → Types &amp; Subtypes.</p>
+        )}
+        {kind === 'category' && categoryGroups.map((group) => (
+          <div key={group.label} className="filter-group-block">
+            <div className="filter-group-title">{group.label}</div>
+            {group.options.map((c) => option(
+              c.id, categoryIds.map(String).includes(String(c.id)), toggleCategory,
+              <span>{group.label} · {c.name}{c.archived ? ' (archived)' : ''}</span>,
+            ))}
+          </div>
+        ))}
+        {kind === 'category' && !categoryGroups.length && (
+          <p className="muted small">{needle
+            ? 'No categories match your search.'
+            : 'No categories yet — add them in Settings → Types & Subtypes.'}</p>
+        )}
+        {kind === 'account' && visibleAccounts.map((a) => option(
+          a.id, accountIds.map(String).includes(String(a.id)), toggleAccount,
+          <>
+            <span>{a.name}{a.archived ? ' (archived)' : ''}</span>
+            <span className="badge">{a.currency}</span>
+            {a.type && <span className="muted small">{a.type.charAt(0).toUpperCase() + a.type.slice(1)}</span>}
+          </>,
+        ))}
+        {kind === 'account' && !visibleAccounts.length && (
+          <p className="muted small">No accounts yet — add one in the Accounts tab.</p>
         )}
       </div>
       <div className="form-actions">
-        <button type="button" className="btn btn-ghost"
-          onClick={() => (isType ? (setTypeIds([]), setSubtypeIds([])) : setSubtypeIds([]))}>
-          {isType ? 'All types' : 'All subtypes'}
+        <button type="button" className="btn btn-ghost" onClick={config.clear}>
+          {config.allLabel}
         </button>
         <button type="button" className="btn btn-gold" onClick={onClose}>
-          {selectedCount ? `Show ${selectedCount} selected` : 'Done'}
+          {config.count ? `Show ${config.count} selected` : 'Done'}
         </button>
       </div>
     </Modal>
   );
 }
 
+/**
+ * Types tab: filtered counts/totals per type and subtype (transfers
+ * included as Transfer → Internal Transfer when the filter includes
+ * them), then the structure manager, which always lists every type
+ * because it edits the structure itself.
+ */
+function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go, onChanged }) {
+  const byType = summary?.by_type || summary?.breakdowns?.by_type || [];
+  const bySubtype = summary?.by_subtype || summary?.breakdowns?.by_subtype || [];
+  const typeOrder = new Map(hierarchy.types.map((t, i) => [String(t.id), i]));
+  const sortedTypes = [...byType].sort((a, b) => (
+    (typeOrder.get(String(a.type_id)) ?? 100) - (typeOrder.get(String(b.type_id)) ?? 100)
+    || Number(b.total || 0) - Number(a.total || 0)));
+  const subtypeRows = [...bySubtype].sort((a, b) => (
+    (typeOrder.get(String(a.type_id)) ?? 100) - (typeOrder.get(String(b.type_id)) ?? 100)
+    || Number(b.total || 0) - Number(a.total || 0)));
+  const typeName = (id) => hierarchy.types.find((t) => String(t.id) === String(id))?.name;
+  const countText = (row) => {
+    const parts = [];
+    if (row.transactions_count) parts.push(countLabel(row.transactions_count, 'transaction'));
+    if (row.transfers_count) parts.push(countLabel(row.transfers_count, 'transfer'));
+    return parts.length ? parts.join(' · ') : countLabel(row.count || 0, 'entry', 'entries');
+  };
+  const table = (title, rows, labelOf) => (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3>{title}</h3>
+      {rows.length ? (
+        <Scrollable innerClassName="table-wrap" label={title}><table>
+          <thead><tr>
+            <th>Name</th><th>Count</th><th>Receive (+)</th><th>Payment (−)</th>
+            <th>Net</th><th>Total movement</th>
+          </tr></thead>
+          <tbody>{rows.map((row, i) => (
+            <tr key={`${row.type_id || ''}-${row.subtype_id || ''}-${row.name}-${i}`}>
+              <td>
+                <span className="filter-dot" style={{ background: row.color || '#35a2f5', display: 'inline-block', marginRight: 8 }} />
+                <strong>{labelOf(row)}</strong>
+              </td>
+              <td>{countText(row)}</td>
+              <td className="pos">{fmtMoney(row.receive || 0, base)}</td>
+              <td className="neg">{fmtMoney(row.payment || 0, base)}</td>
+              <td className={toneOf(row.net)}><strong>{fmtMoney(row.net || 0, base)}</strong></td>
+              <td>{fmtMoney(row.total || 0, base)}</td>
+            </tr>
+          ))}</tbody>
+        </table></Scrollable>
+      ) : (
+        <Empty title="No entries match these filters"
+          hint="Counts and totals here follow the top filter exactly — clear a filter to see more." />
+      )}
+    </div>
+  );
+  return (
+    <>
+      <SectionHead title={`Types & Subtypes — ${periodLabel}`}
+        sub={activeFilterCount
+          ? 'Counts and totals from the filtered transactions, plus filtered transfers under Transfer → Internal Transfer. Amounts in '
+            + `${base}. The manager below still lists every type because it edits the structure.`
+          : `Counts and totals from every transaction, plus transfers under Transfer → Internal Transfer. Amounts in ${base}.`}
+        action={go ? <button className="btn btn-ghost btn-sm" onClick={() => go('settings', 'types')}>Open in Settings</button> : null} />
+      {table('By type', sortedTypes, (row) => row.name)}
+      {table('By subtype', subtypeRows, (row) => {
+        const parent = typeName(row.type_id);
+        return parent && !String(row.name).startsWith(parent)
+          ? `${parent} · ${row.name}` : row.name;
+      })}
+      <SectionHead title="Manage types & subtypes"
+        sub="The same manager as in Settings — changes here apply everywhere. It always shows the full structure, filtered or not." />
+      <TypesManager onChanged={onChanged} />
+    </>
+  );
+}
 
-function CalendarView({ calendar, summary, month, base }) {
+function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel, activeFilterCount }) {
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
   const startOffset = (first.getDay() + 6) % 7; // Monday first
@@ -729,7 +1019,10 @@ function CalendarView({ calendar, summary, month, base }) {
 
   return (
     <>
-      <SectionHead title={`Financial calendar — ${monthLabel(month)}`} sub="Daily income, expenses and net. Saving and debt movements are shown separately when present." />
+      <SectionHead title={`Financial calendar — ${monthLabel(month)}`}
+        sub={periodMonth
+          ? `Only transactions and transfers matching your filters in ${periodLabel}. Saving, debt and transfer movements are shown separately; transfers never count as income or expenses.`
+          : `All time is selected, so the calendar shows the current month (${monthLabel(month)}) as its navigation month — pick a period above to view another month. Only entries matching your other filters appear.`} />
       <div className="card">
         <div className="cal-grid">
           {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div className="cal-head" key={d}>{d}</div>)}
@@ -738,9 +1031,12 @@ function CalendarView({ calendar, summary, month, base }) {
             const key = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
             const d = byDate[key];
             const count = Array.isArray(d?.transactions) ? d.transactions.length : d?.transactions;
+            const transferCount = d?.transfers_count
+              ?? (Array.isArray(d?.transfers) ? d.transfers.length : 0);
             const saving = firstDefined(d?.saving, d?.savings);
             const debt = d?.debt;
-            const hasAny = d && (Number(d.income) || Number(d.expense) || Number(saving) || Number(debt));
+            const hasAny = d && (Number(d.income) || Number(d.expense) || Number(saving)
+              || Number(debt) || transferCount);
             return (
               <div className={`cal-day ${key === today() ? 'today' : ''}`} key={key}>
                 <div className="d">{day}</div>
@@ -750,6 +1046,12 @@ function CalendarView({ calendar, summary, month, base }) {
                     {Number(d.expense) > 0 && <span className="amt neg">−{fmtMoney(d.expense, base)}</span>}
                     {Number(saving) !== 0 && saving != null && <span className="amt accent">Saving {fmtMoney(saving, base)}</span>}
                     {Number(debt) !== 0 && debt != null && <span className="amt gold">Debt {fmtMoney(Math.abs(Number(debt)), base)}</span>}
+                    {transferCount > 0 && (
+                      <span className="amt muted">
+                        Transfer {fmtMoney(d.transfer_net || 0, base)}
+                        {` (${countLabel(transferCount, 'transfer')})`}
+                      </span>
+                    )}
                     <span className={`amt ${toneOf(d.net)}`}><strong>{fmtMoney(d.net, base)}</strong></span>
                     {count ? <span className="amt muted">{countLabel(count, 'txn')}</span> : null}
                   </>
@@ -760,10 +1062,15 @@ function CalendarView({ calendar, summary, month, base }) {
         </div>
       </div>
 
-      <SectionHead title="Cash-flow analysis" sub="Monthly income vs expenses, with saving and debt movements shown separately." />
-      <CashFlowChart rows={normalizeDebtRows(summary?.cashflow || [])} base={base} />
+      <SectionHead title={`Cash-flow analysis — ${periodLabel}`}
+        sub={periodMonth
+          ? 'Income vs expenses for the selected period and filters, with saving and debt movements shown separately.'
+          : 'Income vs expenses for every month containing entries matching your filters, with saving and debt movements shown separately.'} />
+      <CashFlowChart rows={normalizeDebtRows(summary?.cashflow_filtered || summary?.cashflow || [])} base={base} />
       {breakdown.length > 0 && (
-        <div className="card" style={{ marginTop: 16 }}><h3>By category — {monthLabel(month)}</h3>
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3>By category — {monthLabel(month)}{activeFilterCount ? ' (filtered)' : ''}</h3>
+          <p className="muted small">Filtered transactions and filtered transfer categories only.</p>
           {breakdown.map((c) => {
             const raw = c.raw || {};
             const path = [raw.type_name || c.type, raw.subtype_name, raw.direction ? directionLabel(raw.direction) : null]
