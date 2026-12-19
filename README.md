@@ -1017,6 +1017,17 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
+## Upgrade to v13.10.2 (edit keeps your place)
+
+Bug fix; no data, schema, feature or calculation change. Editing,
+adding or deleting a transaction or transfer no longer refreshes
+the Finance page back to the top: after the first load, refreshes
+are silent, so the same tab, filters, Show-more count and scroll
+position stay, and the saved row (or the row taking a deleted
+row's place) is highlighted briefly in view. No SQL, no Edge
+Function redeploy (version header only). Back up first, upload the
+changed files, wait for Pages, hard-refresh and confirm **13.10.2**.
+
 ## Upgrade to v13.10.1 (modern borderless grouped panels)
 
 Design-only pass; no data, schema, feature or calculation change.

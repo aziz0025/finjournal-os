@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, asList, describeError } from '../api.js';
 import {
   DIRECTIONS, categoriesOf, defaultDirection, describeTransaction, directionLabel,
@@ -110,9 +110,22 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const [deleting, setDeleting] = useState(null); // {kind, item}
   const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
   const [txLimit, setTxLimit] = useState(100); // render cap, Show more below
+  // v13.10.2: after the first load, refreshes are silent — the list is
+  // never unmounted behind a spinner, so tab, filters, Show-more count
+  // and scroll position survive edit/add/delete. The saved (or next)
+  // row is highlighted briefly and kept in view.
+  const loadedRef = useRef(false);
+  const [highlightKey, setHighlightKey] = useState(null);
+  useEffect(() => {
+    if (!highlightKey) return undefined;
+    const t = setTimeout(() => setHighlightKey(null), 4000);
+    return () => clearTimeout(t);
+  }, [highlightKey]);
+  const rowKeyOf = (endpoint, id) => (id == null ? null : `${endpoint}-${id}`);
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
+  const load = useCallback(async (silent = false) => {
+    if (!silent && !loadedRef.current) setLoading(true);
+    setError('');
     try {
       // Master lists (accounts/categories/goals/debts) stay unfiltered
       // for forms and pickers; transactions, transfers, summary and
@@ -141,7 +154,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         hierarchy,
       });
       setSummary(sum); setCalendar(cal);
-    } catch (e) { setError(describeError(e)); } finally { setLoading(false); }
+    } catch (e) { setError(describeError(e)); } finally { loadedRef.current = true; setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month, typeIds.join(','), subtypeIds.join(','), categoryIds.join(','), accountIds.join(',')]);
   useEffect(() => { load(); }, [load]);
@@ -161,10 +174,19 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     const { kind, item } = deleting;
     const endpoint = item?.__transfer ? 'transfers' : kind;
     // Throws on failure: ConfirmDelete keeps the dialog open with the error.
+    // Highlight the row that takes the deleted row's place.
+    const rows = kind === 'transactions' ? transactionRows
+      : kind === 'transfers' ? filteredTransfers : [];
+    const idx = rows.findIndex((r) => String(r.id) === String(item.id)
+      && Boolean(r.__transfer) === Boolean(item.__transfer));
+    const neighbor = idx >= 0 ? (rows[idx + 1] || rows[idx - 1]) : null;
     await api(`/${endpoint}/${item.id}`, { method: 'DELETE' });
     setDeleting(null);
     setNotice('Deleted.');
-    load();
+    if (neighbor) {
+      setHighlightKey(rowKeyOf(neighbor.__transfer ? 'transfers' : kind, neighbor.id));
+    }
+    load(true);
   }
 
   const hierarchyIndex = useMemo(
@@ -278,6 +300,21 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     ...filteredTransfers.map((t) => ({ ...t, __transfer: true })),
   ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
   [data.transactions, filteredTransfers]);
+  useEffect(() => {
+    if (!highlightKey) return;
+    // Reveal the saved row if it sits beyond the Show-more cap
+    // (cap only ever grows here, never shrinks back).
+    const idx = transactionRows.findIndex((r) => rowKeyOf(
+      r.__transfer ? 'transfers' : 'transactions', r.id) === highlightKey);
+    if (idx >= txLimit) setTxLimit(idx + 1);
+    const el = document.querySelector(`[data-row-key="${highlightKey}"]`);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) {
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    }
+  }, [highlightKey, data.transactions, data.transfers, tab, txLimit]);
   const receivedTotal = summary ? firstDefined(summary.received, summary.by_direction?.receive, summary.direction?.receive) : undefined;
   const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
@@ -368,7 +405,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             {tab === 'types' && (
               <TypesTab summary={summary} hierarchy={data.hierarchy} base={base}
                 periodLabel={periodLabel} activeFilterCount={activeFilterCount}
-                go={go} onChanged={load} />
+                go={go} onChanged={() => load(true)} />
             )}
 
             {tab === 'accounts' && (
@@ -476,7 +513,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         const fromCur = t.from_currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base;
                         const toCur = t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base;
                         return (
-                          <tr key={`transfer-${t.id}`}>
+                          <tr key={`transfer-${t.id}`} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}>
                             <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
                             <td data-label="Description"><strong>{t.description || 'Internal transfer'}</strong>
                               {t.notes && <div className="muted small">{t.notes}</div>}</td>
@@ -492,7 +529,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         );
                       }
                       return (
-                        <tr key={t.id}>
+                        <tr key={t.id} data-row-key={`transactions-${t.id}`} className={highlightKey === `transactions-${t.id}` ? 'row-just-saved' : undefined}>
                           <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
                           <td data-label="Description">
                             <strong>{t.description || '—'}</strong>
@@ -549,7 +586,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   <Scrollable innerClassName="table-wrap card-table-wrap" label="Transfers table"><table className="transfer-table card-table">
                     <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
                     <tbody>{filteredTransfers.map((t) => (
-                      <tr key={t.id}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{t.from_account_name || accountName(t.from_account_id)}</td><td data-label="To">{t.to_account_name || accountName(t.to_account_id)}</td>
+                      <tr key={t.id} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{t.from_account_name || accountName(t.from_account_id)}</td><td data-label="To">{t.to_account_name || accountName(t.to_account_id)}</td>
                         <td data-label="Category">{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
                         <td className="amount-cell" data-label="Amount">{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}
                           {t.to_amount != null && (
@@ -772,26 +809,26 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
       {editing && (
         <FinanceForm kind={editing.kind} item={editing.item} data={data} month={calendarMonth} base={base} rates={rates}
-          onClose={() => setEditing(null)} onSaved={(stayOpen) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); load(); }} />
+          onClose={() => setEditing(null)} onSaved={(stayOpen, saved) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); if (saved) setHighlightKey(rowKeyOf(saved.endpoint, saved.id)); load(true); }} />
       )}
       {debtAction && (
         <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
           onClose={() => setDebtAction(null)}
-          onSaved={(msg) => { setDebtAction(null); setNotice(msg); load(); }} />
+          onSaved={(msg) => { setDebtAction(null); setNotice(msg); load(true); }} />
       )}
       {showImport && (
         <StatementImport accounts={data.accounts} hierarchy={data.hierarchy}
           onClose={() => setShowImport(false)}
           onImported={(count) => {
             setNotice(`Imported ${count} transaction${count === 1 ? '' : 's'} from bank statement.`);
-            load();
+            load(true);
           }} />
       )}
       {showDeleteAll && (
         <DeleteAllTransactions accounts={data.accounts} go={go}
           onClose={() => setShowDeleteAll(false)}
-          onRefresh={load}
-          onDone={(message) => { setShowDeleteAll(false); setNotice(message); load(); }} />
+          onRefresh={() => load(true)}
+          onDone={(message) => { setShowDeleteAll(false); setNotice(message); load(true); }} />
       )}
       {deleting && (
         <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}
@@ -1404,7 +1441,11 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       const body = converting
         ? { ...payload(), convert_to: transferMode ? 'transfer' : 'transaction' }
         : payload();
-      await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body });
+      const res = await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body });
+      // Identity of the saved row (conversion creates a new record in
+      // the other table) so the list can highlight it in place.
+      const savedEndpoint = converting ? (transferMode ? 'transfers' : 'transactions') : endpoint;
+      const saved = { endpoint: savedEndpoint, id: res?.id ?? res?.transaction?.id ?? res?.transfer?.id ?? (converting ? null : item?.id) };
       const stayOpen = e.nativeEvent?.submitter?.value === 'another';
       if (kind === 'transactions' && !isEdit && stayOpen) {
         // Stay open for the next entry — clear amount/description/notes
@@ -1412,9 +1453,9 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
         setForm((prev) => ({ ...prev, amount: '', to_amount: '', exchange_rate: '', fee: 0, description: '', notes: '' }));
         setToAmountTouched(false);
         setSavedMsg(transferMode ? 'Transfer saved. Add the next one.' : 'Transaction saved. Add the next one.');
-        onSaved(true);
+        onSaved(true, saved);
       } else {
-        onSaved(false);
+        onSaved(false, saved);
       }
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }

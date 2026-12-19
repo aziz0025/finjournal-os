@@ -3346,3 +3346,9 @@ tbody tr:hover{background:var(--surface-2)}
     .grouped-stats{gap:0;padding:4px}
   }
 }
+
+/* v13.10.2 — just-saved row highlight (edit/add/delete keep place) */
+@media screen{
+  tr.row-just-saved>td{background:color-mix(in srgb,var(--blue) 16%,transparent)!important;transition:background .3s var(--ease)}
+  @media (prefers-reduced-motion:reduce){tr.row-just-saved>td{transition:none}}
+}
