@@ -252,8 +252,8 @@ export default function DeleteAllTransactions({
                   )}
                 </p>
                 {preview.transactions.by_currency.length > 0 && (
-                  <Scrollable innerClassName="table-wrap" label="Totals per currency">
-                    <table className="bulk-delete-table">
+                  <Scrollable innerClassName="table-wrap card-table-wrap" label="Totals per currency">
+                    <table className="bulk-delete-table card-table">
                       <thead>
                         <tr>
                           <th>Currency</th><th>Count</th><th>Receive (+)</th>
@@ -263,13 +263,13 @@ export default function DeleteAllTransactions({
                       <tbody>
                         {preview.transactions.by_currency.map((row) => (
                           <tr key={row.currency}>
-                            <td><strong>{row.currency}</strong></td>
-                            <td>{row.count}</td>
-                            <td className="pos">{fmtMoney(row.receive, row.currency)}</td>
-                            <td className="neg">{fmtMoney(row.payment, row.currency)}</td>
-                            <td><strong>{fmtMoney(row.net, row.currency)}</strong></td>
-                            <td>{fmtMoney(row.income, row.currency)}</td>
-                            <td>{fmtMoney(row.expense, row.currency)}</td>
+                            <td data-label="Currency"><strong>{row.currency}</strong></td>
+                            <td className="amount-cell" data-label="Count">{row.count}</td>
+                            <td className="amount-cell pos" data-label="Receive (+)">{fmtMoney(row.receive, row.currency)}</td>
+                            <td className="amount-cell neg" data-label="Payment (−)">{fmtMoney(row.payment, row.currency)}</td>
+                            <td className="amount-cell" data-label="Net"><strong>{fmtMoney(row.net, row.currency)}</strong></td>
+                            <td className="amount-cell" data-label="Income">{fmtMoney(row.income, row.currency)}</td>
+                            <td className="amount-cell" data-label="Expenses">{fmtMoney(row.expense, row.currency)}</td>
                           </tr>
                         ))}
                       </tbody>

@@ -583,7 +583,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           ))}
           {rr.targets.length > 0 ? (
             <div className="table-wrap" style={{ marginTop: 16 }}>
-              <table>
+              <table className="fit-table rr-table">
                 <thead><tr><th>Target</th><th>RR</th><th>Profit (full)</th><th>Break-even win rate</th><th>Partial</th></tr></thead>
                 <tbody>
                   {rr.targets.map((t, i) => (

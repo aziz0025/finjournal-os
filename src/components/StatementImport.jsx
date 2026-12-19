@@ -706,8 +706,8 @@ export default function StatementImport({
                 </button>
               </div>
               {isRobotTransfers ? (
-                <Scrollable innerClassName="table-wrap" label="Transfer preview">
-                  <table className="statement-preview statement-preview-transfers">
+                <Scrollable innerClassName="table-wrap card-table-wrap card-table-wrap-wide" label="Transfer preview">
+                  <table className="statement-preview statement-preview-transfers card-table card-table-wide">
                     <thead>
                       <tr>
                         <th aria-label="Include" /><th>Date</th><th>From</th>
@@ -721,27 +721,26 @@ export default function StatementImport({
                         return (
                           <tr key={`${row.line}-${idx}`}
                             className={row.duplicate && !row.imported ? 'statement-duplicate' : ''}>
-                            <td>
+                            <td data-label="Include">
                               <input type="checkbox" checked={Boolean(row.include)}
                                 disabled={row.imported}
                                 aria-label={`Include ${row.description}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
-                            <td className="date-cell">{fmtDate(row.date)}
-                              {row.toDate && row.toDate !== row.date && (
+                            <td className="date-cell" data-label="Date">{fmtDate(row.date)} && row.toDate !== row.date && (
                                 <div className="muted small">→ {fmtDate(row.toDate)}</div>
                               )}
                             </td>
-                            <td><strong>{row.fromBankLabel}</strong>
+                            <td data-label="From"><strong>{row.fromBankLabel}</strong>
                               {row.fromAccountHint && <div className="muted small">{row.fromAccountHint}</div>}
                               {fromMapped && <div className="muted small">→ {fromMapped.name}</div>}
                             </td>
-                            <td><strong>{row.toBankLabel}</strong>
+                            <td data-label="To"><strong>{row.toBankLabel}</strong>
                               {row.toAccountHint && <div className="muted small">{row.toAccountHint}</div>}
                               {toMapped && <div className="muted small">→ {toMapped.name}</div>}
                             </td>
-                            <td><strong>{money(row.amountCents, row.currency || currency)}</strong></td>
-                            <td>
+                            <td className="amount-cell" data-label="Amount"><strong>{money(row.amountCents, row.currency || currency)}</strong></td>
+                            <td data-label="Description">
                               <strong>{row.description}</strong>
                               {row.duplicate && !row.imported && (
                                 <div><span className="badge badge-pending">
@@ -766,8 +765,8 @@ export default function StatementImport({
                   </table>
                 </Scrollable>
               ) : (
-                <Scrollable innerClassName="table-wrap" label="Statement preview">
-                  <table className={`statement-preview${isRobotTx ? ' statement-preview-robot' : ''}`}>
+                <Scrollable innerClassName="table-wrap card-table-wrap card-table-wrap-wide" label="Statement preview">
+                  <table className={`statement-preview card-table card-table-wide${isRobotTx ? ' statement-preview-robot' : ''}`}>
                     <thead>
                       <tr>
                         <th aria-label="Include" /><th>Date</th>
@@ -792,15 +791,14 @@ export default function StatementImport({
                         return (
                           <tr key={`${row.line}-${idx}`}
                             className={row.duplicate && !row.imported ? 'statement-duplicate' : ''}>
-                            <td>
+                            <td data-label="Include">
                               <input type="checkbox" checked={Boolean(row.include)}
                                 disabled={row.imported}
                                 aria-label={`Include ${row.description}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
-                            <td className="date-cell">{fmtDate(row.date)}</td>
-                            {isRobotTx && (
-                              <td><strong>{row.bankLabel}</strong>
+                            <td className="date-cell" data-label="Date">{fmtDate(row.date)}</td> && (
+                              <td data-label="Bank"><strong>{row.bankLabel}</strong>
                                 {row.accountHint && (
                                   <div className="muted small">{row.accountHint}</div>
                                 )}
@@ -809,7 +807,7 @@ export default function StatementImport({
                                 )}
                               </td>
                             )}
-                            <td>
+                            <td data-label="Description">
                               <strong>{row.description}</strong>
                               {row.duplicate && !row.imported && (
                                 <div><span className="badge badge-pending">
@@ -826,15 +824,15 @@ export default function StatementImport({
                                 </div>
                               )}
                             </td>
-                            <td className={direction === 'receive' ? 'pos' : 'neg'}>
+                            <td className={`amount-cell ${direction === 'receive' ? 'pos' : 'neg'}`} data-label="Amount">
                               <strong>{fmtSignedMoney(Math.abs(row.signedCents) / 100, rowCurrency, direction)}</strong>
                             </td>
-                            <td>
+                            <td data-label="Direction">
                               <span className={`badge badge-${direction}`}>
                                 {direction === 'receive' ? 'Receive (+)' : 'Payment (−)'}
                               </span>
                             </td>
-                            <td>
+                            <td data-label="Type">
                               <select value={row.type_id} disabled={row.imported}
                                 aria-label="Type"
                                 onChange={(e) => changeType(idx, e.target.value)}>
@@ -843,7 +841,7 @@ export default function StatementImport({
                                 ))}
                               </select>
                             </td>
-                            <td>
+                            <td data-label="Subtype">
                               <select value={row.subtype_id} disabled={row.imported}
                                 aria-label="Subtype"
                                 onChange={(e) => updateRow(idx, {
@@ -854,7 +852,7 @@ export default function StatementImport({
                                 ))}
                               </select>
                             </td>
-                            <td>
+                            <td data-label="Category">
                               <select value={row.category_id} disabled={row.imported}
                                 aria-label="Category"
                                 onChange={(e) => updateRow(idx, { category_id: e.target.value })}>

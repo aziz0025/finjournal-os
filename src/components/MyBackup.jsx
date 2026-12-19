@@ -76,7 +76,7 @@ export function CountsTable({ counts }) {
   }
   return (
     <div className="table-wrap backup-table-wrap">
-      <table className="table-compact table-narrow">
+      <table className="table-compact table-narrow fit-table">
         <thead><tr><th>Contents</th><th>Records</th></tr></thead>
         <tbody>
           {entries.map(([k, v]) => (

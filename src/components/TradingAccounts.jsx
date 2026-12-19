@@ -465,19 +465,19 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
       <div style={{ marginTop: 20 }}>
         {movements === null ? <Loading label="Loading movements…" />
           : movements.length ? (
-            <div className="table-wrap"><table className="acct-movements-table">
+            <div className="table-wrap card-table-wrap"><table className="acct-movements-table card-table">
               <thead><tr><th className="movements-date">Date</th><th>Kind</th><th>Amount</th><th className="movements-note">Note</th><th aria-label="Actions" /></tr></thead>
               <tbody>{movements.map((m) => {
                 const signed = movementSignedAmount(m);
                 return (
                   <tr key={m.id}>
-                    <td className="movements-date">{fmtDate(m.date)}</td>
-                    <td className="movements-kind"><span className={`badge badge-movement-${m.kind}`}>{movementKindLabel(m.kind)}</span></td>
-                    <td className={toneOf(signed)}>
+                    <td className="movements-date date-cell" data-label="Date">{fmtDate(m.date)}</td>
+                    <td className="movements-kind" data-label="Kind"><span className={`badge badge-movement-${m.kind}`}>{movementKindLabel(m.kind)}</span></td>
+                    <td className={`amount-cell ${toneOf(signed)}`} data-label="Amount">
                       <strong>{signed > 0 ? '+' : ''}{fmtMoney(signed, ccy)}</strong>
                     </td>
-                    <td className="small movements-note">{m.note || '—'}</td>
-                    <td className="movements-actions"><span className="row">
+                    <td className="small movements-note" data-label="Note">{m.note || '—'}</td>
+                    <td className="movements-actions actions-cell" data-label=""><span className="row row-actions">
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(m)}>Edit</button>
                       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleting(m)}>Delete</button>
                     </span></td>

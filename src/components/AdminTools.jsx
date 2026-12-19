@@ -378,8 +378,8 @@ export function AuditLogCard() {
           <ErrorBox message={error} onRetry={() => load(eventType, page)} />
           {pageItems.length ? (
             <>
-              <Scrollable innerClassName="table-wrap" label="Audit log table">
-                <table className="audit-table">
+              <Scrollable innerClassName="table-wrap card-table-wrap" label="Audit log table">
+                <table className="audit-table card-table">
                   <thead><tr><th>When</th><th>Who</th><th>Event</th><th>Details</th></tr></thead>
                   <tbody>
                     {groups.map((group, gi) => {
@@ -388,7 +388,7 @@ export function AuditLogCard() {
                       const isOpen = expanded.has(key);
                       return (
                         <tr key={entry.id ?? key} className={group.count > 1 ? 'audit-group-row' : ''}>
-                          <td className="audit-when">
+                          <td className="audit-when" data-label="When">
                             {group.count > 1 ? (
                               <>
                                 {fmtDateTime(auditRange(group)[0])}
@@ -396,8 +396,8 @@ export function AuditLogCard() {
                               </>
                             ) : fmtDateTime(auditWhen(entry))}
                           </td>
-                          <td className="audit-cell">{auditActor(entry)}</td>
-                          <td className="audit-cell">
+                          <td className="audit-cell" data-label="Who">{auditActor(entry)}</td>
+                          <td className="audit-cell" data-label="Event">
                             <span className="badge" title={auditEventType(entry)}>
                               {auditLabel(auditEventType(entry))}
                             </span>
@@ -418,7 +418,7 @@ export function AuditLogCard() {
                               </>
                             )}
                           </td>
-                          <td className="audit-cell muted">
+                          <td className="audit-cell muted" data-label="Details">
                             {entryDetails(entry)}
                             {group.count > 1 && isOpen && (
                               <ul className="audit-group-entries">

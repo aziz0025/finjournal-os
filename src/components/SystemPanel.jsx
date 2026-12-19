@@ -275,7 +275,7 @@ export default function SystemPanel({ refreshKey = 0 }) {
           <SectionHead title="Storage per user"
             sub="Attachments are measured exactly; database share is an estimate from record counts." />
           {perUser.length ? (
-            <div className="table-wrap"><table>
+            <div className="table-wrap card-table-wrap"><table className="storage-table card-table">
               <thead><tr>
                 <th>User</th><th>Attachments</th><th>Records</th>
                 <th>Database (estimate)</th><th>Total (estimate)</th><th>Share</th>
@@ -283,17 +283,17 @@ export default function SystemPanel({ refreshKey = 0 }) {
               <tbody>
                 {perUser.map((u) => (
                   <tr key={u.id ?? u.email}>
-                    <td>
+                    <td data-label="User">
                       <strong>{u.name || '—'}</strong>
                       <div className="muted small">{u.email}</div>
                     </td>
-                    <td>{fmtBytes(u.attachments_bytes)}
+                    <td className="amount-cell" data-label="Attachments">{fmtBytes(u.attachments_bytes)}
                       <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>
-                    <td>{u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : '—')}
+                    <td className="amount-cell" data-label="Records">{u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : '—')}
                       <div className="muted small">{u.trades ?? '—'} trades · {u.transactions ?? '—'} transactions</div></td>
-                    <td>{fmtBytes(u.db_estimate_bytes)}</td>
-                    <td><strong>{fmtBytes(u.total_estimate_bytes)}</strong></td>
-                    <td style={{ minWidth: 110 }}>
+                    <td className="amount-cell" data-label="Database (estimate)">{fmtBytes(u.db_estimate_bytes)}</td>
+                    <td className="amount-cell" data-label="Total (estimate)"><strong>{fmtBytes(u.total_estimate_bytes)}</strong></td>
+                    <td data-label="Share">
                       <div className="storage-bar" aria-hidden="true">
                         <div style={{ width: `${Math.max(2, (Number(u.total_estimate_bytes || 0) / maxUserTotal) * 100)}%` }} />
                       </div>
