@@ -202,7 +202,7 @@ export function ChartCard({ title, sub, children, empty, emptyHint, size = '', a
           </div>
         )
         : (
-          <div className={`chart-box ${size}`} style={height ? { height } : undefined}>
+          <div className={`chart-box ${size}`} style={height ? { height } : undefined} role="img" aria-label={sub ? `${title}. ${sub}` : title}>
             <ResponsiveContainer>{children}</ResponsiveContainer>
           </div>
         )}
