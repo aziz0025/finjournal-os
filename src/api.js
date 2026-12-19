@@ -73,6 +73,15 @@ import {
   ROLES, ROLE_LABELS, isStaff, isAdminLevel, canViewAudit,
   canManageTarget, canDeleteTarget, canSetModules, canSetRole,
 } from './roles.js';
+import {
+  accountFilteredMovement, accountMatchesFinanceFilter,
+  budgetMatchesFinanceFilter, debtFilteredMovement,
+  debtMatchesFinanceFilter, filterFinanceTransactions,
+  filterFinanceTransfers, financeHierarchyIndex, goalFilteredContribution,
+  goalMatchesFinanceFilter, normalizeFinanceFilter, receivedPaidTotals,
+  selectedAccountTotals, transferBaseMovement, transferCategoryRows,
+  typeTotalsWithTransfers,
+} from './lib/finance-filter.js';
 
 /* ---------------- token / session presence ---------------- */
 
@@ -503,6 +512,46 @@ function parseIdList(value) {
   if (ids.length > 200) validationError('Too many ids in the filter (maximum 200).');
   return ids;
 }
+/**
+ * Unified Finance top filter (v13.7.4) from query params:
+ * month (YYYY-MM, absent = All time), type_ids, subtype_ids,
+ * category_ids, account_ids (comma lists; legacy singular type_id /
+ * subtype_id / category_id / account_id merge in). Nothing selected
+ * in a dimension means no filtering on that dimension. Exact
+ * semantics for every Finance tab: src/lib/finance-filter.js.
+ */
+function parseFinanceFilter(query) {
+  const ids = (plural, singular) => {
+    const list = parseIdList(query.get(plural));
+    if (query.get(singular)) list.push(query.get(singular));
+    return [...new Set(list)];
+  };
+  return normalizeFinanceFilter({
+    month: query.get('month') ? cleanMonth(query.get('month')) : null,
+    typeIds: ids('type_ids', 'type_id'),
+    subtypeIds: ids('subtype_ids', 'subtype_id'),
+    categoryIds: ids('category_ids', 'category_id'),
+    accountIds: ids('account_ids', 'account_id'),
+  });
+}
+const financeFilterEcho = (filter) => ({
+  month: filter.month,
+  type_ids: filter.typeIds,
+  subtype_ids: filter.subtypeIds,
+  category_ids: filter.categoryIds,
+  account_ids: filter.accountIds,
+});
+/**
+ * FX view for the finance-filter aggregations: conversions still flag
+ * missing currencies on the real context, but excluded-entry counts
+ * are not recorded a second time (financeTotals/categoryBreakdown
+ * already recorded the same entries).
+ */
+const fxQuiet = (fx) => ({
+  base_currency: fx.base_currency,
+  toBaseOrNone: (amount, currency, date) => fx.toBaseOrNone(amount, currency, date),
+  convertBetween: (amount, from, to, date) => fx.convertBetween(amount, from, to, date),
+});
 function parseLimitOffset(query, defaultLimit = 500, maxLimit = 2000) {
   const limit = query.get('limit') === null ? defaultLimit : Number(query.get('limit'));
   const offset = query.get('offset') === null ? 0 : Number(query.get('offset'));
@@ -1728,26 +1777,16 @@ async function transactionCreate(ctx, body, overrides = {}) {
 
 async function transactionsList(ctx, query) {
   const hierarchy = await loadHierarchy(ctx);
+  const { categories } = await loadCategories(ctx);
   const { limit, offset } = parseLimitOffset(query);
-  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
-  const typeIds = parseIdList(query.get('type_ids'));
-  const subtypeIds = parseIdList(query.get('subtype_ids'));
-  if (query.get('type_id')) typeIds.push(query.get('type_id'));
-  if (query.get('subtype_id')) subtypeIds.push(query.get('subtype_id'));
-  const categoryId = query.get('category_id');
-  const accountId = query.get('account_id');
-  let rows = await loadTransactions(ctx);
-  if (month) rows = rows.filter((tx) => monthKeyOf(tx.date) === month);
-  if (typeIds.length) {
-    rows = rows.filter((tx) => {
-      const subtype = tx.subtype_id != null ? hierarchy.subtypesById.get(String(tx.subtype_id)) : null;
-      const effective = subtype?.type_id ?? tx.type_id;
-      return typeIds.some((id) => sameId(effective, id));
-    });
-  }
-  if (subtypeIds.length) rows = rows.filter((tx) => subtypeIds.some((id) => sameId(tx.subtype_id, id)));
-  if (categoryId) rows = rows.filter((tx) => sameId(tx.category_id, categoryId));
-  if (accountId) rows = rows.filter((tx) => sameId(tx.account_id, accountId));
+  // Unified Finance filter (v13.7.4): month + type_ids + subtype_ids +
+  // category_ids + account_ids; the legacy singular *_id params still
+  // work and merge into the same filter. See lib/finance-filter.js.
+  const filter = parseFinanceFilter(query);
+  let rows = filterFinanceTransactions(
+    await loadTransactions(ctx), filter,
+    financeHierarchyIndex({ ...hierarchy, categories }),
+  );
   rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
   return rows.slice(offset, offset + limit).map((tx) => serializeTransaction(tx, hierarchy));
 }
@@ -1910,11 +1949,17 @@ async function validateTransfer(ctx, body, existing = null) {
 }
 async function transfersList(ctx, query) {
   const { limit, offset } = parseLimitOffset(query);
-  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
-  const [transfers, accounts] = await Promise.all([loadTransfers(ctx), loadAccounts(ctx)]);
+  // Unified Finance filter (v13.7.4): period + either-side account +
+  // category, gated by Type/Subtype (Transfer / Internal Transfer).
+  const filter = parseFinanceFilter(query);
+  const [transfers, accounts, hierarchy, categoryData] = await Promise.all([
+    loadTransfers(ctx), loadAccounts(ctx), loadHierarchy(ctx), loadCategories(ctx),
+  ]);
   const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
-  let rows = transfers;
-  if (month) rows = rows.filter((t) => monthKeyOf(t.date) === month);
+  const rows = filterFinanceTransfers(
+    transfers, filter,
+    financeHierarchyIndex({ ...hierarchy, categories: categoryData.categories }),
+  );
   rows.sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
   return rows.slice(offset, offset + limit).map((t) => serializeTransfer(t, accountsById));
 }
@@ -2592,19 +2637,6 @@ async function debtDelete(ctx, id) {
 
 /* ---------------- finance summary / calendar / analytics ---------------- */
 
-function filterTransactionsByHierarchy(rows, hierarchy, typeIds, subtypeIds) {
-  let filtered = rows;
-  if (typeIds.length) {
-    filtered = filtered.filter((tx) => {
-      const subtype = tx.subtype_id != null ? hierarchy.subtypesById.get(String(tx.subtype_id)) : null;
-      return typeIds.some((id) => sameId(subtype?.type_id ?? tx.type_id, id));
-    });
-  }
-  if (subtypeIds.length) {
-    filtered = filtered.filter((tx) => subtypeIds.some((id) => sameId(tx.subtype_id, id)));
-  }
-  return filtered;
-}
 async function budgetContext(ctx) {
   const [context, transactions, trades, planLinkRows] = await Promise.all([
     financeContext(ctx), loadTransactions(ctx), loadTrades(ctx), ownRows(ctx, 'plan_links'),
@@ -2619,58 +2651,157 @@ async function budgetContext(ctx) {
 }
 
 async function financeSummary(ctx, query) {
-  const month = query.get('month') ? cleanMonth(query.get('month')) : null;
-  const typeIds = parseIdList(query.get('type_ids'));
-  const subtypeIds = parseIdList(query.get('subtype_ids'));
+  // Unified Finance top filter (v13.7.4) — every figure below follows
+  // it exactly; see src/lib/finance-filter.js for the semantics.
+  const filter = parseFinanceFilter(query);
+  const month = filter.month;
   const context = await financeContext(ctx);
+  const index = financeHierarchyIndex(context);
   const fx = await freshFx(ctx);
-  const allTransactions = await loadTransactions(ctx);
-  const filtered = filterTransactionsByHierarchy(
-    month ? allTransactions.filter((tx) => monthKeyOf(tx.date) === month) : allTransactions,
-    context, typeIds, subtypeIds,
-  );
+  const quiet = fxQuiet(fx);
+  const [allTransactions, accounts, transfers, goalRows, debtRows] = await Promise.all([
+    loadTransactions(ctx), loadAccounts(ctx), loadTransfers(ctx),
+    ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
+  ]);
+  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  const filtered = filterFinanceTransactions(allTransactions, filter, index);
+  const filteredTransfers = filterFinanceTransfers(transfers, filter, index);
   const totals = financeTotals(filtered, context.typesById, context.subtypesById, fx);
-  const byCategory = categoryBreakdown(filtered, context, fx);
+  const receivedPaid = receivedPaidTotals(filtered, quiet);
+  const transferMovement = transferBaseMovement(filteredTransfers, filter, accountsById, quiet);
+  const byCategory = [
+    ...categoryBreakdown(filtered, context, fx),
+    ...transferCategoryRows(filteredTransfers, filter, index, accountsById, quiet),
+  ].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
   const spending = spendingByCategory(filtered, context, fx);
-  const breakdowns = financeBreakdowns(filtered, context.typesById, context.subtypesById, fx);
+  const directionBreakdown = financeBreakdowns(
+    filtered, context.typesById, context.subtypesById, fx,
+  );
+  const typeTotals = typeTotalsWithTransfers(
+    filtered, filteredTransfers, filter, index, accountsById, quiet,
+  );
+  const breakdowns = {
+    by_type: typeTotals.by_type,
+    by_subtype: typeTotals.by_subtype,
+    by_direction: directionBreakdown.by_direction,
+  };
+  const totalsOut = {
+    ...totals,
+    received: receivedPaid.received,
+    paid: receivedPaid.paid,
+    transfers_count: filteredTransfers.length,
+    transfer_receive: transferMovement.receive,
+    transfer_payment: transferMovement.payment,
+    transfer_net: transferMovement.net,
+  };
 
   const anchorMonth = month || ctx.currentMonth;
+  const withTransferFields = (entries, transferRows) => entries.map((entry) => {
+    const movement = transferBaseMovement(
+      transferRows.filter((t) => monthKeyOf(t.date) === entry.month),
+      filter, accountsById, quiet,
+    );
+    return {
+      ...entry,
+      transfers_count: movement.count,
+      transfer_receive: movement.receive,
+      transfer_payment: movement.payment,
+      transfer_net: movement.net,
+    };
+  });
+  // Legacy trailing-12 cashflow (Dashboard): period dimension ignored,
+  // every other filter dimension applied.
+  const noPeriod = { ...filter, month: null };
   const cashflowMonths = monthRange(shiftMonth(anchorMonth, -11), anchorMonth);
-  const cashflowRows = filterTransactionsByHierarchy(allTransactions, context, typeIds, subtypeIds);
-  const cashflow = monthlyFinanceEntries(
-    cashflowRows, cashflowMonths, context.typesById, context.subtypesById, fx,
+  const cashflow = withTransferFields(
+    monthlyFinanceEntries(
+      filterFinanceTransactions(allTransactions, noPeriod, index),
+      cashflowMonths, context.typesById, context.subtypesById, fx,
+    ),
+    filterFinanceTransfers(transfers, noPeriod, index),
+  );
+  // Period-exact cashflow for the Finance Calendar tab: the selected
+  // month alone, or every month containing filtered entries (All time).
+  const filteredMonths = month ? [month] : [...new Set([
+    ...filtered.map((tx) => monthKeyOf(tx.date)),
+    ...filteredTransfers.map((t) => monthKeyOf(t.date)),
+  ].filter((m) => /^\d{4}-\d{2}$/.test(m)))].sort();
+  const cashflowFiltered = withTransferFields(
+    monthlyFinanceEntries(
+      filtered, filteredMonths.length ? filteredMonths : [anchorMonth],
+      context.typesById, context.subtypesById, fx,
+    ),
+    filteredTransfers,
   );
 
-  const [accounts, transfers] = await Promise.all([loadAccounts(ctx), loadTransfers(ctx)]);
-  const accountPayloads = accounts.map((account) => serializeAccount(
-    account, allTransactions, transfers, fx, ctx.today,
-  ));
-  const totalByCurrency = {};
-  for (const payload of accountPayloads) {
-    totalByCurrency[payload.currency] = r8((totalByCurrency[payload.currency] || 0) + payload.balance);
-  }
-  const totalBalanceBase = r2(accountPayloads.reduce(
-    (sum, payload) => sum + (payload.balance_base ?? 0), 0,
-  ));
-  const fxExcludedAccounts = accountPayloads.filter((p) => p.balance_base === null)
+  // True overall balances (never period/type/category filtered) plus
+  // each account's filtered movement; total = selected accounts only.
+  const accountPayloads = accounts.map((account) => ({
+    ...serializeAccount(account, allTransactions, transfers, fx, ctx.today),
+    selected: accountMatchesFinanceFilter(account, filter),
+    filtered_movement: accountFilteredMovement(
+      account, filtered, filteredTransfers, accountsById, quiet,
+    ),
+  }));
+  const selectedTotals = selectedAccountTotals(accountPayloads, filter);
+  const allTotals = selectedAccountTotals(accountPayloads, normalizeFinanceFilter({}));
+  const fxExcludedAccounts = accountPayloads
+    .filter((p) => p.selected && p.balance_base === null)
     .map((p) => p.currency);
 
   let budgetPayloads = [];
   if (moduleEnabled(ctx, 'budget')) {
     const budgetCtx = await budgetContext(ctx);
+    // Budgets overlapping the selected period (all when All time) whose
+    // scope matches; actual from the filtered transactions only.
     budgetPayloads = (await ownRows(ctx, 'budgets')).map(mapBudget)
-      .filter((budget) => budget.month === anchorMonth && !budget.archived)
-      .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+      .filter((budget) => !budget.archived
+        && budgetMatchesFinanceFilter(budget, filter, index, ctx.today))
+      .map((budget) => serializeBudget(
+        budget, { ...budgetCtx, transactions: filtered }, fx, ctx.today,
+      ))
+      .sort((a, b) => String(a.start_date).localeCompare(String(b.start_date))
+        || String(a.name || a.category_name || '').localeCompare(
+          String(b.name || b.category_name || '')));
   }
+
+  const goalsFiltered = goalRows.map(mapGoal)
+    .filter((goal) => goalMatchesFinanceFilter(goal, filter, index))
+    .map((goal) => {
+      const contribution = goalFilteredContribution(goal, filtered, index, quiet);
+      return {
+        ...serializeGoal(goal, fx, ctx.today),
+        account_id: goal.account_id ?? null,
+        filtered_contribution: contribution.contribution,
+        filtered_contribution_base: contribution.contribution_base,
+        filtered_contribution_count: contribution.count,
+      };
+    });
+  const accountNames = new Map(accounts.map((a) => [String(a.id), a.name]));
+  const debtsFiltered = debtRows.map(mapDebt)
+    .filter((debt) => debtMatchesFinanceFilter(debt, filter, index))
+    .map((debt) => {
+      const movement = debtFilteredMovement(debt, filtered, index, quiet);
+      return {
+        ...serializeDebt(debt, fx, ctx.today, accountNames.get(String(debt.account_id)) || null),
+        filtered_movement: movement,
+        filtered_received: movement.received,
+        filtered_paid: movement.paid,
+        filtered_net: movement.net,
+        filtered_count: movement.count,
+      };
+    });
 
   return {
     month: anchorMonth,
     period: month ? 'month' : 'all',
-    filters: { month, type_ids: typeIds, subtype_ids: subtypeIds },
+    filters: financeFilterEcho(filter),
     base_currency: ctx.baseCurrency,
-    ...totals,
+    ...totalsOut,
     savings: totals.saving,
     transactions_count: filtered.length,
+    transfers_count: filteredTransfers.length,
+    entries_count: filtered.length + filteredTransfers.length,
     by_category: byCategory,
     spending_by_category: spending,
     category_spending: spending,
@@ -2679,12 +2810,19 @@ async function financeSummary(ctx, query) {
     by_subtype: breakdowns.by_subtype,
     by_direction: breakdowns.by_direction,
     cashflow,
+    cashflow_filtered: cashflowFiltered,
     accounts: accountPayloads,
-    total_balance_by_currency: totalByCurrency,
-    total_balance_base: totalBalanceBase,
+    balance_scope: selectedTotals.scope,
+    selected_account_ids: selectedTotals.account_ids,
+    total_balance_by_currency: selectedTotals.total_balance_by_currency,
+    total_balance_base: selectedTotals.total_balance_base,
+    total_balance_all_by_currency: allTotals.total_balance_by_currency,
+    total_balance_all_base: allTotals.total_balance_base,
     fx_excluded_accounts: [...new Set(fxExcludedAccounts)],
     budgets: budgetPayloads,
-    totals,
+    goals_filtered: goalsFiltered,
+    debts_filtered: debtsFiltered,
+    totals: totalsOut,
     fx_missing: fx.fxMissing,
     fx_missing_currencies: fx.missingCurrencies,
     fx_excluded: fx.excludedPayload(),
@@ -2693,31 +2831,55 @@ async function financeSummary(ctx, query) {
 }
 
 async function financeCalendar(ctx, query) {
+  // Display month = selected period month, or the current month when
+  // All time. Inside it, only filtered transactions/transfers appear.
   const month = query.get('month') ? cleanMonth(query.get('month')) : ctx.currentMonth;
-  const typeIds = parseIdList(query.get('type_ids'));
-  const subtypeIds = parseIdList(query.get('subtype_ids'));
+  const filter = { ...parseFinanceFilter(query), month };
   const context = await financeContext(ctx);
+  const index = financeHierarchyIndex(context);
   const fx = await freshFx(ctx);
+  const quiet = fxQuiet(fx);
   const bounds = monthBounds(month);
-  const rows = filterTransactionsByHierarchy(
-    (await loadTransactions(ctx)).filter((tx) => monthKeyOf(tx.date) === month),
-    context, typeIds, subtypeIds,
-  );
+  const [allTransactions, transfers, accounts] = await Promise.all([
+    loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
+  ]);
+  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  const rows = filterFinanceTransactions(allTransactions, filter, index);
+  const transferRows = filterFinanceTransfers(transfers, filter, index);
   const days = [];
   for (let date = bounds.start; date <= bounds.end; date = addDays(date, 1)) {
     const dayRows = rows.filter((tx) => tx.date === date);
+    const dayTransfers = transferRows.filter((t) => t.date === date);
+    const movement = transferBaseMovement(dayTransfers, filter, accountsById, quiet);
+    const receivedPaid = receivedPaidTotals(dayRows, quiet);
     days.push({
       date,
       ...financeTotals(dayRows, context.typesById, context.subtypesById, fx),
+      received: receivedPaid.received,
+      paid: receivedPaid.paid,
+      transfers_count: movement.count,
+      transfer_receive: movement.receive,
+      transfer_payment: movement.payment,
+      transfer_net: movement.net,
       transactions: dayRows
         .sort((a, b) => byCreated(b, a))
         .map((tx) => serializeTransaction(tx, context)),
+      transfers: dayTransfers
+        .sort((a, b) => byCreated(b, a))
+        .map((t) => serializeTransfer(t, accountsById)),
     });
   }
   return {
     month, label: monthLabel(month), base_currency: ctx.baseCurrency, days,
-    // Category breakdown of exactly the month/filter rows shown above.
-    by_category: categoryBreakdown(rows, context, fx),
+    filters: financeFilterEcho(filter),
+    transactions_count: rows.length,
+    transfers_count: transferRows.length,
+    // Category breakdown of exactly the month/filter rows shown above,
+    // including filtered transfer categories.
+    by_category: [
+      ...categoryBreakdown(rows, context, fx),
+      ...transferCategoryRows(transferRows, filter, index, accountsById, quiet),
+    ].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)),
     fx_missing: fx.fxMissing, fx_missing_currencies: fx.missingCurrencies,
     fx_excluded_transactions: fx.excludedTransactionsPayload(),
   };
@@ -2728,42 +2890,95 @@ async function financeAnalytics(ctx, query) {
   if (!Number.isInteger(rawMonths) || rawMonths < 1 || rawMonths > 60) {
     validationError('Months must be between 1 and 60.');
   }
+  // Unified Finance top filter (v13.7.4): every chart/total follows
+  // it. A selected period overrides the 6/12/24-month range selector.
+  const filter = parseFinanceFilter(query);
   const context = await financeContext(ctx);
+  const index = financeHierarchyIndex(context);
   const fx = await freshFx(ctx);
+  const quiet = fxQuiet(fx);
   const [transactions, transfers, accounts] = await Promise.all([
     loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
   ]);
-  const monthKeys = monthRange(shiftMonth(ctx.currentMonth, -(rawMonths - 1)), ctx.currentMonth);
+  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  const monthKeys = filter.month ? [filter.month]
+    : monthRange(shiftMonth(ctx.currentMonth, -(rawMonths - 1)), ctx.currentMonth);
   const windowStart = monthBounds(monthKeys[0]).start;
   const windowEnd = monthBounds(monthKeys[monthKeys.length - 1]).end;
-  const windowRows = transactions.filter((tx) => tx.date >= windowStart && tx.date <= windowEnd);
+  const inWindow = (date) => date >= windowStart && date <= windowEnd;
+  const noPeriod = { ...filter, month: null };
+  const windowRows = filterFinanceTransactions(transactions, noPeriod, index)
+    .filter((tx) => inWindow(tx.date));
+  const windowTransfers = filterFinanceTransfers(transfers, noPeriod, index)
+    .filter((t) => inWindow(t.date));
   const monthly = monthlyFinanceEntries(
     windowRows, monthKeys, context.typesById, context.subtypesById, fx,
-  );
+  ).map((entry) => {
+    const movement = transferBaseMovement(
+      windowTransfers.filter((t) => monthKeyOf(t.date) === entry.month),
+      filter, accountsById, quiet,
+    );
+    const receivedPaid = receivedPaidTotals(
+      windowRows.filter((tx) => monthKeyOf(tx.date) === entry.month), quiet,
+    );
+    return {
+      ...entry,
+      received: receivedPaid.received,
+      paid: receivedPaid.paid,
+      transfers_count: movement.count,
+      transfer_receive: movement.receive,
+      transfer_payment: movement.payment,
+      transfer_net: movement.net,
+    };
+  });
   const spending = spendingByCategory(windowRows, context, fx);
-  const breakdowns = financeBreakdowns(windowRows, context.typesById, context.subtypesById, fx);
+  const directionBreakdown = financeBreakdowns(
+    windowRows, context.typesById, context.subtypesById, fx,
+  );
+  const typeTotals = typeTotalsWithTransfers(
+    windowRows, windowTransfers, filter, index, accountsById, quiet,
+  );
+  const breakdowns = {
+    by_type: typeTotals.by_type,
+    by_subtype: typeTotals.by_subtype,
+    by_direction: directionBreakdown.by_direction,
+  };
   const totals = financeTotals(windowRows, context.typesById, context.subtypesById, fx);
+  const receivedPaid = receivedPaidTotals(windowRows, quiet);
+  const transferMovement = transferBaseMovement(
+    windowTransfers, filter, accountsById, quiet,
+  );
 
   let budgetVsActual = [];
   if (moduleEnabled(ctx, 'budget')) {
     const budgetCtx = await budgetContext(ctx);
     budgetVsActual = (await ownRows(ctx, 'budgets')).map(mapBudget)
-      .filter((budget) => monthKeys.includes(budget.month))
-      .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
+      .filter((budget) => !budget.archived
+        && overlapsPeriod(budget, windowStart, windowEnd, ctx.today)
+        && budgetMatchesFinanceFilter(
+          budget, filter.month ? filter : noPeriod, index, ctx.today,
+        ))
+      .map((budget) => serializeBudget(
+        budget, { ...budgetCtx, transactions: windowRows }, fx, ctx.today,
+      ));
   }
 
-  // Balance trend: opening balances (converted today) + dated events.
+  // Balance trend: TRUE balance history of the selected accounts (all
+  // when none selected). Type/subtype/category filters never rewrite
+  // it; transfer sides count only for selected accounts.
+  const selectedAccounts = accounts
+    .filter((a) => accountMatchesFinanceFilter(a, filter));
+  const selectedIds = new Set(selectedAccounts.map((a) => String(a.id)));
   const trendFx = await freshFx(ctx);
   let openingBase = 0;
-  for (const account of accounts) {
+  for (const account of selectedAccounts) {
     const converted = trendFx.toBaseOrNone(account.opening_balance, account.currency, ctx.today);
     if (converted === null) trendFx.recordExcluded(account.currency, account.opening_balance);
     else openingBase += converted;
   }
-  const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
   const events = [];
   for (const tx of transactions) {
-    if (tx.date > windowEnd) continue;
+    if (tx.date > windowEnd || !selectedIds.has(String(tx.account_id))) continue;
     const baseAmount = trendFx.toBaseOrNone(tx.amount, tx.currency, tx.date);
     if (baseAmount === null) {
       trendFx.recordExcluded(tx.currency, tx.amount, true);
@@ -2775,19 +2990,24 @@ async function financeAnalytics(ctx, query) {
     if (transfer.date > windowEnd) continue;
     const fromCurrency = accountsById.get(String(transfer.from_account_id))?.currency;
     const toCurrency = accountsById.get(String(transfer.to_account_id))?.currency;
-    const feeBase = trendFx.toBaseOrNone(transfer.fee, fromCurrency, transfer.date);
-    if (transfer.to_amount === null) {
-      if (feeBase !== null && transfer.fee) events.push({ date: transfer.date, delta: -feeBase });
-      continue;
+    if (selectedIds.has(String(transfer.to_account_id))) {
+      const arrivedBase = trendFx.toBaseOrNone(
+        transfer.to_amount ?? transfer.amount, toCurrency, transfer.date,
+      );
+      if (arrivedBase === null) {
+        trendFx.recordExcluded(toCurrency, transfer.to_amount ?? transfer.amount, true);
+      } else events.push({ date: transfer.date, delta: arrivedBase });
     }
-    const leftBase = trendFx.toBaseOrNone(transfer.amount, fromCurrency, transfer.date);
-    const arrivedBase = trendFx.toBaseOrNone(transfer.to_amount, toCurrency, transfer.date);
-    if (leftBase === null || arrivedBase === null || feeBase === null) {
-      if (leftBase === null) trendFx.recordExcluded(fromCurrency, transfer.amount, true);
-      if (arrivedBase === null) trendFx.recordExcluded(toCurrency, transfer.to_amount, true);
-      continue;
+    if (selectedIds.has(String(transfer.from_account_id))) {
+      const leftBase = trendFx.toBaseOrNone(transfer.amount, fromCurrency, transfer.date);
+      const feeBase = trendFx.toBaseOrNone(transfer.fee, fromCurrency, transfer.date);
+      if (leftBase === null || feeBase === null) {
+        if (leftBase === null) trendFx.recordExcluded(fromCurrency, transfer.amount, true);
+        if (feeBase === null && transfer.fee) {
+          trendFx.recordExcluded(fromCurrency, transfer.fee, true);
+        }
+      } else events.push({ date: transfer.date, delta: -leftBase - feeBase });
     }
-    events.push({ date: transfer.date, delta: arrivedBase - leftBase - feeBase });
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
   const balanceTrend = monthKeys.map((month) => {
@@ -2803,8 +3023,12 @@ async function financeAnalytics(ctx, query) {
   const accountPayloads = accounts.map((account) => serializeAccount(
     account, transactions, transfers, fx, ctx.today,
   ));
+  const selectedTotals = selectedAccountTotals(accountPayloads, filter);
   return {
-    months: rawMonths,
+    months: monthKeys.length,
+    range_months: rawMonths,
+    period: filter.month ? 'month' : 'range',
+    filters: financeFilterEcho(filter),
     base_currency: ctx.baseCurrency,
     monthly,
     category_spending: spending,
@@ -2816,10 +3040,20 @@ async function financeAnalytics(ctx, query) {
     by_type: breakdowns.by_type,
     by_subtype: breakdowns.by_subtype,
     by_direction: breakdowns.by_direction,
+    balance_scope: selectedTotals.scope,
+    selected_account_ids: selectedTotals.account_ids,
+    total_balance_base: selectedTotals.total_balance_base,
+    total_balance_by_currency: selectedTotals.total_balance_by_currency,
     totals: {
       ...totals,
-      balance: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
-      balance_base: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
+      received: receivedPaid.received,
+      paid: receivedPaid.paid,
+      transfers_count: windowTransfers.length,
+      transfer_receive: transferMovement.receive,
+      transfer_payment: transferMovement.payment,
+      transfer_net: transferMovement.net,
+      balance: selectedTotals.total_balance_base,
+      balance_base: selectedTotals.total_balance_base,
     },
     fx_missing: fx.fxMissing,
     fx_missing_currencies: fx.missingCurrencies,
