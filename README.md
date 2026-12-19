@@ -1016,3 +1016,54 @@ won; the audit file maps each source to what was applied.
 ## v13.9.0 — frontend excellence pass
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
+
+## Upgrade to v13.10.0 (analytics range + grouped panels)
+
+v13.10.0 adds two things; no data, schema or calculation-rule
+changes beyond the analytics window described first.
+
+- **Finance Analytics range.** Beside 6/12/24 months there are now
+  **All time** (earliest entry month through the current month)
+  and **Custom** (exact inclusive From/To dates in dd/mmm/yyyy,
+  partial first/last months honoured). The range **always
+  applies and intersects the Finance top filters** — it is no
+  longer paused while filters are active. Every KPI, chart,
+  monthly row, spending category, budget and breakdown comes
+  from entries inside the selected range AND the filters (a
+  selected filter month narrows the window further). Filtered
+  figures stay filtered-only: cumulative trend from 0, opening
+  and overall balances excluded. Unfiltered, totals are inside
+  the range while Current balance stays overall (opening
+  included) and the balance-trend cutoff is capped at the range
+  end. Budget overlap uses the exact window, so a budget ending
+  before a Custom From date is not shown. The API accepts
+  `range=6|12|24|all|custom` with `from`/`to` for Custom
+  (`months=` still works) and echoes `range`, `range_from` and
+  `range_to`; an invalid range or date, or From after To, is a
+  validation error in both the UI and the API.
+- **Grouped stat panels.** Wherever many small stat boxes sat
+  side by side (KPI grids, analytics KPIs, mini-stat rows,
+  shopping stats, dashboard trading stats, report KPIs and the
+  market-clock session strip) they now form **one larger panel**
+  with hairline internal dividers: one border and radius around
+  the group, solid cells inside, accent ticks and equal heights
+  kept, responsive columns unchanged, and a subtle background
+  shift on hover. Large content cards (system, budget/plan and
+  trading-account cards) and chart pairs keep their own cards.
+  Screen-only — print/PDF report output is unchanged.
+
+English only, dark theme only, formal blue identity, same
+navigation (desktop sidebar, tablet icon rail, phone bottom
+navigation), Finance filters exactly as v13.7.5.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.10.0 adds or removes no
+   tables, columns or functions.
+3. **Edge Functions:** no redeploy needed (only the version
+   header comment changed).
+4. **GitHub code:** upload the changed files, wait for the Pages
+   deploy to go green, hard-refresh, and confirm version
+   **13.10.0**. Then open Finance -> Analytics, try All time and
+   a Custom range with and without top filters, and check the
+   grouped panels on phone, tablet and computer.
