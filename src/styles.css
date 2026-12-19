@@ -3117,3 +3117,102 @@ tbody tr:hover{background:var(--surface-2)}
       scroll-behavior:auto!important}
   }
 }
+
+/* ============================================================
+   v13.9.0 — frontend excellence pass (screen only)
+   Guidance only, no code copied. Sources credited:
+   addyosmani/agent-skills frontend-ui-engineering (MIT);
+   GoogleChrome/modern-web-guidance (Apache-2.0);
+   pbakaus/impeccable (Apache-2.0);
+   imsaif/design-with-claude specialists (MIT);
+   oh-da/dataink data-visualization/dashboard/table (MIT);
+   danielteles/awesome-agent-skills accessibility (CC BY 4.0);
+   emilkowalski/skills design engineering (MIT);
+   Kaivian/ui-ux-agent-skills (MIT);
+   wshobson/agents kpi-dashboard-design (MIT).
+   Preserved: English-only, dark-only, formal blue identity,
+   no gradients, glow, metallic or glass, same navigation/features.
+   ============================================================ */
+@media screen{
+  :root{--ease-out:cubic-bezier(.22,1,.36,1);--dur-press:120ms;--dur-ui:180ms;
+    --measure:68ch;--focus-offset:2px}
+  html{scrollbar-gutter:stable;scroll-padding-top:24px}
+  body{text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+  h1,h2,h3,h4{text-wrap:balance}
+  p,.card-sub,.hero-sub,.stat-sub,.empty p{text-wrap:pretty}
+  .card-sub,.alert,.empty p{max-width:var(--measure)}
+  /* Focus never obscured (WCAG 2.2) + strong focus appearance */
+  :focus-visible{outline:2px solid var(--blue);outline-offset:var(--focus-offset)}
+  .nav button,.bottom-nav button,.tabs button,.segmented button,
+  .section-nav-chip,.filter-btn{scroll-margin:16px}
+  /* Press feedback: transform/opacity only, fast ease-out (motion discipline) */
+  .btn,.quick-action,.icon-btn,.tabs button,.segmented button,
+  .bottom-nav button,.nav button,.filter-chip,.section-nav-chip{
+    transition:background-color var(--dur-ui) var(--ease-out),
+      border-color var(--dur-ui) var(--ease-out),color var(--dur-ui) var(--ease-out),
+      transform var(--dur-press) var(--ease-out)}
+  .btn:active,.quick-action:active,.icon-btn:active{transform:scale(.985)}
+  .btn:disabled,.icon-btn:disabled,button:disabled{opacity:.55;cursor:not-allowed;transform:none}
+  .btn[aria-busy="true"],button[aria-busy="true"]{cursor:progress}
+  /* Forms: error/hint hierarchy, invalid only after interaction */
+  .field .danger-text{font-weight:600}
+  .field:has(.danger-text) input,.field:has(.danger-text) select,
+  .field:has(.danger-text) textarea{border-color:rgba(242,109,133,.75)}
+  input:user-invalid,select:user-invalid,textarea:user-invalid{
+    border-color:rgba(242,109,133,.75)}
+  input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+  input[type="number"],input[inputmode="decimal"],input[inputmode="numeric"]{
+    font-variant-numeric:tabular-nums}
+  /* Data ink: quiet chrome, numbers carry the emphasis */
+  .stat-value,.hero-balance,.mini-stat-value,td,th,.chart-tooltip{
+    font-variant-numeric:tabular-nums lining-nums}
+  .chart-card-head{align-items:flex-start;gap:12px}
+  .chart-legend{display:flex;flex-wrap:wrap;align-items:center}
+  .recharts-cartesian-axis-tick text{font-variant-numeric:tabular-nums}
+  .recharts-tooltip-wrapper{outline:none}
+  .table-wrap{overscroll-behavior-x:contain}
+  thead th{position:sticky;top:0;z-index:2}
+  td.num,th.num,.amount{text-align:right;white-space:nowrap}
+  tbody tr:focus-within{background:var(--surface-2)}
+  .badge{white-space:nowrap}
+  /* KPI context: sublabel is comparison/context, kept readable */
+  .stat{display:flex;flex-direction:column}
+  .stat-sub{margin-top:auto;padding-top:4px}
+  /* Nested surfaces flatten instead of stacking borders (anti-slop) */
+  .card .card{background:var(--inset);box-shadow:none}
+  .card .mini-stat,.card .strip-item{box-shadow:none}
+  /* Empty/loading/error: one clear next step, no dead chrome */
+  .empty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+  .empty .btn{margin-top:8px}
+  .alert strong{font-weight:600}
+  /* Container-aware cards: layout follows card width, not only viewport */
+  .chart-card,.stat{container-type:inline-size}
+  @container (max-width:340px){
+    .chart-card-head{flex-direction:column}
+    .stat-value{font-size:1.25rem}
+  }
+  /* Long words/amounts never force sideways scroll */
+  .main,.card,.modal-body{min-width:0}
+  .card h3,.page-head h2,.modal-head h3{overflow-wrap:anywhere}
+  img,svg,video{max-width:100%}
+  /* Windows forced-colors: keep controls and selection visible */
+  @media(forced-colors:active){
+    .btn,.card,.stat,.hero,.tabs,.segmented,input,select,textarea{
+      border:1px solid ButtonText}
+    .nav button.active,.bottom-nav button.active,.tabs button.active,
+    .segmented button.active{outline:2px solid Highlight;outline-offset:-2px}
+    :focus-visible{outline:2px solid Highlight}
+  }
+  @media(prefers-contrast:more){
+    :root{--border:#3d5a85;--border-strong:#5577a8;--muted:#c9d7ea;--faint:#b3c6de}
+  }
+  @media(max-width:640px){
+    html{scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+    .btn:active,.quick-action:active{transform:none}
+    thead th{position:static}
+    .empty{padding:28px 16px}
+  }
+  @media(prefers-reduced-motion:reduce){
+    .btn:active,.quick-action:active,.icon-btn:active{transform:none}
+  }
+}
