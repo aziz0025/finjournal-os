@@ -98,14 +98,17 @@
  *   follows the top filter exactly: the selected month alone, or
  *   every month containing filtered entries when All time.
  *
- * Analytics tab
- *   Filtered: every chart/total/trend comes from the filtered set
- *   alone; the 6/12/24-month selector is paused, the trend is the
+ * Analytics tab (range added v13.10.0)
+ *   The range selector (6/12/24 months, All time, or a Custom
+ *   inclusive From/To) ALWAYS applies and intersects the top
+ *   filter: every chart/total/trend comes from entries inside
+ *   both. Filtered: that intersection alone, the trend is the
  *   cumulative filtered net movement starting at 0 (opening and
- *   unfiltered history excluded), and the balance card is the
- *   filtered total. Unfiltered: the range selector windows the
- *   charts, while Current balance and the balance trend are the
- *   overall balances (opening included).
+ *   overall balances excluded), and the balance card is the
+ *   filtered total. Unfiltered: totals are inside the range,
+ *   while Current balance and the balance trend are the overall
+ *   balances (opening included, trend cutoff capped at the
+ *   range end).
  *
  * KPI cards
  *   Income / Expenses / Net / Saving / Debt come from the filtered
@@ -1066,7 +1069,7 @@ export function financeMonthRange(start, end) {
     months.push(`${year}-${String(month).padStart(2, '0')}`);
     month += 1;
     if (month > 12) { month = 1; year += 1; }
-    if (months.length > 600) break;
+    if (months.length > 12000) break;
   }
   return months;
 }
@@ -1089,7 +1092,9 @@ export function filteredEntryMonths(transactions, transfers, filterInput) {
  * point equals the filtered total (Received - Paid).
  */
 export function filteredCumulativeTrend(transactions, transfers, filter, accountsById, fx, monthKeys = null) {
-  const months = monthKeys?.length
+  // An explicit month list (even empty, e.g. an empty range/filter
+  // intersection) is honoured exactly; only null derives months.
+  const months = Array.isArray(monthKeys)
     ? monthKeys : filteredEntryMonths(transactions, transfers, filter);
   const events = [];
   for (const tx of transactions || []) {
@@ -1130,3 +1135,135 @@ export function filteredCumulativeTrend(transactions, transfers, filter, account
     };
   });
 }
+
+/* ---------------- analytics range (v13.10.0) ---------------- */
+
+/**
+ * Finance Analytics range: 6/12/24 months, All time, or Custom
+ * inclusive From/To dates. `months=` stays as the back-compat
+ * spelling of a numeric range (1-60, as before); an explicit
+ * `range=` wins when both are sent. All time runs from the
+ * earliest entry month through the current month. Custom keeps
+ * its exact dates, so partial first/last months are honoured.
+ * The resolved window is then intersected with the Finance top
+ * filter (a selected filter month narrows the window further;
+ * type/subtype/category/account narrow the entry set itself).
+ */
+export const ANALYTICS_RANGES = ['6', '12', '24', 'all', 'custom'];
+const ANALYTICS_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function isAnalyticsDateStr(value) {
+  if (typeof value !== 'string' || !ANALYTICS_DATE_RE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1
+    && dt.getUTCDate() === d;
+}
+const analyticsShiftMonth = (month, delta) => {
+  const [year, mon] = month.split('-').map(Number);
+  const total = year * 12 + (mon - 1) + delta;
+  return `${String(Math.floor(total / 12)).padStart(4, '0')}-${
+    String((total % 12) + 1).padStart(2, '0')}`;
+};
+
+/** Validate raw range params; throws Error with a user message. */
+export function parseAnalyticsRangeParams(input = {}) {
+  const blank = (v) => v === null || v === undefined || String(v).trim() === '';
+  let months = null;
+  if (!blank(input.months)) {
+    months = Number(input.months);
+    if (!Number.isInteger(months) || months < 1 || months > 60) {
+      throw new Error('Months must be between 1 and 60.');
+    }
+  }
+  let range = blank(input.range) ? null : String(input.range).trim().toLowerCase();
+  if (range !== null && !ANALYTICS_RANGES.includes(range)) {
+    throw new Error('Range must be one of: 6, 12, 24, all, custom.');
+  }
+  if (range === null) range = months === null ? '12' : String(months);
+  const from = blank(input.from) ? null : String(input.from).trim();
+  const to = blank(input.to) ? null : String(input.to).trim();
+  if (from !== null && !isAnalyticsDateStr(from)) {
+    throw new Error('From date must be a valid date (YYYY-MM-DD).');
+  }
+  if (to !== null && !isAnalyticsDateStr(to)) {
+    throw new Error('To date must be a valid date (YYYY-MM-DD).');
+  }
+  if (from !== null && to !== null && from > to) {
+    throw new Error('From date must be on or before To date.');
+  }
+  if (range === 'custom' && (from === null || to === null)) {
+    throw new Error('Custom range requires both From and To dates.');
+  }
+  const numeric = /^\d+$/.test(range);
+  return {
+    range,
+    months: numeric ? Number(range) : null,
+    from: range === 'custom' ? from : null,
+    to: range === 'custom' ? to : null,
+  };
+}
+
+/** Earliest YYYY-MM among transactions + transfers, or null. */
+export function earliestEntryMonth(transactions, transfers) {
+  const months = [...(transactions || []), ...(transfers || [])]
+    .map((row) => String(row?.date || '').slice(0, 7))
+    .filter((m) => MONTH_RE.test(m)).sort();
+  return months.length ? months[0] : null;
+}
+
+/** Resolve a parsed range to its exact inclusive window. */
+export function resolveAnalyticsRange(parsed, { currentMonth, earliestMonth = null } = {}) {
+  if (!MONTH_RE.test(String(currentMonth || ''))) {
+    throw new Error('Current month must be in YYYY-MM format.');
+  }
+  let from; let to;
+  if (parsed.range === 'custom') {
+    from = parsed.from; to = parsed.to;
+  } else if (parsed.range === 'all') {
+    const startMonth = MONTH_RE.test(String(earliestMonth || ''))
+      && earliestMonth < currentMonth ? earliestMonth : currentMonth;
+    from = financeMonthBounds(startMonth).start;
+    to = financeMonthBounds(currentMonth).end;
+  } else {
+    const startMonth = analyticsShiftMonth(currentMonth, -(Number(parsed.range) - 1));
+    from = financeMonthBounds(startMonth).start;
+    to = financeMonthBounds(currentMonth).end;
+  }
+  return {
+    range: parsed.range,
+    range_months: /^\d+$/.test(parsed.range) ? Number(parsed.range) : null,
+    range_from: from,
+    range_to: to,
+    from,
+    to,
+    monthKeys: financeMonthRange(from.slice(0, 7), to.slice(0, 7)),
+  };
+}
+
+/**
+ * Intersect a resolved range window with the top filter. Only a
+ * selected filter month narrows the window itself; the other
+ * dimensions narrow the entries inside it. An empty intersection
+ * (filter month outside the range) yields no months/entries.
+ */
+export function intersectAnalyticsRange(window, filterInput) {
+  const filter = normalizeFinanceFilter(filterInput);
+  let from = window.range_from || window.from;
+  let to = window.range_to || window.to;
+  if (filter.month) {
+    const bounds = financeMonthBounds(filter.month);
+    if (bounds.start > from) from = bounds.start;
+    if (bounds.end < to) to = bounds.end;
+  }
+  const empty = from > to;
+  return {
+    from: empty ? null : from,
+    to: empty ? null : to,
+    empty,
+    monthKeys: empty ? [] : financeMonthRange(from.slice(0, 7), to.slice(0, 7)),
+  };
+}
+
+export const dateInAnalyticsWindow = (date, window) => Boolean(
+  window && !window.empty && date && date >= window.from && date <= window.to);
