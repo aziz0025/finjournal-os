@@ -187,7 +187,7 @@ export function BackupsCard() {
       {loading ? <Loading label="Loading backups…" /> : (
         <>
           <ErrorBox message={error} onRetry={load} />
-          <div className="grid grid-3" style={{ marginTop: 8 }}>
+          <div className="grid grid-3 grouped-stats" style={{ marginTop: 8 }}>
             <div className="mini-stat">
               <p className="stat-label">Last platform backup</p>
               <p className="mini-stat-value">
