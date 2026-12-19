@@ -215,6 +215,10 @@ export default function App() {
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#main-content"
+        onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>
+        Skip to main content
+      </a>
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
         <nav className="nav" aria-label="Main">
@@ -223,7 +227,7 @@ export default function App() {
               {n.group && n.group !== nav[i - 1]?.group && (
                 <p className="nav-group-label" aria-hidden="true">{n.group}</p>
               )}
-              <button className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+              <button type="button" className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
                 aria-current={view === n.id ? 'page' : undefined} title={n.label}>
                 <Icon name={n.icon} /><span>{n.label}</span>
               </button>
@@ -232,12 +236,12 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <div className="user-chip"><span className="user-avatar" aria-hidden="true">{(user.full_name || user.email || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'}</span><span className="user-chip-text"><strong title={user.full_name || user.email}>{user.full_name || user.email}</strong><span title={user.email}>{user.email}</span></span></div>
-          <nav className="nav"><button onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
+          <nav className="nav" aria-label="Account"><button type="button" onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
           <p className="app-version">FinJournal OS {APP_VERSION}</p>
         </div>
       </aside>
 
-      <main className="main">
+      <main className="main" id="main-content" tabIndex={-1}>
         <ViewErrorBoundary key={view} section={NAV.find((n) => n.id === view)?.label || 'This section'}>
         <Suspense fallback={<Loading />}>
         {view === 'dashboard' && <Dashboard user={user} modules={effectiveModules} go={go} />}
@@ -289,7 +293,7 @@ export default function App() {
         ].filter(Boolean);
         return (
           <>
-            <nav className="bottom-nav" aria-label="Main">
+            <nav className="bottom-nav" aria-label="Mobile">
               {left.map(tab)}
               <button className="nav-add" onClick={() => setSheet('add')} aria-label="Quick add" aria-haspopup="dialog">
                 <span className="nav-add-circle"><Icon name="plus" size={18} /></span><span>Add</span>
