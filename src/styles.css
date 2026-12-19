@@ -3293,3 +3293,56 @@ tbody tr:hover{background:var(--surface-2)}
     .strip>*,.grouped-stats>*{border:1px solid ButtonText}
   }
 }
+
+/* ============================================================
+   v13.10.1 — modern borderless grouped panels (screen only)
+   User direction: remove the internal divider lines inside
+   the grouped boxes and remove the coloured side accent
+   lines (green/red/other) on stat/hero boxes everywhere.
+   One large panel still groups the small boxes; separation
+   is by spacing, typography and a subtle surface shift on
+   hover only — no internal hairlines, no side bars. Inner
+   mini-boxes (debt figures, account minis, tool results,
+   backup meta, card fields, chips) likewise lose their
+   borders and sit on a quiet inset surface. Outer card and
+   panel borders, navigation indicators, table row rules,
+   calendar grid and print/PDF output are unchanged.
+   ============================================================ */
+@media screen{
+  /* No coloured side accent lines on any stat/hero box. */
+  .stat::before,.hero::before,
+  [class*="stat-accent-"]::before{
+    content:none!important;display:none!important}
+  /* Grouped panels: one panel, borderless cells, spacing only. */
+  .kpi-grid,.analytics-kpis,.mini-stat-row,.shopping-stats,
+  .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
+  .grouped-stats{
+    gap:4px;padding:8px}
+  .kpi-grid>*,.analytics-kpis>*,.mini-stat-row>*,.shopping-stats>*,
+  .dash-trading-stats>*,.report-kpis>*,.report-kpis-trading>*,
+  .strip>*,.grouped-stats>*{
+    background:transparent;border:0!important;
+    border-radius:calc(var(--radius) - 4px);box-shadow:none}
+  @media(hover:hover){
+    .kpi-grid>*:hover,.analytics-kpis>*:hover,.mini-stat-row>*:hover,
+    .shopping-stats>*:hover,.dash-trading-stats>*:hover,
+    .report-kpis>*:hover,.report-kpis-trading>*:hover,
+    .strip>*:hover,.grouped-stats>*:hover{background:var(--surface-2)}
+  }
+  /* Inner mini-boxes: quiet inset surface, no border lines. */
+  .mini-stat,.debt-figure,.acct-mini,.tool-result,
+  .backup-preview-meta>div,.tx-card-field,.trade-card-field,
+  .subtype-block,.acct-balance,.plan-figures,.hero-chip,
+  .risk-grid>span{
+    border:0!important;box-shadow:none}
+  .tool-result-hero{background:var(--surface-2)}
+  .hero-chips,.chart-foot-stats,.plan-card-actions{border-top:0}
+  /* Alerts: uniform border, no thick coloured side line. */
+  .alert{border-left-width:1px}
+  .session-card.is-open{border-color:var(--border);background:var(--surface-2)}
+  @media(max-width:640px){
+    .kpi-grid,.analytics-kpis,.mini-stat-row,.shopping-stats,
+    .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
+    .grouped-stats{gap:0;padding:4px}
+  }
+}
