@@ -35,7 +35,7 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
-export const APP_VERSION = '13.7.2';
+export const APP_VERSION = '13.7.3';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
