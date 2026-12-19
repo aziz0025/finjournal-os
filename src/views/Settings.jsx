@@ -520,15 +520,15 @@ function ExchangeRates({ base, pendingBase }) {
               <span className="spacer" />
               <button className="btn btn-ghost btn-sm" onClick={() => setForm({ ...form, currency: cur })}>Chart {cur}</button>
             </div>
-            <div className="table-wrap table-plain" style={{ marginTop: 12 }}><table className="table-compact">
+            <div className="table-wrap table-plain card-table-wrap" style={{ marginTop: 12 }}><table className="table-compact rates-table card-table">
               <thead><tr><th>Date</th><th>1 {serverBase} =</th><th>1 {cur} =</th><th>Note</th><th /></tr></thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={r.id}>
-                  <td><strong>{fmtDate(r.date)}</strong>{i === 0 && <span className="muted small"> · latest</span>}</td>
-                  <td>{fmtRate(r.rate)} {cur}</td>
-                  <td>{fmtRate(r.inverse_rate ?? inverseRate(r.rate))} {serverBase}</td>
-                  <td className="muted">{r.note || '—'}</td>
-                  <td><span className="row" style={{ flexWrap: 'nowrap' }}>
+                  <td className="date-cell" data-label="Date"><strong>{fmtDate(r.date)}</strong>{i === 0 && <span className="muted small"> · latest</span>}</td>
+                  <td className="amount-cell" data-label={`1 ${serverBase} =`}>{fmtRate(r.rate)} {cur}</td>
+                  <td className="amount-cell" data-label={`1 ${cur} =`}>{fmtRate(r.inverse_rate ?? inverseRate(r.rate))} {serverBase}</td>
+                  <td className="muted" data-label="Note">{r.note || '—'}</td>
+                  <td className="actions-cell" data-label=""><span className="row row-actions">
                     <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(r)}>Delete</button>
                   </span></td>

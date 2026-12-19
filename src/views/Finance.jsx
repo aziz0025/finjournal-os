@@ -151,7 +151,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const categoryName = (id) => data.categories.find((c) => String(c.id) === String(id))?.name || '—';
   const addBtn = (kind, label) => <button className="btn btn-gold btn-sm" onClick={() => setEditing({ kind, item: null })}><Icon name="plus" size={16} />{label}</button>;
   const rowActions = (kind, item) => (
-    <span className="row" style={{ flexWrap: 'nowrap' }}>
+    <span className="row row-actions">
       <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ kind, item })}>Edit</button>
       <button className="btn btn-ghost btn-sm" onClick={() => setDeleting({ kind, item })}>Delete</button>
     </span>
@@ -468,7 +468,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   )} />
                 {transactionRows.length ? (
                   <>
-                  <Scrollable innerClassName="table-wrap" label="Transactions table"><table>
+                  <Scrollable innerClassName="table-wrap card-table-wrap" label="Transactions table"><table className="tx-table card-table">
                     <thead><tr><th>Date</th><th>Description</th><th>Type / Subtype / Category</th><th>Account</th><th>Direction</th><th>Amount</th><th /></tr></thead>
                     <tbody>{transactionRows.slice(0, txLimit).map((t) => {
                       const d = describeTransaction(t, data.hierarchy);
@@ -477,39 +477,39 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         const toCur = t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base;
                         return (
                           <tr key={`transfer-${t.id}`}>
-                            <td className="date-cell">{fmtDate(t.date)}</td>
-                            <td><strong>{t.description || 'Internal transfer'}</strong>
+                            <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
+                            <td data-label="Description"><strong>{t.description || 'Internal transfer'}</strong>
                               {t.notes && <div className="muted small">{t.notes}</div>}</td>
-                            <td><span className="badge">Transfer</span>
+                            <td data-label="Type / Subtype / Category"><span className="badge">Transfer</span>
                               <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${t.category_name || categoryName(t.category_id)}` : ''}</div></td>
-                            <td>{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
-                            <td><span className="badge">Transfer</span></td>
-                            <td><strong>{fmtMoney(t.amount, fromCur)}</strong>
+                            <td data-label="Account">{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
+                            <td data-label="Direction"><span className="badge">Transfer</span></td>
+                            <td className="amount-cell" data-label="Amount"><strong>{fmtMoney(t.amount, fromCur)}</strong>
                               {t.to_amount != null && <div className="muted small">→ {fmtMoney(t.to_amount, toCur)}</div>}
                               {Number(t.fee) > 0 && <div className="muted small">Fee {fmtMoney(t.fee, fromCur)}</div>}</td>
-                            <td>{rowActions('transactions', t)}</td>
+                            <td className="actions-cell" data-label="">{rowActions('transactions', t)}</td>
                           </tr>
                         );
                       }
                       return (
                         <tr key={t.id}>
-                          <td className="date-cell">{fmtDate(t.date)}</td>
-                          <td>
+                          <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
+                          <td data-label="Description">
                             <strong>{t.description || '—'}</strong>
                             {t.notes && <div className="muted small">{t.notes}</div>}
                             {(t.goal_name || t.debt_name) && (
                               <div className="muted small">{t.goal_name ? `Goal: ${t.goal_name}` : `Debt: ${t.debt_name}`}</div>
                             )}
                           </td>
-                          <td>
+                          <td data-label="Type / Subtype / Category">
                             <span className="badge" style={{ borderColor: typeColor(d.type), color: typeColor(d.type) }}>{d.typeName}</span>
                             <div className="small" style={{ marginTop: 4 }}>
                               {[d.subtypeName, d.categoryName].filter(Boolean).join(' · ') || '—'}
                             </div>
                           </td>
-                          <td>{t.account_name || accountName(t.account_id)}</td>
-                          <td><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
-                          <td className={d.direction === 'receive' ? 'pos' : 'neg'}>
+                          <td data-label="Account">{t.account_name || accountName(t.account_id)}</td>
+                          <td data-label="Direction"><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
+                          <td className={`amount-cell ${d.direction === 'receive' ? 'pos' : 'neg'}`} data-label="Amount">
                             <strong>{fmtSignedMoney(t.amount, t.currency || base, d.direction)}</strong>
                             {(t.currency || base) !== base && (() => {
                               const converted = convertedToBase({
@@ -523,7 +523,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 : <div><span className="badge badge-pending fx-warning">no rate for {t.currency} — excluded from {base} totals</span></div>;
                             })()}
                           </td>
-                          <td>{rowActions('transactions', t)}</td>
+                          <td className="actions-cell" data-label="">{rowActions('transactions', t)}</td>
                         </tr>
                       );
                     })}
@@ -546,18 +546,18 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   sub={`${countLabel(filteredTransfers.length, 'transfer')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}${summary ? ` · Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)}${accountIds.length ? ' (selected account sides only)' : ''}` : ''}. Move money between your own accounts (Transfer → Internal Transfer); with an Account filter, a transfer shows when either side is selected. Transfers are never counted as income or expenses.`}
                   action={addBtn('transfers', 'New transfer')} />
                 {filteredTransfers.length ? (
-                  <Scrollable innerClassName="table-wrap" label="Transfers table"><table>
+                  <Scrollable innerClassName="table-wrap card-table-wrap" label="Transfers table"><table className="transfer-table card-table">
                     <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
                     <tbody>{filteredTransfers.map((t) => (
-                      <tr key={t.id}><td className="date-cell">{fmtDate(t.date)}</td><td>{t.from_account_name || accountName(t.from_account_id)}</td><td>{t.to_account_name || accountName(t.to_account_id)}</td>
-                        <td>{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
-                        <td>{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}
+                      <tr key={t.id}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{t.from_account_name || accountName(t.from_account_id)}</td><td data-label="To">{t.to_account_name || accountName(t.to_account_id)}</td>
+                        <td data-label="Category">{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
+                        <td className="amount-cell" data-label="Amount">{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}
                           {t.to_amount != null && (
                             <div className="muted small">→ {fmtMoney(t.to_amount, t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base)}
                               {t.exchange_rate != null ? ` · rate ${fmtRate(t.exchange_rate)}` : ''}</div>
                           )}</td>
-                        <td>{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td>{t.description || '—'}</td>
-                        <td>{rowActions('transfers', t)}</td></tr>))}
+                        <td className="amount-cell" data-label="Fee">{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td data-label="Description">{t.description || '—'}</td>
+                        <td className="actions-cell" data-label="">{rowActions('transfers', t)}</td></tr>))}
                     </tbody></table></Scrollable>
                 ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to Transfer → Internal Transfer — include them in the Type/Subtype filter, or check the period, category and account filters." : "Transfers between your accounts will appear here."} /></div>}
               </>
@@ -1048,22 +1048,22 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
     <div className="card" style={{ marginTop: 16 }}>
       <h3>{title}</h3>
       {rows.length ? (
-        <Scrollable innerClassName="table-wrap" label={title}><table>
+        <Scrollable innerClassName="table-wrap card-table-wrap" label={title}><table className="breakdown-table card-table">
           <thead><tr>
             <th>Name</th><th>Count</th><th>Receive (+)</th><th>Payment (−)</th>
             <th>Net</th><th>Total movement</th>
           </tr></thead>
           <tbody>{rows.map((row, i) => (
             <tr key={`${row.type_id || ''}-${row.subtype_id || ''}-${row.name}-${i}`}>
-              <td>
+              <td data-label="Name">
                 <span className="filter-dot" style={{ background: row.color || '#35a2f5', display: 'inline-block', marginRight: 8 }} />
                 <strong>{labelOf(row)}</strong>
               </td>
-              <td>{countText(row)}</td>
-              <td className="pos">{fmtMoney(row.receive || 0, base)}</td>
-              <td className="neg">{fmtMoney(row.payment || 0, base)}</td>
-              <td className={toneOf(row.net)}><strong>{fmtMoney(row.net || 0, base)}</strong></td>
-              <td>{fmtMoney(row.total || 0, base)}</td>
+              <td data-label="Count">{countText(row)}</td>
+              <td className="amount-cell pos" data-label="Receive (+)">{fmtMoney(row.receive || 0, base)}</td>
+              <td className="amount-cell neg" data-label="Payment (−)">{fmtMoney(row.payment || 0, base)}</td>
+              <td className={`amount-cell ${toneOf(row.net)}`} data-label="Net"><strong>{fmtMoney(row.net || 0, base)}</strong></td>
+              <td className="amount-cell" data-label="Total movement">{fmtMoney(row.total || 0, base)}</td>
             </tr>
           ))}</tbody>
         </table></Scrollable>

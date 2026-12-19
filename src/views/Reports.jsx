@@ -77,7 +77,7 @@ function BreakdownTable({ title, rows, base, signed = false }) {
   return (
     <div className="card print-block">
       <h3>{title}</h3>
-      <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact">
+      <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact fit-table">
         <thead><tr>
           <th>{title.replace(/^By /, '')}</th>
           {hasSplit && <><th>Received (+)</th><th>Paid (−)</th></>}
@@ -595,7 +595,7 @@ export default function Reports({ user, modules }) {
                   {byCategory.length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>By category</h3>
-                      <div className="table-wrap table-plain fj-table-category"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-category"><table className="table-compact fit-table">
                         <thead><tr><th>Category</th><th>Type</th><th>Subtype</th><th>Direction</th><th>Amount</th></tr></thead>
                         <tbody>{byCategory.map((c, i) => {
                           const dir = normalizeDirection(c.direction);
@@ -617,7 +617,7 @@ export default function Reports({ user, modules }) {
                   )}
 
                   {(fin.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block fj-table-monthly" style={{ marginTop: 16 }}><table>
+                    <div className="table-wrap print-block fj-table-monthly" style={{ marginTop: 16 }}><table className="fit-table">
                       <thead><tr>
                         <th>Month</th><th>Income</th><th>Expenses</th>
                         {monthlyHasSaving && <th>Saving</th>}
@@ -647,7 +647,7 @@ export default function Reports({ user, modules }) {
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Account balances</h3>
                       <p className="muted small">Current balances in each account's own currency and converted to {base}.</p>
-                      <div className="table-wrap table-plain fj-table-accounts"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-accounts"><table className="table-compact fit-table">
                         <thead><tr><th>Account</th><th>Type</th><th>Currency</th><th>Balance (native)</th><th>Balance ({base})</th></tr></thead>
                         <tbody>
                           {fin.accounts.map((a) => (
@@ -731,7 +731,7 @@ export default function Reports({ user, modules }) {
                       rows={(trd.by_session || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                   </div>
                   {(trd.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block fj-table-pnl" style={{ marginTop: 16 }}><table>
+                    <div className="table-wrap print-block fj-table-pnl" style={{ marginTop: 16 }}><table className="fit-table">
                       <thead><tr><th>Month</th><th>Trades</th><th>Net PnL</th></tr></thead>
                       <tbody>{trd.monthly.map((m) => (
                         <tr key={m.month}>
@@ -746,7 +746,7 @@ export default function Reports({ user, modules }) {
                   {(trd.trades || []).length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Trade register</h3>
-                      <div className="table-wrap table-plain fj-table-trades"><table className="table-compact">
+                      <div className="table-wrap table-plain fj-table-trades"><table className="table-compact fit-table">
                         <thead><tr>
                           <th>Date</th><th>Instrument</th><th>Dir.</th><th>Entry</th><th>Exit</th>
                           <th>Lot</th><th>PnL</th><th>Strategy · Session</th>
@@ -1225,7 +1225,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
       )}
       {rows.length ? (
         <div className="card print-block" style={{ marginTop: 16 }}>
-          <div className={`table-wrap table-plain ${work ? 'fj-table-work' : 'fj-table-module'}`}><table className="table-compact">
+          <div className={`table-wrap table-plain ${work ? 'fj-table-work' : 'fj-table-module'}`}><table className="table-compact fit-table">
             <thead><tr>{columns.map((k) => <th key={k}>{COLUMN_LABELS[k] || k}</th>)}</tr></thead>
             <tbody>{rows.map((row, i) => (
               <tr key={row.id || i}>
@@ -1284,7 +1284,7 @@ function ShoppingReportSection({ section }) {
             {` · ${list.remaining_items ?? 0} remaining`}
           </p>
           {(list.items || []).length ? (
-            <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table">
               <thead><tr>
                 <th>Item</th><th>Quantity</th><th>Unit</th><th>Type</th>
                 <th>Subtype</th><th>Category</th><th>Checked</th>
@@ -1323,7 +1323,7 @@ function ShoppingReportSection({ section }) {
         .map(([key, title, label]) => (
           <div className="card print-block" style={{ marginTop: 16 }} key={key}>
             <h3>{title}</h3>
-            <div className="table-wrap table-plain fj-table-module"><table className="table-compact">
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table">
               <thead><tr><th>{label}</th><th>Items</th><th>Checked</th><th>Remaining</th></tr></thead>
               <tbody>{section[key].map((row) => (
                 <tr key={row.name}>

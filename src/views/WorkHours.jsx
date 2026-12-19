@@ -308,7 +308,7 @@ export default function WorkHours({ user }) {
 
           <SectionHead title="Shift history" sub={`Every entry in ${monthLabel(month)}, newest first.`} />
           {sortedEntries.length ? (
-            <div className="table-wrap no-print"><table>
+            <div className="table-wrap card-table-wrap no-print"><table className="work-table card-table">
               <thead><tr>
                 <th>Date</th><th>Type</th><th>Shift / workplace</th><th>Time</th>
                 <th>Break</th><th>Total</th><th>Overtime</th><th>Paid</th><th aria-label="Actions" />
@@ -318,17 +318,17 @@ export default function WorkHours({ user }) {
                   const t = typeOf(e.entry_type);
                   return (
                     <tr key={e.id}>
-                      <td><strong>{fmtDate(e.date)}</strong>{e.notes && <div className="muted small">{e.notes}</div>}</td>
-                      <td><span className={`status-chip ${t.cls}`}>{t.label}</span></td>
-                      <td>{[e.shift_name, e.workplace].filter(Boolean).join(' · ') || '—'}</td>
-                      <td>{e.start_time ? `${timeOf(e.start_time)}–${timeOf(e.end_time)}` : '—'}</td>
-                      <td>{e.break_minutes ? `${e.break_minutes} min` : '—'}</td>
-                      <td><strong>{e.entry_type === 'work' ? fmtHours(e.total_hours) : '—'}</strong></td>
-                      <td>{Number(e.overtime_minutes || 0) > 0
+                      <td className="date-cell" data-label="Date"><strong>{fmtDate(e.date)}</strong>{e.notes && <div className="muted small">{e.notes}</div>}</td>
+                      <td data-label="Type"><span className={`status-chip ${t.cls}`}>{t.label}</span></td>
+                      <td data-label="Shift / workplace">{[e.shift_name, e.workplace].filter(Boolean).join(' · ') || '—'}</td>
+                      <td className="amount-cell" data-label="Time">{e.start_time ? `${timeOf(e.start_time)}–${timeOf(e.end_time)}` : '—'}</td>
+                      <td className="amount-cell" data-label="Break">{e.break_minutes ? `${e.break_minutes} min` : '—'}</td>
+                      <td className="amount-cell" data-label="Total"><strong>{e.entry_type === 'work' ? fmtHours(e.total_hours) : '—'}</strong></td>
+                      <td className="amount-cell" data-label="Overtime">{Number(e.overtime_minutes || 0) > 0
                         ? <span className="overtime-text">+{fmtHours(Number(e.overtime_minutes) / 60)}</span> : '—'}</td>
-                      <td>{e.entry_type !== 'absence_unpaid' && e.paid ? <span className="badge badge-income">Paid</span> : <span className="badge">Unpaid</span>}</td>
-                      <td>
-                        <span className="row" style={{ flexWrap: 'nowrap' }}>
+                      <td data-label="Paid">{e.entry_type !== 'absence_unpaid' && e.paid ? <span className="badge badge-income">Paid</span> : <span className="badge">Unpaid</span>}</td>
+                      <td className="actions-cell" data-label="">
+                        <span className="row row-actions">
                           <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ date: String(e.date).slice(0, 10), item: e })}>Edit</button>
                           <button className="btn btn-ghost btn-sm danger-text" onClick={() => setDeleting(e)}>Delete</button>
                         </span>
@@ -389,18 +389,18 @@ export default function WorkHours({ user }) {
                   </div>
                 )}
                 {reportEntries.length ? (
-                  <div className="table-wrap"><table className="table-compact">
+                  <div className="table-wrap card-table-wrap"><table className="table-compact work-report-table card-table">
                     <thead><tr><th>Date</th><th>Type</th><th>Shift / workplace</th><th>Time</th><th>Paid hours</th><th>Overtime</th><th>Paid</th></tr></thead>
                     <tbody>
                       {reportEntries.map((e, i) => (
                         <tr key={e.id ?? i}>
-                          <td>{fmtDate(e.date)}</td>
-                          <td>{typeOf(e.entry_type).label}</td>
-                          <td>{[e.shift_name, e.workplace].filter(Boolean).join(' · ') || '—'}</td>
-                          <td>{e.start_time ? `${timeOf(e.start_time)}–${timeOf(e.end_time)}` : '—'}</td>
-                          <td>{e.total_hours != null ? fmtHours(e.total_hours) : '—'}</td>
-                          <td>{Number(e.overtime_minutes || 0) > 0 ? `+${fmtHours(Number(e.overtime_minutes) / 60)}` : '—'}</td>
-                          <td>{e.entry_type === 'absence_unpaid' || !e.paid ? 'Unpaid' : 'Paid'}</td>
+                          <td className="date-cell" data-label="Date">{fmtDate(e.date)}</td>
+                          <td data-label="Type">{typeOf(e.entry_type).label}</td>
+                          <td data-label="Shift / workplace">{[e.shift_name, e.workplace].filter(Boolean).join(' · ') || '—'}</td>
+                          <td className="amount-cell" data-label="Time">{e.start_time ? `${timeOf(e.start_time)}–${timeOf(e.end_time)}` : '—'}</td>
+                          <td className="amount-cell" data-label="Paid hours">{e.total_hours != null ? fmtHours(e.total_hours) : '—'}</td>
+                          <td className="amount-cell" data-label="Overtime">{Number(e.overtime_minutes || 0) > 0 ? `+${fmtHours(Number(e.overtime_minutes) / 60)}` : '—'}</td>
+                          <td data-label="Paid">{e.entry_type === 'absence_unpaid' || !e.paid ? 'Unpaid' : 'Paid'}</td>
                         </tr>
                       ))}
                     </tbody>

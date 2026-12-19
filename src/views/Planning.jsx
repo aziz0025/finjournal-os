@@ -238,7 +238,7 @@ export default function Planning({ user }) {
               )}
               {byKind.length > 0 && (
                 <div className="table-wrap table-plain" style={{ marginTop: 16 }}>
-                  <table className="table-compact plan-kind-table">
+                  <table className="table-compact plan-kind-table fit-table">
                     <thead><tr><th>Kind</th><th>Planned</th><th>Actual</th><th>Difference</th><th>Progress</th></tr></thead>
                     <tbody>
                       {byKind.map((r) => {

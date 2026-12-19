@@ -250,7 +250,7 @@ export default function FinanceAnalytics({
                 sub={filterActive
                   ? `Filtered amounts only in ${base}; net movement includes transfer sides, opening excluded.`
                   : `All amounts in ${base}; net movement includes transfer sides, opening excluded.`} />
-              <div className="table-wrap"><table>
+              <div className="table-wrap card-table-wrap card-table-wrap-wide"><table className="monthly-table card-table card-table-wide">
                 <thead><tr>
                   <th>Month</th><th>Income</th><th>Expenses</th>
                   {monthlyHasSaving && <th>Saving</th>}
@@ -263,23 +263,23 @@ export default function FinanceAnalytics({
                   const inc = Number(m.income || 0); const net = Number(m.net ?? inc - Number(m.expense || 0));
                   return (
                     <tr key={m.month}>
-                      <td className="date-cell"><strong>{monthLabel(m.month)}</strong></td>
-                      <td className="pos">{fmtMoney(inc, base)}</td>
-                      <td className="neg">{fmtMoney(m.expense, base)}</td>
-                      {monthlyHasSaving && <td>{fmtMoney(Math.abs(Number(m.saving ?? m.savings ?? 0)), base)}</td>}
-                      {monthlyHasDebt && <td>{fmtMoney(debtMovement(m).gross ?? m.debt, base)}</td>}
+                      <td className="date-cell" data-label="Month"><strong>{monthLabel(m.month)}</strong></td>
+                      <td className="amount-cell pos" data-label="Income">{fmtMoney(inc, base)}</td>
+                      <td className="amount-cell neg" data-label="Expenses">{fmtMoney(m.expense, base)}</td>
+                      {monthlyHasSaving && <td className="amount-cell" data-label="Saving">{fmtMoney(Math.abs(Number(m.saving ?? m.savings ?? 0)), base)}</td>}
+                      {monthlyHasDebt && <td className="amount-cell" data-label="Debt movement">{fmtMoney(debtMovement(m).gross ?? m.debt, base)}</td>}
                       {monthlyHasDebtSplit && <>
-                        <td>{fmtMoney(debtMovement(m).received || 0, base)}</td>
-                        <td>{fmtMoney(debtMovement(m).paid || 0, base)}</td>
-                        <td>{fmtDebtNet(debtMovement(m).net, base)}</td>
+                        <td className="amount-cell" data-label="Debt received">{fmtMoney(debtMovement(m).received || 0, base)}</td>
+                        <td className="amount-cell" data-label="Debt paid">{fmtMoney(debtMovement(m).paid || 0, base)}</td>
+                        <td className="amount-cell" data-label="Debt net">{fmtDebtNet(debtMovement(m).net, base)}</td>
                       </>}
                       {monthlyHasTransfers && (
-                        <td>{fmtMoney(m.transfer_net || 0, base)}
+                        <td className="amount-cell" data-label="Transfers net">{fmtMoney(m.transfer_net || 0, base)}
                           <span className="muted small"> ({m.transfers_count || 0})</span></td>
                       )}
-                      <td className={toneOf(net)}><strong>{fmtMoney(net, base)}</strong></td>
-                      <td className={toneOf(m.net_movement)}>{fmtMoney(m.net_movement ?? net, base)}</td>
-                      <td>{inc > 0 ? `${((net / inc) * 100).toFixed(1)}%` : '—'}</td>
+                      <td className={`amount-cell ${toneOf(net)}`} data-label="Net"><strong>{fmtMoney(net, base)}</strong></td>
+                      <td className={`amount-cell ${toneOf(m.net_movement)}`} data-label="Net movement">{fmtMoney(m.net_movement ?? net, base)}</td>
+                      <td className="amount-cell" data-label="Savings rate">{inc > 0 ? `${((net / inc) * 100).toFixed(1)}%` : '—'}</td>
                     </tr>
                   );
                 })}</tbody>
