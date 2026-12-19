@@ -684,7 +684,7 @@ export default function Reports({ user, modules }) {
             <>
               <SectionHead title="Trading"
                 sub={`${countLabel(trd.total_trades ?? 0, 'trade')} · ${countLabel(trd.closed_trades ?? 0, 'closed trade')} in this period.`} />
-              <div className="grid grid-4 print-block report-kpis-trading">
+              <div className="grid grid-4 print-block report-kpis-trading grouped-stats">
                 {(() => {
                   const pnl = payloadNetPnlBase(trd);
                   return (

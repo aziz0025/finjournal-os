@@ -2,35 +2,53 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, describeError } from '../api.js';
 import {
   debtMagnitude, debtMovement, debtSplitLabel, fmtDate, fmtDebtNet, fmtMoney, fxMissingOf, humanLabel,
-  monthLabel, normalizeDebtRows,
+  monthLabel, normalizeDebtRows, today,
 } from '../utils.js';
 import { directionLabel } from '../financeTypes.js';
-import { Empty, ErrorBox, Loading, SectionHead, Stat, toneOf } from '../components/ui.jsx';
+import { DateInput, Empty, ErrorBox, Loading, SectionHead, Stat, toneOf } from '../components/ui.jsx';
 import {
   CashFlowChart, NetAreaChart, CompositionChart, RankedBars, TrendArea, PlannedActualChart,
 } from '../components/charts.jsx';
 
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
+// Analytics range (v13.10.0): beside 6/12/24 months, All time and
+// Custom (exact inclusive From/To, partial months allowed).
+const RANGES = [
+  ['6', '6 months'], ['12', '12 months'], ['24', '24 months'],
+  ['all', 'All time'], ['custom', 'Custom'],
+];
+
 export default function FinanceAnalytics({
   base: baseProp, filterQuery = '', periodLabel = 'All time',
   periodMonth = '', activeFilterCount = 0,
 }) {
-  const [months, setMonths] = useState(12);
+  const [range, setRange] = useState('12');
+  const [customFrom, setCustomFrom] = useState(() => `${today().slice(0, 8)}01`);
+  const [customTo, setCustomTo] = useState(() => today());
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Same unified Finance top filter as every other tab (v13.7.5).
-  // While ANY filter is active every amount is filtered-only and the
-  // 6/12/24-month range selector is paused; unfiltered, the selector
-  // windows the charts and balance figures are overall.
+  // Same unified Finance top filter as every other tab (v13.7.5),
+  // intersected with the analytics range, which ALWAYS applies
+  // (v13.10.0). Filtered: filtered-only, cumulative from 0,
+  // opening/overall excluded. Unfiltered: totals inside the
+  // range, overall balance/trend with opening included.
+  const customInvalid = range === 'custom'
+    && (!customFrom || !customTo || customFrom > customTo);
   const load = useCallback(async () => {
+    if (customInvalid) { setLoading(false); return; }
     setLoading(true); setError('');
+    const params = new URLSearchParams({ range });
+    if (range === 'custom') {
+      params.set('from', customFrom);
+      params.set('to', customTo);
+    }
     try {
-      setData(await api(`/finance/analytics?months=${months}${filterQuery ? `&${filterQuery}` : ''}`));
+      setData(await api(`/finance/analytics?${params.toString()}${filterQuery ? `&${filterQuery}` : ''}`));
     } catch (e) { setError(describeError(e)); } finally { setLoading(false); }
-  }, [months, filterQuery]);
+  }, [range, customFrom, customTo, customInvalid, filterQuery]);
   useEffect(() => { load(); }, [load]);
 
   const base = data?.base_currency || data?.totals?.base_currency || baseProp || 'EUR';
@@ -65,8 +83,13 @@ export default function FinanceAnalytics({
   const hasAny = monthly.some((m) => Number(m.income) || Number(m.expense) || Number(m.saving ?? m.savings ?? 0) || Number(m.debt ?? 0) || Number(m.transfers_count ?? 0))
     || spending.length || budget.length || balance.length;
   const filterActive = activeFilterCount > 0;
-  const rangeLabel = periodMonth ? periodLabel
-    : filterActive ? 'Filtered entries' : `${months} months`;
+  const rangeOnlyLabel = range === 'all' ? 'All time'
+    : range === 'custom'
+      ? `Custom ${fmtDate(customFrom)} – ${fmtDate(customTo)}`
+      : `${range} months`;
+  // A selected filter month intersects the range, so name both.
+  const rangeLabel = periodMonth
+    ? `${rangeOnlyLabel} · ${periodLabel}` : rangeOnlyLabel;
   const accountScope = data?.account_scope === 'selected'
     ? 'Selected accounts' : 'All accounts';
   const balanceScope = filterActive
@@ -76,18 +99,41 @@ export default function FinanceAnalytics({
     <div>
       <SectionHead title={`Finance analytics — ${rangeLabel}${filterActive ? ' · Filtered' : ''}`}
         sub={filterActive
-          ? `Every chart, total and trend is calculated only from the filtered transactions + transfers (range selector paused; opening and overall balances excluded) — amounts in ${base}. Debt is a positive movement, never negative; transfers are separate and never income or expenses.`
+          ? `Every chart, total and trend is calculated only from the filtered transactions + transfers inside the selected range (the range and the Finance filters intersect; opening and overall balances excluded) — amounts in ${base}. Debt is a positive movement, never negative; transfers are separate and never income or expenses.`
           : `No filters: cash flow, spending and budgets over the selected range, with overall balance (opening included) — all amounts in ${base}. Debt is shown as a positive movement (paid + received), never negative; transfers are separate.`}
         action={(
-          <div className="segmented" role="group" aria-label="Range in months">
-            {[6, 12, 24].map((m) => (
-              <button key={m} className={months === m && !filterActive ? 'active' : ''}
-                disabled={filterActive}
-                title={filterActive ? 'Clear all Finance filters to use the range selector' : undefined}
-                onClick={() => setMonths(m)}>{m} months</button>
-            ))}
+          <div className="analytics-range-control">
+            <div className="segmented analytics-range" role="group" aria-label="Analytics range">
+              {RANGES.map(([value, label]) => (
+                <button key={value} type="button"
+                  className={range === value ? 'active' : ''}
+                  aria-pressed={range === value}
+                  onClick={() => setRange(value)}>{label}</button>
+              ))}
+            </div>
+            {range === 'custom' && (
+              <div className="analytics-custom-range">
+                <label className="analytics-custom-field">
+                  <span>From</span>
+                  <DateInput required value={customFrom} max={customTo || undefined}
+                    ariaLabel="Analytics from date" onChange={setCustomFrom} />
+                </label>
+                <label className="analytics-custom-field">
+                  <span>To</span>
+                  <DateInput required value={customTo} min={customFrom || undefined}
+                    ariaLabel="Analytics to date" onChange={setCustomTo} />
+                </label>
+              </div>
+            )}
           </div>
         )} />
+      {customInvalid && (
+        <div className="alert alert-info" role="alert" style={{ marginBottom: 16 }}>
+          <span><strong>Choose a valid custom range.</strong>{' '}
+            From must be on or before To (dd/mmm/yyyy); analytics update
+            as soon as both dates are valid.</span>
+        </div>
+      )}
       <ErrorBox message={error} onRetry={load} />
       {fxMissing.length > 0 && (
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
@@ -103,7 +149,7 @@ export default function FinanceAnalytics({
         <div className="card"><Empty
           title={activeFilterCount ? 'No analytics match these filters' : 'No analytics yet'}
           hint={activeFilterCount
-            ? 'No filtered transactions or transfers in this period — clear a filter to see more.'
+            ? 'No filtered transactions or transfers inside the selected range — widen the range or clear a filter to see more.'
             : 'Add accounts and record income or expenses — cash flow, category spending, budgets and your balance trend will chart here.'} /></div>
       ) : (
         <>
@@ -126,7 +172,7 @@ export default function FinanceAnalytics({
             <Stat label={`${filterActive ? 'Filtered total balance' : 'Current balance'} · ${balanceScope}`} value={fmtMoney(firstDefined(totals.balance_base, totals.balance, data.total_balance_base), base)}
               tone={toneOf(firstDefined(totals.balance_base, totals.balance, data.total_balance_base))}
               sub={filterActive
-                ? `Sum of filtered net movements only — opening and overall balances excluded${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`
+                ? `Sum of filtered net movements inside the selected range only — opening and overall balances excluded${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`
                 : `Overall balance of all accounts, opening balances included${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`} />
           </div>
 
@@ -194,8 +240,8 @@ export default function FinanceAnalytics({
           <div className="chart-pair" style={{ marginTop: 16 }}>
             <PlannedActualChart rows={budget} base={base} title={filterActive ? 'Budget vs filtered actual' : 'Budget vs actual'}
               sub={filterActive
-                ? 'Matching budgets; filtered actual from filtered transactions only (trading PnL excluded), planned is the budget setting. Full budget management lives in the Budgets view.'
-                : 'Budgets overlapping this range; overall actual against planned. Full budget management lives in the Budgets view.'}
+                ? 'Budgets overlapping the selected range and matching the filters; filtered actual from filtered transactions inside the range only (trading PnL excluded), planned is the budget setting. Full budget management lives in the Budgets view.'
+                : 'Budgets overlapping the selected range; actual from entries inside the range against planned. Full budget management lives in the Budgets view.'}
               emptyTitle="No budgets yet"
               emptyHint="Create a budget in the Budgets view and planned vs actual will chart here." />
             <TrendArea

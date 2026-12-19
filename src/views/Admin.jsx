@@ -121,7 +121,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
         <>
           <CollapsibleSection {...sectionProps('overview')} title="Overview"
             sub="User counts, project health, storage and who is online now.">
-          <div className="grid grid-5">
+          <div className="grid grid-5 grouped-stats">
             <Stat accent="trading" label="Users" value={counts.total} />
             <Stat accent="debt" label="Email not verified" value={counts.unverified} tone={counts.unverified ? 'gold' : ''} />
             <Stat accent="debt" label="Pending approval" value={counts.pending} tone={counts.pending ? 'gold' : ''} />
