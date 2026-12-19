@@ -3216,3 +3216,80 @@ tbody tr:hover{background:var(--surface-2)}
     .btn:active,.quick-action:active,.icon-btn:active{transform:none}
   }
 }
+
+/* ============================================================
+   v13.10.0 — grouped stat panels + analytics range (screen only)
+   Many small stat boxes become ONE larger panel: the container
+   carries the border and radius; cells draw 1px right/bottom
+   hairlines as internal dividers, and each cell is a solid
+   surface with no border, radius or shadow of its own. Accent
+   ticks, equal heights and every responsive column rule are
+   preserved (this layer sets no column counts). Large content
+   cards and chart pairs are deliberately not grouped.
+   Print/PDF output is unchanged: everything below is screen-only.
+   ============================================================ */
+@media screen{
+  .kpi-grid,.analytics-kpis,.mini-stat-row,.shopping-stats,
+  .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
+  .grouped-stats{
+    background:var(--surface);gap:0;border:1px solid var(--border);
+    border-radius:var(--radius);overflow:hidden;align-items:stretch}
+  .kpi-grid>*,.analytics-kpis>*,.mini-stat-row>*,.shopping-stats>*,
+  .dash-trading-stats>*,.report-kpis>*,.report-kpis-trading>*,
+  .strip>*,.grouped-stats>*{
+    background:var(--surface);border:0;border-radius:0;box-shadow:none;
+    border-right:1px solid var(--border);
+    border-bottom:1px solid var(--border);min-width:0}
+  /* Accent tick stays on the cell's left edge, inside the panel. */
+  .kpi-grid>.stat::before,.analytics-kpis>.stat::before,
+  .shopping-stats>.stat::before,.dash-trading-stats>.stat::before,
+  .report-kpis>.stat::before,.report-kpis-trading>.stat::before{
+    left:0}
+  @media(hover:hover){
+    .kpi-grid>*,.analytics-kpis>*,.mini-stat-row>*,.shopping-stats>*,
+    .dash-trading-stats>*,.report-kpis>*,.report-kpis-trading>*,
+    .strip>*,.grouped-stats>*{transition:background-color var(--dur-ui,180ms) ease-out}
+    .kpi-grid>*:hover,.analytics-kpis>*:hover,.mini-stat-row>*:hover,
+    .shopping-stats>*:hover,.dash-trading-stats>*:hover,
+    .report-kpis>*:hover,.report-kpis-trading>*:hover,
+    .strip>*:hover,.grouped-stats>*:hover{background:var(--surface-2)}
+  }
+  /* Market-clock strip: equal session cells on wider screens;
+     the phone 2-column grid rule above keeps applying. */
+  @media(min-width:641px){
+    .strip>*{flex:1 1 0}
+  }
+  /* Restrained section rhythm around the grouped panels. */
+  .section-head{margin:36px 0 14px}
+
+  /* Finance Analytics range control (6/12/24, All time, Custom) */
+  .analytics-range-control{display:flex;flex-direction:column;
+    align-items:flex-end;gap:10px;min-width:0;max-width:100%}
+  .analytics-range{flex-wrap:wrap;justify-content:flex-end}
+  .analytics-range button{min-height:44px;padding:8px 14px;
+    white-space:nowrap}
+  .analytics-custom-range{display:flex;flex-wrap:wrap;gap:12px;
+    justify-content:flex-end;max-width:100%}
+  .analytics-custom-field{display:flex;flex-direction:column;gap:4px;
+    flex:1 1 160px;max-width:210px;min-width:0}
+  .analytics-custom-field>span{font-size:.75rem;font-weight:600;
+    color:var(--faint);letter-spacing:.01em}
+  .analytics-custom-field .date-input{width:100%}
+  .analytics-custom-field .date-input>input{min-height:44px;width:100%}
+  @media(max-width:640px){
+    .section-head{margin:28px 0 12px}
+    .analytics-range-control{align-items:stretch;width:100%}
+    .analytics-range{display:flex;width:100%}
+    .analytics-range button{flex:1 1 auto;min-width:0;padding:8px 6px}
+    .analytics-custom-range{justify-content:stretch}
+    .analytics-custom-field{flex:1 1 140px;max-width:none}
+  }
+  @media(forced-colors:active){
+    .kpi-grid,.analytics-kpis,.mini-stat-row,.shopping-stats,
+    .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
+    .grouped-stats{border:1px solid ButtonText}
+    .kpi-grid>*,.analytics-kpis>*,.mini-stat-row>*,.shopping-stats>*,
+    .dash-trading-stats>*,.report-kpis>*,.report-kpis-trading>*,
+    .strip>*,.grouped-stats>*{border:1px solid ButtonText}
+  }
+}

@@ -75,13 +75,15 @@ import {
 } from './roles.js';
 import {
   accountDisplayAmount, accountDisplayTotals, accountMatchesFinanceFilter,
-  budgetDisplayAmounts, budgetMatchesFinanceFilter, debtDisplayAmounts,
+  budgetDisplayAmounts, budgetMatchesFinanceFilter, dateInAnalyticsWindow,
+  debtDisplayAmounts, earliestEntryMonth, intersectAnalyticsRange,
   debtMatchesFinanceFilter, directionTotalsWithTransfers,
   entryReceivedPaidTotals, filterFinanceTransactions,
   filterFinanceTransfers, filteredCumulativeTrend, filteredEntryMonths,
   financeCalculationScope, financeHierarchyIndex, goalDisplayAmounts,
   goalMatchesFinanceFilter, isFinanceFilterActive, normalizeFinanceFilter,
-  overallAccountTotals, transferBaseMovement,
+  overallAccountTotals, parseAnalyticsRangeParams, resolveAnalyticsRange,
+  transferBaseMovement,
   transferCategoryRows, typeTotalsWithTransfers,
 } from './lib/finance-filter.js';
 
@@ -3008,16 +3010,22 @@ async function financeCalendar(ctx, query) {
 }
 
 async function financeAnalytics(ctx, query) {
-  const rawMonths = query.get('months') === null ? 12 : Number(query.get('months'));
-  if (!Number.isInteger(rawMonths) || rawMonths < 1 || rawMonths > 60) {
-    validationError('Months must be between 1 and 60.');
-  }
-  // Unified Finance top filter (v13.7.5). Filtered: every chart,
-  // total and trend derives ONLY from the filtered transactions +
-  // transfers; the 6/12/24-month selector is paused and the trend is
-  // cumulative filtered net movement from 0 (opening/overall
-  // excluded). Unfiltered: the range selector windows the charts and
-  // Current balance / balance trend are overall (opening included).
+  // Range (v13.10.0): range=6|12|24|all|custom with from/to for
+  // custom; months= kept for back-compat. The range ALWAYS applies
+  // and intersects the unified Finance top filter (v13.7.5):
+  // every KPI/chart/monthly/spending/budget/breakdown/trend figure
+  // comes from entries inside the selected range AND the filters.
+  // Filtered: filtered-only, trend cumulative from 0, opening and
+  // overall balances excluded. Unfiltered: totals inside the
+  // range, Current balance overall (opening included) and the
+  // balance trend overall with its cutoff capped at the range end.
+  let parsedRange;
+  try {
+    parsedRange = parseAnalyticsRangeParams({
+      range: query.get('range'), months: query.get('months'),
+      from: query.get('from'), to: query.get('to'),
+    });
+  } catch (e) { validationError(e.message); }
   const filter = parseFinanceFilter(query);
   const filterActive = isFinanceFilterActive(filter);
   const calculationScope = financeCalculationScope(filter);
@@ -3030,26 +3038,21 @@ async function financeAnalytics(ctx, query) {
     loadTransactions(ctx), loadTransfers(ctx), loadAccounts(ctx),
   ]);
   const accountsById = new Map(accounts.map((a) => [String(a.id), a]));
+  const rangeWindow = resolveAnalyticsRange(parsedRange, {
+    currentMonth: ctx.currentMonth,
+    earliestMonth: earliestEntryMonth(transactions, transfers),
+  });
+  // Effective window = range ∩ selected filter month (the other
+  // filter dimensions narrow the entry set inside the window).
+  const effective = intersectAnalyticsRange(rangeWindow, filter);
+  const monthKeys = effective.monthKeys;
+  const windowStart = effective.from;
+  const windowEnd = effective.to;
   const filtered = filterFinanceTransactions(transactions, filter, index);
   const filteredTransfers = filterFinanceTransfers(transfers, filter, index);
-  let monthKeys;
-  let windowRows;
-  let windowTransfers;
-  if (filterActive) {
-    monthKeys = filteredEntryMonths(filtered, filteredTransfers, filter);
-    if (!monthKeys.length) monthKeys = [filter.month || ctx.currentMonth];
-    windowRows = filtered;
-    windowTransfers = filteredTransfers;
-  } else {
-    monthKeys = monthRange(shiftMonth(ctx.currentMonth, -(rawMonths - 1)), ctx.currentMonth);
-    const windowStart0 = monthBounds(monthKeys[0]).start;
-    const windowEnd0 = monthBounds(monthKeys[monthKeys.length - 1]).end;
-    const inWindow = (date) => date >= windowStart0 && date <= windowEnd0;
-    windowRows = transactions.filter((tx) => inWindow(tx.date));
-    windowTransfers = transfers.filter((t) => inWindow(t.date));
-  }
-  const windowStart = monthBounds(monthKeys[0]).start;
-  const windowEnd = monthBounds(monthKeys[monthKeys.length - 1]).end;
+  const windowRows = filtered.filter((tx) => dateInAnalyticsWindow(tx.date, effective));
+  const windowTransfers = filteredTransfers
+    .filter((t) => dateInAnalyticsWindow(t.date, effective));
   const monthly = monthlyFinanceEntries(
     windowRows, monthKeys, context.typesById, context.subtypesById, fx,
   ).map((entry) => {
@@ -3095,14 +3098,20 @@ async function financeAnalytics(ctx, query) {
     const budgetCtx = await budgetContext(ctx);
     budgetVsActual = (await ownRows(ctx, 'budgets')).map(mapBudget)
       .filter((budget) => !budget.archived
-        && (filterActive
-          ? budgetMatchesFinanceFilter(budget, filter, index, ctx.today)
-          : overlapsPeriod(budget, windowStart, windowEnd, ctx.today)))
+        && !effective.empty
+        // Exact-window overlap (custom partial months honoured),
+        // intersected with the top-filter match when filtered.
+        && overlapsPeriod(budget, windowStart, windowEnd, ctx.today)
+        && (!filterActive
+          || budgetMatchesFinanceFilter(budget, filter, index, ctx.today)))
       .map((budget) => {
         const payload = serializeBudget(budget, {
           ...budgetCtx,
           transactions: windowRows,
-          trades: filterActive ? [] : budgetCtx.trades,
+          trades: filterActive ? [] : budgetCtx.trades.filter((trade) => {
+            const date = tradeEffectiveDate(trade);
+            return date && dateInAnalyticsWindow(date, effective);
+          }),
         }, fx, ctx.today);
         const display = budgetDisplayAmounts(payload, filter);
         return {
@@ -3150,7 +3159,10 @@ async function financeAnalytics(ctx, query) {
     ).map((point) => ({
       ...point,
       label: monthLabel(point.month),
-      date: monthBounds(point.month).end,
+      // Partial last month (custom To / filter month): the point
+      // is dated at the exact window end, never past it.
+      date: monthBounds(point.month).end < windowEnd
+        ? monthBounds(point.month).end : windowEnd,
       calculation_scope: 'filtered',
       opening_included: false,
     }));
@@ -3167,7 +3179,7 @@ async function financeAnalytics(ctx, query) {
     }
     const events = [];
     for (const tx of transactions) {
-      if (tx.date > windowEnd) continue;
+      if (!windowEnd || tx.date > windowEnd) continue;
       const baseAmount = trendFx.toBaseOrNone(tx.amount, tx.currency, tx.date);
       if (baseAmount === null) {
         trendFx.recordExcluded(tx.currency, tx.amount, true);
@@ -3176,7 +3188,7 @@ async function financeAnalytics(ctx, query) {
       events.push({ date: tx.date, delta: tx.direction === 'receive' ? baseAmount : -baseAmount });
     }
     for (const transfer of transfers) {
-      if (transfer.date > windowEnd) continue;
+      if (!windowEnd || transfer.date > windowEnd) continue;
       const fromCurrency = accountsById.get(String(transfer.from_account_id))?.currency;
       const toCurrency = accountsById.get(String(transfer.to_account_id))?.currency;
       const arrivedBase = trendFx.toBaseOrNone(
@@ -3197,7 +3209,12 @@ async function financeAnalytics(ctx, query) {
     events.sort((a, b) => a.date.localeCompare(b.date));
     balanceTrend = monthKeys.map((month) => {
       const bounds = monthBounds(month);
-      const cutoff = bounds.end < ctx.today ? bounds.end : ctx.today;
+      // Cutoff capped at the range end (and at today inside the
+      // current month, as before; future Custom months keep
+      // their own month-end cutoff).
+      const cutoff = [bounds.end, windowEnd,
+        ...(month === ctx.currentMonth ? [ctx.today] : [])]
+        .filter(Boolean).sort()[0];
       const balance = openingBase + events
         .filter((event) => event.date <= cutoff)
         .reduce((sum, event) => sum + event.delta, 0);
@@ -3213,7 +3230,12 @@ async function financeAnalytics(ctx, query) {
 
   return {
     months: monthKeys.length,
-    range_months: rawMonths,
+    range: rangeWindow.range,
+    range_from: rangeWindow.range_from,
+    range_to: rangeWindow.range_to,
+    range_months: rangeWindow.range_months,
+    effective_from: effective.from,
+    effective_to: effective.to,
     period: filter.month ? 'month' : (filterActive ? 'filtered' : 'range'),
     filters: financeFilterEcho(filter),
     filter_active: filterActive,
