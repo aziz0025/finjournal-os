@@ -965,9 +965,9 @@ calculation or feature changes, and print/PDF output is unchanged.
    Edit/Delete), on your tablet (all columns visible), and on the
    computer (amounts on one line).
 
-## Upgrade to v13.8.0 (professional redesign)
+## Upgrade to v13.9.0 (professional redesign)
 
-v13.8.0 redesigns the whole app as one formal ledger system:
+v13.9.0 redesigns the whole app as one formal ledger system:
 solid navy surfaces lifted one step from the page, hairline
 borders that clearly separate cards, one lively blue, semantic
 colour only where sign or status is the meaning, tabular
@@ -990,7 +990,7 @@ layer is screen-only).
 - Responsive fit kept and re-verified with the seeded-demo
   screenshot audit of every page/tab at 393x852, 1032x1376 and
   1440x900: zero horizontal overflow before and after. See
-  `REDESIGN-v13.8.0-AUDIT.md`.
+  `REDESIGN-v13.9.0-AUDIT.md`.
 
 Design guidance consulted (guidance only, no code copied):
 UI/UX Pro Max by Next Level Builder (MIT), Anthropic
@@ -1003,12 +1003,16 @@ won; the audit file maps each source to what was applied.
 
 1. **Back up first.** Settings -> My backup -> create/download;
    keep the file off the site.
-2. **Database:** no SQL needed — v13.8.0 adds or removes no
+2. **Database:** no SQL needed — v13.9.0 adds or removes no
    tables, columns or functions (schema_version stays 13.5.0).
 3. **Edge Functions:** no redeploy needed (only the version
    header comment changed).
 4. **GitHub code:** upload the changed files listed in
-   `UPLOAD-LIST-v13.8.0.txt`, wait for the Pages deploy to go
-   green, hard-refresh, and confirm version **13.8.0**. Then
+   `UPLOAD-LIST-v13.9.0.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.9.0**. Then
    check Dashboard, Finance and Trading on phone, tablet and
    computer.
+
+## v13.9.0 — frontend excellence pass
+
+Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
