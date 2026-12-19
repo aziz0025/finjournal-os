@@ -2496,9 +2496,21 @@ tbody tr:hover{background:var(--surface-2)}
 .statement-confirm{display:flex;gap:10px;align-items:flex-start;margin-top:16px;
   cursor:pointer;min-height:44px}
 .statement-confirm input{width:22px;height:22px;flex:0 0 22px;margin-top:2px}
+.statement-bank-groups{margin:16px 0;display:grid;gap:12px}
+.statement-bank-groups h3{margin:0}
+.statement-bank-group{border:1px solid var(--border,#334155);border-radius:12px;
+  padding:12px;display:grid;gap:10px;min-width:0}
+.statement-bank-group .field{margin:0;min-width:0}
+.statement-bank-group select{width:100%;min-width:0}
+.statement-bank-group-head{display:flex;flex-wrap:wrap;gap:6px 12px;
+  align-items:baseline;justify-content:space-between;min-width:0}
+.statement-bank-group .alert{margin:0}
+.statement-preview-robot{min-width:980px}
+.statement-preview-transfers{min-width:860px}
 @media (max-width:640px){
   .statement-import-controls{grid-template-columns:minmax(0,1fr)}
   .statement-import-select .btn{flex:1 1 calc(50% - 8px);min-height:44px}
+  .statement-bank-group{padding:10px}
 }
 
 /* ---------- Delete all transactions (v13.6.1) ---------- */
