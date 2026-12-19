@@ -252,7 +252,7 @@ export function statementPeriodOf(text) {
 
 export function detectBank(text) {
   const s = String(text || '').toLowerCase();
-  // Structural fingerprints first (v13.7.0): a booking description
+  // Structural fingerprints first: a booking description
   // can mention another bank ("Überweisung eigenes Konto N26" on a
   // VR Bank statement, "VR Bank" as counterparty on an N26
   // statement) and must not misidentify the file's own bank.
