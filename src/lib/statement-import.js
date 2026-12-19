@@ -1,5 +1,5 @@
 /**
- * Bank statement import (v13.6.0) — pure parsing/classification helpers.
+ * Bank statement import (v13.6.0, robot CSV v13.7.2) — pure parsing/classification helpers.
  *
  * Supported: VR Bank (Volksbank/Raiffeisen), N26 and Revolut German
  * statement layouts, as PDF text lines (extracted with pdf.js, see
@@ -23,8 +23,14 @@ export const STATEMENT_BANKS = [
   { id: 'revolut', label: 'Revolut' },
   { id: 'generic', label: 'Generic CSV / statement' },
 ];
-export const bankLabel = (id) =>
-  STATEMENT_BANKS.find((b) => b.id === id)?.label || 'Bank statement';
+export const bankLabel = (id) => {
+  if (id === 'robot') return 'FinJournal Bank Tool (robot CSV)';
+  if (id === 'robot-transactions') return 'FinJournal Bank Tool transactions.csv';
+  if (id === 'robot-transfers') return 'FinJournal Bank Tool transfers.csv';
+  return STATEMENT_BANKS.find((b) => b.id === id)?.label || 'Bank statement';
+};
+/** Short display label for a bank id (VR Bank, not the long selector label). */
+export const bankShortLabel = (id) => ({ vrbank: 'VR Bank', n26: 'N26', revolut: 'Revolut' }[id] || bankLabel(id));
 
 const normText = (v) => String(v ?? '')
   .replace(/[−–—]/g, '-')
@@ -203,6 +209,14 @@ export function parseStatementDate(raw, opts = {}) {
   if (m) return isoIfValid(m[3], m[2], m[1]);
   m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2})$/);
   if (m) return isoIfValid(2000 + Number(m[3]), m[2], m[1]);
+  // dd/mmm/yyyy, dd-mmm-yyyy, dd.mmm.yyyy, dd mmm yyyy (robot CSVs
+  // print e.g. 23/Jul/2025) and the mmm/dd/yyyy mirror.
+  m = s.match(/^(\d{1,2})[/.\- ]([A-Za-zÄÖÜäöü]+)\.?[/.\- ](\d{4})$/);
+  if (m && monthOf(m[2])) return isoIfValid(m[3], monthOf(m[2]), m[1]);
+  m = s.match(/^([A-Za-zÄÖÜäöü]+)\.?[/.\- ](\d{1,2})[/.\- ](\d{4})$/);
+  if (m && monthOf(m[1])) return isoIfValid(m[3], monthOf(m[1]), m[2]);
+  m = s.match(/^(\d{1,2})[/.\-]([A-Za-zÄÖÜäöü]+)\.?[/.\-](\d{2})$/);
+  if (m && monthOf(m[2])) return isoIfValid(2000 + Number(m[3]), monthOf(m[2]), m[1]);
   m = s.match(/^(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]+)\.?\s+(\d{4})$/);
   if (m && monthOf(m[2])) return isoIfValid(m[3], monthOf(m[2]), m[1]);
   m = s.match(/^([A-Za-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/);
@@ -405,6 +419,313 @@ export function splitCsv(text, delimiter) {
   return rows;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* FinJournal Bank Tool ("robot") CSVs (v13.7.2)                       */
+/*                                                                     */
+/* The user's own Python robot reads all three banks' statements and */
+/* writes output/transactions.csv (real income/expense, internal     */
+/* transfers already separated out) and output/transfers.csv. These  */
+/* files carry their own bank/account/type/subtype/category per row, */
+/* so they are detected by exact header signature BEFORE any bank /  */
+/* generic detection — a Revolut row must never be read as an N26    */
+/* statement just because that account was selected in the dialog.   */
+/* ------------------------------------------------------------------ */
+
+export const ROBOT_TRANSACTION_HEADERS = [
+  'date', 'date_iso', 'bank', 'account', 'amount', 'signed_amount',
+  'currency', 'direction', 'type', 'subtype', 'category', 'description',
+  'source_file',
+];
+export const ROBOT_TRANSFER_HEADERS = [
+  'date', 'date_iso', 'to_date', 'to_date_iso', 'from_bank', 'from_account',
+  'to_bank', 'to_account', 'amount', 'currency', 'description',
+  'confidence', 'reason', 'source_files',
+];
+
+/** Bank id for a robot bank value / account name, or null. */
+export function bankIdOf(value) {
+  const s = String(value ?? '').toLowerCase();
+  const found = [];
+  if (/revolut/.test(s)) found.push('revolut');
+  if (/\bn26\b/.test(s)) found.push('n26');
+  if (/volksbank|raiffeisen|vr[ -]?bank|vrbank/.test(s)) found.push('vrbank');
+  // A name naming two banks ("Revolut / N26") is not a clear match.
+  return found.length === 1 ? found[0] : null;
+}
+
+/**
+ * The bank an account clearly belongs to, from its NAME only
+ * ("N26", "Revolut main", "VR Bank Giro", "Volksbank …"), or null
+ * when the name says nothing clear. Notes are deliberately not used
+ * here: a note mentioning another bank must not block an import.
+ */
+export const accountBankId = (account) => bankIdOf(account?.name);
+
+/**
+ * If `account` clearly belongs to a different bank than `bankId`,
+ * return that other bank id (the import must be BLOCKED, e.g.
+ * Revolut rows mapped to an account named "N26"); otherwise null.
+ */
+export function accountBankMismatch(account, bankId) {
+  const own = accountBankId(account);
+  return own && bankId && own !== bankId ? own : null;
+}
+
+const last4Of = (hint) => {
+  const digits = String(hint ?? '').replace(/\D/g, '');
+  return digits.length >= 4 ? digits.slice(-4) : null;
+};
+
+/**
+ * Suggest the account for one robot bank: an account whose name
+ * matches the bank (VR Bank/Volksbank/Raiffeisen, Revolut, N26),
+ * narrowed by the robot account hint's last 4 digits appearing in
+ * the account name or notes (e.g. hint "Revolut …5448"). Returns
+ * null when nothing matches clearly — the user then chooses, and
+ * import stays disabled until every included bank is mapped.
+ */
+export function suggestAccountForBank(accounts, bankId, accountHint) {
+  const list = accounts || [];
+  const hints = (Array.isArray(accountHint) ? accountHint : [accountHint])
+    .map(last4Of).filter(Boolean);
+  const hintMatch = (a) => hints.length > 0 && hints.some((last4) =>
+    String(a?.name || '').includes(last4)
+    || String(a?.notes || '').includes(last4));
+  const bankMatches = list.filter((a) => accountBankId(a) === bankId);
+  const hintedBank = bankMatches.filter(hintMatch);
+  if (hintedBank.length === 1) return hintedBank[0];
+  if (hintedBank.length > 1) return hintedBank[0];
+  if (bankMatches.length === 1) return bankMatches[0];
+  if (bankMatches.length > 1) return null; // ambiguous: user chooses
+  // No bank-named account: a unique last-4 hint match (name/notes)
+  // whose name does not clearly belong to another bank still counts.
+  const hinted = list.filter((a) => hintMatch(a) && !accountBankMismatch(a, bankId));
+  return hinted.length === 1 ? hinted[0] : null;
+}
+
+/** Group robot transaction rows by bank, in first-seen order. */
+export function robotBankGroups(rows) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    if (!groups.has(row.bankId)) {
+      groups.set(row.bankId, {
+        bankId: row.bankId,
+        bankLabel: row.bankLabel || bankShortLabel(row.bankId),
+        rows: [], hints: [],
+      });
+    }
+    const g = groups.get(row.bankId);
+    g.rows.push(row);
+    if (row.accountHint && !g.hints.includes(row.accountHint)) {
+      g.hints.push(row.accountHint);
+    }
+  }
+  return [...groups.values()].map((g) => ({
+    ...g,
+    count: g.rows.length,
+    includedCount: g.rows.filter((r) => r.include !== false && !r.imported).length,
+    sumCents: g.rows.reduce((a, r) => a + (r.signedCents || 0), 0),
+  }));
+}
+
+const robotHeaderKey = (cell) => String(cell ?? '')
+  .replace(/^﻿/, '').trim().toLowerCase();
+
+/**
+ * Detect a robot CSV by header signature. Returns
+ * { kind: 'transactions'|'transfers', delimiter, headerIdx, index }
+ * or null. The full documented header set must be present.
+ */
+export function detectRobotCsv(text) {
+  for (const delimiter of [';', '\t', ',']) {
+    const rawRows = splitCsv(text, delimiter);
+    for (let i = 0; i < Math.min(rawRows.length, 5); i += 1) {
+      const headers = rawRows[i].cells.map(robotHeaderKey);
+      if (!headers.some(Boolean)) continue;
+      for (const [kind, required] of [
+        ['transactions', ROBOT_TRANSACTION_HEADERS],
+        ['transfers', ROBOT_TRANSFER_HEADERS],
+      ]) {
+        if (required.every((h) => headers.includes(h))) {
+          const index = {};
+          headers.forEach((h, idx) => { if (index[h] === undefined) index[h] = idx; });
+          return { kind, delimiter, headerIdx: i, index, rawRows };
+        }
+      }
+      break; // only the first non-empty row can be the robot header
+    }
+  }
+  return null;
+}
+
+/** date + date_iso pair: prefer date_iso, error if they disagree. */
+function robotDate(dateRaw, isoRaw, label = 'Date') {
+  const dateText = normText(dateRaw);
+  const isoText = normText(isoRaw);
+  const fromDate = dateText ? parseStatementDate(dateText) : null;
+  const fromIso = isoText ? parseStatementDate(isoText) : null;
+  if (isoText && !fromIso) {
+    return { error: `${label} "${isoText}" (date_iso) could not be read exactly.` };
+  }
+  if (dateText && !fromDate) {
+    return { error: `${label} "${dateText}" could not be read exactly.` };
+  }
+  if (fromDate && fromIso && fromDate !== fromIso) {
+    return {
+      error: `${label} "${dateText}" and date_iso "${isoText}" disagree `
+        + `(${fromDate} vs ${fromIso}) — not guessed.`,
+    };
+  }
+  if (!fromIso && !fromDate) return { error: `${label} is empty.` };
+  return { date: fromIso || fromDate };
+}
+
+function parseRobotTransactions(detected) {
+  const { index, rawRows, headerIdx } = detected;
+  const rows = [];
+  const errors = [];
+  let currency = null;
+  const get = (cells, name) => normText(cells[index[name]] ?? '');
+  for (let i = headerIdx + 1; i < rawRows.length; i += 1) {
+    const { cells, line } = rawRows[i];
+    const joined = cells.map(normText).filter(Boolean).join(' ');
+    if (!joined) continue;
+    const fail = (message) => errors.push({ line, raw: joined, message });
+    const bankText = get(cells, 'bank');
+    const bankId = bankIdOf(bankText);
+    if (!bankId) { fail(`Bank "${bankText}" is not VR Bank, Revolut or N26.`); continue; }
+    const when = robotDate(get(cells, 'date'), get(cells, 'date_iso'));
+    if (when.error) { fail(when.error); continue; }
+    // signed_amount is authoritative; amount (unsigned) and
+    // direction must agree with it exactly, else the row is an error.
+    const signed = parseAmountToCents(get(cells, 'signed_amount'));
+    if (signed.error) { fail(`signed_amount: ${signed.error}`); continue; }
+    if (signed.cents === 0) { fail('Amount is zero — not imported.'); continue; }
+    const unsigned = parseAmountToCents(get(cells, 'amount'));
+    if (unsigned.error) { fail(`amount: ${unsigned.error}`); continue; }
+    if (unsigned.cents < 0 || unsigned.cents !== Math.abs(signed.cents)) {
+      fail(`amount "${get(cells, 'amount')}" and signed_amount `
+        + `"${get(cells, 'signed_amount')}" disagree — not guessed.`);
+      continue;
+    }
+    const directionText = get(cells, 'direction');
+    const direction = /^receive$/i.test(directionText) ? 'receive'
+      : /^payment$/i.test(directionText) ? 'payment' : null;
+    if (!direction) { fail(`Direction "${directionText}" is not Receive or Payment.`); continue; }
+    if ((direction === 'receive') !== (signed.cents > 0)) {
+      fail(`Direction "${directionText}" disagrees with signed_amount `
+        + `"${get(cells, 'signed_amount')}" — not guessed.`);
+      continue;
+    }
+    const rowCurrency = get(cells, 'currency').toUpperCase() || null;
+    if (rowCurrency && !/^[A-Z]{3}$/.test(rowCurrency)) {
+      fail(`Currency "${rowCurrency}" could not be read exactly.`);
+      continue;
+    }
+    if (rowCurrency && !currency) currency = rowCurrency;
+    const typeName = get(cells, 'type');
+    const subtypeName = get(cells, 'subtype');
+    const categoryName = get(cells, 'category');
+    rows.push({
+      line,
+      date: when.date,
+      description: get(cells, 'description') || 'Bank transaction',
+      signedCents: signed.cents,
+      feeCents: 0,
+      balanceCents: null,
+      currency: rowCurrency || currency,
+      raw: joined,
+      robotKind: 'transactions',
+      bankId,
+      bankLabel: bankShortLabel(bankId),
+      accountHint: get(cells, 'account'),
+      direction,
+      typeName, subtypeName, categoryName,
+      classification: { typeName, subtypeName, categoryName },
+      sourceFile: get(cells, 'source_file'),
+    });
+  }
+  return {
+    bank: 'robot-transactions', detectedBank: 'robot-transactions',
+    robot: { kind: 'transactions' }, isRobot: true,
+    rows, errors, excluded: [],
+    openingCents: null, closingCents: null, currency,
+  };
+}
+
+function parseRobotTransfers(detected) {
+  const { index, rawRows, headerIdx } = detected;
+  const rows = [];
+  const errors = [];
+  let currency = null;
+  const get = (cells, name) => normText(cells[index[name]] ?? '');
+  for (let i = headerIdx + 1; i < rawRows.length; i += 1) {
+    const { cells, line } = rawRows[i];
+    const joined = cells.map(normText).filter(Boolean).join(' ');
+    if (!joined) continue;
+    const fail = (message) => errors.push({ line, raw: joined, message });
+    const fromBankId = bankIdOf(get(cells, 'from_bank'));
+    const toBankId = bankIdOf(get(cells, 'to_bank'));
+    if (!fromBankId) { fail(`from_bank "${get(cells, 'from_bank')}" is not VR Bank, Revolut or N26.`); continue; }
+    if (!toBankId) { fail(`to_bank "${get(cells, 'to_bank')}" is not VR Bank, Revolut or N26.`); continue; }
+    const when = robotDate(get(cells, 'date'), get(cells, 'date_iso'));
+    if (when.error) { fail(when.error); continue; }
+    let toDate = null;
+    if (get(cells, 'to_date') || get(cells, 'to_date_iso')) {
+      const toWhen = robotDate(get(cells, 'to_date'), get(cells, 'to_date_iso'), 'to_date');
+      if (toWhen.error) { fail(toWhen.error); continue; }
+      toDate = toWhen.date;
+    }
+    const amount = parseAmountToCents(get(cells, 'amount'));
+    if (amount.error) { fail(`amount: ${amount.error}`); continue; }
+    if (amount.cents <= 0) { fail('Transfer amount must be positive — not imported.'); continue; }
+    const rowCurrency = get(cells, 'currency').toUpperCase() || null;
+    if (rowCurrency && !/^[A-Z]{3}$/.test(rowCurrency)) {
+      fail(`Currency "${rowCurrency}" could not be read exactly.`);
+      continue;
+    }
+    if (rowCurrency && !currency) currency = rowCurrency;
+    rows.push({
+      line,
+      date: when.date,
+      toDate,
+      description: get(cells, 'description') || 'Internal transfer',
+      amountCents: amount.cents,
+      signedCents: -amount.cents,
+      feeCents: 0,
+      balanceCents: null,
+      currency: rowCurrency || currency,
+      raw: joined,
+      robotKind: 'transfers',
+      fromBankId,
+      fromBankLabel: bankShortLabel(fromBankId),
+      fromAccountHint: get(cells, 'from_account'),
+      toBankId,
+      toBankLabel: bankShortLabel(toBankId),
+      toAccountHint: get(cells, 'to_account'),
+      confidence: get(cells, 'confidence'),
+      reason: get(cells, 'reason'),
+      sourceFiles: get(cells, 'source_files'),
+    });
+  }
+  return {
+    bank: 'robot-transfers', detectedBank: 'robot-transfers',
+    robot: { kind: 'transfers' }, isRobot: true,
+    rows, errors, excluded: [],
+    openingCents: null, closingCents: null, currency,
+  };
+}
+
+/** Parse a robot CSV, or return null when it is not one. */
+export function parseRobotCsv(text) {
+  const detected = detectRobotCsv(text);
+  if (!detected) return null;
+  return detected.kind === 'transfers'
+    ? parseRobotTransfers(detected)
+    : parseRobotTransactions(detected);
+}
+
 const HEADER_ALIASES = {
   date: ['buchungstag', 'buchungsdatum', 'datum', 'date', 'completeddate',
     'transactiondate', 'buchung', 'postingdate', 'valuedate', 'wertstellung',
@@ -521,6 +842,10 @@ function signedFromDebitCredit(debitRaw, creditRaw) {
  * closingCents, currency } — rows carry signed integer cents.
  */
 export function parseStatementCsv(text, { bank = 'auto' } = {}) {
+  // Robot files first, by header signature — before bank/generic
+  // detection and regardless of any manually selected bank/account.
+  const robot = parseRobotCsv(text);
+  if (robot) return robot;
   const detectedBank = detectBank(text);
   const effective = bank && bank !== 'auto' ? bank : detectedBank;
   const { rows: rawRows } = detectCsv(text);
@@ -1169,6 +1494,70 @@ export function markDuplicates(rows, existingTransactions, accountId) {
   });
 }
 
+
+/**
+ * Robot transactions: dedupe each row against the existing
+ * transactions of ITS bank's mapped account. `mapping` is
+ * { bankId: accountId }, `existingByAccount` is { accountId: [tx] }.
+ * Rows whose bank is not mapped yet are left unflagged. Original
+ * row order is preserved.
+ */
+export function markDuplicatesByMappedAccount(rows, existingByAccount, mapping) {
+  const byAccount = new Map();
+  (rows || []).forEach((row, idx) => {
+    const accountId = mapping?.[row.bankId];
+    if (!accountId) return;
+    if (!byAccount.has(String(accountId))) byAccount.set(String(accountId), []);
+    byAccount.get(String(accountId)).push({ row, idx, accountId });
+  });
+  const out = (rows || []).map((row) => ({ ...row, duplicate: null, include: true }));
+  for (const group of byAccount.values()) {
+    const accountId = group[0].accountId;
+    const marked = markDuplicates(
+      group.map((g) => g.row),
+      existingByAccount?.[accountId] || existingByAccount?.[String(accountId)] || [],
+      accountId);
+    marked.forEach((row, i) => { out[group[i].idx] = row; });
+  }
+  return out;
+}
+
+/** Dedupe key for a transfer: from + to + date + amount + description. */
+export function transferDedupeKey({ fromAccountId, toAccountId, date, amountCents, description }) {
+  return dedupeKey({
+    accountId: `${fromAccountId}->${toAccountId}`,
+    date, signedCents: amountCents, description,
+  });
+}
+
+/**
+ * Flag robot transfer duplicates against existing transfers and
+ * within the file. Rows must carry fromAccountId/toAccountId (the
+ * mapped accounts); unmapped rows are left unflagged. Existing
+ * transfers are the API shape { from_account_id, to_account_id,
+ * date, amount, description }.
+ */
+export function markTransferDuplicates(rows, existingTransfers) {
+  const existing = new Set((existingTransfers || []).map((t) => transferDedupeKey({
+    fromAccountId: t.from_account_id, toAccountId: t.to_account_id,
+    date: String(t.date || '').slice(0, 10),
+    amountCents: Math.round(Math.abs(Number(t.amount || 0)) * 100),
+    description: t.description,
+  })));
+  const seen = new Set();
+  return (rows || []).map((row) => {
+    if (!row.fromAccountId || !row.toAccountId) {
+      return { ...row, duplicate: null, include: row.include !== false };
+    }
+    const key = transferDedupeKey(row);
+    let duplicate = null;
+    if (existing.has(key)) duplicate = 'existing';
+    else if (seen.has(key)) duplicate = 'in-file';
+    seen.add(key);
+    return { ...row, dedupeKey: key, duplicate, include: !duplicate };
+  });
+}
+
 /**
  * Reconciliation against the printed balances. Uses every valid
  * statement row (duplicates included — they are on the statement),
@@ -1214,7 +1603,12 @@ export function buildImportPayload(row, {
 }) {
   const description = normText(row.description) || 'Bank transaction';
   const notes = [
-    `Imported from ${bankLabel(bank)} statement${fileName ? ` (${fileName})` : ''}.`,
+    row.robotKind === 'transactions'
+      ? `Imported from FinJournal Bank Tool${fileName ? ` (${fileName})` : ''}`
+        + ` — ${row.bankLabel || bankShortLabel(row.bankId || bank)}`
+        + `${row.accountHint ? ` ${row.accountHint}` : ''}`
+        + `${row.sourceFile ? `, source ${row.sourceFile}` : ''}.`
+      : `Imported from ${bankLabel(bank)} statement${fileName ? ` (${fileName})` : ''}.`,
     row.feeCents ? `Includes a bank fee of ${(row.feeCents / 100).toFixed(2)} ${account?.currency || 'EUR'}.` : '',
     description.length > 500 ? `Full statement text: ${description}` : '',
   ].filter(Boolean).join(' ');
@@ -1253,4 +1647,37 @@ export async function importStatementRows(prepared, create) {
     }
   }
   return { created, failed };
+}
+
+/**
+ * Transfer payload for the existing adapter API (POST /transfers),
+ * exactly the shape the manual transfer form sends.
+ */
+export function buildTransferImportPayload(row, { fromAccount, toAccount, fileName } = {}) {
+  const description = normText(row.description) || 'Internal transfer';
+  const notes = [
+    `Imported from FinJournal Bank Tool${fileName ? ` (${fileName})` : ''}`
+      + ` — ${row.fromBankLabel || bankShortLabel(row.fromBankId)}`
+      + `${row.fromAccountHint ? ` ${row.fromAccountHint}` : ''}`
+      + ` to ${row.toBankLabel || bankShortLabel(row.toBankId)}`
+      + `${row.toAccountHint ? ` ${row.toAccountHint}` : ''}.`,
+    row.confidence ? `Match confidence: ${row.confidence}.` : '',
+    row.reason ? `Match reason: ${row.reason}` : '',
+    row.sourceFiles ? `Source files: ${row.sourceFiles}.` : '',
+    row.toDate && row.toDate !== row.date ? `Received date: ${row.toDate}.` : '',
+  ].filter(Boolean).join(' ');
+  return {
+    from_account_id: Number(fromAccount?.id ?? row.fromAccountId)
+      || (fromAccount?.id ?? row.fromAccountId),
+    to_account_id: Number(toAccount?.id ?? row.toAccountId)
+      || (toAccount?.id ?? row.toAccountId),
+    category_id: null,
+    amount: Math.abs(row.amountCents) / 100,
+    fee: 0,
+    date: row.date,
+    description: description.slice(0, 500),
+    notes,
+    to_amount: null,
+    exchange_rate: null,
+  };
 }
