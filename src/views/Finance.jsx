@@ -821,11 +821,15 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
         || defaultDirection(defaultType, defaultSubtype),
       goal_id: item?.goal_id || '',
       debt_id: item?.debt_id || '',
-      currency: item?.currency || base, opening_balance: item?.opening_balance ?? 0,
-      account_id: item?.account_id || '', category_id: item?.category_id || '',
+      // A transfer row carries from_currency (no currency of its own);
+      // converting it to a transaction must not silently re-denominate
+      // the amount into the base currency.
+      currency: item?.currency || item?.from_currency || base, opening_balance: item?.opening_balance ?? 0,
+      account_id: item?.account_id || item?.from_account_id || '', category_id: item?.category_id || '',
       amount: item?.amount ?? '', date: (item?.date || item?.start_date || today()).slice(0, 10),
       description: item?.description || '', notes: item?.notes || '',
-      from_account_id: item?.from_account_id || '',
+      from_account_id: item?.from_account_id
+        || (typeKeyOf(defaultType) === 'transfer' ? (item?.account_id || '') : ''),
       to_account_id: item?.to_account_id || '',
       fee: item?.fee ?? 0, month: item?.month || month, planned_amount: item?.planned_amount ?? '',
       to_amount: item?.to_amount ?? '', exchange_rate: item?.exchange_rate ?? '',
@@ -841,6 +845,9 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
   const [savedMsg, setSavedMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [toAmountTouched, setToAmountTouched] = useState(Boolean(item?.to_amount));
+  // Category chosen under a type the user switched away from, keyed by
+  // type key, so switching back restores it (see changeTxType).
+  const [savedCategories, setSavedCategories] = useState({});
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
   const selectedType = hierarchy.types.find((t) => String(t.id) === String(form.type_id));
   const selectedSubtype = hierarchy.subtypes.find((s) => String(s.id) === String(form.subtype_id));
@@ -873,13 +880,33 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     const type = hierarchy.types.find((t) => String(t.id) === String(typeId));
     const sub = subtypesOf(hierarchy, typeId).find((s) => !s.archived) || subtypesOf(hierarchy, typeId)[0];
     const toTransfer = typeKeyOf(type) === 'transfer';
+    // Keep the category when it belongs to the new type; otherwise
+    // remember it under the old type so switching back (Expenses ->
+    // Transfer -> Expenses) restores it instead of losing it. A
+    // category from another type is never carried onto a converted
+    // record — the user picks a matching one (or none) for the new type.
+    const compatible = (categoryId) => Boolean(categoryId)
+      && categoriesOf(hierarchy, type, sub)
+        .some((c) => String(c.id) === String(categoryId));
+    let categoryId = '';
+    if (compatible(form.category_id)) categoryId = form.category_id;
+    else if (compatible(savedCategories[typeKeyOf(type)])) {
+      categoryId = savedCategories[typeKeyOf(type)];
+    }
+    if (form.category_id && String(categoryId) !== String(form.category_id)) {
+      setSavedCategories((prev) => ({ ...prev, [selectedTypeKey]: form.category_id }));
+    }
+    const nextAccountId = form.account_id || form.from_account_id;
     setForm({
-      ...form, type_id: typeId, subtype_id: sub?.id ?? '', category_id: '',
+      ...form, type_id: typeId, subtype_id: sub?.id ?? '', category_id: categoryId,
       direction: defaultDirection(type, sub),
       goal_id: typeKeyOf(type) === 'saving' ? form.goal_id : '',
       debt_id: typeKeyOf(type) === 'debt' ? form.debt_id : '',
       from_account_id: toTransfer ? (form.from_account_id || form.account_id) : form.from_account_id,
-      account_id: toTransfer ? form.account_id : (form.account_id || form.from_account_id),
+      account_id: toTransfer ? form.account_id : nextAccountId,
+      currency: toTransfer ? form.currency
+        : (data.accounts.find((a) => String(a.id) === String(nextAccountId))?.currency
+          || form.currency),
     });
   }
   function changeSubtype(subtypeId) {
@@ -966,8 +993,21 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
     try {
       if (transferMode && String(form.from_account_id) === String(form.to_account_id)) throw new Error('Choose two different accounts for a transfer.');
       if (crossCurrency && !(parseNumber(form.to_amount) > 0)) throw new Error(`Enter the amount received in ${toCurrency} for this cross-currency transfer.`);
-      const endpoint = transferMode ? 'transfers' : kind;
-      await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body: payload() });
+      // Editing keeps the original record's endpoint. Changing the
+      // Type across the transaction/transfer boundary is a conversion
+      // (create the new record, delete the original — convert_to says
+      // which way), never an update of the other table with this id:
+      // PUT /transfers/<transaction-id> was the "Not found. (not_found)"
+      // bug when a transaction was edited into a Transfer.
+      const converting = isEdit && kind === 'transactions'
+        && transferMode !== editingTransfer;
+      const endpoint = isEdit
+        ? (editingTransfer ? 'transfers' : kind)
+        : (transferMode ? 'transfers' : kind);
+      const body = converting
+        ? { ...payload(), convert_to: transferMode ? 'transfer' : 'transaction' }
+        : payload();
+      await api(isEdit ? `/${endpoint}/${item.id}` : `/${endpoint}`, { method: isEdit ? 'PUT' : 'POST', body });
       const stayOpen = e.nativeEvent?.submitter?.value === 'another';
       if (kind === 'transactions' && !isEdit && stayOpen) {
         // Stay open for the next entry — clear amount/description/notes
