@@ -550,8 +550,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       {showImport && (
         <StatementImport accounts={data.accounts} hierarchy={data.hierarchy}
           onClose={() => setShowImport(false)}
-          onImported={(count) => {
-            setNotice(`Imported ${count} transaction${count === 1 ? '' : 's'} from bank statement.`);
+          onImported={(message) => {
+            setNotice(message);
             load();
           }} />
       )}
