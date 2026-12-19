@@ -221,7 +221,7 @@ export default function Auth({ onLogin }) {
             <Field label="Full name"><input required autoComplete="name" value={form.full_name} onChange={set('full_name')} placeholder="Your name" /></Field>
           )}
           <Field label="Account email">
-            <input required type="email" autoComplete="email" value={form.email} onChange={set('email')}
+            <input required type="email" name="email" autoComplete="email" spellCheck={false} value={form.email} onChange={set('email')}
               placeholder="you@example.com" readOnly={mode === 'reset' || mode === 'verify'} />
           </Field>
           {(mode === 'login' || mode === 'register') && (
@@ -230,7 +230,7 @@ export default function Auth({ onLogin }) {
           {mode === 'verify' && (
             <>
               <Field label="6-digit verification code">
-                <input required className="code-input" inputMode="numeric" autoComplete="one-time-code"
+                <input required className="code-input" inputMode="numeric" name="one-time-code" autoComplete="one-time-code" spellCheck={false}
                   pattern="[0-9]{6}" maxLength={6} value={verifyCode} autoFocus
                   onChange={(e) => setVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="000000" aria-describedby="verify-hint" />
@@ -245,7 +245,7 @@ export default function Auth({ onLogin }) {
           {mode === 'reset' && (
             <>
               <Field label="6-digit recovery code">
-                <input required className="code-input" inputMode="numeric" autoComplete="one-time-code"
+                <input required className="code-input" inputMode="numeric" name="one-time-code" autoComplete="one-time-code" spellCheck={false}
                   pattern="[0-9]{6}" maxLength={6} value={reset.code}
                   onChange={(e) => setReset({ ...reset, code: e.target.value.replace(/\D/g, '').slice(0, 6) })}
                   placeholder="000000" aria-describedby="code-hint" />
