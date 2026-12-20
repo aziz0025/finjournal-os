@@ -8,7 +8,7 @@ import {
   isMarketSymbol, isMarketTimeframe, marketSymbol, normalizeCandles,
 } from '../lib/market.js';
 
-/* Market (v13.12.0) — read-only IG prices.
+/* Market (v13.12.1) — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
