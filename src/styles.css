@@ -3498,17 +3498,21 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.11.2 — exact colour scheme (screen only, colours only)
-   User-specified colours, applied app-wide on screen:
-     page background            #000000 (pure black)
-     inside boxes / cards       #0F172A
-     borders                    #35A2F5, hairline 1px
+   v13.11.3 — Jet Black boxes, even thinner borders (screen
+   only, colours only). Supersedes the v13.11.2 colour layer:
+     page background            #000000 (pure black, unchanged)
+     inside boxes / cards       #0A0A0A (Jet Black)
+     borders                    #35A2F5, hairline 0.5px
    Border colour is always exactly #35A2F5; only its opacity
-   varies (outer box borders 65%, stronger/input borders 75%,
-   quiet table row rules 28%) so the line stays a subtle
-   hairline instead of a bright frame. Sidebar and bottom
-   navigation sit on the black page background; inputs,
-   modals, popovers, grouped panels and cards are #0F172A.
+   varies (outer box borders 50%, stronger/input borders 60%,
+   quiet borders 35%, table row rules 20%) so the 0.5px line
+   stays visible but subtle instead of a bright frame.
+   Browsers that cannot paint a sub-pixel border render the
+   thinnest hairline they support. Focus and active states
+   keep the full-strength #35A2F5 for visibility, and Windows
+   forced colours keep a 1px ButtonText border. Sidebar and
+   bottom navigation sit on the black page background; inputs,
+   modals, popovers, grouped panels and cards are #0A0A0A.
    The v13.10.1 rule stays: no inner divider lines inside
    grouped panels, no coloured side lines — outer borders
    only. Sizes, layout, features and calculations are
@@ -3518,30 +3522,30 @@ tbody tr:hover{background:var(--surface-2)}
 @media screen{
   :root{
     --fj-page:#000000;
-    --fj-box:#0F172A;
+    --fj-box:#0A0A0A;
     --fj-border:#35A2F5;
     --bg:#000000;
-    --bg-raised:#0F172A;
-    --surface:#0F172A;
-    --surface-2:#0F172A;
-    --surface-3:#0F172A;
-    --inset:#0F172A;
-    --border:color-mix(in srgb,#35A2F5 45%,transparent);
-    --border-strong:color-mix(in srgb,#35A2F5 75%,transparent);
-    --blue-line:color-mix(in srgb,#35A2F5 65%,transparent);
+    --bg-raised:#0A0A0A;
+    --surface:#0A0A0A;
+    --surface-2:#0A0A0A;
+    --surface-3:#0A0A0A;
+    --inset:#0A0A0A;
+    --border:color-mix(in srgb,#35A2F5 35%,transparent);
+    --border-strong:color-mix(in srgb,#35A2F5 60%,transparent);
+    --blue-line:color-mix(in srgb,#35A2F5 50%,transparent);
   }
   /* Page background: pure black everywhere behind the boxes. */
   html,body,.shell,.main,.auth-wrap,.auth-shell{background:#000000}
   /* Navigation chrome on black, one hairline blue edge. */
   .sidebar{background:#000000;
-    border-right:1px solid color-mix(in srgb,#35A2F5 65%,transparent)}
+    border-right:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
   .bottom-nav{background:#000000;
-    border-top:1px solid color-mix(in srgb,#35A2F5 65%,transparent)}
-  .sidebar-foot{border-top:1px solid color-mix(in srgb,#35A2F5 45%,transparent)}
-  .nav button.active,.bottom-nav button.active{background:#0F172A;
-    border-color:color-mix(in srgb,#35A2F5 65%,transparent)}
-  .nav button:hover{background:#0F172A}
-  /* Inside every box/card/panel: #0F172A, 1px #35A2F5 hairline. */
+    border-top:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .sidebar-foot{border-top:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent)}
+  .nav button.active,.bottom-nav button.active{background:#0A0A0A;
+    border-color:color-mix(in srgb,#35A2F5 50%,transparent)}
+  .nav button:hover{background:#0A0A0A}
+  /* Inside every box/card/panel: #0A0A0A, 0.5px #35A2F5 hairline. */
   .card,.hero,.stat,.mini-stat,.table-wrap,.auth-card,.modal,
   .picker-popover,.chart-tooltip,.sheet-action,.more-item,
   .quick-action,.strip-item,.session-card,.acct-card,.budget-card,
@@ -3552,27 +3556,28 @@ tbody tr:hover{background:var(--surface-2)}
   .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
   .grouped-stats,.tabs,.segmented,.filter-bar,.section-nav,
   .attach-panel,.statement-bank-group,.help-card{
-    background:#0F172A;
-    border:1px solid color-mix(in srgb,#35A2F5 65%,transparent)}
+    background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
   /* Chart tooltip carries an inline style; keep it on-scheme. */
-  .chart-tooltip{background:#0F172A!important;
-    border:1px solid color-mix(in srgb,#35A2F5 65%,transparent)!important}
+  .chart-tooltip{background:#0A0A0A!important;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)!important}
   /* Inputs and controls: inside-box colour, stronger hairline. */
   input,select,textarea,.btn,.icon-btn,.badge,.filter-chip,
   .filter-btn,.section-nav-chip,.numeric-sign,.icon-choice,
   .date-input-btn,.month-picker-btn,.picker-day,.switch-track{
-    background:#0F172A;
-    border:1px solid color-mix(in srgb,#35A2F5 75%,transparent)}
-  input[readonly]{background:#0F172A;
-    border-color:color-mix(in srgb,#35A2F5 45%,transparent)}
+    background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 60%,transparent)}
+  input:focus,select:focus,textarea:focus{border-color:#35A2F5}
+  input[readonly]{background:#0A0A0A;
+    border-color:color-mix(in srgb,#35A2F5 35%,transparent)}
   .btn-ghost{background:transparent;border-color:transparent}
   .btn-primary,.debt-add-action{background:var(--blue-strong);
-    border:1px solid #35A2F5}
+    border:0.5px solid #35A2F5}
   .tabs button.active,.segmented button.active,
   .direction-choice button.active,.type-tab.active,
   .shopping-list-card.active,.debt-merge-option.active,
   .more-item.active,.icon-choice.active{
-    background:color-mix(in srgb,#35A2F5 16%,#0F172A);
+    background:color-mix(in srgb,#35A2F5 16%,#0A0A0A);
     border-color:#35A2F5}
   /* Hover: a whisper of the border blue over the box colour,
      so interactive boxes still answer the pointer. */
@@ -3584,16 +3589,16 @@ tbody tr:hover{background:var(--surface-2)}
     .shopping-stats>*:hover,.dash-trading-stats>*:hover,
     .report-kpis>*:hover,.report-kpis-trading>*:hover,
     .strip>*:hover,.grouped-stats>*:hover{
-      background:color-mix(in srgb,#35A2F5 10%,#0F172A)}
+      background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)}
   }
   /* Tables sit inside their wrap box; row rules stay whisper
-     quiet (28% of the same blue), never a coloured side line. */
-  thead th{background:#0F172A}
-  th,td{border-bottom:1px solid color-mix(in srgb,#35A2F5 28%,transparent)}
+     quiet (20% of the same blue), never a coloured side line. */
+  thead th{background:#0A0A0A}
+  th,td{border-bottom:0.5px solid color-mix(in srgb,#35A2F5 20%,transparent)}
   .modal-head,.chart-tooltip-foot{
-    border-bottom:1px solid color-mix(in srgb,#35A2F5 45%,transparent)}
+    border-bottom:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent)}
   .chart-tooltip-foot{border-bottom:0;
-    border-top:1px solid color-mix(in srgb,#35A2F5 45%,transparent)}
+    border-top:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent)}
   /* v13.10.1 stays: grouped cells and inner mini-boxes have no
      borders or divider lines of their own, and no stat/hero box
      carries a coloured side line. Separation is spacing only. */
@@ -3607,16 +3612,17 @@ tbody tr:hover{background:var(--surface-2)}
   .risk-grid>span{border:0!important;box-shadow:none}
   .stat::before,.hero::before,[class*="stat-accent-"]::before{
     content:none!important;display:none!important}
-  .alert{border-left-width:1px}
+  .alert{border-left-width:0.5px}
   .hero-chips,.chart-foot-stats,.plan-card-actions{border-top:0}
   /* Alert/danger boxes follow the scheme too; their text keeps
      the semantic colour, the box and border do not change hue. */
   .alert,.alert-info,.alert-warn,.alert-error,.alert-ok,.danger-card{
-    background:#0F172A;
-    border:1px solid color-mix(in srgb,#35A2F5 65%,transparent)}
+    background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .fx-warning{border-color:color-mix(in srgb,#35A2F5 50%,transparent)!important}
   /* Nested boxes keep the same inside colour; the hairline
      outer border is what separates them. */
-  .card .card,.debt-group .debt-card{background:#0F172A}
+  .card .card,.debt-group .debt-card{background:#0A0A0A}
   /* Scrollbars follow the scheme. */
   *{scrollbar-color:color-mix(in srgb,#35A2F5 55%,transparent) #000000}
   *::-webkit-scrollbar-thumb{
