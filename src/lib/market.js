@@ -1,0 +1,158 @@
+/* FinJournal OS v13.12.0 — Market (IG, read-only) pure helpers.
+   No React, no network: symbol/timeframe definitions, price
+   formatting and candle normalisation shared by the Market page
+   and unit tests. Prices themselves come only from the
+   `market-prices` Edge Function, which holds the IG secrets. */
+
+export const MARKET_SYMBOLS = [
+  { symbol: 'XAUUSD', name: 'Gold / US Dollar', short: 'Gold', decimals: 2 },
+  { symbol: 'BTCUSD', name: 'Bitcoin / US Dollar', short: 'Bitcoin', decimals: 1 },
+  { symbol: 'EURUSD', name: 'Euro / US Dollar', short: 'Euro', decimals: 5 },
+  { symbol: 'GBPUSD', name: 'British Pound / US Dollar', short: 'Pound', decimals: 5 },
+  { symbol: 'US30', name: 'US 30 (Dow Jones)', short: 'US 30', decimals: 1 },
+  { symbol: 'NAS100', name: 'US Tech 100 (Nasdaq)', short: 'Nasdaq 100', decimals: 1 },
+];
+
+export const MARKET_TIMEFRAMES = [
+  { id: 'M1', label: '1m', resolution: 'MINUTE' },
+  { id: 'M5', label: '5m', resolution: 'MINUTE_5' },
+  { id: 'M15', label: '15m', resolution: 'MINUTE_15' },
+  { id: 'H1', label: '1h', resolution: 'HOUR' },
+  { id: 'H4', label: '4h', resolution: 'HOUR_4' },
+  { id: 'D1', label: '1d', resolution: 'DAY' },
+];
+
+export const MARKET_SECRET_NAMES = [
+  'IG_USERNAME', 'IG_PASSWORD', 'IG_API_KEY', 'IG_ENV',
+];
+
+export function marketSymbol(symbol) {
+  return MARKET_SYMBOLS.find((s) => s.symbol === symbol) || MARKET_SYMBOLS[0];
+}
+
+export function isMarketSymbol(symbol) {
+  return MARKET_SYMBOLS.some((s) => s.symbol === symbol);
+}
+
+export function isMarketTimeframe(id) {
+  return MARKET_TIMEFRAMES.some((t) => t.id === id);
+}
+
+/** Price with the symbol's decimals and thousands separators. */
+export function formatMarketPrice(value, symbol) {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const decimals = marketSymbol(symbol).decimals;
+  return n.toLocaleString('en-GB', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  });
+}
+
+/** Spread in price points (ask − bid), same decimals as the price. */
+export function formatSpread(quote) {
+  if (!quote) return '—';
+  const spread = quote.spread === null || quote.spread === undefined ? NaN : Number(quote.spread);
+  if (Number.isFinite(spread)) return formatMarketPrice(spread, quote.symbol);
+  const bid = Number(quote.bid);
+  const ask = Number(quote.ask);
+  if (!Number.isFinite(bid) || !Number.isFinite(ask)) return '—';
+  return formatMarketPrice(ask - bid, quote.symbol);
+}
+
+/** Signed day change, e.g. +12.40 (+0.34%). */
+export function formatChange(quote) {
+  if (!quote) return '—';
+  const change = quote.change === null || quote.change === undefined ? NaN : Number(quote.change);
+  const pct = quote.change_percent === null || quote.change_percent === undefined ? NaN : Number(quote.change_percent);
+  if (!Number.isFinite(change) && !Number.isFinite(pct)) return '—';
+  const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '');
+  const parts = [];
+  if (Number.isFinite(change)) {
+    parts.push(`${sign(change)}${formatMarketPrice(Math.abs(change), quote.symbol)}`);
+  }
+  if (Number.isFinite(pct)) {
+    parts.push(`(${sign(pct)}${Math.abs(pct).toFixed(2)}%)`);
+  }
+  return parts.join(' ');
+}
+
+export function changeDirection(quote) {
+  const pct = quote?.change_percent === null || quote?.change_percent === undefined ? NaN : Number(quote.change_percent);
+  const change = quote?.change === null || quote?.change === undefined ? NaN : Number(quote.change);
+  const value = Number.isFinite(pct) ? pct : change;
+  if (!Number.isFinite(value) || value === 0) return 'flat';
+  return value > 0 ? 'up' : 'down';
+}
+
+/**
+ * Keep only well-formed candles (finite OHLC, high ≥ low), sorted
+ * oldest → newest, de-duplicated by time. The Edge Function already
+ * normalises IG prices; this guards the chart against partial data.
+ */
+export function normalizeCandles(candles) {
+  if (!Array.isArray(candles)) return [];
+  const byTime = new Map();
+  for (const candle of candles) {
+    if (!candle) continue;
+    const time = String(candle.time || '');
+    const open = Number(candle.open);
+    const high = Number(candle.high);
+    const low = Number(candle.low);
+    const close = Number(candle.close);
+    if (!time || ![open, high, low, close].every(Number.isFinite)) continue;
+    byTime.set(time, {
+      time,
+      open,
+      high: Math.max(high, open, close),
+      low: Math.min(low, open, close),
+      close,
+    });
+  }
+  return [...byTime.values()].sort((a, b) => (a.time < b.time ? -1 : 1));
+}
+
+/** Min/max across candles with a small pad so wicks never clip. */
+export function candleRange(candles) {
+  const rows = normalizeCandles(candles);
+  if (!rows.length) return null;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const row of rows) {
+    min = Math.min(min, row.low);
+    max = Math.max(max, row.high);
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  const pad = max > min ? (max - min) * 0.06 : Math.max(Math.abs(max) * 0.001, 0.0001);
+  return { min: min - pad, max: max + pad };
+}
+
+/** Short axis label for a candle time at the chosen timeframe. */
+export function formatCandleTime(time, timeframe) {
+  const date = new Date(time);
+  if (Number.isNaN(date.getTime())) return String(time || '');
+  if (timeframe === 'D1') {
+    return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  }
+  if (timeframe === 'H4' || timeframe === 'H1') {
+    return date.toLocaleString('en-GB', {
+      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+      hour12: false,
+    });
+  }
+  return date.toLocaleTimeString('en-GB', {
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
+/** Full date-time for the crosshair / last-updated line. */
+export function formatMarketDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  });
+}

@@ -3642,3 +3642,118 @@ tbody tr:hover{background:var(--surface-2)}
     .debt-group,.debt-add-action{border:1px solid ButtonText}
   }
 }
+
+/* ============================================================
+   v13.12.0 — Market page (IG read-only, screen only).
+   Same exact scheme: page #000000, boxes #0A0A0A, thin
+   0.5px #35A2F5 borders. No inner divider lines, no
+   coloured side lines; up/down colours are text/candles only.
+   ============================================================ */
+@media screen{
+  .market-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  .market-head>div:first-child{flex:1 1 320px;min-width:0}
+  .market-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .market-head-actions .btn{display:inline-flex;align-items:center;gap:7px;min-height:40px}
+  .market-env-badge{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 60%,transparent);
+    color:var(--text);padding:8px 12px;border-radius:999px;font-weight:600}
+  .market-quotes{display:grid;gap:12px;margin-bottom:12px;
+    grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}
+  .market-quote{background:#0A0A0A;text-align:left;cursor:pointer;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent);
+    border-radius:var(--radius);padding:16px;min-width:0;
+    display:flex;flex-direction:column;gap:5px;color:var(--text)}
+  .market-quote.active{
+    background:color-mix(in srgb,#35A2F5 16%,#0A0A0A);
+    border:0.5px solid #35A2F5}
+  @media(hover:hover){
+    .market-quote:hover{background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)}
+  }
+  .market-quote-top{display:flex;align-items:center;gap:8px;min-width:0}
+  .market-quote-top strong{font-size:1rem;letter-spacing:.01em}
+  .market-status{margin-left:auto;color:var(--faint);font-size:.72rem;
+    font-weight:600;letter-spacing:.04em;
+    white-space:nowrap}
+  .market-status.is-open{color:var(--green)}
+  .market-quote-name{color:var(--muted);font-size:.8125rem;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .market-quote-price{font-size:1.45rem;font-weight:600;line-height:1.2;
+    font-variant-numeric:tabular-nums;white-space:nowrap}
+  .market-quote-change,.market-change{font-variant-numeric:tabular-nums;
+    font-weight:600;font-size:.875rem}
+  .is-up{color:var(--green)} .is-down{color:var(--red)} .is-flat{color:var(--muted)}
+  .market-quote-rows{display:flex;flex-wrap:wrap;gap:4px 12px;
+    color:var(--muted);font-size:.8125rem;font-variant-numeric:tabular-nums}
+  .market-quote-rows strong{color:var(--text);font-weight:600}
+  .market-chart-card{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .market-chart-head{display:flex;align-items:flex-start;gap:14px;
+    flex-wrap:wrap;margin-bottom:10px}
+  .market-chart-head>div:first-child{flex:1 1 300px;min-width:0}
+  .market-chart-head h3{margin-bottom:4px}
+  .market-chart-controls{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+  .market-chart-controls .segmented{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .market-chart-controls .segmented button{min-height:38px;padding:7px 12px}
+  .market-chart-wrap{min-width:0}
+  .market-ohlc{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);
+    font-size:.8125rem;font-variant-numeric:tabular-nums;margin-bottom:6px}
+  .market-ohlc strong{color:var(--text);font-weight:600}
+  .market-chart{display:block;width:100%;height:auto;min-height:260px;
+    touch-action:pan-y}
+  .market-gridline{stroke:color-mix(in srgb,#35A2F5 20%,transparent);
+    stroke-width:0.5}
+  .market-axis{fill:var(--faint);font-size:12px;
+    font-variant-numeric:tabular-nums}
+  .market-last-line{stroke:#35A2F5;stroke-width:0.5;stroke-dasharray:5 5;
+    opacity:.75}
+  .market-line{stroke:#35A2F5;stroke-width:2;stroke-linejoin:round;
+    stroke-linecap:round}
+  .market-wick{stroke-width:1}
+  .market-candle-up .market-wick{stroke:var(--green)}
+  .market-candle-down .market-wick{stroke:var(--red)}
+  .market-candle-up .market-body{fill:var(--green)}
+  .market-candle-down .market-body{fill:var(--red)}
+  .market-crosshair{stroke:color-mix(in srgb,#35A2F5 60%,transparent);
+    stroke-width:0.5;stroke-dasharray:4 4}
+  .market-crosshair-dot{fill:#35A2F5;stroke:#000000;stroke-width:1}
+  .market-chart-empty{background:#0A0A0A;border-radius:var(--radius-sm);
+    border:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent);
+    padding:28px 18px;text-align:center}
+  .market-foot{margin-top:10px;line-height:1.6}
+  .market-setup{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .market-setup-steps{margin:14px 0;padding-left:22px;display:flex;
+    flex-direction:column;gap:10px;line-height:1.65;color:var(--muted)}
+  .market-setup-steps strong{color:var(--text)}
+  .market-setup code{background:#000000;color:var(--text);
+    border:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent);
+    border-radius:6px;padding:1px 6px;font-size:.85em;
+    overflow-wrap:anywhere}
+  .market-secret-names{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .market-secret-names code{padding:5px 9px;font-weight:600}
+  .market-secret-names code.is-missing{border:0.5px solid #35A2F5}
+  @media(min-width:641px) and (max-width:1180px){
+    .market-quotes{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media(max-width:640px){
+    .market-head-actions{flex:1 1 100%}
+    .market-head-actions .btn{flex:1 1 0;justify-content:center;min-height:44px}
+    .market-env-badge{flex:1 1 100%;text-align:center;justify-content:center}
+    .market-quotes{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .market-quote{padding:13px}
+    .market-quote-price{font-size:1.18rem}
+    .market-quote-rows{flex-direction:column;gap:2px}
+    .market-chart-controls{flex:1 1 100%}
+    .market-chart-controls .segmented{flex:1 1 100%;display:flex}
+    .market-chart-controls .segmented button{flex:1 1 0;padding:7px 4px}
+    .market-chart{min-height:220px}
+  }
+  @media(max-width:360px){
+    .market-quotes{grid-template-columns:minmax(0,1fr)}
+  }
+  @media(forced-colors:active){
+    .market-quote,.market-chart-card,.market-setup,.market-chart-empty,
+    .market-env-badge,.market-setup code{border:1px solid ButtonText}
+  }
+}

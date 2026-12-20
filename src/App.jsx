@@ -13,6 +13,7 @@ const Planning = lazy(() => import('./views/Planning.jsx'));
 const WorkHours = lazy(() => import('./views/WorkHours.jsx'));
 const Shopping = lazy(() => import('./views/Shopping.jsx'));
 const Trading = lazy(() => import('./views/Trading.jsx'));
+const Market = lazy(() => import('./views/Market.jsx'));
 const MarketClock = lazy(() => import('./views/MarketClock.jsx'));
 const AiAssistant = lazy(() => import('./views/AiAssistant.jsx'));
 const Reports = lazy(() => import('./views/Reports.jsx'));
@@ -30,6 +31,7 @@ const NAV = [
   { id: 'work', label: 'Work Hours', short: 'Work', icon: 'work', module: 'work' , group: 'Money' },
   { id: 'shopping', label: 'Shopping', short: 'Shopping', icon: 'shopping', module: 'shopping' , group: 'Money' },
   { id: 'trading', label: 'Trading', short: 'Trading', icon: 'trading', module: 'trading' , group: 'Trading' },
+  { id: 'market', label: 'Market', short: 'Market', icon: 'market', group: 'Trading' },
   { id: 'clock', label: 'Market Clock', short: 'Clock', icon: 'clock' , group: 'Trading' },
   { id: 'ai', label: 'AI Assistant', short: 'AI', icon: 'ai', module: 'ai' , group: 'Insights' },
   { id: 'reports', label: 'Reports', short: 'Reports', icon: 'reports', module: 'reports' , group: 'Insights' },
@@ -251,6 +253,7 @@ export default function App() {
         {view === 'work' && effectiveModules.work && <WorkHours user={user} modules={effectiveModules} go={go} />}
         {view === 'shopping' && effectiveModules.shopping && <Shopping user={user} modules={effectiveModules} go={go} />}
         {view === 'trading' && effectiveModules.trading && <Trading user={user} go={go} sub={route.sub} onSubChange={(sub) => go('trading', sub)} />}
+        {view === 'market' && <Market user={user} />}
         {view === 'clock' && <MarketClock user={user} />}
         {view === 'ai' && effectiveModules.ai && <AiAssistant />}
         {view === 'reports' && effectiveModules.reports && <Reports user={user} modules={effectiveModules} />}

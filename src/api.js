@@ -7,7 +7,8 @@
  * module routes those paths to Supabase: Auth (email OTP), Postgres
  * tables behind owner-only RLS, Storage buckets `trade-attachments`
  * and `personal-backups`, and the Edge Functions `admin-actions`,
- * `delete-account`, `send-email` and `ai-assistant`.
+ * `delete-account`, `send-email`, `ai-assistant` and `market-prices`
+ * (read-only IG market data; secrets stay in the Edge Function).
  *
  * Computed numbers come from src/lib/compute.js, ported from the
  * backend so both editions agree. FX: rate on or before the date
@@ -445,6 +446,13 @@ async function invokeEdge(name, body) {
     throw new ApiError(status, error.message || STATUS_MESSAGES[502], 'edge_function_error');
   }
   return data;
+}
+/** Read-only IG market data via the market-prices Edge Function.
+ *  Body: {action:'snapshot'} or {action:'candles',symbol,timeframe}.
+ *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
+ *  set yet, so the Market page can show setup instructions. */
+export async function fetchMarketPrices(body) {
+  return invokeEdge('market-prices', body);
 }
 async function audit(action, details = {}) {
   try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }

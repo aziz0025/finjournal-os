@@ -12,6 +12,9 @@ from any phone, tablet, or computer — **with no home server to run**.
   session, risk, emotions, and analytics (win rate, profit factor,
   drawdown, performance by strategy / instrument / session).
 - Market clock for Sydney / Tokyo / London / New York sessions.
+- Market page: read-only IG prices and charts for XAUUSD, BTCUSD,
+  EURUSD, GBPUSD, US30 and NAS100 (optional; needs IG secrets in
+  Supabase, see the v13.12.0 upgrade notes). It cannot trade.
 - Registration with email verification, then **admin approval** —
   nobody gets in unless you approve them.
 - Strict privacy: every user sees **only their own data**. Even the
@@ -1016,6 +1019,52 @@ won; the audit file maps each source to what was applied.
 ## v13.9.0 — frontend excellence pass
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
+
+## Upgrade to v13.12.0 (Market page — read-only IG prices)
+
+New **Market** page (Trading group, `#/market`): live IG snapshot
+cards for **XAUUSD, BTCUSD, EURUSD, GBPUSD, US30 and NAS100** with
+bid, ask, spread, day change, high/low and market status, plus a
+selectable symbol/timeframe (1m, 5m, 15m, 1h, 4h, 1d)
+candlestick/line chart with crosshair OHLC. Prices refresh every
+15 seconds and candles every minute while the page is visible
+(Live on/off and Refresh buttons included); your symbol, timeframe
+and chart type are remembered on the device.
+
+Prices come from a new Edge Function, **`market-prices`**, so IG
+credentials never reach the browser. It verifies the signed-in
+approved user like the other functions, logs in to IG REST
+(`POST /session`), and only reads `GET /markets` snapshots and
+`GET /prices` historical candles — **there are no order, position
+or account endpoints in it, so it cannot trade**. Responses are
+cached in memory (snapshot 10s, candles 30s-15m) with
+stale-on-error, so all users share one IG quota safely.
+
+Until IG is configured, the Market page shows setup instructions
+instead of prices. To connect IG (secret **names** only here —
+values go only into Supabase, never GitHub, website settings or
+chat):
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.12.0 adds or removes no
+   tables or columns.
+3. **Edge Function (new):** Supabase Dashboard -> Edge Functions ->
+   Deploy a new function, name it exactly `market-prices`, paste
+   the whole `edge-functions/market-prices.ts` file, keep
+   **Verify JWT** on, deploy. (The other four functions only had
+   their version header comment changed; no redeploy needed.)
+4. **Secrets:** Edge Functions -> Secrets, add `IG_USERNAME`,
+   `IG_PASSWORD`, `IG_API_KEY` (from My IG -> Settings -> API
+   keys) and `IG_ENV` set to `demo` or `live`, matching the IG
+   account. Demo and live credentials cannot be mixed.
+5. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.12.0.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.12.0**. Then open
+   Market on phone, tablet and computer and check the six prices
+   and the chart. Design is unchanged: black `#000000` page,
+   `#0A0A0A` boxes, thin 0.5px `#35A2F5` borders, English-only,
+   dark theme; print/PDF output is untouched.
 
 ## Upgrade to v13.11.3 (Jet Black boxes, even thinner borders)
 
