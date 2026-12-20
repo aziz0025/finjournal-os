@@ -1017,6 +1017,34 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
+## Upgrade to v13.11.2 (exact colours: black page, #0F172A boxes, #35A2F5 hairline borders)
+
+Colour-only change, exactly as specified: the page background is
+pure black `#000000`, the inside of every box, card, grouped panel,
+input, modal and popover is `#0F172A`, and borders are `#35A2F5`
+as a very thin 1px hairline (the colour is exact; only its opacity
+varies — 65% on outer box borders, 75% on inputs/stronger borders,
+28% on quiet table row rules — so the line stays subtle). The
+sidebar and bottom navigation sit on the black background with one
+hairline blue edge. The v13.10.1 rule is preserved: no inner
+divider lines inside grouped panels and no coloured side lines —
+outer borders only. Sizes, layout, navigation, features,
+calculations and data are unchanged, and print/PDF/report output
+is untouched (the new layer is screen-only, appended at the end of
+`src/styles.css`). English-only, dark theme, formal blue identity.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.11.2 adds or removes no
+   tables, columns or functions.
+3. **Edge Functions:** no redeploy needed (only the version
+   header comment changed).
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.11.2.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.11.2**. Then
+   check Dashboard, Finance and Finance -> Debts on phone, tablet
+   and computer: black page, dark-blue boxes, thin blue borders.
+
 ## Upgrade to v13.11.1 (Debts: Add more — borrowed more / lent more)
 
 Every debt card now has a clear **Add more** action — **Add more —
