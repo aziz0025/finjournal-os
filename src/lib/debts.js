@@ -1,5 +1,5 @@
 /**
- * Debts view helpers (v13.11.0).
+ * Debts view helpers (v13.11.0; Add more / merge helpers v13.11.1).
  *
  * Pure, framework-free logic behind Finance -> Debts: direction
  * normalisation, exact remaining, status (open / partially paid /
@@ -205,4 +205,227 @@ export function groupDebts(rows, today = null) {
         return String(a?.name || '').localeCompare(String(b?.name || ''));
       }),
   }));
+}
+
+/* ---------------- Add more / increase debt (v13.11.1) ----------------
+ *
+ * Increasing a debt ("borrowed more" / "lent more") raises the total
+ * amount by exactly the increase and leaves paid_amount untouched, so
+ * remaining rises by exactly the increase too (100 + 200 = 300, paid
+ * preserved). No new SQL: an increase applied to an account is a
+ * linked Debt transaction with debt_event='opening' (the existing
+ * movement kind — it moves the account balance in the borrowing /
+ * lending direction and never settles, see debtContribution), marked
+ * by its description. A record-only increase must move no balance, so
+ * it cannot be a transaction; it is stored as one structured history
+ * line inside the debt's existing notes column (backup/restore carry
+ * notes verbatim). History entries are editable/deletable: editing
+ * adjusts the total by the exact delta, deleting removes exactly the
+ * entry amount, paid/received always preserved.
+ */
+
+export const debtIncreaseLabel = (direction) => (
+  normalizeDebtDirection(direction) === 'owed_to_me'
+    ? 'Lent more' : 'Borrowed more'
+);
+
+/** Description marker for an applied increase transaction. */
+export const debtIncreaseDescription = (debt) => (
+  normalizeDebtDirection(debt?.direction) === 'owed_to_me'
+    ? `Lent more to ${debt?.name || ''}`.trim()
+    : `Borrowed more from ${debt?.name || ''}`.trim()
+);
+
+export const isDebtIncreaseTx = (tx) => (
+  tx?.debt_event === 'opening'
+  && (/^Borrowed more from /.test(String(tx?.description || ''))
+    || /^Lent more to /.test(String(tx?.description || '')))
+);
+
+/**
+ * Exact increase arithmetic. `applyToAccount` decides the signed
+ * account-balance effect: borrowed more adds money (+), lent more
+ * takes money out (−), record-only moves nothing (0). Paid/received
+ * is carried through unchanged.
+ */
+export function planDebtIncrease(debt, increaseAmount, { applyToAccount = false } = {}) {
+  const increase = r2(increaseAmount);
+  const amountBefore = r2(debt?.amount);
+  const paid = r2(debt?.paid_amount);
+  const amountAfter = r2(amountBefore + increase);
+  const owedToMe = normalizeDebtDirection(debt?.direction) === 'owed_to_me';
+  return {
+    increase,
+    amountBefore,
+    amountAfter,
+    paidAmount: paid,
+    remainingBefore: r2(amountBefore - paid),
+    remainingAfter: r2(amountAfter - paid),
+    accountDelta: applyToAccount ? (owedToMe ? -increase : increase) : 0,
+  };
+}
+
+/** Exact edit/delete arithmetic for one history entry. */
+export function planDebtIncreaseEdit(debt, entryAmount, nextAmount) {
+  const before = r2(entryAmount);
+  const after = r2(nextAmount);
+  const totalBefore = r2(debt?.amount);
+  const paid = r2(debt?.paid_amount);
+  const totalAfter = r2(totalBefore - before + after);
+  return {
+    entryBefore: before,
+    entryAfter: after,
+    delta: r2(after - before),
+    amountBefore: totalBefore,
+    amountAfter: totalAfter,
+    paidAmount: paid,
+    remainingBefore: r2(totalBefore - paid),
+    remainingAfter: r2(totalAfter - paid),
+  };
+}
+
+/* Record-only history lines inside debts.notes. The JSON payload is
+ * on its own line; user notes around it are preserved verbatim and
+ * the marker lines are stripped wherever notes are displayed/edited. */
+const INCREASE_MARKER_RE = /^\[\[FJ-DEBT-INCREASE (\{.*\})\]\]$/;
+
+export function encodeRecordOnlyIncrease(entry) {
+  const payload = {
+    id: String(entry.id),
+    date: String(entry.date || '').slice(0, 10),
+    amount: r2(entry.amount),
+    notes: String(entry.notes || ''),
+  };
+  return `[[FJ-DEBT-INCREASE ${JSON.stringify(payload)}]]`;
+}
+
+export function parseRecordOnlyIncreases(notes) {
+  const entries = [];
+  for (const line of String(notes || '').split('\n')) {
+    const match = line.trim().match(INCREASE_MARKER_RE);
+    if (!match) continue;
+    try {
+      const parsed = JSON.parse(match[1]);
+      if (parsed?.id && Number.isFinite(Number(parsed.amount))) {
+        entries.push({
+          id: String(parsed.id),
+          date: String(parsed.date || '').slice(0, 10),
+          amount: r2(parsed.amount),
+          notes: String(parsed.notes || ''),
+        });
+      }
+    } catch { /* malformed marker line: ignored, never guessed */ }
+  }
+  return entries;
+}
+
+/** Notes with the structured history lines removed (for display/edit). */
+export function stripRecordOnlyIncreases(notes) {
+  return String(notes || '')
+    .split('\n')
+    .filter((line) => !INCREASE_MARKER_RE.test(line.trim()))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** User notes + history lines, rebuilt exactly (markers kept last). */
+export function notesWithRecordOnlyIncreases(userNotes, entries) {
+  const base = stripRecordOnlyIncreases(userNotes);
+  const markers = (entries || []).map(encodeRecordOnlyIncrease);
+  return [base, ...markers].filter(Boolean).join('\n');
+}
+
+/**
+ * Full increase history for one debt from its linked transactions and
+ * its notes, plus the applied / record-only / not-yet-applied split
+ * of the total. The initial portion is the total minus all increases;
+ * it counts as applied only when the initial opening transaction
+ * exists. Amounts are in the debt currency (increase transactions are
+ * always created in the debt currency).
+ */
+export function debtIncreaseHistory(debt, transactions = [], accountNames = null) {
+  const linked = (transactions || []).filter(
+    (tx) => tx?.debt_id != null && String(tx.debt_id) === String(debt?.id),
+  );
+  const accountNameOf = (id) => (
+    accountNames?.get?.(String(id)) ?? accountNames?.[String(id)] ?? null
+  );
+  const applied = linked.filter(isDebtIncreaseTx).map((tx) => ({
+    id: `tx:${tx.id}`,
+    transaction_id: tx.id,
+    kind: 'increase',
+    applied: true,
+    amount: r2(tx.amount),
+    currency: tx.currency || debt?.currency,
+    date: String(tx.date || tx.occurred_on || '').slice(0, 10),
+    account_id: tx.account_id ?? null,
+    account_name: accountNameOf(tx.account_id),
+    notes: tx.notes || '',
+    description: tx.description || '',
+  }));
+  const recordOnly = parseRecordOnlyIncreases(debt?.notes).map((entry) => ({
+    id: `note:${entry.id}`,
+    transaction_id: null,
+    kind: 'increase',
+    applied: false,
+    amount: entry.amount,
+    currency: debt?.currency,
+    date: entry.date,
+    account_id: null,
+    account_name: null,
+    notes: entry.notes,
+    description: '',
+  }));
+  const entries = [...applied, ...recordOnly]
+    .sort((a, b) => String(a.date).localeCompare(String(b.date))
+      || String(a.id).localeCompare(String(b.id)));
+  const increaseTotal = r2(entries.reduce((sum, e) => sum + e.amount, 0));
+  const appliedIncreaseTotal = r2(applied.reduce((sum, e) => sum + e.amount, 0));
+  const recordOnlyIncreaseTotal = r2(recordOnly.reduce((sum, e) => sum + e.amount, 0));
+  const initialTx = debt?.opening_transaction_id
+    ? linked.find((tx) => String(tx.id) === String(debt.opening_transaction_id)
+      && tx.debt_event === 'opening' && !isDebtIncreaseTx(tx)) || null
+    : null;
+  const total = r2(debt?.amount);
+  const initialAmount = r2(total - increaseTotal);
+  const initialApplied = Boolean(initialTx);
+  return {
+    entries,
+    increaseTotal,
+    appliedIncreaseTotal,
+    recordOnlyIncreaseTotal,
+    initialAmount,
+    initialApplied,
+    initialTransactionId: initialTx?.id ?? null,
+    // Portion of the total that has moved an account balance, the
+    // record-only increase portion, and the initial portion that has
+    // not been applied to any account yet (Apply to account applies
+    // exactly this remainder, never the whole total twice).
+    appliedAmount: r2((initialApplied ? initialAmount : 0) + appliedIncreaseTotal),
+    recordOnlyAmount: recordOnlyIncreaseTotal,
+    unappliedAmount: initialApplied ? 0 : Math.max(0, initialAmount),
+  };
+}
+
+/* Merge-on-create matching: same person (name or counterparty, exact
+ * after trimming/case-folding), same direction, same currency. */
+export const normalizePersonKey = (value) => String(value || '')
+  .trim().replace(/\s+/g, ' ').toLowerCase();
+
+export function debtPersonKeys(debt) {
+  return [normalizePersonKey(debt?.name), normalizePersonKey(debt?.counterparty)]
+    .filter(Boolean);
+}
+
+export function findDebtMergeCandidates(debts, candidate) {
+  const direction = normalizeDebtDirection(candidate?.direction);
+  const currency = String(candidate?.currency || '').toUpperCase();
+  const keys = new Set(debtPersonKeys(candidate));
+  if (!keys.size || !currency) return [];
+  return (debts || []).filter((debt) => (
+    normalizeDebtDirection(debt?.direction) === direction
+    && String(debt?.currency || '').toUpperCase() === currency
+    && debtPersonKeys(debt).some((key) => keys.has(key))
+  ));
 }

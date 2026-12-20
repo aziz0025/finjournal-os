@@ -1017,6 +1017,62 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
+## Upgrade to v13.11.1 (Debts: Add more — borrowed more / lent more)
+
+Every debt card now has a clear **Add more** action — **Add more —
+borrowed more** on a Debt I Owe card and **Add more — lent more** on
+a Debt Owed To Me card (also on a settled debt, which it reopens).
+The form asks for the increase amount, date, notes, account, and an
+explicit **Apply to account** / **Record only** choice, with an exact
+preview before saving: the total and the remaining amount rise by
+exactly the increase (100 + 200 = 300) and the paid/received amount
+is preserved. Applied to an account, borrowed more adds the money to
+that account and lent more takes it out, as one linked Debt movement
+that never counts as a repayment; record only changes no balance.
+
+Each increase is a **History** entry on the card (initial amount
+first, then every borrowed-more / lent-more entry with date, amount,
+account or record-only, and notes), and every entry can be **edited**
+(amount, date, notes, account, apply/record-only — the total adjusts
+by the exact difference) or **deleted** (the total and remaining fall
+by exactly the entry amount, and an applied entry's account movement
+is removed). Paid/received is preserved through all of it; an edit or
+delete that would make the total smaller than the paid/received
+amount is refused with a clear message. Deleting an applied increase
+movement from the Transactions list instead keeps the debt total and
+turns the entry record-only. **Apply to account** on a partly
+record-only debt applies only the not-yet-applied initial portion,
+never an increase a second time.
+
+Adding a new debt for the **same person** (person/title or
+counterparty, exact match ignoring case/spacing) in the **same
+direction and currency** as an existing debt now offers **Merge into
+existing** — the amount becomes an Add more history entry on that
+debt, with the new total/remaining shown — or **Create separate
+debt**, exactly as before. Nothing merges without your choice.
+
+No SQL and no schema change (schema_version stays 13.5.0): applied
+increases reuse the existing linked Debt movement, record-only
+increases are stored as structured history lines in the debt's
+existing notes (hidden from displayed notes, carried by
+backup/restore). Finance filters, calculations, edit-keeps-place,
+English-only dark formal-blue design and navigation are unchanged;
+while a Finance top filter is active the history stays hidden so
+overall amounts never leak into the filtered scope.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.11.1 adds or removes no
+   tables, columns or functions.
+3. **Edge Functions:** no redeploy needed (only the version
+   header comment changed).
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.11.1.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.11.1**. Then open
+   Finance -> Debts: use **Add more** on one debt you owe and one
+   owed to you, check the total/remaining preview, and try adding a
+   new debt for the same person to see the merge choice.
+
 ## Upgrade to v13.11.0 (Debts: two add actions, grouped cards, totals)
 
 Finance -> Debts now opens with two prominent actions —

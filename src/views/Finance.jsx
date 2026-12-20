@@ -6,8 +6,9 @@ import {
   subtypesOf, typeColor, typeKeyOf,
 } from '../financeTypes.js';
 import {
-  debtRemaining, debtStatus, filterDebts, groupDebts,
-  normalizeDebtDirection, summarizeDebtMovements, summarizeDebts,
+  debtIncreaseLabel, debtRemaining, debtStatus, filterDebts,
+  findDebtMergeCandidates, groupDebts, normalizeDebtDirection,
+  summarizeDebtMovements, summarizeDebts,
 } from '../lib/debts.js';
 import {
   accountMatchesFinanceFilter, debtMatchesFinanceFilter,
@@ -112,7 +113,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const [showDeleteAll, setShowDeleteAll] = useState(false);
   useQuickAdd('transaction', () => setEditing({ kind: 'transactions', item: null }));
   const [deleting, setDeleting] = useState(null); // {kind, item}
-  const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
+  const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply'|'increase'|'increase-edit', debt, entry?}
+  const [deletingIncrease, setDeletingIncrease] = useState(null); // {debt, entry}
   // Debts local search/filter (v13.11.0), on top of the Finance top
   // filter. Survives save/delete refreshes like every other state
   // here, so editing a debt keeps the user's place (v13.10.2).
@@ -297,6 +299,12 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           display_progress_percent: d.display_progress_percent,
           filtered_movement: d.filtered_movement,
           calculation_scope: d.calculation_scope,
+          increase_history: masterRow.increase_history || [],
+          initial_amount: masterRow.initial_amount,
+          initial_applied: masterRow.initial_applied,
+          applied_amount: masterRow.applied_amount,
+          record_only_amount: masterRow.record_only_amount,
+          unapplied_amount: masterRow.unapplied_amount,
         };
       });
     }
@@ -964,7 +972,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                   </>
                                 )}
                                 <p className="debt-meta">
-                                  {d.applied_to_account
+                                  {!filterActive && (d.increase_history || []).length ? (<>
+                                    {Number(d.applied_amount) > 0 && <>Applied to account: <strong>{fmtMoney(d.applied_amount, d.currency)}</strong>. </>}
+                                    {Number(d.record_only_amount) > 0 && <>Record only: <strong>{fmtMoney(d.record_only_amount, d.currency)}</strong> (no balance change). </>}
+                                    {Number(d.unapplied_amount) > 0 && <>Not applied yet: <strong>{fmtMoney(d.unapplied_amount, d.currency)}</strong>. </>}
+                                  </>) : d.applied_to_account
                                     ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || accountName(d.account_id)}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
                                     : d.record_only
                                       ? 'Record only — no account balance was changed.'
@@ -973,14 +985,57 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                   {!filterActive && remainingRaw < 0 ? ` Overpaid by ${fmtMoney(Math.abs(remainingRaw), d.currency)}.` : ''}
                                   {d.notes ? ` ${d.notes}` : ''}
                                 </p>
+                                {!filterActive && (d.increase_history || []).length > 0 && (
+                                  <div className="debt-history" aria-label={`History for ${d.name}`}>
+                                    <p className="stat-label">History</p>
+                                    <ul className="debt-history-list">
+                                      <li className="debt-history-row">
+                                        <span className="debt-history-main">
+                                          <strong>Initial{d.start_date ? ` — ${fmtDate(d.start_date)}` : ''}</strong>
+                                          <small>{d.initial_applied
+                                            ? `${owedToMe ? 'Lent from' : 'Received into'} ${d.account_name || accountName(d.account_id)}`
+                                            : 'Record only / not applied to an account'}</small>
+                                        </span>
+                                        <strong className="debt-history-amount">{fmtMoney(d.initial_amount ?? d.amount, d.currency)}</strong>
+                                      </li>
+                                      {d.increase_history.map((entry) => (
+                                        <li className="debt-history-row" key={entry.id}>
+                                          <span className="debt-history-main">
+                                            <strong>{debtIncreaseLabel(d.direction)}{entry.date ? ` — ${fmtDate(entry.date)}` : ''}</strong>
+                                            <small>
+                                              {entry.applied
+                                                ? `${owedToMe ? 'Taken from' : 'Added to'} ${entry.account_name || accountName(entry.account_id)}`
+                                                : 'Record only — no balance change'}
+                                              {entry.notes ? ` · ${entry.notes}` : ''}
+                                            </small>
+                                          </span>
+                                          <strong className="debt-history-amount">+{fmtMoney(entry.amount, d.currency)}</strong>
+                                          <span className="debt-history-actions">
+                                            <button type="button" className="btn btn-ghost btn-sm"
+                                              aria-label={`Edit ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${d.name}`}
+                                              onClick={() => setDebtAction({ mode: 'increase-edit', debt: d, entry })}>Edit</button>
+                                            <button type="button" className="btn btn-ghost btn-sm"
+                                              aria-label={`Delete ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${d.name}`}
+                                              onClick={() => setDeletingIncrease({ debt: d, entry })}>Delete</button>
+                                          </span>
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
                                 <div className="debt-actions">
-                                  {!d.applied_to_account && (
-                                    <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
+                                  <button type="button" className="btn btn-gold debt-primary debt-add-more"
+                                    aria-label={`Add more to ${d.name} — ${owedToMe ? 'lent more' : 'borrowed more'}`}
+                                    onClick={() => setDebtAction({ mode: 'increase', debt: d })}>
+                                    <Icon name="plus" size={16} />Add more — {owedToMe ? 'lent more' : 'borrowed more'}
+                                  </button>
+                                  {Number(d.unapplied_amount ?? (d.applied_to_account ? 0 : d.amount)) > 0.005 && (
+                                    <button className="btn" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
                                       Apply to account
                                     </button>
                                   )}
                                   {remaining > 0 && (
-                                    <button className={`btn ${d.applied_to_account ? 'btn-gold debt-primary' : ''}`}
+                                    <button className="btn"
                                       onClick={() => setDebtAction({ mode: 'pay', debt: d })}>
                                       {owedToMe ? 'Record received' : 'Record payment'}
                                     </button>
@@ -1032,7 +1087,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           onClose={() => setEditing(null)} onSaved={(stayOpen, saved) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); if (saved) setHighlightKey(rowKeyOf(saved.endpoint, saved.id)); load(true); }} />
       )}
       {debtAction && (
-        <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
+        <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} entry={debtAction.entry} accounts={data.accounts}
           onClose={() => setDebtAction(null)}
           onSaved={(msg) => {
             setDebtAction(null); setNotice(msg);
@@ -1054,10 +1109,24 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           onRefresh={() => load(true)}
           onDone={(message) => { setShowDeleteAll(false); setNotice(message); load(true); }} />
       )}
+      {deletingIncrease && (
+        <ConfirmDelete
+          name={`${debtIncreaseLabel(deletingIncrease.debt.direction).toLowerCase()} entry of ${fmtMoney(deletingIncrease.entry.amount, deletingIncrease.debt.currency)}`}
+          note={`The debt total will go from ${fmtMoney(deletingIncrease.debt.amount, deletingIncrease.debt.currency)} to ${fmtMoney(Number(deletingIncrease.debt.amount) - Number(deletingIncrease.entry.amount), deletingIncrease.debt.currency)} and the remaining amount will fall by the same ${fmtMoney(deletingIncrease.entry.amount, deletingIncrease.debt.currency)}. ${deletingIncrease.entry.applied ? 'The account movement will also be removed, so the balance goes back.' : 'It was record only, so no account balance changes.'} ${deletingIncrease.debt.direction === 'owed_to_me' ? 'Received' : 'Paid'} so far stays ${fmtMoney(deletingIncrease.debt.paid_amount || 0, deletingIncrease.debt.currency)}.`}
+          onCancel={() => setDeletingIncrease(null)}
+          onConfirm={async () => {
+            const { debt, entry } = deletingIncrease;
+            await api(`/debts/${debt.id}/increases/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
+            setDeletingIncrease(null);
+            setNotice(`History entry deleted. Total is now ${fmtMoney(Number(debt.amount) - Number(entry.amount), debt.currency)}.`);
+            setHighlightKey(rowKeyOf('debts', debt.id));
+            load(true);
+          }} />
+      )}
       {deleting && (
         <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}
           note={deleting.kind === 'debts'
-            ? 'The money movements created for this debt (the amount received or lent, and its repayments) will also be removed, so account balances go back. Transactions you recorded yourself stay.'
+            ? 'The money movements created for this debt (the amount received or lent, every “Add more” increase applied to an account, and its repayments) will also be removed, so account balances go back. Transactions you recorded yourself stay.'
             : ''}
           onCancel={() => setDeleting(null)} onConfirm={doDelete} />
       )}
@@ -1527,7 +1596,16 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   // Category chosen under a type the user switched away from, keyed by
   // type key, so switching back restores it (see changeTxType).
   const [savedCategories, setSavedCategories] = useState({});
+  // Merge-on-create (v13.11.1): 'separate' or an existing debt id.
+  const [mergeChoice, setMergeChoice] = useState('separate');
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
+  const mergeCandidates = kind === 'debts' && !isEdit
+    ? findDebtMergeCandidates(data.debts || [], {
+      name: form.name, counterparty: form.counterparty,
+      direction: form.debt_direction, currency: form.currency,
+    }) : [];
+  const selectedMerge = mergeCandidates
+    .find((d) => String(d.id) === String(mergeChoice)) || null;
   const selectedType = hierarchy.types.find((t) => String(t.id) === String(form.type_id));
   const selectedSubtype = hierarchy.subtypes.find((s) => String(s.id) === String(form.subtype_id));
   const selectedTypeKey = typeKeyOf(selectedType);
@@ -1638,6 +1716,8 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
         apply_to_account: Boolean(form.debt_apply) && !form.debt_record_only,
         record_only: Boolean(form.debt_record_only) || !form.debt_apply,
         due_date: form.due_date || null, notes: form.notes,
+        // Merge into the existing debt instead of a second card.
+        merge_into_debt_id: selectedMerge ? selectedMerge.id : null,
       };
       default: return {};
     }
@@ -1896,6 +1976,59 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
             <Field label={form.debt_direction === 'owed_to_me' ? 'Date lent' : 'Date borrowed'}>
               <DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} />
             </Field>
+            {mergeCandidates.length > 0 && (
+              <div className="field field-span debt-merge-panel" role="group"
+                aria-label="Existing debt for this person">
+                <span>Existing debt for this person</span>
+                <p className="muted small" style={{ margin: '4px 0 10px', lineHeight: 1.55 }}>
+                  {mergeCandidates.length === 1
+                    ? 'There is already a debt for this person in the same direction and currency. Add this amount to it, or keep a separate debt?'
+                    : 'There are already debts for this person in the same direction and currency. Add this amount to one of them, or keep a separate debt?'}
+                </p>
+                <div className="debt-merge-options">
+                  {mergeCandidates.map((candidate) => {
+                    const candidateRemaining = Math.max(0, debtRemaining(candidate));
+                    const addAmount = parseNumber(form.amount, 0);
+                    const checked = String(mergeChoice) === String(candidate.id);
+                    return (
+                      <label key={candidate.id}
+                        className={`debt-merge-option${checked ? ' active' : ''}`}>
+                        <input type="radio" name="debt-merge-choice"
+                          checked={checked}
+                          onChange={() => setMergeChoice(String(candidate.id))} />
+                        <span>
+                          <strong>Merge into existing — {candidate.name}</strong>
+                          <small>
+                            Remaining {fmtMoney(candidateRemaining, candidate.currency)}
+                            {addAmount > 0
+                              ? ` · total ${fmtMoney(candidate.amount, candidate.currency)} → ${fmtMoney(Number(candidate.amount) + addAmount, candidate.currency)}, remaining → ${fmtMoney(candidateRemaining + addAmount, candidate.currency)}`
+                              : ' · enter the amount to see the new total'}
+                            {candidate.due_date ? ` · due ${fmtDate(candidate.due_date)}` : ''}
+                          </small>
+                        </span>
+                      </label>
+                    );
+                  })}
+                  <label className={`debt-merge-option${mergeChoice === 'separate' ? ' active' : ''}`}>
+                    <input type="radio" name="debt-merge-choice"
+                      checked={mergeChoice === 'separate'}
+                      onChange={() => setMergeChoice('separate')} />
+                    <span>
+                      <strong>Create separate debt</strong>
+                      <small>A new debt card for this person, tracked on its own.</small>
+                    </span>
+                  </label>
+                </div>
+                {selectedMerge && (
+                  <p className="muted small" style={{ marginTop: 8, lineHeight: 1.55 }}>
+                    Merging adds a “{debtIncreaseLabel(form.debt_direction)}” history entry to
+                    {' '}{selectedMerge.name}. {form.debt_direction === 'owed_to_me' ? 'Received' : 'Paid'} so far
+                    stays {fmtMoney(selectedMerge.paid_amount || 0, selectedMerge.currency)}.
+                    {form.due_date ? ' The due date below will replace its due date.' : ' Its due date stays as it is.'}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="field field-span">
               <span>Account effect</span>
               <div className="direction-choice debt-apply-choice" role="group" aria-label="Apply to account or record only">
@@ -1924,8 +2057,18 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                 const acc = data.accounts.find((a) => String(a.id) === String(form.account_id));
                 const amt = fmtMoney(parseNumber(form.amount, 0), form.currency);
                 const who = form.name || 'this person';
+                const mergedRemaining = selectedMerge
+                  ? fmtMoney(Math.max(0, debtRemaining(selectedMerge)) + parseNumber(form.amount, 0), form.currency)
+                  : null;
                 if (!form.debt_apply || form.debt_record_only) {
-                  return <>Record only: no account balance will change. Remaining will be {amt}.</>;
+                  return selectedMerge
+                    ? <>Record only: no account balance will change. {selectedMerge.name} remaining becomes {mergedRemaining}.</>
+                    : <>Record only: no account balance will change. Remaining will be {amt}.</>;
+                }
+                if (selectedMerge) {
+                  return form.debt_direction === 'owed_to_me'
+                    ? <>{amt} will be taken from <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {selectedMerge.name} remaining becomes {mergedRemaining}.</>
+                    : <>{amt} will be added to <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {selectedMerge.name} remaining becomes {mergedRemaining}.</>;
                 }
                 return form.debt_direction === 'owed_to_me'
                   ? <>{amt} will be taken from <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {who} will owe you {amt}.</>
@@ -1951,7 +2094,8 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
           </>) : (
             <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes'
               : kind === 'debts'
-                ? (form.debt_direction === 'owed_to_me' ? 'Add debt owed to me' : 'Add debt I owe')
+                ? (selectedMerge ? 'Add to existing debt'
+                  : form.debt_direction === 'owed_to_me' ? 'Add debt owed to me' : 'Add debt I owe')
                 : 'Add'}</button>
           )}
         </div>
@@ -1960,27 +2104,54 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   );
 }
 
-/** Record a repayment, or apply an existing (legacy) debt to an account. */
-function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
+/** Record a repayment, apply an existing debt to an account, or
+ * "Add more" — borrowed more / lent more on an existing debt
+ * (v13.11.1), including editing one history entry. */
+function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved }) {
   const owedToMe = debt.direction === 'owed_to_me' || debt.direction === 'receivable';
   const remaining = Math.max(0, Number(debt.remaining ?? (Number(debt.amount) - Number(debt.paid_amount || 0))) || 0);
+  const paid = Number(debt.paid_amount || 0);
+  const isIncrease = mode === 'increase' || mode === 'increase-edit';
   const [form, setForm] = useState({
-    account_id: debt.account_id || '',
-    amount: remaining || '',
-    date: mode === 'apply' ? (debt.start_date || today()).slice(0, 10) : today(),
-    notes: '',
+    account_id: entry?.account_id || debt.account_id || '',
+    amount: mode === 'increase-edit' ? entry.amount
+      : mode === 'increase' ? '' : remaining || '',
+    date: mode === 'apply' ? (debt.start_date || today()).slice(0, 10)
+      : mode === 'increase-edit' ? (entry.date || today()).slice(0, 10) : today(),
+    notes: entry?.notes || '',
+    apply: mode === 'increase-edit' ? Boolean(entry.applied) : true,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
   const account = accounts.find((a) => String(a.id) === String(form.account_id));
-  const amount = mode === 'apply' ? Number(debt.amount) : parseNumber(form.amount, 0);
+  // Apply-to-account applies only the not-yet-applied initial portion.
+  const amount = mode === 'apply'
+    ? Number(debt.unapplied_amount ?? debt.amount)
+    : parseNumber(form.amount, 0);
+  const newTotal = mode === 'increase'
+    ? Number(debt.amount) + amount
+    : mode === 'increase-edit'
+      ? Number(debt.amount) - Number(entry.amount) + amount
+      : Number(debt.amount);
+  const newRemaining = Math.max(0, newTotal - paid);
 
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
     setError('');
-    if (!form.account_id) { setError('Choose an account first.'); return; }
+    if (isIncrease) {
+      const amountError = positiveAmountError(form.amount, 'increase amount');
+      if (amountError) { setError(amountError); return; }
+      if (form.apply && !form.account_id) {
+        setError('Choose the account the money went into or came out of — or choose “Record only”.');
+        return;
+      }
+      if (mode === 'increase-edit' && newTotal < paid - 0.005) {
+        setError(`That would make the total less than the ${owedToMe ? 'received' : 'paid'} amount (${fmtMoney(paid, debt.currency)}). Remove a repayment first.`);
+        return;
+      }
+    } else if (!form.account_id) { setError('Choose an account first.'); return; }
     if (mode === 'pay') { const e2 = positiveAmountError(form.amount, 'amount'); if (e2) { setError(e2); return; } }
     if (mode === 'pay' && amount > remaining + 0.005) {
       setError(`That is more than the remaining ${fmtMoney(remaining, debt.currency)}.`); return;
@@ -1992,11 +2163,44 @@ function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
           method: 'POST',
           body: { account_id: Number(form.account_id) || form.account_id, date: form.date || null },
         });
+        const appliedNow = Number(res?.applied_amount_now ?? amount);
         onSaved(res?.adopted_existing
           ? `Linked to the movement you already recorded — nothing was counted twice. Remaining is still ${fmtMoney(remaining, debt.currency)}.`
-          : owedToMe
-            ? `${fmtMoney(amount, debt.currency)} taken from ${account?.name || 'the account'}. ${debt.name} owes you ${fmtMoney(remaining, debt.currency)}.`
-            : `${fmtMoney(amount, debt.currency)} added to ${account?.name || 'the account'}. You still owe ${fmtMoney(remaining, debt.currency)}.`);
+          : res?.already_applied
+            ? `Already applied to an account — nothing was counted twice. Remaining is still ${fmtMoney(remaining, debt.currency)}.`
+            : owedToMe
+              ? `${fmtMoney(appliedNow, debt.currency)} taken from ${account?.name || 'the account'}. ${debt.name} owes you ${fmtMoney(remaining, debt.currency)}.`
+              : `${fmtMoney(appliedNow, debt.currency)} added to ${account?.name || 'the account'}. You still owe ${fmtMoney(remaining, debt.currency)}.`);
+      } else if (mode === 'increase') {
+        const res = await api(`/debts/${debt.id}/increases`, {
+          method: 'POST',
+          body: {
+            amount, date: form.date || null, notes: form.notes,
+            account_id: form.account_id ? Number(form.account_id) || form.account_id : null,
+            apply_to_account: Boolean(form.apply),
+            record_only: !form.apply,
+          },
+        });
+        const total = Number(res?.amount ?? newTotal);
+        const rem = Number(res?.remaining_amount ?? newRemaining);
+        onSaved(form.apply
+          ? owedToMe
+            ? `Lent ${fmtMoney(amount, debt.currency)} more to ${debt.name} from ${account?.name || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
+            : `Borrowed ${fmtMoney(amount, debt.currency)} more from ${debt.name} into ${account?.name || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
+          : `Added ${fmtMoney(amount, debt.currency)} record only — no balance changed. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`);
+      } else if (mode === 'increase-edit') {
+        const res = await api(`/debts/${debt.id}/increases/${encodeURIComponent(entry.id)}`, {
+          method: 'PUT',
+          body: {
+            amount, date: form.date || null, notes: form.notes,
+            account_id: form.account_id ? Number(form.account_id) || form.account_id : null,
+            apply_to_account: Boolean(form.apply),
+            record_only: !form.apply,
+          },
+        });
+        const total = Number(res?.amount ?? newTotal);
+        const rem = Number(res?.remaining_amount ?? newRemaining);
+        onSaved(`History entry saved. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}; ${owedToMe ? 'received' : 'paid'} stays ${fmtMoney(paid, debt.currency)}.`);
       } else {
         await api(`/debts/${debt.id}/payments`, {
           method: 'POST',
@@ -2023,28 +2227,60 @@ function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
 
   const title = mode === 'apply'
     ? `Apply debt to account — ${debt.name}`
-    : owedToMe ? `Record received — ${debt.name}` : `Record payment — ${debt.name}`;
+    : mode === 'increase'
+      ? `Add more — ${owedToMe ? 'lent more to' : 'borrowed more from'} ${debt.name}`
+      : mode === 'increase-edit'
+        ? `Edit history entry — ${debt.name}`
+        : owedToMe ? `Record received — ${debt.name}` : `Record payment — ${debt.name}`;
 
   return (
     <Modal title={title} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
         <div className="form-grid">
-          {mode === 'pay' && (
-            <Field label={`Amount (${debt.currency})`}>
+          {(mode === 'pay' || isIncrease) && (
+            <Field label={isIncrease
+              ? `${owedToMe ? 'Lent more' : 'Borrowed more'} (${debt.currency})`
+              : `Amount (${debt.currency})`}>
               <NumericInput required min="0" value={form.amount} onChange={set('amount')} />
             </Field>
           )}
-          <Field label={mode === 'apply'
-            ? (owedToMe ? 'Money came out of' : 'Money went into')
-            : (owedToMe ? 'Received into' : 'Paid from')}>
-            <select required value={form.account_id} onChange={set('account_id')}>
-              <option value="">Choose account</option>
-              {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
-            </select>
+          {isIncrease && (
+            <div className="field field-span">
+              <span>Account effect</span>
+              <div className="direction-choice debt-apply-choice" role="group" aria-label="Apply to account or record only">
+                <button type="button" aria-pressed={Boolean(form.apply)}
+                  className={form.apply ? 'active' : ''}
+                  onClick={() => setForm({ ...form, apply: true })}>
+                  Apply to account
+                  <small>{owedToMe
+                    ? 'Take the money out of the account'
+                    : 'Add the money to the account'}</small>
+                </button>
+                <button type="button" aria-pressed={!form.apply}
+                  className={!form.apply ? 'active' : ''}
+                  onClick={() => setForm({ ...form, apply: false })}>
+                  Record only
+                  <small>Track the debt — no account balance changes</small>
+                </button>
+              </div>
+            </div>
+          )}
+          {(!isIncrease || form.apply) && (
+            <Field label={mode === 'apply' || isIncrease
+              ? (owedToMe ? 'Money came out of' : 'Money went into')
+              : (owedToMe ? 'Received into' : 'Paid from')}>
+              <select required value={form.account_id} onChange={set('account_id')}>
+                <option value="">Choose account</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label={isIncrease
+            ? (owedToMe ? 'Date lent more' : 'Date borrowed more') : 'Date'}>
+            <DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} />
           </Field>
-          <Field label="Date"><DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
-          {mode === 'pay' && (
+          {(mode === 'pay' || isIncrease) && (
             <Field label="Notes" span><input value={form.notes} onChange={set('notes')} placeholder="Optional" /></Field>
           )}
           <div className="alert alert-info debt-effect field-span" role="status">
@@ -2052,12 +2288,26 @@ function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
               ? owedToMe
                 ? <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. The remaining amount stays {fmtMoney(remaining, debt.currency)}.</>
                 : <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {fmtMoney(remaining, debt.currency)}.</>
-              : owedToMe
-                ? <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>
-                : <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>}
+              : isIncrease
+                ? (<>
+                  Total {fmtMoney(debt.amount, debt.currency)} → <strong>{fmtMoney(newTotal, debt.currency)}</strong>.
+                  {' '}Remaining {fmtMoney(remaining, debt.currency)} → <strong>{fmtMoney(newRemaining, debt.currency)}</strong>.
+                  {' '}{owedToMe ? 'Received' : 'Paid'} so far stays {fmtMoney(paid, debt.currency)}.
+                  {' '}{form.apply
+                    ? owedToMe
+                      ? `${fmtMoney(amount, debt.currency)} will be taken from ${account?.name || 'the chosen account'} on ${fmtDate(form.date)}.`
+                      : `${fmtMoney(amount, debt.currency)} will be added to ${account?.name || 'the chosen account'} on ${fmtDate(form.date)}.`
+                    : 'Record only — no account balance will change.'}
+                </>)
+                : owedToMe
+                  ? <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>
+                  : <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>}
           </div>
-          {!accounts.length && (
+          {!accounts.length && mode !== 'increase' && (
             <p className="muted small field-span">Create an account first under Finance → Accounts, then come back here.</p>
+          )}
+          {!accounts.length && isIncrease && (
+            <p className="muted small field-span">No accounts yet — choose “Record only”, or create an account first under Finance → Accounts.</p>
           )}
         </div>
         <div className="form-actions">
@@ -2067,8 +2317,12 @@ function DebtActionModal({ mode, debt, accounts, onClose, onSaved }) {
             </button>
           )}
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
-          <button className="btn btn-gold" disabled={busy || !accounts.length}>
-            {busy ? 'Saving…' : mode === 'apply' ? 'Apply to account' : owedToMe ? 'Record received' : 'Record payment'}
+          <button className="btn btn-gold" disabled={busy || (!accounts.length && !isIncrease)}>
+            {busy ? 'Saving…'
+              : mode === 'apply' ? 'Apply to account'
+                : mode === 'increase' ? `Add more — ${owedToMe ? 'lent more' : 'borrowed more'}`
+                  : mode === 'increase-edit' ? 'Save history entry'
+                    : owedToMe ? 'Record received' : 'Record payment'}
           </button>
         </div>
       </form>

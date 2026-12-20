@@ -86,6 +86,11 @@ import {
   transferBaseMovement,
   transferCategoryRows, typeTotalsWithTransfers,
 } from './lib/finance-filter.js';
+import {
+  debtIncreaseDescription, debtIncreaseHistory, findDebtMergeCandidates,
+  isDebtIncreaseTx, notesWithRecordOnlyIncreases, parseRecordOnlyIncreases,
+  planDebtIncrease, planDebtIncreaseEdit, stripRecordOnlyIncreases,
+} from './lib/debts.js';
 
 /* ---------------- token / session presence ---------------- */
 
@@ -1361,11 +1366,24 @@ async function deleteTransactionRow(ctx, tx) {
 async function accountDelete(ctx, id) {
   await getOwned(ctx, 'accounts', id);
   const transactions = (await loadTransactions(ctx)).filter((tx) => sameId(tx.account_id, id));
+  // Applied "Add more" movements on this account become record-only
+  // history entries: the debt total/history survive, the balance
+  // movement goes with the account (v13.11.1).
+  for (const tx of transactions) await convertDebtIncreaseTxToRecordOnly(ctx, tx);
+  const deletedInitialOpeningIds = transactions
+    .filter((tx) => tx.debt_event === 'opening' && !isDebtIncreaseTx(tx))
+    .map((tx) => tx.id);
   for (const tx of transactions) await deleteTransactionRow(ctx, tx);
   await deleteRows('transfers', (q) => q.eq('user_id', ctx.user.id)
     .or(`from_account_id.eq.${id},to_account_id.eq.${id}`), { expect: 0 });
-  await unwrap(supabase.from('debts').update({ account_id: null, opening_transaction_id: null })
+  await unwrap(supabase.from('debts').update({ account_id: null })
     .eq('user_id', ctx.user.id).eq('account_id', id));
+  if (deletedInitialOpeningIds.length) {
+    await unwrap(supabase.from('debts')
+      .update({ opening_transaction_id: null, record_only: true })
+      .eq('user_id', ctx.user.id)
+      .in('opening_transaction_id', deletedInitialOpeningIds));
+  }
   await unwrap(supabase.from('budgets').update({ account_id: null })
     .eq('user_id', ctx.user.id).eq('account_id', id));
   await unwrap(supabase.from('plans').update({ account_id: null })
@@ -1768,6 +1786,9 @@ async function transactionCreate(ctx, body, overrides = {}) {
     notes: cleanText(body?.notes ?? body?.note, { max: 10000 }),
     note: cleanText(body?.notes ?? body?.note, { max: 10000 }),
   };
+  if (values.debt_event === 'opening' && isDebtIncreaseTx(values)) {
+    validationError('Use “Add more” on the debt card to increase a debt, so the debt total stays exact.');
+  }
   const row = await insertRow('transactions', values);
   const tx = mapTransaction(row);
   try {
@@ -1876,6 +1897,7 @@ async function transactionUpdate(ctx, id, body) {
       ? cleanText(body.notes ?? body.note, { max: 10000 }) : existing.notes,
   };
   values.note = values.notes;
+  await validateDebtIncreaseTxEdit(ctx, existing, values);
   await adjustGoalDebtForTx(ctx, existing, -1);
   let row;
   try {
@@ -1886,22 +1908,22 @@ async function transactionUpdate(ctx, id, body) {
   }
   const updated = mapTransaction(row);
   await adjustGoalDebtForTx(ctx, updated, +1);
-  // Editing a debt opening transaction keeps the debt in sync.
-  if (updated.debt_event === 'opening' && updated.debt_id) {
-    await unwrap(supabase.from('debts').update({
-      amount: updated.amount, currency: updated.currency,
-      account_id: updated.account_id, start_date: updated.date,
-      opening_transaction_id: updated.id, record_only: false,
-    }).eq('id', updated.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
-  }
+  await syncDebtAfterOpeningTxEdit(ctx, existing, updated);
   return serializeTransaction(updated, hierarchy);
 }
 async function transactionDelete(ctx, id) {
   const existing = mapTransaction(await getOwned(ctx, 'transactions', id));
-  if (existing.debt_event === 'opening' && existing.debt_id) {
+  if (isDebtIncreaseTx(existing)) {
+    // Deleting the movement from Transactions reverses the balance
+    // effect but keeps the debt total: the entry becomes record-only
+    // history. Delete it from the debt card history to reduce the
+    // total instead (v13.11.1).
+    await convertDebtIncreaseTxToRecordOnly(ctx, existing);
+  } else if (existing.debt_event === 'opening' && existing.debt_id) {
     await unwrap(supabase.from('debts')
       .update({ opening_transaction_id: null, record_only: true })
-      .eq('id', existing.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+      .eq('id', existing.debt_id).eq('user_id', ctx.user.id))
+      .catch(() => {});
   }
   await deleteTransactionRow(ctx, existing);
   return { message: 'Transaction deleted.', id };
@@ -2050,7 +2072,12 @@ async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
     fromLabel: 'transaction', toLabel: 'transfer', originalId: existing.id,
     createNew: () => transferCreate(ctx, merged),
     deleteOriginal: async () => {
-      if (existing.debt_event === 'opening' && existing.debt_id) {
+      if (isDebtIncreaseTx(existing)) {
+        // The increase becomes record-only history (the transfer now
+        // moves the money); the debt total is unchanged.
+        await convertDebtIncreaseTxToRecordOnly(ctx, existing);
+        stages.debtIncreaseConverted = true;
+      } else if (existing.debt_event === 'opening' && existing.debt_id) {
         // Same as deleting a debt opening transaction: the debt
         // becomes record-only (the transfer now moves the money).
         await unwrap(supabase.from('debts')
@@ -2080,6 +2107,8 @@ async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
             opening_transaction_id: debtSnapshot.opening_transaction_id,
             record_only: debtSnapshot.record_only,
           } : {}),
+          ...(stages.debtIncreaseConverted
+            ? { notes: debtSnapshot.notes || '' } : {}),
         });
       }
       if (stages.planLinksDeleted && planLinks.length) {
@@ -2252,7 +2281,12 @@ async function transactionsBulkDelete(ctx, body) {
       if (delta !== 0) goalDeltas.set(String(tx.goal_id), (goalDeltas.get(String(tx.goal_id)) || 0) + delta);
     }
     if (tx.debt_id && debtsById.has(String(tx.debt_id))) {
-      if (tx.debt_event === 'opening') openingDebtIds.add(String(tx.debt_id));
+      // Only the initial opening makes the debt record-only; applied
+      // increases become record-only history entries (below).
+      if (tx.debt_event === 'opening' && !isDebtIncreaseTx(tx)
+        && sameId(debtsById.get(String(tx.debt_id)).opening_transaction_id, tx.id)) {
+        openingDebtIds.add(String(tx.debt_id));
+      }
       const delta = debtContribution(tx, debtsById.get(String(tx.debt_id)), fx);
       if (delta !== 0) debtDeltas.set(String(tx.debt_id), (debtDeltas.get(String(tx.debt_id)) || 0) + delta);
     }
@@ -2306,6 +2340,15 @@ async function transactionsBulkDelete(ctx, body) {
         .eq('id', debt.id).eq('user_id', ctx.user.id));
     } catch (error) {
       warnings.push(`A debt paid amount could not be adjusted back: ${describeError(error)}`);
+    }
+  }
+  // Applied increases whose movement was deleted become record-only
+  // history entries, so totals/history stay exact (v13.11.1).
+  for (const tx of scopedTransactions.filter(isDebtIncreaseTx)) {
+    try {
+      await convertDebtIncreaseTxToRecordOnly(ctx, tx);
+    } catch (error) {
+      warnings.push(`A debt increase history entry could not be kept: ${describeError(error)}`);
     }
   }
   // Debts whose opening transaction was deleted become record-only,
@@ -2424,32 +2467,154 @@ async function debtSubtype(ctx, direction) {
     subtype: hierarchy.subtypes.find((s) => type && sameId(s.type_id, type.id) && s.key === key) || null,
   };
 }
-async function createDebtOpeningTx(ctx, debt) {
+async function createDebtOpeningTx(ctx, debt, overrides = {}) {
   const { type, subtype } = await debtSubtype(ctx, debt.direction);
   const direction = debtOpeningDirection(debt.direction);
+  const notes = overrides.notes || '';
   const row = await insertRow('transactions', {
-    user_id: ctx.user.id, account_id: debt.account_id, category_id: null,
+    user_id: ctx.user.id,
+    account_id: overrides.account_id || debt.account_id,
+    category_id: null,
     type_id: type?.id || null, subtype_id: subtype?.id || null,
     type_key: 'debt', direction, goal_id: null, debt_id: debt.id,
-    debt_event: 'opening', amount: debt.amount, currency: debt.currency,
-    occurred_on: debt.start_date || ctx.today,
-    description: debt.direction === 'owed_by_me'
-      ? `Received from ${debt.name}` : `Lent to ${debt.name}`,
-    notes: '', note: '',
+    debt_event: 'opening',
+    amount: overrides.amount ?? debt.amount, currency: debt.currency,
+    occurred_on: overrides.date || debt.start_date || ctx.today,
+    description: overrides.description || (debt.direction === 'owed_by_me'
+      ? `Received from ${debt.name}` : `Lent to ${debt.name}`),
+    notes, note: notes,
   });
   return mapTransaction(row);
 }
+
+/* ---- Add more / increase debt history (v13.11.1, no SQL) ----
+ * Applied increases are linked opening transactions (description
+ * "Borrowed more from …" / "Lent more to …"); record-only increases
+ * are structured lines in debts.notes. See src/lib/debts.js. */
+async function debtHistory(ctx, debt, transactions = null, accounts = null) {
+  const [txs, accs] = await Promise.all([
+    transactions || loadTransactions(ctx),
+    accounts || loadAccounts(ctx),
+  ]);
+  const names = new Map(accs.map((a) => [String(a.id), a.name]));
+  return debtIncreaseHistory(debt, txs, names);
+}
+function attachDebtHistory(payload, debt, history) {
+  return {
+    ...payload,
+    // Structured history lines never leak into displayed notes.
+    notes: stripRecordOnlyIncreases(debt.notes),
+    increase_history: history.entries,
+    increase_total: history.increaseTotal,
+    initial_amount: history.initialAmount,
+    initial_applied: history.initialApplied,
+    applied_amount: history.appliedAmount,
+    record_only_amount: history.recordOnlyAmount,
+    unapplied_amount: history.unappliedAmount,
+  };
+}
+async function convertDebtIncreaseTxToRecordOnly(ctx, tx) {
+  if (!isDebtIncreaseTx(tx) || !tx.debt_id) return false;
+  const debtRow = await getOwnedOrNull(ctx, 'debts', tx.debt_id);
+  if (!debtRow) return false;
+  const debt = mapDebt(debtRow);
+  const entries = parseRecordOnlyIncreases(debt.notes);
+  if (entries.some((entry) => String(entry.id) === String(tx.id))) return true;
+  entries.push({
+    id: String(tx.id), date: tx.date, amount: tx.amount, notes: tx.notes || '',
+  });
+  await updateRow('debts', debt.id, {
+    notes: notesWithRecordOnlyIncreases(debt.notes, entries),
+  });
+  return true;
+}
+async function validateDebtIncreaseTxEdit(ctx, existing, values) {
+  const wasIncrease = isDebtIncreaseTx(existing);
+  const becomesIncrease = isDebtIncreaseTx({
+    debt_event: existing.debt_event, description: values.description,
+  });
+  if (!wasIncrease && becomesIncrease) {
+    validationError('Use “Add more” on the debt card to increase a debt, so the debt total stays exact.');
+  }
+  if (!wasIncrease) return;
+  if (!becomesIncrease) {
+    validationError('This is an “Add more” history entry. Edit or delete it from the debt card history so the debt total stays exact.');
+  }
+  if (values.debt_id && !sameId(values.debt_id, existing.debt_id)) {
+    validationError('An “Add more” history entry cannot move to another debt. Delete it from the debt card history and add it again there.');
+  }
+  const debtRow = existing.debt_id
+    ? await getOwnedOrNull(ctx, 'debts', existing.debt_id) : null;
+  if (!debtRow) return;
+  const debt = mapDebt(debtRow);
+  if (values.currency !== debt.currency || existing.currency !== debt.currency) {
+    validationError(`An “Add more” entry stays in the debt currency (${debt.currency}). Edit it from the debt card history.`);
+  }
+  if (values.debt_id && sameId(values.debt_id, existing.debt_id)) {
+    const plan = planDebtIncreaseEdit(debt, existing.amount, values.amount);
+    if (plan.amountAfter < plan.paidAmount - 0.005) {
+      validationError(`That would make the debt total less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${r2(plan.paidAmount).toFixed(2)} ${debt.currency}). Remove a repayment first.`);
+    }
+  }
+}
+async function syncDebtAfterOpeningTxEdit(ctx, existing, updated) {
+  if (isDebtIncreaseTx(existing)) {
+    if (updated.debt_id && sameId(updated.debt_id, existing.debt_id)) {
+      // Editing the movement amount adjusts the total by the exact
+      // delta; paid/received is preserved.
+      const debtRow = await getOwnedOrNull(ctx, 'debts', existing.debt_id);
+      if (debtRow) {
+        const debt = mapDebt(debtRow);
+        const plan = planDebtIncreaseEdit(debt, existing.amount, updated.amount);
+        if (plan.delta !== 0) {
+          await updateRow('debts', debt.id, { amount: plan.amountAfter });
+        }
+      }
+    } else {
+      // Unlinked from the debt: keep total/history as record-only.
+      await convertDebtIncreaseTxToRecordOnly(ctx, existing);
+    }
+    return;
+  }
+  // Editing a debt opening transaction keeps the debt in sync. With
+  // "Add more" history the opening movement is only the initial
+  // portion, so its amount must not overwrite the total.
+  if (updated.debt_event === 'opening' && updated.debt_id) {
+    const debtRow = await getOwnedOrNull(ctx, 'debts', updated.debt_id);
+    const debt = debtRow ? mapDebt(debtRow) : null;
+    const history = debt ? await debtHistory(ctx, debt) : null;
+    const hasHistory = Boolean(history?.entries.length);
+    await unwrap(supabase.from('debts').update({
+      ...(hasHistory ? {} : { amount: updated.amount }),
+      currency: updated.currency,
+      account_id: updated.account_id, start_date: updated.date,
+      opening_transaction_id: updated.id, record_only: false,
+    }).eq('id', updated.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
+  }
+}
+
 async function adoptOrCreateOpening(ctx, debt) {
   if (debt.opening_transaction_id) {
     const existing = await supabase.from('transactions').select('*')
       .eq('id', debt.opening_transaction_id).eq('user_id', ctx.user.id).maybeSingle();
-    if (existing.data) return { tx: mapTransaction(existing.data), adopted: false };
+    if (existing.data && !isDebtIncreaseTx(mapTransaction(existing.data))) {
+      return { tx: mapTransaction(existing.data), adopted: false };
+    }
+  }
+  // Apply only the not-yet-applied initial portion: applied/record-
+  // only increases are already accounted for and must never be
+  // applied a second time (v13.11.1).
+  const history = await debtHistory(ctx, debt);
+  const applyAmount = history.entries.length
+    ? history.unappliedAmount : debt.amount;
+  if (!(applyAmount > 0.005)) {
+    return { tx: null, adopted: false, alreadyApplied: true };
   }
   const direction = debtOpeningDirection(debt.direction);
   const candidates = (await loadTransactions(ctx))
     .filter((tx) => sameId(tx.debt_id, debt.id) && !tx.debt_event
       && tx.direction === direction && tx.currency === debt.currency
-      && Math.abs(tx.amount - debt.amount) <= 0.005)
+      && Math.abs(tx.amount - applyAmount) <= 0.005)
     .sort(byCreated);
   if (candidates.length) {
     const candidate = candidates[0];
@@ -2462,28 +2627,54 @@ async function adoptOrCreateOpening(ctx, debt) {
     });
     return { tx, adopted: true };
   }
-  const tx = await createDebtOpeningTx(ctx, debt);
+  const tx = await createDebtOpeningTx(ctx, debt, { amount: applyAmount });
   await updateRow('debts', debt.id, { opening_transaction_id: tx.id, record_only: false });
   return { tx, adopted: false };
 }
 async function serializeDebtWithAccount(ctx, debt, fx) {
-  let accountName = null;
-  if (debt.account_id) {
-    const accounts = await loadAccounts(ctx);
-    accountName = accounts.find((a) => sameId(a.id, debt.account_id))?.name || null;
-  }
-  return serializeDebt(debt, fx, ctx.today, accountName);
+  const [accounts, transactions] = await Promise.all([
+    loadAccounts(ctx), loadTransactions(ctx),
+  ]);
+  const accountName = debt.account_id
+    ? accounts.find((a) => sameId(a.id, debt.account_id))?.name || null
+    : null;
+  const payload = serializeDebt(debt, fx, ctx.today, accountName);
+  const history = await debtHistory(ctx, debt, transactions, accounts);
+  return attachDebtHistory(payload, debt, history);
 }
 async function debtsList(ctx) {
   const fx = await freshFx(ctx);
-  const [rows, accounts] = await Promise.all([ownRows(ctx, 'debts'), loadAccounts(ctx)]);
+  const [rows, accounts, transactions] = await Promise.all([
+    ownRows(ctx, 'debts'), loadAccounts(ctx), loadTransactions(ctx),
+  ]);
   const names = new Map(accounts.map((a) => [String(a.id), a.name]));
   return rows.map(mapDebt).sort(byCreated)
-    .map((debt) => serializeDebt(debt, fx, ctx.today, names.get(String(debt.account_id)) || null));
+    .map((debt) => attachDebtHistory(
+      serializeDebt(debt, fx, ctx.today, names.get(String(debt.account_id)) || null),
+      debt,
+      debtIncreaseHistory(debt, transactions, names),
+    ));
 }
 async function debtCreate(ctx, body) {
   const direction = cleanEnum(body?.direction, ['owed_by_me', 'owed_to_me'],
     { label: 'Direction', fallback: 'owed_by_me' });
+  // Merge into an existing debt for the same person + direction +
+  // currency (v13.11.1): exactly an "Add more" increase on that debt,
+  // never a second card. Without merge_into_debt_id a separate debt
+  // is created, exactly as before.
+  const mergeIntoId = cleanId(body?.merge_into_debt_id);
+  if (mergeIntoId) {
+    const existing = mapDebt(await getOwned(ctx, 'debts', mergeIntoId));
+    const currency = cleanCurrency(body?.currency, { fallback: existing.currency });
+    const candidates = findDebtMergeCandidates([existing], {
+      name: body?.name, counterparty: body?.counterparty, direction, currency,
+    });
+    if (!candidates.length) {
+      validationError('That debt is not for the same person, direction and currency, so it cannot be merged. Create a separate debt instead.');
+    }
+    const payload = await debtIncrease(ctx, existing.id, body);
+    return { ...payload, merged_into_debt_id: existing.id };
+  }
   const accountId = cleanId(body?.account_id);
   if (accountId) await getOwned(ctx, 'accounts', accountId);
   const applyToAccount = truthy(body?.apply_to_account);
@@ -2522,6 +2713,13 @@ async function debtUpdate(ctx, id, body) {
   if (accountId) await getOwned(ctx, 'accounts', accountId);
   const applyToAccount = truthy(body?.apply_to_account);
   if (applyToAccount && !accountId) validationError('Please choose an account to apply this debt to.');
+  const currency = has(body, 'currency') && !isBlank(body.currency)
+    ? cleanCurrency(body.currency) : existing.currency;
+  const history = await debtHistory(ctx, existing);
+  if (history.entries.length
+    && (direction !== existing.direction || currency !== existing.currency)) {
+    validationError('Direction and currency cannot change after “Add more” history exists, so every entry stays exact. Create a separate debt instead.');
+  }
   const updates = {
     name: has(body, 'name')
       ? cleanText(body.name, { label: 'Name', max: 255, required: true }) : existing.name,
@@ -2530,10 +2728,16 @@ async function debtUpdate(ctx, id, body) {
     direction,
     kind: direction === 'owed_to_me' ? 'owed' : 'owe',
     amount: has(body, 'amount') ? positiveAmount(body.amount) : existing.amount,
-    currency: has(body, 'currency') && !isBlank(body.currency)
-      ? cleanCurrency(body.currency) : existing.currency,
+    currency,
     due_date: has(body, 'due_date') ? cleanDate(body.due_date) : existing.due_date,
-    notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing.notes,
+    // Displayed notes exclude structured history lines; saving the
+    // form must preserve those lines exactly.
+    notes: has(body, 'notes')
+      ? notesWithRecordOnlyIncreases(
+        cleanText(body.notes, { max: 10000 }),
+        parseRecordOnlyIncreases(existing.notes),
+      )
+      : existing.notes,
     account_id: accountId,
     start_date: has(body, 'start_date') || has(body, 'date')
       ? cleanDate(body.start_date ?? body.date, { fallback: existing.start_date })
@@ -2562,7 +2766,10 @@ async function debtUpdate(ctx, id, body) {
   } else if (debt.opening_transaction_id) {
     const { type, subtype } = await debtSubtype(ctx, debt.direction);
     await unwrap(supabase.from('transactions').update({
-      amount: debt.amount, currency: debt.currency,
+      // With increase history the opening movement is only the
+      // initial portion; never overwrite it with the whole total.
+      ...(history.entries.length ? {} : { amount: debt.amount }),
+      currency: debt.currency,
       account_id: debt.account_id || existing.account_id,
       occurred_on: debt.start_date || ctx.today,
       direction: debtOpeningDirection(debt.direction),
@@ -2572,6 +2779,195 @@ async function debtUpdate(ctx, id, body) {
     }).eq('id', debt.opening_transaction_id).eq('user_id', ctx.user.id)).catch(() => {});
   }
   return serializeDebtWithAccount(ctx, debt, await freshFx(ctx));
+}
+
+/* "Add more" (v13.11.1): borrowed more / lent more on an existing
+ * debt. Total and remaining rise by exactly the increase, paid /
+ * received is preserved. Apply-to-account creates one linked opening
+ * movement (balance +increase when borrowing, −increase when
+ * lending); record-only creates no movement and stores a structured
+ * history line in notes. Either way a history/audit entry exists and
+ * can be edited/deleted below. */
+async function debtIncrease(ctx, id, body) {
+  const debt = mapDebt(await getOwned(ctx, 'debts', id));
+  const amount = r2(positiveAmount(body?.amount, 'Increase amount'));
+  if (!(amount > 0)) validationError('Increase amount must be greater than zero.');
+  const applyToAccount = truthy(body?.apply_to_account)
+    && !truthy(body?.record_only);
+  const accountId = cleanId(body?.account_id) || debt.account_id;
+  if (applyToAccount && !accountId) {
+    validationError('Please choose an account to apply this increase to, or choose Record only.');
+  }
+  if (accountId) await getOwned(ctx, 'accounts', accountId);
+  const date = cleanDate(body?.date ?? body?.start_date, { fallback: ctx.today });
+  const notes = cleanText(body?.notes, { max: 10000 });
+  const plan = planDebtIncrease(debt, amount, { applyToAccount });
+  let transactionId = null;
+  let nextNotes = debt.notes;
+  if (applyToAccount) {
+    const tx = await createDebtOpeningTx(ctx, debt, {
+      amount, account_id: accountId, date, notes,
+      description: debtIncreaseDescription(debt),
+    });
+    transactionId = tx.id;
+  } else {
+    const entries = parseRecordOnlyIncreases(debt.notes);
+    entries.push({
+      id: globalThis.crypto?.randomUUID?.()
+        || `increase-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      date, amount, notes,
+    });
+    nextNotes = notesWithRecordOnlyIncreases(debt.notes, entries);
+  }
+  const updates = { amount: plan.amountAfter, notes: nextNotes };
+  if (has(body, 'due_date') && !isBlank(body.due_date)) {
+    updates.due_date = cleanDate(body.due_date);
+  }
+  let updated;
+  try {
+    updated = mapDebt(await updateRow('debts', id, updates));
+  } catch (error) {
+    // Never leave a balance movement without its debt increase.
+    if (transactionId) {
+      await deleteRows('transactions',
+        (q) => q.eq('id', transactionId).eq('user_id', ctx.user.id),
+        { expect: 0 }).catch(() => {});
+    }
+    throw error;
+  }
+  await audit('debt.increased', {
+    debt_id: debt.id, amount, currency: debt.currency,
+    direction: debt.direction, applied_to_account: applyToAccount,
+    account_id: applyToAccount ? accountId : null, date,
+    amount_before: plan.amountBefore, amount_after: plan.amountAfter,
+    paid_amount: plan.paidAmount,
+  });
+  const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
+  return {
+    ...payload,
+    increase: {
+      amount, applied_to_account: applyToAccount,
+      account_id: applyToAccount ? accountId : null,
+      transaction_id: transactionId, date,
+      amount_before: plan.amountBefore, amount_after: plan.amountAfter,
+      remaining_before: plan.remainingBefore,
+      remaining_after: plan.remainingAfter,
+      paid_amount: plan.paidAmount, account_delta: plan.accountDelta,
+    },
+  };
+}
+
+async function findDebtIncreaseEntry(ctx, debt, entryId) {
+  const history = await debtHistory(ctx, debt);
+  const entry = history.entries.find((e) => String(e.id) === String(entryId));
+  if (!entry) notFound('That history entry could not be found. Refresh the debts list and try again.');
+  return entry;
+}
+function assertIncreaseEditKeepsPaid(debt, plan) {
+  if (plan.amountAfter < plan.paidAmount - 0.005) {
+    validationError(`That would make the debt total (${r2(plan.amountAfter).toFixed(2)} ${debt.currency}) less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${r2(plan.paidAmount).toFixed(2)} ${debt.currency}). Remove a repayment first.`);
+  }
+  if (!(plan.amountAfter > 0.005)) {
+    validationError('That would leave the debt with no amount. Delete the whole debt instead.');
+  }
+}
+async function debtIncreaseUpdate(ctx, id, entryId, body) {
+  const debt = mapDebt(await getOwned(ctx, 'debts', id));
+  const entry = await findDebtIncreaseEntry(ctx, debt, entryId);
+  const amount = r2(positiveAmount(body?.amount, 'Increase amount'));
+  if (!(amount > 0)) validationError('Increase amount must be greater than zero.');
+  const applyToAccount = has(body, 'apply_to_account') || has(body, 'record_only')
+    ? truthy(body?.apply_to_account) && !truthy(body?.record_only)
+    : entry.applied;
+  const accountId = cleanId(body?.account_id) || entry.account_id || debt.account_id;
+  if (applyToAccount && !accountId) {
+    validationError('Please choose an account to apply this increase to, or choose Record only.');
+  }
+  if (accountId) await getOwned(ctx, 'accounts', accountId);
+  const date = cleanDate(body?.date, { fallback: entry.date || ctx.today });
+  const notes = has(body, 'notes')
+    ? cleanText(body.notes, { max: 10000 }) : entry.notes;
+  const plan = planDebtIncreaseEdit(debt, entry.amount, amount);
+  assertIncreaseEditKeepsPaid(debt, plan);
+
+  let nextNotes = debt.notes;
+  let transactionId = entry.transaction_id;
+  if (entry.applied && applyToAccount) {
+    const { type, subtype } = await debtSubtype(ctx, debt.direction);
+    await updateRow('transactions', entry.transaction_id, {
+      account_id: accountId, amount, currency: debt.currency,
+      occurred_on: date, direction: debtOpeningDirection(debt.direction),
+      type_id: type?.id || null, subtype_id: subtype?.id || null,
+      description: debtIncreaseDescription(debt), notes, note: notes,
+    });
+  } else if (entry.applied && !applyToAccount) {
+    await deleteRows('plan_links',
+      (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', entry.transaction_id),
+      { expect: 0 });
+    await deleteRows('transactions',
+      (q) => q.eq('id', entry.transaction_id).eq('user_id', ctx.user.id));
+    transactionId = null;
+    const entries = parseRecordOnlyIncreases(debt.notes);
+    entries.push({
+      id: String(entry.transaction_id), date, amount, notes,
+    });
+    nextNotes = notesWithRecordOnlyIncreases(debt.notes, entries);
+  } else if (!entry.applied && applyToAccount) {
+    const tx = await createDebtOpeningTx(ctx, debt, {
+      amount, account_id: accountId, date, notes,
+      description: debtIncreaseDescription(debt),
+    });
+    transactionId = tx.id;
+    const entries = parseRecordOnlyIncreases(debt.notes)
+      .filter((e) => `note:${e.id}` !== String(entry.id));
+    nextNotes = notesWithRecordOnlyIncreases(debt.notes, entries);
+  } else {
+    const entries = parseRecordOnlyIncreases(debt.notes)
+      .map((e) => (`note:${e.id}` === String(entry.id)
+        ? { ...e, date, amount, notes } : e));
+    nextNotes = notesWithRecordOnlyIncreases(debt.notes, entries);
+  }
+  const updated = mapDebt(await updateRow('debts', id, {
+    amount: plan.amountAfter, notes: nextNotes,
+  }));
+  await audit('debt.increase_edited', {
+    debt_id: debt.id, entry_id: entry.id,
+    amount_before: entry.amount, amount_after: amount,
+    applied_to_account: applyToAccount, date,
+    total_before: plan.amountBefore, total_after: plan.amountAfter,
+    paid_amount: plan.paidAmount,
+  });
+  const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
+  return { ...payload, increase: { amount, transaction_id: transactionId, applied_to_account: applyToAccount } };
+}
+async function debtIncreaseDelete(ctx, id, entryId) {
+  const debt = mapDebt(await getOwned(ctx, 'debts', id));
+  const entry = await findDebtIncreaseEntry(ctx, debt, entryId);
+  const plan = planDebtIncreaseEdit(debt, entry.amount, 0);
+  assertIncreaseEditKeepsPaid(debt, plan);
+  let nextNotes = debt.notes;
+  if (entry.applied) {
+    await deleteRows('plan_links',
+      (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', entry.transaction_id),
+      { expect: 0 });
+    await deleteRows('transactions',
+      (q) => q.eq('id', entry.transaction_id).eq('user_id', ctx.user.id));
+  } else {
+    const entries = parseRecordOnlyIncreases(debt.notes)
+      .filter((e) => `note:${e.id}` !== String(entry.id));
+    nextNotes = notesWithRecordOnlyIncreases(debt.notes, entries);
+  }
+  const updated = mapDebt(await updateRow('debts', id, {
+    amount: plan.amountAfter, notes: nextNotes,
+  }));
+  await audit('debt.increase_deleted', {
+    debt_id: debt.id, entry_id: entry.id, amount: entry.amount,
+    applied_to_account: entry.applied,
+    total_before: plan.amountBefore, total_after: plan.amountAfter,
+    paid_amount: plan.paidAmount,
+  });
+  const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
+  return { ...payload, deleted_increase_amount: entry.amount };
 }
 async function debtPayment(ctx, id, body) {
   const debt = mapDebt(await getOwned(ctx, 'debts', id));
@@ -2613,10 +3009,16 @@ async function debtApplyToAccount(ctx, id, body) {
       start_date: cleanDate(body?.start_date ?? body?.date, { fallback: debt.start_date || ctx.today }),
     }));
   }
-  const { tx, adopted } = await adoptOrCreateOpening(ctx, debt);
+  const { tx, adopted, alreadyApplied } = await adoptOrCreateOpening(ctx, debt);
   const updated = mapDebt(await getOwned(ctx, 'debts', id));
   const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
-  return { ...payload, transaction_id: tx.id, adopted_existing: adopted };
+  return {
+    ...payload,
+    transaction_id: tx?.id ?? null,
+    adopted_existing: adopted,
+    already_applied: Boolean(alreadyApplied),
+    applied_amount_now: tx ? tx.amount : 0,
+  };
 }
 async function debtDelete(ctx, id) {
   const debt = mapDebt(await getOwned(ctx, 'debts', id));
@@ -2866,6 +3268,7 @@ async function financeSummary(ctx, query) {
       const display = debtDisplayAmounts(debt, filtered, index, quiet, filter, overall);
       return {
         ...overall,
+        notes: stripRecordOnlyIncreases(debt.notes),
         calculation_scope: calculationScope,
         display_received: display.display_received,
         display_paid: display.display_paid,
@@ -6920,9 +7323,12 @@ async function replaceUserData(ctx, parsed) {
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
-    // Rebuild debt opening links from debt_event='opening'.
+    // Rebuild debt opening links from debt_event='opening'. The
+    // pointer is the INITIAL opening only — applied "Add more"
+    // increases are history entries, never the opening (v13.11.1).
     const openingTxs = (await ownRows(ctx, 'transactions'))
-      .filter((tx) => tx.debt_event === 'opening' && tx.debt_id);
+      .filter((tx) => tx.debt_event === 'opening' && tx.debt_id
+        && !isDebtIncreaseTx(mapTransaction(tx)));
     for (const tx of openingTxs) {
       // Adaptive retry (a missing opening_transaction_id column drops
       // to a no-op); still best-effort, as before, for other errors.
@@ -7360,6 +7766,13 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('debts') && method === 'POST') return debtCreate(ctx, body);
     if (is('debts', '*', 'payments') && method === 'POST') return debtPayment(ctx, id(1), body);
     if (is('debts', '*', 'apply-to-account') && method === 'POST') return debtApplyToAccount(ctx, id(1), body);
+    if (is('debts', '*', 'increases') && method === 'POST') return debtIncrease(ctx, id(1), body);
+    if (is('debts', '*', 'increases', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return debtIncreaseUpdate(ctx, id(1), id(3), body);
+    }
+    if (is('debts', '*', 'increases', '*') && method === 'DELETE') {
+      return debtIncreaseDelete(ctx, id(1), id(3));
+    }
     if (is('debts', '*') && ['PUT', 'PATCH'].includes(method)) return debtUpdate(ctx, id(1), body);
     if (is('debts', '*') && method === 'DELETE') return debtDelete(ctx, id(1));
     notFound();

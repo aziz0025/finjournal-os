@@ -3439,3 +3439,60 @@ tbody tr:hover{background:var(--surface-2)}
     .debt-summary-item{border:1px solid ButtonText}
   }
 }
+
+/* ============================================================
+   v13.11.1 — Debts: Add more (borrowed/lent more), history
+   entries and merge-into-existing choice. Same grouped,
+   borderless-panel language: quiet inset surfaces, separation
+   by spacing, no inner divider lines, no coloured side lines,
+   no gradients/glow/glass. English-only, dark, formal blue.
+   Screen only; print/PDF unchanged.
+   ============================================================ */
+@media screen{
+  .debt-add-more{min-height:46px;font-weight:600}
+  .debt-history{background:var(--surface);border-radius:var(--radius-sm);
+    padding:12px 14px;min-width:0}
+  .debt-history .stat-label{margin:0 0 8px}
+  .debt-history-list{list-style:none;margin:0;padding:0;
+    display:flex;flex-direction:column;gap:6px}
+  .debt-history-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    background:var(--surface-2);border-radius:var(--radius-sm);
+    padding:10px 12px;min-width:0}
+  .debt-history-main{display:flex;flex-direction:column;gap:2px;
+    flex:1 1 160px;min-width:0}
+  .debt-history-main strong{font-size:.9375rem;line-height:1.35;overflow-wrap:anywhere}
+  .debt-history-main small{color:var(--muted);font-size:.8125rem;
+    line-height:1.45;overflow-wrap:anywhere}
+  .debt-history-amount{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .debt-history-actions{display:flex;gap:6px;flex-wrap:wrap}
+  .debt-history-actions .btn{min-height:38px}
+  .debt-merge-panel{background:var(--inset);border-radius:var(--radius-sm);
+    padding:14px 16px;min-width:0}
+  .debt-merge-options{display:flex;flex-direction:column;gap:8px}
+  .debt-merge-option{display:flex;align-items:flex-start;gap:10px;
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius-sm);padding:12px 14px;cursor:pointer;
+    min-width:0}
+  .debt-merge-option.active{border-color:var(--blue-line);
+    background:var(--blue-soft)}
+  .debt-merge-option input{margin-top:2px;flex:0 0 20px;width:20px;height:20px;
+    min-height:0;padding:0;accent-color:var(--blue-strong)}
+  /* Exact-effect previews read as one paragraph, not flex items. */
+  .debt-effect{display:block}
+  .debt-merge-option span{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .debt-merge-option strong{line-height:1.4;overflow-wrap:anywhere}
+  .debt-merge-option small{color:var(--muted);font-size:.8125rem;
+    line-height:1.5;overflow-wrap:anywhere}
+  @media(max-width:640px){
+    .debt-history{padding:10px 12px}
+    .debt-history-row{padding:10px}
+    .debt-history-actions{flex:1 1 100%}
+    .debt-history-actions .btn{flex:1 1 0;min-height:42px}
+    .debt-merge-panel{padding:12px}
+    .debt-add-more{width:100%}
+  }
+  @media(forced-colors:active){
+    .debt-history,.debt-history-row,.debt-merge-panel,
+    .debt-merge-option{border:1px solid ButtonText}
+  }
+}
