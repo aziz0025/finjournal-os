@@ -1017,6 +1017,46 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
+## Upgrade to v13.11.0 (Debts: two add actions, grouped cards, totals)
+
+Finance -> Debts now opens with two prominent actions —
+**Add debt I owe** (I received money, I must repay it) and
+**Add debt owed to me** (I lent money, they must repay me) — and
+each opens the form with that direction already selected (it can
+still be changed in the form). The form covers person / title,
+owed-to / owed-by counterparty, amount, currency, date
+borrowed/lent, due date, notes, account, and an explicit
+**Apply to account** / **Record only** choice with the same
+balance preview as before. Debts are grouped into two modern
+panels (Debt I Owe, Debt Owed To Me) with a totals summary —
+remaining for both directions and the net debt position in your
+base currency, per-currency detail when a currency has no
+exchange rate yet (excluded from base totals, never converted
+1:1) — plus search and direction/status filters (open, partially
+paid, overdue, settled). Cards show amount, paid/received,
+remaining, progress, status, account, dates and notes; Record
+payment / Record received, Apply to account, Edit and Delete work
+as before, and editing keeps your place with the saved card
+highlighted. While a Finance top filter is active the summary
+shows filtered received/paid/net only — overall remaining stays
+excluded, exactly as in v13.7.5. No data, schema or calculation
+change: remaining is still amount minus paid/received, maintained
+from the linked debt transactions. English-only, dark theme,
+formal blue, same navigation.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **Database:** no SQL needed — v13.11.0 adds or removes no
+   tables, columns or functions (schema_version stays 13.5.0).
+3. **Edge Functions:** no redeploy needed (only the version
+   header comment changed).
+4. **GitHub code:** upload the changed files listed in
+   `UPLOAD-LIST-v13.11.0.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.11.0**. Then open
+   Finance -> Debts on phone, tablet and computer: check both add
+   actions preselect the right direction, the remaining totals
+   for both directions, and search/status filtering.
+
 ## Upgrade to v13.10.2 (edit keeps your place)
 
 Bug fix; no data, schema, feature or calculation change. Editing,

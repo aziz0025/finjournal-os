@@ -6,6 +6,10 @@ import {
   subtypesOf, typeColor, typeKeyOf,
 } from '../financeTypes.js';
 import {
+  debtRemaining, debtStatus, filterDebts, groupDebts,
+  normalizeDebtDirection, summarizeDebtMovements, summarizeDebts,
+} from '../lib/debts.js';
+import {
   accountMatchesFinanceFilter, debtMatchesFinanceFilter,
   filterFinanceTransfers, financeHierarchyIndex, goalMatchesFinanceFilter,
   normalizeFinanceFilter,
@@ -109,6 +113,12 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   useQuickAdd('transaction', () => setEditing({ kind: 'transactions', item: null }));
   const [deleting, setDeleting] = useState(null); // {kind, item}
   const [debtAction, setDebtAction] = useState(null); // {mode: 'pay'|'apply', debt}
+  // Debts local search/filter (v13.11.0), on top of the Finance top
+  // filter. Survives save/delete refreshes like every other state
+  // here, so editing a debt keeps the user's place (v13.10.2).
+  const [debtQuery, setDebtQuery] = useState('');
+  const [debtDirectionFilter, setDebtDirectionFilter] = useState('all');
+  const [debtStatusFilter, setDebtStatusFilter] = useState('all');
   const [txLimit, setTxLimit] = useState(100); // render cap, Show more below
   // v13.10.2: after the first load, refreshes are silent — the list is
   // never unmounted behind a spinner, so tab, filters, Show-more count
@@ -176,7 +186,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     // Throws on failure: ConfirmDelete keeps the dialog open with the error.
     // Highlight the row that takes the deleted row's place.
     const rows = kind === 'transactions' ? transactionRows
-      : kind === 'transfers' ? filteredTransfers : [];
+      : kind === 'transfers' ? filteredTransfers
+        : kind === 'debts' ? data.debts : [];
     const idx = rows.findIndex((r) => String(r.id) === String(item.id)
       && Boolean(r.__transfer) === Boolean(item.__transfer));
     const neighbor = idx >= 0 ? (rows[idx + 1] || rows[idx - 1]) : null;
@@ -292,6 +303,33 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
     return data.debts.filter((d) => debtMatchesFinanceFilter(d, financeFilter, hierarchyIndex));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary, data.debts, hierarchyIndex, filterQuery]);
+  // Debts tab (v13.11.0): local search/direction/status filter over
+  // the top-filtered rows, grouped into the two direction panels.
+  // Totals follow the visible rows and the calculation scope:
+  // overall remaining when unfiltered, filtered movement only while
+  // any Finance top filter is active (overall never leaks in).
+  const debtToday = today();
+  const visibleDebtRows = useMemo(() => filterDebts(debtRows, {
+    query: debtQuery, direction: debtDirectionFilter,
+    status: debtStatusFilter, today: debtToday,
+  }), [debtRows, debtQuery, debtDirectionFilter, debtStatusFilter, debtToday]);
+  const debtGroups = useMemo(
+    () => groupDebts(visibleDebtRows, debtToday),
+    [visibleDebtRows, debtToday],
+  );
+  const debtSummary = useMemo(
+    () => summarizeDebts(visibleDebtRows, base, debtToday),
+    [visibleDebtRows, base, debtToday],
+  );
+  const debtMovementSummary = useMemo(
+    () => summarizeDebtMovements(visibleDebtRows),
+    [visibleDebtRows],
+  );
+  const debtLocalFilterActive = Boolean(debtQuery.trim())
+    || debtDirectionFilter !== 'all' || debtStatusFilter !== 'all';
+  const openDebtForm = (direction) => setEditing({
+    kind: 'debts', item: null, presetDirection: direction,
+  });
   // Transfers also appear in the Transactions list (Transfer → Internal
   // Transfer) so they can be edited from there; they stay excluded from
   // income/expense totals and keep their own from/to record.
@@ -314,7 +352,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       el.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
     }
-  }, [highlightKey, data.transactions, data.transfers, tab, txLimit]);
+  }, [highlightKey, data.transactions, data.transfers, data.debts, tab, txLimit]);
   const receivedTotal = summary ? firstDefined(summary.received, summary.by_direction?.receive, summary.direction?.receive) : undefined;
   const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
@@ -724,78 +762,259 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                 <SectionHead title={`Debts — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
                   sub={filterActive
                     ? 'Only filtered received / paid / net from linked Debt transactions matching the top filter are shown. Overall amount, paid and remaining are excluded while filters are active.'
-                    : 'No filters: overall amount, paid, remaining and progress. Borrowing adds money to your account; lending takes money out.'}
-                  action={addBtn('debts', 'Add debt')} />
-                {debtRows.length ? (
-                  <div className="grid grid-2">{debtRows.map((d) => {
-                    const remainingRaw = d.remaining ?? (Number(d.amount) - Number(d.paid_amount || 0));
-                    const remaining = Math.max(0, Number(remainingRaw) || 0);
-                    const owedToMe = d.direction === 'owed_to_me' || d.direction === 'receivable';
-                    const movement = d.filtered_movement || {};
+                    : 'Money you borrowed and money you lent, grouped by direction with the remaining amount for each. Borrowing adds money to your account; lending takes money out.'} />
+                {/* v13.11.0: two prominent add actions, direction
+                    preselected in the form. */}
+                <div className="debt-add-actions" role="group" aria-label="Add a debt">
+                  <button type="button" className="debt-add-action" onClick={() => openDebtForm('owed_by_me')}>
+                    <span className="debt-add-icon"><Icon name="plus" size={20} /></span>
+                    <span className="debt-add-text">
+                      <strong>Add debt I owe</strong>
+                      <small>I received money — I must repay it</small>
+                    </span>
+                  </button>
+                  <button type="button" className="debt-add-action" onClick={() => openDebtForm('owed_to_me')}>
+                    <span className="debt-add-icon"><Icon name="plus" size={20} /></span>
+                    <span className="debt-add-text">
+                      <strong>Add debt owed to me</strong>
+                      <small>I lent money — they must repay me</small>
+                    </span>
+                  </button>
+                </div>
+                {/* Totals summary, both directions. Overall remaining
+                    when unfiltered; filtered movement only while a
+                    Finance top filter is active. */}
+                <div className="card debt-summary" aria-label="Debt totals">
+                  {filterActive ? (<>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">Debt I Owe · filtered net · {periodLabel}</p>
+                      <p className={`stat-value ${toneOf(debtMovementSummary.owed_by_me.net)}`}>{fmtMoney(debtMovementSummary.owed_by_me.net, base)}</p>
+                      <p className="muted small">Received {fmtMoney(debtMovementSummary.owed_by_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_by_me.paid, base)} · {countLabel(debtMovementSummary.owed_by_me.count, 'debt')}</p>
+                    </div>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">Debt Owed To Me · filtered net · {periodLabel}</p>
+                      <p className={`stat-value ${toneOf(debtMovementSummary.owed_to_me.net)}`}>{fmtMoney(debtMovementSummary.owed_to_me.net, base)}</p>
+                      <p className="muted small">Received {fmtMoney(debtMovementSummary.owed_to_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_to_me.paid, base)} · {countLabel(debtMovementSummary.owed_to_me.count, 'debt')}</p>
+                    </div>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">All debts · filtered net</p>
+                      <p className={`stat-value ${toneOf(debtMovementSummary.net)}`}>{fmtMoney(debtMovementSummary.net, base)}</p>
+                      <p className="muted small">Overall remaining excluded while filters are active</p>
+                    </div>
+                  </>) : (<>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">Remaining — Debt I Owe</p>
+                      <p className="stat-value">{fmtMoney(debtSummary.owed_by_me.remainingBase, base)}</p>
+                      <p className="muted small">
+                        {countLabel(debtSummary.owed_by_me.openCount, 'open debt')}
+                        {debtSummary.owed_by_me.overdueCount ? ` · ${countLabel(debtSummary.owed_by_me.overdueCount, 'overdue debt')}` : ''}
+                        {debtSummary.owed_by_me.settledCount ? ` · ${debtSummary.owed_by_me.settledCount} settled` : ''}
+                        {` · Paid ${fmtMoney(debtSummary.owed_by_me.paidBase, base)} of ${fmtMoney(debtSummary.owed_by_me.amountBase, base)}`}
+                      </p>
+                      <DebtCurrencyDetail totals={debtSummary.owed_by_me} base={base} />
+                    </div>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">Remaining — Debt Owed To Me</p>
+                      <p className="stat-value">{fmtMoney(debtSummary.owed_to_me.remainingBase, base)}</p>
+                      <p className="muted small">
+                        {countLabel(debtSummary.owed_to_me.openCount, 'open debt')}
+                        {debtSummary.owed_to_me.overdueCount ? ` · ${countLabel(debtSummary.owed_to_me.overdueCount, 'overdue debt')}` : ''}
+                        {debtSummary.owed_to_me.settledCount ? ` · ${debtSummary.owed_to_me.settledCount} settled` : ''}
+                        {` · Received ${fmtMoney(debtSummary.owed_to_me.paidBase, base)} of ${fmtMoney(debtSummary.owed_to_me.amountBase, base)}`}
+                      </p>
+                      <DebtCurrencyDetail totals={debtSummary.owed_to_me} base={base} />
+                    </div>
+                    <div className="debt-summary-item">
+                      <p className="stat-label">Net debt position</p>
+                      <p className={`stat-value ${toneOf(debtSummary.netRemainingBase)}`}>{fmtMoney(debtSummary.netRemainingBase, base)}</p>
+                      <p className="muted small">
+                        {debtSummary.netRemainingBase > 0
+                          ? 'Owed to you, after what you owe'
+                          : debtSummary.netRemainingBase < 0
+                            ? 'You owe, after what is owed to you'
+                            : 'Both directions balance out'}
+                        {debtSummary.fxMissingCurrencies.length
+                          ? ` · Excludes ${debtSummary.fxMissingCurrencies.join(', ')} (no exchange rate yet)`
+                          : ''}
+                      </p>
+                    </div>
+                  </>)}
+                </div>
+                {/* Local search / direction / status filter */}
+                <div className="card debt-toolbar" role="search" aria-label="Search and filter debts">
+                  <label className="debt-search">
+                    <span className="filter-label">Search debts</span>
+                    <input type="search" value={debtQuery} placeholder="Person, title, notes, account…"
+                      aria-label="Search debts by person, title, notes or account"
+                      onChange={(e) => setDebtQuery(e.target.value)} />
+                  </label>
+                  <div className="debt-toolbar-group">
+                    <span className="filter-label">Direction</span>
+                    <div className="segmented debt-direction-filter" role="group" aria-label="Filter by debt direction">
+                      {[['all', 'All'], ['owed_by_me', 'I owe'], ['owed_to_me', 'Owed to me']].map(([id, label]) => (
+                        <button key={id} type="button" aria-pressed={debtDirectionFilter === id}
+                          className={debtDirectionFilter === id ? 'active' : ''}
+                          onClick={() => setDebtDirectionFilter(id)}>{label}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="debt-status-filter">
+                    <span className="filter-label">Status</span>
+                    <select value={debtStatusFilter} aria-label="Filter by debt status"
+                      onChange={(e) => setDebtStatusFilter(e.target.value)}>
+                      <option value="all">All statuses</option>
+                      <option value="open">Open</option>
+                      <option value="partially_paid">Partially paid</option>
+                      <option value="overdue">Overdue</option>
+                      <option value="settled">Settled</option>
+                    </select>
+                  </label>
+                  <p className="muted small debt-toolbar-count" role="status">
+                    Showing {countLabel(visibleDebtRows.length, 'debt')}
+                    {visibleDebtRows.length !== debtRows.length ? ` of ${debtRows.length}` : ''}
+                    {debtLocalFilterActive && (
+                      <button type="button" className="link-btn" style={{ marginLeft: 8 }}
+                        onClick={() => { setDebtQuery(''); setDebtDirectionFilter('all'); setDebtStatusFilter('all'); }}>
+                        Clear search &amp; filters
+                      </button>
+                    )}
+                  </p>
+                </div>
+                {visibleDebtRows.length ? debtGroups
+                  .filter((group) => debtDirectionFilter === 'all' || group.direction === debtDirectionFilter)
+                  .map((group) => {
+                    const owedToMe = group.direction === 'owed_to_me';
+                    const groupTotals = debtSummary[group.direction];
+                    const groupMovement = debtMovementSummary[group.direction];
                     return (
-                      <div className="card debt-card" key={d.id}>
-                        <div className="debt-card-head">
-                          <strong>{d.name}</strong>
-                          <span className="spacer" />
-                          <span className={`badge ${owedToMe ? 'badge-receive' : 'badge-payment'}`}>
-                            {owedToMe ? 'Debt Owed To Me' : 'Debt I Owe'}
-                          </span>
-                        </div>
-                        {filterActive ? (
-                          <>
-                            <div className="debt-figures">
-                              <div className="debt-figure"><div className="stat-label">Filtered received</div><strong>{fmtMoney(d.display_received ?? movement.received ?? 0, d.currency)}</strong></div>
-                              <div className="debt-figure"><div className="stat-label">Filtered paid</div><strong>{fmtMoney(d.display_paid ?? movement.paid ?? 0, d.currency)}</strong></div>
-                              <div className="debt-figure"><div className="stat-label">Filtered net</div><strong className={toneOf(d.display_net ?? movement.net)}>{fmtMoney(d.display_net ?? movement.net ?? 0, d.currency)}</strong></div>
-                            </div>
+                      <section className="card debt-group" key={group.direction}
+                        aria-label={group.label}>
+                        <div className="debt-group-head">
+                          <div>
+                            <h3>{group.label}</h3>
                             <p className="muted small">
-                              {countLabel(movement.count || 0, 'debt transaction')} matching the filters · {periodLabel}.
-                              Overall amount/remaining excluded while filters are active.
+                              {countLabel(group.rows.length, 'debt')}
+                              {filterActive
+                                ? ` · Filtered net ${fmtMoney(groupMovement.net, base)}`
+                                : ` · Remaining ${fmtMoney(groupTotals.remainingBase, base)}`}
                             </p>
-                          </>
-                        ) : (
-                          <>
-                            <div className="debt-figures">
-                              <div className="debt-figure"><div className="stat-label">Amount — overall</div><strong>{fmtMoney(d.display_amount ?? d.amount, d.currency)}</strong></div>
-                              <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received — overall' : 'Paid — overall'}</div><strong>{fmtMoney(d.display_paid_amount ?? d.paid_amount ?? 0, d.currency)}</strong></div>
-                              <div className="debt-figure"><div className="stat-label">Remaining — overall</div><strong>{fmtMoney(d.display_remaining ?? remaining, d.currency)}</strong></div>
-                            </div>
-                            <Progress value={d.display_paid_amount ?? d.paid_amount ?? 0} max={d.display_amount ?? d.amount} />
-                          </>
-                        )}
-                        <p className="debt-meta">
-                          {d.applied_to_account
-                            ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || accountName(d.account_id)}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
-                            : d.record_only
-                              ? 'Record only — no account balance was changed.'
-                              : 'Not applied to an account yet — the balance has not changed.'}
-                          {d.due_date ? ` Due ${fmtDate(d.due_date)}.` : ''}
-                          {!filterActive && Number(remainingRaw) < 0 ? ` Overpaid by ${fmtMoney(Math.abs(Number(remainingRaw)), d.currency)}.` : ''}
-                          {d.notes ? ` ${d.notes}` : ''}
-                        </p>
-                        <div className="debt-actions">
-                          {!d.applied_to_account && (
-                            <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
-                              Apply to account
-                            </button>
-                          )}
-                          {remaining > 0 && (
-                            <button className={`btn ${d.applied_to_account ? 'btn-gold debt-primary' : ''}`}
-                              onClick={() => setDebtAction({ mode: 'pay', debt: d })}>
-                              {owedToMe ? 'Record received' : 'Record payment'}
-                            </button>
-                          )}
-                          <button className="btn btn-ghost" onClick={() => setEditing({ kind: 'debts', item: d })}>Edit</button>
-                          <button className="btn btn-ghost" onClick={() => setDeleting({ kind: 'debts', item: d })}>Delete</button>
+                          </div>
+                          <button type="button" className="btn btn-gold btn-sm"
+                            onClick={() => openDebtForm(group.direction)}>
+                            <Icon name="plus" size={16} />{owedToMe ? 'Add debt owed to me' : 'Add debt I owe'}
+                          </button>
                         </div>
-                      </div>
+                        {group.rows.length ? (
+                          <div className="grid grid-2">{group.rows.map((d) => {
+                            const remainingRaw = debtRemaining(d);
+                            const remaining = Math.max(0, remainingRaw);
+                            const movement = d.filtered_movement || {};
+                            const status = debtStatus(d, debtToday);
+                            const settledPct = Number(d.amount) > 0
+                              ? Math.min(100, Math.max(0, (Number(d.paid_amount || 0) / Number(d.amount)) * 100))
+                              : 0;
+                            return (
+                              <div className={`card debt-card${highlightKey === `debts-${d.id}` ? ' row-just-saved' : ''}`}
+                                key={d.id} data-row-key={`debts-${d.id}`}>
+                                <div className="debt-card-head">
+                                  <div className="debt-card-title">
+                                    <strong>{d.name}</strong>
+                                    {d.counterparty && d.counterparty !== d.name && (
+                                      <div className="muted small">{owedToMe ? 'Owed by' : 'Owed to'} {d.counterparty}</div>
+                                    )}
+                                  </div>
+                                  <span className="spacer" />
+                                  <span className={`badge debt-status-${status.key}`}>{status.label}</span>
+                                  <span className={`badge ${owedToMe ? 'badge-receive' : 'badge-payment'}`}>
+                                    {owedToMe ? 'Debt Owed To Me' : 'Debt I Owe'}
+                                  </span>
+                                </div>
+                                {filterActive ? (
+                                  <>
+                                    <div className="debt-figures">
+                                      <div className="debt-figure"><div className="stat-label">Filtered received</div><strong>{fmtMoney(d.display_received ?? movement.received ?? 0, d.currency)}</strong></div>
+                                      <div className="debt-figure"><div className="stat-label">Filtered paid</div><strong>{fmtMoney(d.display_paid ?? movement.paid ?? 0, d.currency)}</strong></div>
+                                      <div className="debt-figure"><div className="stat-label">Filtered net</div><strong className={toneOf(d.display_net ?? movement.net)}>{fmtMoney(d.display_net ?? movement.net ?? 0, d.currency)}</strong></div>
+                                    </div>
+                                    <p className="muted small">
+                                      {countLabel(movement.count || 0, 'debt transaction')} matching the filters · {periodLabel}.
+                                      Overall amount/remaining excluded while filters are active.
+                                    </p>
+                                  </>
+                                ) : (
+                                  <>
+                                    <div className="debt-figures">
+                                      <div className="debt-figure"><div className="stat-label">Amount — overall</div><strong>{fmtMoney(d.display_amount ?? d.amount, d.currency)}</strong></div>
+                                      <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received — overall' : 'Paid — overall'}</div><strong>{fmtMoney(d.display_paid_amount ?? d.paid_amount ?? 0, d.currency)}</strong></div>
+                                      <div className="debt-figure"><div className="stat-label">Remaining — overall</div><strong>{fmtMoney(d.display_remaining ?? remaining, d.currency)}</strong></div>
+                                    </div>
+                                    <Progress value={d.display_paid_amount ?? d.paid_amount ?? 0} max={d.display_amount ?? d.amount}
+                                      tone={status.key === 'settled' ? 'complete' : undefined}
+                                      label={`${owedToMe ? 'Received' : 'Paid'} progress for ${d.name}`} />
+                                    <p className="muted small">
+                                      {status.key === 'settled'
+                                        ? 'Settled in full.'
+                                        : `${settledPct.toFixed(0)}% ${owedToMe ? 'received' : 'paid'} · ${fmtMoney(remaining, d.currency)} still ${owedToMe ? 'owed to you' : 'to repay'}`}
+                                      {d.currency !== base && d.remaining_amount_base != null
+                                        ? ` · ≈ ${fmtMoney(Math.max(0, d.remaining_amount_base), base)} remaining`
+                                        : d.currency !== base && remaining > 0
+                                          ? ` · No ${d.currency} exchange rate yet — excluded from ${base} totals`
+                                          : ''}
+                                    </p>
+                                  </>
+                                )}
+                                <p className="debt-meta">
+                                  {d.applied_to_account
+                                    ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || accountName(d.account_id)}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
+                                    : d.record_only
+                                      ? 'Record only — no account balance was changed.'
+                                      : 'Not applied to an account yet — the balance has not changed.'}
+                                  {d.due_date ? <> Due <strong className={status.key === 'overdue' ? 'neg' : undefined}>{fmtDate(d.due_date)}</strong>{status.key === 'overdue' ? ' (overdue)' : ''}.</> : ''}
+                                  {!filterActive && remainingRaw < 0 ? ` Overpaid by ${fmtMoney(Math.abs(remainingRaw), d.currency)}.` : ''}
+                                  {d.notes ? ` ${d.notes}` : ''}
+                                </p>
+                                <div className="debt-actions">
+                                  {!d.applied_to_account && (
+                                    <button className="btn btn-gold debt-primary" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
+                                      Apply to account
+                                    </button>
+                                  )}
+                                  {remaining > 0 && (
+                                    <button className={`btn ${d.applied_to_account ? 'btn-gold debt-primary' : ''}`}
+                                      onClick={() => setDebtAction({ mode: 'pay', debt: d })}>
+                                      {owedToMe ? 'Record received' : 'Record payment'}
+                                    </button>
+                                  )}
+                                  <button className="btn btn-ghost" onClick={() => setEditing({ kind: 'debts', item: d })}>Edit</button>
+                                  <button className="btn btn-ghost" onClick={() => setDeleting({ kind: 'debts', item: d })}>Delete</button>
+                                </div>
+                              </div>
+                            );
+                          })}</div>
+                        ) : (
+                          <div className="debt-group-empty">
+                            <p className="muted small">
+                              {owedToMe
+                                ? 'No money lent out matches. Add a debt owed to you and it will be tracked here.'
+                                : 'No money borrowed matches. Add a debt you owe and it will be tracked here.'}
+                            </p>
+                            <button type="button" className="btn btn-ghost btn-sm"
+                              onClick={() => openDebtForm(group.direction)}>
+                              <Icon name="plus" size={16} />{owedToMe ? 'Add debt owed to me' : 'Add debt I owe'}
+                            </button>
+                          </div>
+                        )}
+                      </section>
                     );
-                  })}</div>
-                ) : <div className="card"><Empty
-                  title={data.debts.length ? 'No debts match these filters' : 'No debts recorded'}
-                  hint={data.debts.length
-                    ? 'Debts belong to the Debt type and their account — check the Type, Subtype and Account filters.'
-                    : 'When you borrow money it is added to your account; when you lend money it is taken out — and the remaining amount is tracked here.'} /></div>}
+                  }) : <div className="card"><Empty
+                  title={debtLocalFilterActive && debtRows.length
+                    ? 'No debts match your search'
+                    : data.debts.length ? 'No debts match these filters' : 'No debts recorded'}
+                  hint={debtLocalFilterActive && debtRows.length
+                    ? 'Try a different person or title, or clear the search and status filter to see every debt again.'
+                    : data.debts.length
+                      ? 'Debts belong to the Debt type and their account — check the Type, Subtype and Account filters.'
+                      : 'Use “Add debt I owe” when you receive money you must repay, or “Add debt owed to me” when you lend money. The remaining amount is tracked here until it is settled.'} /></div>}
               </>
             )}
 
@@ -808,13 +1027,18 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         )}
 
       {editing && (
-        <FinanceForm kind={editing.kind} item={editing.item} data={data} month={calendarMonth} base={base} rates={rates}
+        <FinanceForm kind={editing.kind} item={editing.item} presetDirection={editing.presetDirection}
+          data={data} month={calendarMonth} base={base} rates={rates}
           onClose={() => setEditing(null)} onSaved={(stayOpen, saved) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); if (saved) setHighlightKey(rowKeyOf(saved.endpoint, saved.id)); load(true); }} />
       )}
       {debtAction && (
         <DebtActionModal mode={debtAction.mode} debt={debtAction.debt} accounts={data.accounts}
           onClose={() => setDebtAction(null)}
-          onSaved={(msg) => { setDebtAction(null); setNotice(msg); load(true); }} />
+          onSaved={(msg) => {
+            setDebtAction(null); setNotice(msg);
+            setHighlightKey(rowKeyOf('debts', debtAction.debt.id));
+            load(true);
+          }} />
       )}
       {showImport && (
         <StatementImport accounts={data.accounts} hierarchy={data.hierarchy}
@@ -838,6 +1062,23 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           onCancel={() => setDeleting(null)} onConfirm={doDelete} />
       )}
     </div>
+  );
+}
+
+/** Per-currency remaining under a direction total, shown only when
+ * it adds information: more than one currency, or a currency with
+ * no exchange rate that is excluded from the base total. */
+function DebtCurrencyDetail({ totals, base }) {
+  const entries = Object.entries(totals?.byCurrency || {})
+    .filter(([, v]) => v.remaining > 0);
+  const fxMissing = totals?.fxMissingCurrencies || [];
+  if (entries.length <= 1 && !fxMissing.length) return null;
+  return (
+    <p className="muted small debt-currency-detail">
+      Remaining by currency: {entries.map(([currency, v]) => (
+        `${fmtMoney(v.remaining, currency)}${fxMissing.includes(currency) ? ` (no rate — excluded from ${base} total)` : ''}`
+      )).join(' · ')}
+    </p>
   );
 }
 
@@ -1229,7 +1470,7 @@ function DirectionToggle({ value, onChange }) {
   );
 }
 
-function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSaved }) {
+function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [], onClose, onSaved }) {
   const isEdit = Boolean(item?.id);
   const hierarchy = data.hierarchy || { types: [], subtypes: [], categories: data.categories };
   // All types incl. Transfer: choosing Transfer switches this same form to
@@ -1247,7 +1488,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       || subtypesOf(hierarchy, defaultType?.id).find((s) => !s.archived)
       || subtypesOf(hierarchy, defaultType?.id)[0];
     return {
-      name: item?.name || '',
+      name: item?.name || '', counterparty: item?.counterparty || '',
       type: item?.type || (kind === 'accounts' ? 'bank' : 'expense'),
       type_id: defaultType?.id ?? '',
       subtype_id: defaultSubtype?.id ?? '',
@@ -1269,7 +1510,11 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       to_amount: item?.to_amount ?? '', exchange_rate: item?.exchange_rate ?? '',
       target_amount: item?.target_amount ?? '', current_amount: item?.current_amount ?? 0,
       target_date: (item?.target_date || '').slice(0, 10),
-      debt_direction: item?.direction && kind === 'debts' ? item.direction : 'owed_by_me',
+      // v13.11.0: the two add actions preselect the direction; the
+      // toggle in the form can still change it before saving.
+      debt_direction: kind === 'debts'
+        ? normalizeDebtDirection(item?.direction || presetDirection)
+        : 'owed_by_me',
       paid_amount: item?.paid_amount ?? 0, due_date: (item?.due_date || '').slice(0, 10),
       debt_apply: item ? Boolean(item.applied_to_account) : true,
       debt_record_only: Boolean(item?.record_only),
@@ -1385,7 +1630,8 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       case 'budgets': return { category_id: Number(form.category_id) || form.category_id, month: form.month, planned_amount: parseNumber(form.planned_amount), currency: form.currency };
       case 'goals': return { name: form.name, target_amount: parseNumber(form.target_amount), current_amount: parseNumber(form.current_amount, 0), currency: form.currency, target_date: form.target_date || null };
       case 'debts': return {
-        name: form.name, direction: form.debt_direction, amount: parseNumber(form.amount),
+        name: form.name, counterparty: form.counterparty || '',
+        direction: form.debt_direction, amount: parseNumber(form.amount),
         paid_amount: parseNumber(form.paid_amount, 0), currency: form.currency,
         account_id: form.account_id ? Number(form.account_id) || form.account_id : null,
         date: form.date || null,
@@ -1420,7 +1666,7 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
       if (targetError) { setError(targetError); return; }
     }
     if (kind === 'debts' && form.debt_apply && !form.debt_record_only && !form.account_id) {
-      setError('Choose the account the money went into or came out of — or tick “Record only”.'); return;
+      setError('Choose the account the money went into or came out of — or choose “Record only”.'); return;
     }
     if (['transactions', 'transfers'].includes(kind) && !form.date) { setError('Enter the date as dd/mmm/yyyy (e.g. 01/Jul/2025).'); return; }
     setBusy(true);
@@ -1519,13 +1765,25 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
           </>);
 
   return (
-    <Modal title={`${isEdit ? 'Edit' : 'Add'} ${titles[kind]}`} onClose={onClose} wide={kind === 'transactions'} dismissible={!busy}>
+    <Modal title={kind === 'debts'
+      ? (isEdit ? 'Edit debt'
+        : form.debt_direction === 'owed_to_me' ? 'Add debt owed to me' : 'Add debt I owe')
+      : `${isEdit ? 'Edit' : 'Add'} ${titles[kind]}`}
+      onClose={onClose} wide={kind === 'transactions'} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
         {savedMsg && <div className="alert alert-ok" role="status">{savedMsg}</div>}
         <div className="form-grid">
-          {['accounts', 'goals', 'debts'].includes(kind) && (
+          {['accounts', 'goals'].includes(kind) && (
             <Field label="Name"><input required value={form.name} onChange={set('name')} /></Field>
+          )}
+          {kind === 'debts' && (
+            <Field label="Person / title">
+              <input required value={form.name} onChange={set('name')}
+                placeholder={form.debt_direction === 'owed_to_me'
+                  ? 'e.g. Nazari, or “Car loan to Nazari”'
+                  : 'e.g. Nazari, or “Car loan from Nazari”'} />
+            </Field>
           )}
           {kind === 'accounts' && <>
             <Field label="Type"><select value={form.type} onChange={set('type')}>{ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{t[0].toUpperCase() + t.slice(1)}</option>)}</select></Field>
@@ -1606,7 +1864,8 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
             <Field label="Target date"><DateInput value={form.target_date} onChange={(v) => setForm({ ...form, target_date: v })} ariaLabel="Target date" /></Field>
           </>}
           {kind === 'debts' && <>
-            <Field label="Direction" span>
+            <div className="field field-span">
+              <span>Direction</span>
               <div className="direction-choice" role="group" aria-label="Debt direction">
                 <button type="button" className={form.debt_direction === 'owed_by_me' ? 'active' : ''}
                   onClick={() => setForm({ ...form, debt_direction: 'owed_by_me' })}>
@@ -1617,6 +1876,12 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                   Debt Owed To Me<small>I lent money</small>
                 </button>
               </div>
+            </div>
+            <Field label={form.debt_direction === 'owed_to_me' ? 'Owed by (optional)' : 'Owed to (optional)'}>
+              <input value={form.counterparty} onChange={set('counterparty')}
+                placeholder={form.debt_direction === 'owed_to_me'
+                  ? 'Person who must repay you, if different from the title'
+                  : 'Person or bank you must repay, if different from the title'} />
             </Field>
             <Field label="Amount"><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
             <Field label="Currency"><CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} /></Field>
@@ -1628,18 +1893,30 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
                 <option value="">Choose account</option>{accountOptions}
               </select>
             </Field>
-            <Field label="Date"><DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} /></Field>
-            <div className="field-span">
-              <label className="check-row">
-                <input type="checkbox" checked={Boolean(form.debt_apply) && !form.debt_record_only}
-                  onChange={(e) => setForm({ ...form, debt_apply: e.target.checked, debt_record_only: !e.target.checked })} />
-                {form.debt_direction === 'owed_to_me'
-                  ? 'Take the money out of the account'
-                  : 'Add the money to the account'}
-              </label>
+            <Field label={form.debt_direction === 'owed_to_me' ? 'Date lent' : 'Date borrowed'}>
+              <DateInput value={form.date} onChange={(v) => setForm({ ...form, date: v })} />
+            </Field>
+            <div className="field field-span">
+              <span>Account effect</span>
+              <div className="direction-choice debt-apply-choice" role="group" aria-label="Apply to account or record only">
+                <button type="button" aria-pressed={Boolean(form.debt_apply) && !form.debt_record_only}
+                  className={form.debt_apply && !form.debt_record_only ? 'active' : ''}
+                  onClick={() => setForm({ ...form, debt_apply: true, debt_record_only: false })}>
+                  Apply to account
+                  <small>{form.debt_direction === 'owed_to_me'
+                    ? 'Take the money out of the account'
+                    : 'Add the money to the account'}</small>
+                </button>
+                <button type="button" aria-pressed={Boolean(form.debt_record_only) || !form.debt_apply}
+                  className={form.debt_record_only || !form.debt_apply ? 'active' : ''}
+                  onClick={() => setForm({ ...form, debt_apply: false, debt_record_only: true })}>
+                  Record only
+                  <small>Track the debt — no account balance changes</small>
+                </button>
+              </div>
               <p className="muted small" style={{ marginTop: 8, lineHeight: 1.55 }}>
-                Untick for “record only” — the debt is tracked, but no account balance changes
-                (for old debts already included in your balance).
+                “Record only” is for old debts already included in your balance.
+                You can apply a record-only debt to an account later from its card.
               </p>
             </div>
             <div className="alert alert-info debt-effect field-span" role="status">
@@ -1656,7 +1933,9 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
               })()}
             </div>
             {isEdit && (
-              <Field label="Already paid (before, no movement)">
+              <Field label={form.debt_direction === 'owed_to_me'
+                ? 'Already received (before, no movement)'
+                : 'Already paid (before, no movement)'}>
                 <NumericInput min="0" value={form.paid_amount} onChange={set('paid_amount')} />
               </Field>
             )}
@@ -1670,7 +1949,10 @@ function FinanceForm({ kind, item, data, month, base, rates = [], onClose, onSav
             <button type="submit" name="save-action" value="close" className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
             <button type="submit" name="save-action" value="another" className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save and add another'}</button>
           </>) : (
-            <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes' : 'Add'}</button>
+            <button className="btn btn-gold" disabled={busy}>{busy ? 'Saving…' : isEdit ? 'Save changes'
+              : kind === 'debts'
+                ? (form.debt_direction === 'owed_to_me' ? 'Add debt owed to me' : 'Add debt I owe')
+                : 'Add'}</button>
           )}
         </div>
       </form>

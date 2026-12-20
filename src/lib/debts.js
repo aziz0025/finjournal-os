@@ -1,0 +1,208 @@
+/**
+ * Debts view helpers (v13.11.0).
+ *
+ * Pure, framework-free logic behind Finance -> Debts: direction
+ * normalisation, exact remaining, status (open / partially paid /
+ * overdue / settled), per-direction totals in base currency with
+ * per-currency detail, filtered-movement totals for the Finance
+ * top-filter scope, local search/filter and grouping.
+ *
+ * Calculation rules are unchanged from the model: remaining is
+ * amount - paid_amount (paid_amount is maintained by the API from
+ * linked settlement transactions, see debtContribution in
+ * compute.js). Nothing here invents an exchange rate: a debt whose
+ * currency has no dated rate (remaining_amount_base is null) is
+ * excluded from the base total and reported in fxMissingCurrencies,
+ * never converted 1:1.
+ */
+
+export const DEBT_DIRECTIONS = ['owed_by_me', 'owed_to_me'];
+
+export const normalizeDebtDirection = (direction) => (
+  direction === 'owed_to_me' || direction === 'receivable'
+    ? 'owed_to_me' : 'owed_by_me'
+);
+
+export const debtDirectionLabel = (direction) => (
+  normalizeDebtDirection(direction) === 'owed_to_me'
+    ? 'Debt Owed To Me' : 'Debt I Owe'
+);
+
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const r2 = (v) => Math.round((num(v) + Number.EPSILON) * 100) / 100;
+
+/** Exact signed remaining: amount - paid (negative means overpaid). */
+export function debtRemaining(debt) {
+  if (debt?.remaining_amount != null && Number.isFinite(Number(debt.remaining_amount))) {
+    return r2(debt.remaining_amount);
+  }
+  if (debt?.remaining != null && Number.isFinite(Number(debt.remaining))) {
+    return r2(debt.remaining);
+  }
+  return r2(num(debt?.amount) - num(debt?.paid_amount));
+}
+
+/** Remaining still to settle, never negative (for totals/progress). */
+export const debtRemainingOpen = (debt) => Math.max(0, debtRemaining(debt));
+
+/**
+ * Status for badges and the status filter. Settled wins first, then
+ * overdue (due date before today with money still open), then
+ * partially paid, then open. `today` is an ISO yyyy-mm-dd string.
+ */
+export function debtStatus(debt, today) {
+  const remaining = debtRemaining(debt);
+  if (remaining <= 0.005) return { key: 'settled', label: 'Settled' };
+  const due = String(debt?.due_date || '').slice(0, 10);
+  if (due && today && due < String(today).slice(0, 10)) {
+    return { key: 'overdue', label: 'Overdue' };
+  }
+  if (num(debt?.paid_amount) > 0.005) {
+    return { key: 'partially_paid', label: 'Partially paid' };
+  }
+  return { key: 'open', label: 'Open' };
+}
+
+const emptyDirectionTotals = () => ({
+  count: 0, openCount: 0, settledCount: 0, overdueCount: 0,
+  amountBase: 0, paidBase: 0, remainingBase: 0,
+  byCurrency: {}, fxMissingCurrencies: [],
+});
+
+/**
+ * Overall per-direction totals (unfiltered scope). Base amounts use
+ * the API-provided *_base fields; a debt in the base currency counts
+ * at face value; any other debt without a converted base amount is
+ * excluded from base totals and listed in fxMissingCurrencies while
+ * its exact per-currency remaining still shows in byCurrency.
+ */
+export function summarizeDebts(debts, baseCurrency = 'EUR', today = null) {
+  const out = {
+    owed_by_me: emptyDirectionTotals(),
+    owed_to_me: emptyDirectionTotals(),
+    netRemainingBase: 0,
+    fxMissingCurrencies: [],
+  };
+  for (const debt of debts || []) {
+    const bucket = out[normalizeDebtDirection(debt?.direction)];
+    const currency = debt?.currency || baseCurrency;
+    const remaining = debtRemainingOpen(debt);
+    const status = debtStatus(debt, today).key;
+    bucket.count += 1;
+    if (status === 'settled') bucket.settledCount += 1;
+    else bucket.openCount += 1;
+    if (status === 'overdue') bucket.overdueCount += 1;
+    const cur = bucket.byCurrency[currency]
+      || (bucket.byCurrency[currency] = { amount: 0, paid: 0, remaining: 0, count: 0 });
+    cur.amount = r2(cur.amount + num(debt?.amount));
+    cur.paid = r2(cur.paid + num(debt?.paid_amount));
+    cur.remaining = r2(cur.remaining + remaining);
+    cur.count += 1;
+    const baseOf = (provided, face) => {
+      if (provided != null && Number.isFinite(Number(provided))) return num(provided);
+      return currency === baseCurrency ? face : null;
+    };
+    const amountBase = baseOf(debt?.amount_base, num(debt?.amount));
+    const paidBase = baseOf(debt?.paid_amount_base, num(debt?.paid_amount));
+    const remainingBase = baseOf(debt?.remaining_amount_base, remaining);
+    if (amountBase !== null) bucket.amountBase = r2(bucket.amountBase + amountBase);
+    if (paidBase !== null) bucket.paidBase = r2(bucket.paidBase + paidBase);
+    if (remainingBase !== null) {
+      bucket.remainingBase = r2(bucket.remainingBase + Math.max(0, remainingBase));
+    } else if (remaining > 0) {
+      if (!bucket.fxMissingCurrencies.includes(currency)) {
+        bucket.fxMissingCurrencies.push(currency);
+      }
+      if (!out.fxMissingCurrencies.includes(currency)) {
+        out.fxMissingCurrencies.push(currency);
+      }
+    }
+  }
+  out.netRemainingBase = r2(
+    out.owed_to_me.remainingBase - out.owed_by_me.remainingBase,
+  );
+  return out;
+}
+
+/**
+ * Filtered-scope totals: only the filtered received/paid/net from
+ * linked Debt transactions (display_* / filtered_movement), per
+ * direction. Overall amount/remaining never leak into this scope.
+ */
+export function summarizeDebtMovements(rows) {
+  const out = {
+    owed_by_me: { count: 0, received: 0, paid: 0, net: 0, transactions: 0 },
+    owed_to_me: { count: 0, received: 0, paid: 0, net: 0, transactions: 0 },
+    received: 0, paid: 0, net: 0,
+  };
+  for (const row of rows || []) {
+    const bucket = out[normalizeDebtDirection(row?.direction)];
+    const movement = row?.filtered_movement || {};
+    const received = num(row?.display_received ?? movement.received);
+    const paid = num(row?.display_paid ?? movement.paid);
+    const net = num(row?.display_net ?? movement.net ?? (received - paid));
+    bucket.count += 1;
+    bucket.received = r2(bucket.received + received);
+    bucket.paid = r2(bucket.paid + paid);
+    bucket.net = r2(bucket.net + net);
+    bucket.transactions += num(movement.count);
+    out.received = r2(out.received + received);
+    out.paid = r2(out.paid + paid);
+    out.net = r2(out.net + net);
+  }
+  return out;
+}
+
+/**
+ * Local Debts search/filter (on top of the Finance top filter).
+ * Query matches name, counterparty, notes, account and currency.
+ * Status 'open' means money still open (open + partially paid +
+ * overdue); the other statuses match debtStatus exactly.
+ */
+export function filterDebts(rows, {
+  query = '', direction = 'all', status = 'all', today = null,
+} = {}) {
+  const needle = String(query || '').trim().toLowerCase();
+  return (rows || []).filter((debt) => {
+    if (direction !== 'all'
+      && normalizeDebtDirection(debt?.direction) !== direction) return false;
+    if (status !== 'all') {
+      const key = debtStatus(debt, today).key;
+      if (status === 'open' ? key === 'settled' : key !== status) return false;
+    }
+    if (!needle) return true;
+    const haystack = [
+      debt?.name, debt?.counterparty, debt?.notes,
+      debt?.account_name, debt?.currency,
+      debtDirectionLabel(debt?.direction),
+    ].filter(Boolean).join(' ').toLowerCase();
+    return haystack.includes(needle);
+  });
+}
+
+/**
+ * Group rows for the two direction panels. Inside a group: open
+ * debts first (earliest due date first, no due date last), settled
+ * last; name breaks ties so the order is stable.
+ */
+export function groupDebts(rows, today = null) {
+  return DEBT_DIRECTIONS.map((direction) => ({
+    direction,
+    label: debtDirectionLabel(direction),
+    rows: (rows || [])
+      .filter((d) => normalizeDebtDirection(d?.direction) === direction)
+      .slice()
+      .sort((a, b) => {
+        const settledA = debtStatus(a, today).key === 'settled' ? 1 : 0;
+        const settledB = debtStatus(b, today).key === 'settled' ? 1 : 0;
+        if (settledA !== settledB) return settledA - settledB;
+        const dueA = String(a?.due_date || '9999-12-31').slice(0, 10);
+        const dueB = String(b?.due_date || '9999-12-31').slice(0, 10);
+        if (dueA !== dueB) return dueA.localeCompare(dueB);
+        return String(a?.name || '').localeCompare(String(b?.name || ''));
+      }),
+  }));
+}
