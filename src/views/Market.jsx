@@ -9,7 +9,7 @@ import {
   normalizeCandles, quoteStatusLabel,
 } from '../lib/market.js';
 
-/* Market (v13.12.2) — read-only IG prices.
+/* Market (v13.12.3) — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
