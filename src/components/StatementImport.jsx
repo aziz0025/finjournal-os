@@ -118,8 +118,10 @@ export default function StatementImport({
     const all = [];
     for (let offset = 0; offset < 20000; offset += 2000) {
       // eslint-disable-next-line no-await-in-loop
+      // Duplicate detection must be exact: never from the page cache.
       const page = asList(await api(
-        `/transactions?limit=2000&offset=${offset}&account_id=${encodeURIComponent(id)}`));
+        `/transactions?limit=2000&offset=${offset}&account_id=${encodeURIComponent(id)}`,
+        { cache: false }));
       all.push(...page);
       if (page.length < 2000) break;
     }
@@ -130,7 +132,8 @@ export default function StatementImport({
     const all = [];
     for (let offset = 0; offset < 20000; offset += 2000) {
       // eslint-disable-next-line no-await-in-loop
-      const page = asList(await api(`/transfers?limit=2000&offset=${offset}`));
+      const page = asList(await api(`/transfers?limit=2000&offset=${offset}`,
+        { cache: false }));
       all.push(...page);
       if (page.length < 2000) break;
     }

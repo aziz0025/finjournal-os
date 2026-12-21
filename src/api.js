@@ -92,6 +92,33 @@ import {
   isDebtIncreaseTx, notesWithRecordOnlyIncreases, parseRecordOnlyIncreases,
   planDebtIncrease, planDebtIncreaseEdit, stripRecordOnlyIncreases,
 } from './lib/debts.js';
+import {
+  isCacheableGet, mutationInvalidatesCache, queryCache, userIdFromToken,
+} from './lib/queryCache.js';
+
+/* v13.16.0 shared query cache: instant page navigation from one
+ * user-isolated, memory-only cache. See lib/queryCache.js for the
+ * safety rules (sign-out clears, mutations invalidate, exactness-
+ * critical reads are never cached). */
+export function setCacheUser(userId) { queryCache.setUser(userId); }
+export function clearApiCache() { queryCache.clear(); }
+export function peekCached(path) {
+  ensureCacheUser();
+  return isCacheableGet(path) ? queryCache.peek(path) : undefined;
+}
+function ensureCacheUser() {
+  if (!queryCache.userId) {
+    const fromToken = userIdFromToken(getToken());
+    if (fromToken) queryCache.setUser(fromToken);
+  }
+}
+function emitCacheEvent(name, detail) {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
+  } catch { /* non-browser */ }
+}
 
 /* ---------------- token / session presence ---------------- */
 
@@ -126,7 +153,12 @@ export function setToken(token) {
   const store = storage();
   if (token) {
     store?.setItem(TOKEN_KEY, token);
+    const fromToken = userIdFromToken(token);
+    if (fromToken) queryCache.setUser(fromToken);
   } else {
+    // Sign-out: the shared page cache is cleared with the session,
+    // so the next person on this device never sees these figures.
+    queryCache.setUser(null);
     store?.removeItem(TOKEN_KEY);
     if (supabase && !suppressSignOut) {
       supabase.auth.signOut().catch(() => {});
@@ -137,6 +169,7 @@ function storeSessionToken(session) {
   if (session?.access_token) storage()?.setItem(TOKEN_KEY, session.access_token);
 }
 async function clearSession() {
+  queryCache.setUser(null);
   storage()?.removeItem(TOKEN_KEY);
   if (supabase) {
     suppressSignOut = true;
@@ -7895,6 +7928,7 @@ function withTimeout(promise, timeoutMs) {
 function handleUnauthorized(error, pathname, options) {
   if (error?.status === 401 && !options?.skipAuthRedirect
     && !PUBLIC_AUTH_PATHS.has(pathname) && getToken()) {
+    queryCache.setUser(null);
     storage()?.removeItem(TOKEN_KEY);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('finjournal:unauthorized'));
@@ -7907,12 +7941,34 @@ export async function api(path, options = {}) {
   const { pathname, query } = parsePath(path);
   const method = String(options.method || 'GET').toUpperCase();
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const run = () => withTimeout(
+    route(method, pathname, query, isForm ? null : options.body ?? null,
+      isForm ? options.body : null, options.onProgress),
+    options.timeoutMs,
+  );
   try {
-    return await withTimeout(
-      route(method, pathname, query, isForm ? null : options.body ?? null,
-        isForm ? options.body : null, options.onProgress),
-      options.timeoutMs,
-    );
+    if (method === 'GET' && options.cache !== false && isCacheableGet(path)) {
+      ensureCacheUser();
+      const hit = queryCache.lookup(path);
+      if (hit.state === 'fresh') return hit.value;
+      if (hit.state === 'stale' && !options.fresh) {
+        // Instant navigation: serve the shared copy now, revalidate
+        // in the background and tell listeners when fresh data lands.
+        queryCache.fetchThrough(path, run)
+          .then(() => emitCacheEvent('finjournal:cache-updated', { path }))
+          .catch(() => { /* stale copy stays; real load surfaces errors */ });
+        return hit.value;
+      }
+      return await queryCache.fetchThrough(path, run);
+    }
+    const result = await run();
+    if (mutationInvalidatesCache(path, method)) {
+      // A figure the user just changed must never be shown stale:
+      // drop the shared cache; the app re-warms main pages quietly.
+      queryCache.clear();
+      emitCacheEvent('finjournal:cache-invalidated', { path, method });
+    }
+    return result;
   } catch (error) {
     return handleUnauthorized(
       error instanceof ApiError ? error : mapDbError(error), pathname, options);
@@ -7946,6 +8002,10 @@ export async function apiUpload(path, formData, onProgress, options = {}) {
       options.timeoutMs ?? 180000,
     );
     onProgress?.(100);
+    if (mutationInvalidatesCache(path, 'POST')) {
+      queryCache.clear();
+      emitCacheEvent('finjournal:cache-invalidated', { path, method: 'POST' });
+    }
     return result;
   } catch (error) {
     return handleUnauthorized(

@@ -8,13 +8,43 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="FinJournal OS" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0c1424" />
+    <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
+    <meta name="app-version" content="13.16.0" />
     <meta name="description" content="FinJournal OS — personal finance and manual Forex trading journal (Supabase Edition)" />
     <title>FinJournal OS</title>
+    <script>
+      /* v13.16.0 boot watchdog: if this document is a stale cached
+         copy whose hashed app chunk no longer exists after a deploy,
+         no app code runs to recover — so this inline guard reloads
+         ONCE with a cache-busting query (hash route preserved).
+         A session guard prevents any reload loop. */
+      (function () {
+        var KEY = 'fj-boot-recovery';
+        function recover() {
+          try {
+            if (sessionStorage.getItem(KEY)) return;
+            sessionStorage.setItem(KEY, '1');
+          } catch (e) { /* storage unavailable: still try once */ }
+          var url = new URL(window.location.href);
+          url.searchParams.set('fjr', String(Date.now()));
+          window.location.replace(url.toString());
+        }
+        window.addEventListener('error', function (event) {
+          var target = event && event.target;
+          if (target && target.tagName === 'SCRIPT'
+              && /\/assets\//.test(target.src || '')) recover();
+        }, true);
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && root.childElementCount === 0) recover();
+        }, 12000);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="./src/main.jsx"></script>
+    <noscript>FinJournal OS needs JavaScript enabled.</noscript>
   </body>
 </html>

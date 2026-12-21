@@ -3911,3 +3911,51 @@ tbody tr:hover{background:var(--surface-2)}
     .signal-panel,.signal-row,.signal-notifications{border:1px solid ButtonText}
   }
 }
+
+/* v13.16.0 — Guide / How to use + instant navigation (screen).
+   Same formal identity: background #000000, boxes Jet Black
+   #0A0A0A, borders #35A2F5 as thin as possible, no inner divider
+   lines and no coloured side lines. */
+@media screen{
+  .loading-pending{min-height:120px}
+  .guide-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;
+    min-width:min(320px,100%);background:#0A0A0A;color:var(--muted);
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent);
+    border-radius:var(--radius-sm);padding:0 12px;min-height:44px}
+  .guide-search input{flex:1 1 auto;min-width:0;background:transparent;
+    border:0.5px solid transparent;outline:0;color:var(--text);font:inherit;min-height:44px}
+  .guide-toc{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .guide-toc-grid{display:grid;gap:8px;margin-top:12px;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+  .guide-toc-item{display:flex;align-items:center;gap:10px;text-align:left;
+    background:#000000;color:var(--text);cursor:pointer;
+    border:0.5px solid transparent;
+    border-radius:var(--radius-sm);padding:10px 12px;min-height:44px;
+    font:inherit;min-width:0;overflow-wrap:anywhere}
+  .guide-toc-item:hover,.guide-toc-item:focus-visible{color:#35A2F5}
+  .guide-toc-num{display:inline-flex;align-items:center;justify-content:center;
+    flex:0 0 auto;width:26px;height:26px;border-radius:999px;
+    background:#0A0A0A;color:#35A2F5;font-size:.8rem;font-weight:600;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .guide-section{scroll-margin-top:16px}
+  .guide-card{background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .guide-cols{display:grid;gap:20px;
+    grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .guide-cols>div{min-width:0}
+  .guide-steps,.guide-rules{margin:10px 0 0;padding-left:22px;
+    line-height:1.65;color:var(--text)}
+  .guide-steps li,.guide-rules li{margin-bottom:8px;overflow-wrap:anywhere}
+  .guide-steps li::marker{color:#35A2F5;font-weight:600}
+  .guide-rules li::marker{color:var(--muted)}
+  @media(max-width:640px){
+    .guide-search{flex:1 1 100%}
+    .guide-toc-grid{grid-template-columns:minmax(0,1fr)}
+    .guide-cols{grid-template-columns:minmax(0,1fr)}
+  }
+  @media(forced-colors:active){
+    .guide-search,.guide-toc,.guide-card,.guide-toc-num{
+      border:1px solid ButtonText}
+  }
+}

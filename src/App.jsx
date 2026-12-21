@@ -1,24 +1,59 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { api, describeError, getToken, sendHeartbeat, setToken } from './api.js';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  api, describeError, getToken, sendHeartbeat, setCacheUser, setToken,
+} from './api.js';
 import { APP_VERSION, sectionErrorCopy } from './utils.js';
 import { isStaff } from './roles.js';
 import { Icon, Loading, Modal } from './components/ui.jsx';
+import { createLazyView } from './components/lazyView.jsx';
 import Auth from './views/Auth.jsx';
+/* v13.16.0 Home-first: Dashboard is bundled eagerly so Home renders
+ * immediately with no lazy chunk to fetch (or to go stale after a
+ * deploy — the Dashboard crash). Every other page loads through the
+ * retryable loader and is preloaded in the background after idle. */
+import Dashboard from './views/Dashboard.jsx';
 import { hashFor, parseHash, routeFromLocation } from './routing.js';
+import { isChunkLoadError, retryDelayMs } from './lib/recovery.js';
+import {
+  applyPendingUpdate, checkForAppUpdate, recoverFromStaleBuild,
+} from './lib/serviceWorker.js';
+import {
+  prefetchView, resetPrefetchState, rewarmMainData,
+  scheduleBackgroundPrefetch,
+} from './lib/prefetch.js';
 
-const Dashboard = lazy(() => import('./views/Dashboard.jsx'));
-const Finance = lazy(() => import('./views/Finance.jsx'));
-const Budgets = lazy(() => import('./views/Budgets.jsx'));
-const Planning = lazy(() => import('./views/Planning.jsx'));
-const WorkHours = lazy(() => import('./views/WorkHours.jsx'));
-const Shopping = lazy(() => import('./views/Shopping.jsx'));
-const Trading = lazy(() => import('./views/Trading.jsx'));
-const Market = lazy(() => import('./views/Market.jsx'));
-const MarketClock = lazy(() => import('./views/MarketClock.jsx'));
-const AiAssistant = lazy(() => import('./views/AiAssistant.jsx'));
-const Reports = lazy(() => import('./views/Reports.jsx'));
-const Settings = lazy(() => import('./views/Settings.jsx'));
-const Admin = lazy(() => import('./views/Admin.jsx'));
+const VIEW_LOADERS = {
+  finance: createLazyView(() => import('./views/Finance.jsx')),
+  budgets: createLazyView(() => import('./views/Budgets.jsx')),
+  planning: createLazyView(() => import('./views/Planning.jsx')),
+  work: createLazyView(() => import('./views/WorkHours.jsx')),
+  shopping: createLazyView(() => import('./views/Shopping.jsx')),
+  trading: createLazyView(() => import('./views/Trading.jsx')),
+  market: createLazyView(() => import('./views/Market.jsx')),
+  clock: createLazyView(() => import('./views/MarketClock.jsx')),
+  ai: createLazyView(() => import('./views/AiAssistant.jsx')),
+  reports: createLazyView(() => import('./views/Reports.jsx')),
+  guide: createLazyView(() => import('./views/Guide.jsx')),
+  settings: createLazyView(() => import('./views/Settings.jsx')),
+  admin: createLazyView(() => import('./views/Admin.jsx')),
+};
+const Finance = VIEW_LOADERS.finance.Component;
+const Budgets = VIEW_LOADERS.budgets.Component;
+const Planning = VIEW_LOADERS.planning.Component;
+const WorkHours = VIEW_LOADERS.work.Component;
+const Shopping = VIEW_LOADERS.shopping.Component;
+const Trading = VIEW_LOADERS.trading.Component;
+const Market = VIEW_LOADERS.market.Component;
+const MarketClock = VIEW_LOADERS.clock.Component;
+const AiAssistant = VIEW_LOADERS.ai.Component;
+const Reports = VIEW_LOADERS.reports.Component;
+const Guide = VIEW_LOADERS.guide.Component;
+const Settings = VIEW_LOADERS.settings.Component;
+const Admin = VIEW_LOADERS.admin.Component;
+
+/** A page chunk that still fails after retries = stale build:
+ *  recover automatically (one guarded cache-busting reload). */
+const onChunkError = () => { recoverFromStaleBuild(); };
 
 // `short` is the phone bottom-nav label. Items share the bar equally and
 // labels truncate with a title, so the bar never widens the page; with
@@ -35,25 +70,59 @@ const NAV = [
   { id: 'clock', label: 'Market Clock', short: 'Clock', icon: 'clock' , group: 'Trading' },
   { id: 'ai', label: 'AI Assistant', short: 'AI', icon: 'ai', module: 'ai' , group: 'Insights' },
   { id: 'reports', label: 'Reports', short: 'Reports', icon: 'reports', module: 'reports' , group: 'Insights' },
+  { id: 'guide', label: 'Guide', short: 'Guide', icon: 'guide' , group: 'System' },
   { id: 'settings', label: 'Settings', short: 'Settings', icon: 'settings' , group: 'System' },
   { id: 'admin', label: 'Admin', short: 'Admin', icon: 'admin', adminOnly: true , group: 'System' },
 ];
 
-/** Per-section error boundary (v10.3): a render crash in one section
- *  (or a failed lazy chunk after an update) must never take down the
- *  whole app — navigation stays alive, and the user gets a friendly
- *  retry that remounts just this section, plus a full reload option. */
+/** Per-section error boundary (v10.3, auto-recovery v13.16.0): a
+ *  render crash in one section (or a failed lazy chunk after an
+ *  update) must never take down the whole app — navigation stays
+ *  alive. The section first retries BY ITSELF (remount with backoff,
+ *  twice); a chunk-load failure triggers the one-shot stale-build
+ *  recovery reload. Only if it still fails does the user see the
+ *  friendly card, whose retry now genuinely remounts a reset loader
+ *  (React.lazy's cached rejection was the old dead end). */
 class ViewErrorBoundary extends React.Component {
-  constructor(props) { super(props); this.state = { failed: false, attempt: 0 }; }
+  constructor(props) {
+    super(props);
+    this.state = { failed: false, attempt: 0, autoRetries: 0 };
+    this.timer = null;
+  }
   static getDerivedStateFromError() { return { failed: true }; }
   componentDidCatch(error) {
     // Keep a console trace for debugging; never surface raw errors.
     console.error(`[FinJournal OS] ${this.props.section || 'section'} crashed:`, error);
+    if (isChunkLoadError(error)) {
+      // Auto-recover from the stale build; if the guard is exhausted
+      // or recovery is deferred (user typing), show the friendly
+      // card instead of an endless recovering placeholder.
+      recoverFromStaleBuild().then((started) => {
+        if (!started) this.setState({ autoRetries: 2 });
+      }).catch(() => this.setState({ autoRetries: 2 }));
+      return;
+    }
+    if (this.state.autoRetries < 2) {
+      const delay = retryDelayMs(this.state.autoRetries);
+      this.timer = setTimeout(() => {
+        this.setState((st) => ({
+          failed: false, attempt: st.attempt + 1,
+          autoRetries: st.autoRetries + 1,
+        }));
+      }, delay);
+    }
   }
-  retry = () => this.setState((st) => ({ failed: false, attempt: st.attempt + 1 }));
+  componentWillUnmount() { if (this.timer) clearTimeout(this.timer); }
+  retry = () => this.setState((st) => ({
+    failed: false, attempt: st.attempt + 1, autoRetries: 0,
+  }));
   render() {
     if (!this.state.failed) {
       return <React.Fragment key={this.state.attempt}>{this.props.children}</React.Fragment>;
+    }
+    if (this.state.autoRetries < 2) {
+      // Auto-retry in flight: quiet placeholder, no error card flash.
+      return <Loading label={`Recovering ${this.props.section || 'this section'}…`} />;
     }
     const copy = sectionErrorCopy(this.props.section);
     return (
@@ -98,7 +167,8 @@ export default function App() {
   }, []);
 
   const logout = useCallback(() => {
-    setToken(null); setUser(null);
+    setToken(null); setUser(null); // also clears the shared page cache
+    resetPrefetchState();
     window.history.replaceState(null, '', hashFor('dashboard'));
     setRoute({ view: 'dashboard', sub: '' });
   }, []);
@@ -124,7 +194,10 @@ export default function App() {
     return () => { cancelled = true; };
   }, [checkAttempt]);
   useEffect(() => {
-    const fn = () => { setUser(null); setRoute({ view: 'dashboard', sub: '' }); };
+    const fn = () => {
+      setUser(null); resetPrefetchState();
+      setRoute({ view: 'dashboard', sub: '' });
+    };
     window.addEventListener('finjournal:unauthorized', fn);
     return () => window.removeEventListener('finjournal:unauthorized', fn);
   }, []);
@@ -161,6 +234,55 @@ export default function App() {
 
   const nav = NAV.filter((n) =>
     (!n.module || effectiveModules[n.module]) && (!n.adminOnly || isStaff(user?.role)));
+
+  // v13.16.0: bind the shared page cache to this user (a different
+  // user clears it), then — Home already painted — preload the other
+  // main pages + their data (Guide included) when the browser is
+  // idle, so first navigation anywhere is instant.
+  useEffect(() => {
+    if (!user) return undefined;
+    setCacheUser(user.id || user.email);
+    return scheduleBackgroundPrefetch({
+      modules: effectiveModules, loaders: VIEW_LOADERS, apiFn: api,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.email]);
+  // A mutation invalidated the cache: quietly re-warm main data.
+  useEffect(() => {
+    if (!user) return undefined;
+    let cancel = null;
+    const fn = () => {
+      cancel?.();
+      cancel = rewarmMainData({ modules: effectiveModules, apiFn: api });
+    };
+    window.addEventListener('finjournal:cache-invalidated', fn);
+    return () => {
+      window.removeEventListener('finjournal:cache-invalidated', fn);
+      cancel?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, effectiveModules]);
+  // Safe update: check the deployed version on start/focus/online;
+  // a deferred update (user was typing) applies on navigation.
+  useEffect(() => {
+    checkForAppUpdate();
+    const onFocus = () => checkForAppUpdate();
+    const onOnline = () => checkForAppUpdate();
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+  useEffect(() => { applyPendingUpdate(); }, [view]);
+  // Nav intent (hover/focus/touch) prefetches that page + its data
+  // immediately, ahead of the idle background preparation.
+  const navIntent = useCallback((id) => ({
+    onMouseEnter: () => prefetchView(id, { modules: effectiveModules, loaders: VIEW_LOADERS, apiFn: api }),
+    onFocus: () => prefetchView(id, { modules: effectiveModules, loaders: VIEW_LOADERS, apiFn: api }),
+    onTouchStart: () => prefetchView(id, { modules: effectiveModules, loaders: VIEW_LOADERS, apiFn: api }),
+  }), [effectiveModules]);
 
   // Presence heartbeat for the admin "online now" list: on navigation and
   // every 60s while signed in. Failures are silent (sendHeartbeat swallows).
@@ -230,6 +352,7 @@ export default function App() {
                 <p className="nav-group-label" aria-hidden="true">{n.group}</p>
               )}
               <button type="button" className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+                {...navIntent(n.id)}
                 aria-current={view === n.id ? 'page' : undefined} title={n.label}>
                 <Icon name={n.icon} /><span>{n.label}</span>
               </button>
@@ -245,21 +368,20 @@ export default function App() {
 
       <main className="main" id="main-content" tabIndex={-1}>
         <ViewErrorBoundary key={view} section={NAV.find((n) => n.id === view)?.label || 'This section'}>
-        <Suspense fallback={<Loading />}>
         {view === 'dashboard' && <Dashboard user={user} modules={effectiveModules} go={go} />}
-        {view === 'finance' && effectiveModules.finance && <Finance user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('finance', sub)} />}
-        {view === 'budgets' && effectiveModules.budget && <Budgets user={user} modules={effectiveModules} go={go} />}
-        {view === 'planning' && effectiveModules.planning && <Planning user={user} modules={effectiveModules} go={go} />}
-        {view === 'work' && effectiveModules.work && <WorkHours user={user} modules={effectiveModules} go={go} />}
-        {view === 'shopping' && effectiveModules.shopping && <Shopping user={user} modules={effectiveModules} go={go} />}
-        {view === 'trading' && effectiveModules.trading && <Trading user={user} go={go} sub={route.sub} onSubChange={(sub) => go('trading', sub)} />}
-        {view === 'market' && <Market user={user} />}
-        {view === 'clock' && <MarketClock user={user} />}
-        {view === 'ai' && effectiveModules.ai && <AiAssistant />}
-        {view === 'reports' && effectiveModules.reports && <Reports user={user} modules={effectiveModules} />}
-        {view === 'settings' && <Settings user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('settings', sub)} onLogout={logout} onUserChange={(u) => setUser((prev) => ({ ...prev, ...u }))} />}
-        {view === 'admin' && isStaff(user.role) && <Admin currentUser={user} go={go} sub={route.sub} onSubChange={(sub) => go('admin', sub)} />}
-        </Suspense>
+        {view === 'finance' && effectiveModules.finance && <Finance user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('finance', sub)} onChunkError={onChunkError} />}
+        {view === 'budgets' && effectiveModules.budget && <Budgets user={user} modules={effectiveModules} go={go} onChunkError={onChunkError} />}
+        {view === 'planning' && effectiveModules.planning && <Planning user={user} modules={effectiveModules} go={go} onChunkError={onChunkError} />}
+        {view === 'work' && effectiveModules.work && <WorkHours user={user} modules={effectiveModules} go={go} onChunkError={onChunkError} />}
+        {view === 'shopping' && effectiveModules.shopping && <Shopping user={user} modules={effectiveModules} go={go} onChunkError={onChunkError} />}
+        {view === 'trading' && effectiveModules.trading && <Trading user={user} go={go} sub={route.sub} onSubChange={(sub) => go('trading', sub)} onChunkError={onChunkError} />}
+        {view === 'market' && <Market user={user} onChunkError={onChunkError} />}
+        {view === 'clock' && <MarketClock user={user} onChunkError={onChunkError} />}
+        {view === 'ai' && effectiveModules.ai && <AiAssistant onChunkError={onChunkError} />}
+        {view === 'reports' && effectiveModules.reports && <Reports user={user} modules={effectiveModules} onChunkError={onChunkError} />}
+        {view === 'guide' && <Guide go={go} onChunkError={onChunkError} />}
+        {view === 'settings' && <Settings user={user} modules={effectiveModules} go={go} sub={route.sub} onSubChange={(sub) => go('settings', sub)} onLogout={logout} onUserChange={(u) => setUser((prev) => ({ ...prev, ...u }))} onChunkError={onChunkError} />}
+        {view === 'admin' && isStaff(user.role) && <Admin currentUser={user} go={go} sub={route.sub} onSubChange={(sub) => go('admin', sub)} onChunkError={onChunkError} />}
         </ViewErrorBoundary>
       </main>
 
@@ -274,6 +396,7 @@ export default function App() {
         const right = primary.slice(2);
         const tab = (n) => (
           <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+            {...navIntent(n.id)}
             aria-current={view === n.id ? 'page' : undefined}>
             <Icon name={n.icon} size={18} /><span>{n.short || n.label}</span>
           </button>
@@ -323,6 +446,7 @@ export default function App() {
                 <div className="more-list">
                   {rest.map((n) => (
                     <button key={n.id} className={`more-item ${view === n.id ? 'active' : ''}`}
+                      {...navIntent(n.id)}
                       onClick={() => { setSheet(null); go(n.id); }} aria-current={view === n.id ? 'page' : undefined}>
                       <span className="qa-icon"><Icon name={n.icon} size={18} /></span>{n.label}
                     </button>

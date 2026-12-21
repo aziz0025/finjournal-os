@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CashFlowChart, CompositionChart, DonutChart, NetAreaChart, ProgressRing, TrendArea } from '../components/charts.jsx';
 import { directionLabel } from '../financeTypes.js';
-import { api, describeError } from '../api.js';
+import { api, describeError, peekCached } from '../api.js';
+import {
+  selectFinanceHomeAnalytics, selectTradingHomeAnalytics,
+} from '../lib/homeAnalytics.js';
 import {
   clampPercent, convertToBase, countLabel, currentMonth, debtMagnitude, debtSplitLabel,
   equityChartRows, fmtHours, fmtMoney, fmtPct, fxExcludedNote, fxMissingOf, humanLabel,
@@ -14,25 +17,50 @@ import { SessionStrip } from './MarketClock.jsx';
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 
-export default function Dashboard({ user, modules, go }) {
+const asRows = (v) => (Array.isArray(v)
+  ? v.filter((r) => r && typeof r === 'object') : []);
+
+export default function Dashboard({ user, modules: modulesProp, go }) {
+  const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  const [summary, setSummary] = useState(null);
-  const [analytics, setAnalytics] = useState(null);
-  const [budgetOverview, setBudgetOverview] = useState(null);
-  const [planOverview, setPlanOverview] = useState(null);
-  const [workSummary, setWorkSummary] = useState(null);
-  const [shoppingOverview, setShoppingOverview] = useState(null);
-  const [rates, setRates] = useState([]);
+  // v13.16.0 Home-first: paint instantly from the shared cache when
+  // a previous visit / background prefetch already loaded this data;
+  // the load below then refreshes silently (skeleton first time only).
+  const [summary, setSummary] = useState(
+    () => peekCached(`/finance/summary?month=${currentMonth()}`) ?? null);
+  const [analytics, setAnalytics] = useState(
+    () => peekCached('/trades/analytics') ?? null);
+  const [financeAnalytics, setFinanceAnalytics] = useState(
+    () => peekCached('/finance/analytics?range=12') ?? null);
+  const [budgetOverview, setBudgetOverview] = useState(
+    () => peekCached(`/budgets/overview?month=${currentMonth()}`) ?? null);
+  const [planOverview, setPlanOverview] = useState(
+    () => peekCached(`/planning/overview?month=${currentMonth()}`) ?? null);
+  const [workSummary, setWorkSummary] = useState(
+    () => peekCached(`/work/summary?month=${currentMonth()}`) ?? null);
+  const [shoppingOverview, setShoppingOverview] = useState(
+    () => peekCached('/shopping/overview') ?? null);
+  const [rates, setRates] = useState(() => {
+    const cached = peekCached('/exchange-rates');
+    return Array.isArray(cached) ? cached : (cached?.rates || []);
+  });
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !summary && !analytics);
   const base = summary?.base_currency || user?.base_currency || 'EUR';
 
-  const load = useCallback(async () => {
-    setLoading(true); setError('');
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError('');
     const jobs = [];
     if (modules.finance) {
       jobs.push(api(`/finance/summary?month=${month}`).then(setSummary).catch((e) => setError(describeError(e))));
       jobs.push(api('/exchange-rates').then((r) => setRates(Array.isArray(r) ? r : (r?.rates || []))).catch(() => setRates([])));
+      // Selected Finance analytics (12 months, unfiltered): the same
+      // payload/calculation as Finance → Analytics. Best-effort: a
+      // failure hides the panel, never breaks Home.
+      jobs.push(api('/finance/analytics?range=12')
+        .then((r) => setFinanceAnalytics(r && typeof r === 'object' ? r : null))
+        .catch(() => setFinanceAnalytics(null)));
     }
     if (modules.trading) jobs.push(api('/trades/analytics').then(setAnalytics).catch((e) => setError((p) => p || describeError(e))));
     // v4 mini-widgets are best-effort: a missing/empty overview never breaks the dashboard.
@@ -42,11 +70,20 @@ export default function Dashboard({ user, modules, go }) {
     if (modules.shopping) jobs.push(api('/shopping/overview').then(setShoppingOverview).catch(() => setShoppingOverview(null)));
     try { await Promise.all(jobs); } finally { setLoading(false); }
   }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work, modules.shopping]);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(Boolean(summary || analytics)); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Background revalidation landed fresh data in the shared cache:
+  // refresh silently so Home never sits on a stale copy.
+  useEffect(() => {
+    const fn = () => load(true);
+    window.addEventListener('finjournal:cache-updated', fn);
+    return () => window.removeEventListener('finjournal:cache-updated', fn);
+  }, [load]);
 
   // Dashboard is not Finance-filtered: it always shows overall
   // balances (opening included) from the explicit overall_* fields.
-  const balances = summary?.overall_total_balance_by_currency
+  const balances = (summary?.overall_total_balance_by_currency
+    && typeof summary.overall_total_balance_by_currency === 'object'
+    && !Array.isArray(summary.overall_total_balance_by_currency))
     ? Object.entries(summary.overall_total_balance_by_currency)
     : [];
   const convertedBalances = balances.map(([cur, amt]) => ({
@@ -57,8 +94,9 @@ export default function Dashboard({ user, modules, go }) {
     summary?.overall_total_balance_base, summary?.total_balance_all_base,
   )) ?? (convertedBalances.length && convertedBalances.every((b) => b.baseAmount !== null)
     ? convertedBalances.reduce((sum, b) => sum + b.baseAmount, 0) : null);
-  const fxMissing = summary?.dashboard_fx_missing_currencies
-    || fxMissingOf(summary);
+  const fxMissing = Array.isArray(summary?.dashboard_fx_missing_currencies)
+    ? summary.dashboard_fx_missing_currencies.filter(Boolean)
+    : fxMissingOf(summary);
   const debtTotal = summary ? debtMagnitude(summary) : undefined;
   const equity = equityChartRows(analytics?.equity_curve || []);
   // Composition shares only make sense in one currency: convert to base first,
@@ -68,12 +106,12 @@ export default function Dashboard({ user, modules, go }) {
     .map((b) => ({ name: b.currency, value: Math.abs(b.baseAmount), amount: Math.abs(b.baseAmount) }))
     .filter((r) => r.value > 0);
   // Prefer backend-converted composition when provided (values already in base).
-  const compositionBase = (summary?.balance_composition || summary?.composition || [])
+  const compositionBase = asRows(summary?.balance_composition || summary?.composition)
     .filter((r) => !fxMissing.includes(r.currency || r.name))
     .map((r) => ({ name: r.currency || r.name || '—', value: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)), amount: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)) }))
     .filter((r) => r.value > 0);
 
-  const budgetRows = budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows || [];
+  const budgetRows = asRows(budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows);
   // Overall (monthly/yearly) rows kept separate — never double-counted.
   const sumRows = (rows, plannedKeys, actualKeys) => rows.length
     ? overallTotals(rows.map((r) => ({
@@ -81,12 +119,12 @@ export default function Dashboard({ user, modules, go }) {
       planned: Number(firstDefined(...plannedKeys.map((k) => r[k]), 0)),
       actual: Number(firstDefined(...actualKeys.map((k) => r[k]), 0)),
     }))) : null;
-  const budgetSums = sumRows(budgetOverview?.by_kind?.length ? budgetOverview.by_kind : budgetRows.filter((b) => !b.archived),
+  const budgetSums = sumRows(asRows(budgetOverview?.by_kind).length ? asRows(budgetOverview.by_kind) : budgetRows.filter((b) => !b.archived),
     ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
   const budgetPlanned = num(firstDefined(budgetOverview?.total_planned, budgetOverview?.planned, budgetOverview?.totals?.planned)) ?? budgetSums?.planned ?? null;
   const budgetActual = num(firstDefined(budgetOverview?.total_actual, budgetOverview?.actual, budgetOverview?.totals?.actual)) ?? budgetSums?.actual ?? null;
-  const planRows = planOverview?.plans || planOverview?.items || planOverview?.rows || [];
-  const planSums = sumRows(planOverview?.by_kind?.length ? planOverview.by_kind : planRows.filter((pl) => !pl.archived),
+  const planRows = asRows(planOverview?.plans || planOverview?.items || planOverview?.rows);
+  const planSums = sumRows(asRows(planOverview?.by_kind).length ? asRows(planOverview.by_kind) : planRows.filter((pl) => !pl.archived),
     ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
   const planPlanned = num(firstDefined(planOverview?.total_planned, planOverview?.planned, planOverview?.totals?.planned)) ?? planSums?.planned ?? null;
   const planActual = num(firstDefined(planOverview?.total_actual, planOverview?.actual, planOverview?.totals?.actual)) ?? planSums?.actual ?? null;
@@ -99,6 +137,16 @@ export default function Dashboard({ user, modules, go }) {
     workSummary?.overtime, workSummary?.totals?.overtime_hours,
   ));
   const hasWidgets = (modules.budget && budgetOverview) || (modules.planning && planOverview) || (modules.work && workSummary) || (modules.shopping && shoppingOverview);
+  // Selected Home analytics: exact selections from the Finance
+  // Analytics (12 months, unfiltered) and Trading Journal analytics
+  // payloads — no figure is re-derived or invented here.
+  const homeFinance = modules.finance
+    ? selectFinanceHomeAnalytics(financeAnalytics) : null;
+  const homeTrading = modules.trading
+    ? selectTradingHomeAnalytics(analytics) : null;
+  const streakText = (v) => (v == null ? '—'
+    : v > 0 ? `${v} win${v === 1 ? '' : 's'} in a row`
+      : v < 0 ? `${Math.abs(v)} loss${v === -1 ? '' : 'es'} in a row` : '—');
 
   return (
     <div>
@@ -184,6 +232,8 @@ export default function Dashboard({ user, modules, go }) {
               <button className="quick-action" onClick={() => go('shopping')}>
                 <span className="qa-icon"><Icon name="shopping" size={18} /></span>Shopping</button>
             )}
+            <button className="quick-action" onClick={() => go('guide')}>
+              <span className="qa-icon"><Icon name="guide" size={18} /></span>Guide</button>
           </div>
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
@@ -251,6 +301,73 @@ export default function Dashboard({ user, modules, go }) {
                 );
               })}
             </div>
+          )}
+
+          {homeFinance && (
+            <>
+              <SectionHead title="Finance analytics — last 12 months"
+                sub={`Selected from Finance → Analytics (unfiltered, overall balance with opening included) — all amounts in ${homeFinance.baseCurrency || base}. Debt is a positive movement; transfers are never income or expenses.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
+                action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance', 'analytics')}>Open Analytics</button>} />
+              <div className="kpi-grid">
+                <Stat accent="income" label="Income · 12 months"
+                  value={homeFinance.income === null ? '—' : fmtMoney(homeFinance.income, homeFinance.baseCurrency || base)} tone="pos" />
+                <Stat accent="expense" label="Expenses · 12 months"
+                  value={homeFinance.expense === null ? '—' : fmtMoney(homeFinance.expense, homeFinance.baseCurrency || base)} tone="neg" />
+                <Stat accent="trading" label="Net · 12 months"
+                  value={homeFinance.net === null ? '—' : fmtMoney(homeFinance.net, homeFinance.baseCurrency || base)}
+                  tone={toneOf(homeFinance.net)} sub="Income minus expenses" />
+                {homeFinance.saving !== null && (
+                  <Stat accent="saving" label="Saving movement · 12 months"
+                    value={fmtMoney(Math.abs(homeFinance.saving), homeFinance.baseCurrency || base)}
+                    sub="Set aside — not an expense" />
+                )}
+                {homeFinance.debtMovement !== null && (
+                  <Stat accent="debt" label="Debt movement · 12 months"
+                    value={fmtMoney(homeFinance.debtMovement, homeFinance.baseCurrency || base)}
+                    sub={(homeFinance.debtReceived !== null || homeFinance.debtPaid !== null)
+                      ? `Received ${fmtMoney(Math.abs(homeFinance.debtReceived || 0), homeFinance.baseCurrency || base)} · Paid ${fmtMoney(Math.abs(homeFinance.debtPaid || 0), homeFinance.baseCurrency || base)}`
+                      : 'Received + paid movement, shown positive'} />
+                )}
+                {homeFinance.transfersCount !== null && (
+                  <Stat label="Transfers · 12 months"
+                    value={countLabel(homeFinance.transfersCount, 'transfer')}
+                    sub={homeFinance.transferNet === null ? 'Between your own accounts'
+                      : `Net ${fmtMoney(homeFinance.transferNet, homeFinance.baseCurrency || base)} · between your own accounts`} />
+                )}
+                {homeFinance.balance !== null && (
+                  <Stat accent="saving" label={`Current balance · ${homeFinance.baseCurrency || base}`}
+                    value={fmtMoney(homeFinance.balance, homeFinance.baseCurrency || base)}
+                    tone={toneOf(homeFinance.balance)}
+                    sub="Overall, opening balances included" />
+                )}
+              </div>
+              {(homeFinance.spending.length > 0 || homeFinance.balanceTrend.length > 1) && (
+                <div className="dash-main-grid" style={{ marginTop: 16 }}>
+                  {homeFinance.spending.length > 0 && (
+                    <div className="card">
+                      <h3>Top spending categories — 12 months</h3>
+                      {homeFinance.spending.map((c) => (
+                        <div className="list-item" key={c.name}>
+                          <span>{c.name}</span>
+                          <strong>{fmtMoney(c.amount, homeFinance.baseCurrency || base)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {homeFinance.balanceTrend.length > 1 && (
+                    <NetAreaChart
+                      rows={homeFinance.balanceTrend.map((p) => ({
+                        date: p.date, net: p.value,
+                      }))}
+                      base={homeFinance.baseCurrency || base}
+                      title="Balance trend — 12 months"
+                      sub="Overall balance over time, opening balances included."
+                      emptyTitle="No balance history yet" minPoints={2}
+                      valueName="Balance" />
+                  )}
+                </div>
+              )}
+            </>
           )}
         </>
       )}
@@ -340,7 +457,7 @@ export default function Dashboard({ user, modules, go }) {
                   {shoppingOverview.templates_count
                     ? ` · ${countLabel(shoppingOverview.templates_count, 'template')}` : ''}
                 </p>
-                {(shoppingOverview.open_lists || []).slice(0, 3).map((list) => (
+                {asRows(shoppingOverview.open_lists).slice(0, 3).map((list) => (
                   <div className="list-item" key={list.id}>
                     <span>{list.name}</span>
                     <strong>{list.remaining_items} left</strong>
@@ -365,8 +482,9 @@ export default function Dashboard({ user, modules, go }) {
 
       {modules.trading && analytics && (
         <>
-          <SectionHead title="Trading performance" sub={`PnL in ${analytics.base_currency || base}.`}
-            action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading')}>Open Trading</button>} />
+          <SectionHead title="Trading Journal analytics"
+            sub={`Selected from Trading → Analytics — PnL in ${analytics.base_currency || base}, closed trades only for quality figures.`}
+            action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading', 'analytics')}>Open Analytics</button>} />
           {(() => {
             const pnl = payloadNetPnlBase(analytics);
             const pnlBase = analytics.base_currency || base;
@@ -392,6 +510,79 @@ export default function Dashboard({ user, modules, go }) {
                 excluded from {analytics.base_currency || base} totals — never converted 1:1.
                 Add a dated rate in Settings → Exchange rates.</span>
             </div>
+          )}
+          {homeTrading && (
+            <>
+              <div className="kpi-grid" style={{ marginTop: 16 }}>
+                <Stat accent="trading" label="Average risk-to-reward"
+                  value={homeTrading.averageRiskReward === null ? '—'
+                    : `${homeTrading.averageRiskReward.toFixed(2)}R`}
+                  sub="Planned RR of closed trades" />
+                <Stat accent="saving" label="Expectancy per trade"
+                  value={homeTrading.expectancy === null ? '—'
+                    : fmtMoney(homeTrading.expectancy, homeTrading.baseCurrency || base)}
+                  tone={toneOf(homeTrading.expectancy)}
+                  sub="Net PnL divided by included closed trades" />
+                <Stat accent="income" label="Average win"
+                  value={homeTrading.averageWin === null ? '—'
+                    : fmtMoney(homeTrading.averageWin, homeTrading.baseCurrency || base)}
+                  tone="pos"
+                  sub={homeTrading.grossProfit === null ? undefined
+                    : `Gross profit ${fmtMoney(homeTrading.grossProfit, homeTrading.baseCurrency || base)}`} />
+                <Stat accent="expense" label="Average loss"
+                  value={homeTrading.averageLoss === null ? '—'
+                    : fmtMoney(homeTrading.averageLoss, homeTrading.baseCurrency || base)}
+                  tone="neg"
+                  sub={homeTrading.grossLoss === null ? undefined
+                    : `Gross loss ${fmtMoney(homeTrading.grossLoss, homeTrading.baseCurrency || base)}`} />
+                {homeTrading.bestTrade && homeTrading.bestTrade.pnlBase !== null && (
+                  <Stat accent="income" label="Best trade"
+                    value={fmtMoney(homeTrading.bestTrade.pnlBase, homeTrading.baseCurrency || base)}
+                    tone="pos" sub={homeTrading.bestTrade.instrument} />
+                )}
+                {homeTrading.worstTrade && homeTrading.worstTrade.pnlBase !== null && (
+                  <Stat accent="expense" label="Worst trade"
+                    value={fmtMoney(homeTrading.worstTrade.pnlBase, homeTrading.baseCurrency || base)}
+                    tone="neg" sub={homeTrading.worstTrade.instrument} />
+                )}
+                <Stat label="Current streak" value={streakText(homeTrading.currentStreak)}
+                  sub={(homeTrading.longestWinStreak !== null || homeTrading.longestLossStreak !== null)
+                    ? `Longest win ${homeTrading.longestWinStreak ?? '—'} · longest loss ${homeTrading.longestLossStreak ?? '—'}`
+                    : undefined} />
+                {homeTrading.latestMonth && (
+                  <Stat accent="trading" label={`Latest month · ${monthLabel(homeTrading.latestMonth.month)}`}
+                    value={fmtMoney(homeTrading.latestMonth.netPnl, homeTrading.baseCurrency || base)}
+                    tone={toneOf(homeTrading.latestMonth.netPnl)}
+                    sub={homeTrading.latestMonth.trades === null ? 'Closed trades'
+                      : countLabel(homeTrading.latestMonth.trades, 'closed trade')} />
+                )}
+              </div>
+              {(homeTrading.byStrategy.length > 0 || homeTrading.byInstrument.length > 0
+                || homeTrading.bySession.length > 0) && (
+                <div className="dash-widgets" style={{ marginTop: 16 }}>
+                  {[['By strategy', homeTrading.byStrategy],
+                    ['By instrument', homeTrading.byInstrument],
+                    ['By session', homeTrading.bySession]]
+                    .filter(([, rows]) => rows.length > 0)
+                    .map(([title, rows]) => (
+                      <div className="card" key={title}>
+                        <h3>{title}</h3>
+                        {rows.map((r) => (
+                          <div className="list-item" key={r.name}>
+                            <span>{r.name}
+                              {r.trades !== null && <span className="muted small"> · {countLabel(r.trades, 'trade')}</span>}
+                              {r.winRate !== null && <span className="muted small"> · {fmtPct(r.winRate)} wins</span>}
+                            </span>
+                            <strong className={toneOf(r.netPnl)}>
+                              {fmtMoney(r.netPnl, homeTrading.baseCurrency || base)}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                </div>
+              )}
+            </>
           )}
           <div style={{ marginTop: 16 }}>
             <NetAreaChart

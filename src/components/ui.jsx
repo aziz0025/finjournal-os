@@ -57,6 +57,7 @@ const PATHS = {
   copy: 'M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   bell: 'M18 16H6c1.2-1.4 2-3 2-6a4 4 0 018 0c0 3 .8 4.6 2 6zM10 19a2.2 2.2 0 004 0',
+  guide: 'M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5zM4 19.5A2.5 2.5 0 006.5 22H20v-5',
 };
 /**
  * The single icon set for the whole app: inline SVG, 24x24 viewBox,
@@ -361,7 +362,22 @@ export function Empty({ title, hint, action, icon }) {
     </div>
   );
 }
+/* v13.16.0: skeletons appear only on a genuine first load. Data
+ * served from the shared cache (or a preloaded page chunk) resolves
+ * in well under this delay, so instant navigation never flashes a
+ * skeleton; a real network load still shows one promptly. */
+export const SKELETON_DELAY_MS = 180;
+function useDelayedSkeleton(delayMs = SKELETON_DELAY_MS) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setShow(true), delayMs);
+    return () => clearTimeout(t);
+  }, [delayMs]);
+  return show;
+}
 export function Loading({ label = 'Loading…' }) {
+  const show = useDelayedSkeleton();
+  if (!show) return <div role="status" aria-label={label} aria-busy="true" className="loading-pending" />;
   return (
     <div role="status" aria-label={label} aria-busy="true">
       <div className="skeleton" aria-hidden="true">
@@ -377,6 +393,8 @@ export function Loading({ label = 'Loading…' }) {
 }
 /** Skeleton placeholder blocks for a known layout (rows of text). */
 export function Skeleton({ rows = 3, label = 'Loading…' }) {
+  const show = useDelayedSkeleton();
+  if (!show) return <div role="status" aria-label={label} aria-busy="true" className="loading-pending" />;
   return (
     <div role="status" aria-label={label} aria-busy="true">
       <div className="skeleton" aria-hidden="true">

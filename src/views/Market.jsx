@@ -32,8 +32,9 @@ import {
   buildSignalRecord, evaluateSignal, signalCooldownBlock,
   signalEventLabel,
 } from '../lib/signals.js';
+import { registerServiceWorker } from '../lib/serviceWorker.js';
 
-/* Market (v13.15.3) — SMC Analysis Robot + strict M5 signal
+/* Market (v13.16.0) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
@@ -653,13 +654,9 @@ function saveNotifications(rows) {
   } catch { /* storage full/blocked: notifications are best-effort */ }
 }
 
-async function registerMarketServiceWorker() {
-  if (!('serviceWorker' in navigator)) return null;
-  try {
-    const base = window.location.pathname.replace(/[^/]*$/, '');
-    return await navigator.serviceWorker.register(`${base}sw.js`);
-  } catch { return null; }
-}
+/* v13.16.0: one shared registration for the whole app (safe cache +
+ * update in lib/serviceWorker.js); Market reuses it for push. */
+const registerMarketServiceWorker = registerServiceWorker;
 
 function urlBase64ToUint8Array(base64) {
   const padding = '='.repeat((4 - (base64.length % 4)) % 4);

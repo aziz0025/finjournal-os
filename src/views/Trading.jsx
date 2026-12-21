@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob, asList, describeError } from '../api.js';
 import {
   browserTimezone, countLabel, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
@@ -16,20 +16,29 @@ import {
   derivedResult, directionOfOrderType, matchesResultFilter, orderTypeLabel,
   orderTypeOf, resultLabel, resultOf, statusLabel, tradeStatusOf,
 } from '../tradingMeta.js';
+import { createLazyView } from '../components/lazyView.jsx';
 import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
 // of them until the matching tab / dialog is actually used.
-const TradingAccounts = lazy(() => import('../components/TradingAccounts.jsx'));
-const TradingAnalytics = lazy(() => import('../components/TradingAnalytics.jsx'));
-const TradingTools = lazy(() => import('../components/TradingTools.jsx'));
-const AttachmentsPanel = lazy(() => import('../components/Attachments.jsx')
-  .then((m) => ({ default: m.AttachmentsPanel })));
-const AttachmentStrip = lazy(() => import('../components/Attachments.jsx')
-  .then((m) => ({ default: m.AttachmentStrip })));
-const AttachmentLightbox = lazy(() => import('../components/Attachments.jsx')
-  .then((m) => ({ default: m.AttachmentLightbox })));
+/* v13.16.0: retryable loader (never caches a rejected chunk import,
+   unlike React.lazy) so a stale chunk after a deploy auto-recovers. */
+const TradingAccounts = createLazyView(
+  () => import('../components/TradingAccounts.jsx')).Component;
+const TradingAnalytics = createLazyView(
+  () => import('../components/TradingAnalytics.jsx')).Component;
+const TradingTools = createLazyView(
+  () => import('../components/TradingTools.jsx')).Component;
+const AttachmentsPanel = createLazyView(
+  () => import('../components/Attachments.jsx'),
+  { exportName: 'AttachmentsPanel' }).Component;
+const AttachmentStrip = createLazyView(
+  () => import('../components/Attachments.jsx'),
+  { exportName: 'AttachmentStrip' }).Component;
+const AttachmentLightbox = createLazyView(
+  () => import('../components/Attachments.jsx'),
+  { exportName: 'AttachmentLightbox' }).Component;
 
 const SESSIONS = SESSION_NAMES;
 const EMOTIONS = ['Calm', 'Confident', 'Fearful', 'Greedy', 'Frustrated', 'Impatient', 'Disciplined', 'Revenge trading', 'Neutral'];
@@ -263,7 +272,7 @@ export default function Trading({ user, sub, onSubChange }) {
   const pnlOfTrade = (t, status) => (status === 'open' ? t.open_profit_loss
     : status === 'closed' ? t.profit_loss : null);
   const tradeFiles = (t) => ((t.attachment_count ?? t.attachments?.length)
-    ? <Suspense fallback={<span className="muted small">…</span>}><AttachmentStrip trade={t} onOpen={openGallery} /></Suspense>
+    ? <AttachmentStrip trade={t} onOpen={openGallery} />
     : t.screenshot_url
       ? <AuthImage className="thumb" src={t.screenshot_url} alt={`Screenshot for ${t.instrument} trade`} onClick={() => setViewShot(t)} />
       : <span className="muted small">—</span>);
@@ -311,16 +320,12 @@ export default function Trading({ user, sub, onSubChange }) {
       </Scrollable>
 
       {tab === 'tools' ? (
-        <Suspense fallback={<Loading label="Loading trading tools…" />}>
-          <TradingTools key={user?.email || 'default'} user={user} analytics={analytics}
-            trades={trades} accounts={accounts} symbols={symbols}
-            baseCurrency={base} onPlannedSaved={() => load(true)} />
-        </Suspense>
+        <TradingTools key={user?.email || 'default'} user={user} analytics={analytics}
+          trades={trades} accounts={accounts} symbols={symbols}
+          baseCurrency={base} onPlannedSaved={() => load(true)} />
       ) : loading ? <Loading /> : tab === 'accounts' ? (
-        <Suspense fallback={<Loading label="Loading trading accounts…" />}>
-          <TradingAccounts accounts={accounts} accountsError={accountsError}
-            baseCurrency={base} onChanged={(deletedAccountId) => load(true, { deletedAccountId })} onNotice={setNotice} />
-        </Suspense>
+        <TradingAccounts accounts={accounts} accountsError={accountsError}
+          baseCurrency={base} onChanged={(deletedAccountId) => load(true, { deletedAccountId })} onNotice={setNotice} />
       ) : tab === 'analytics' ? (
         <>
           <div className="card journal-filters analytics-filter">
@@ -340,9 +345,7 @@ export default function Trading({ user, sub, onSubChange }) {
                 : 'Showing all accounts together. Win rate excludes cancelled trades.'}
             </p>
           </div>
-          <Suspense fallback={<Loading label="Loading analytics…" />}>
-            <TradingAnalytics analytics={analytics} trades={analyticsTrades} base={base} />
-          </Suspense>
+          <TradingAnalytics analytics={analytics} trades={analyticsTrades} base={base} />
         </>
       ) : (
         <>
@@ -580,7 +583,6 @@ export default function Trading({ user, sub, onSubChange }) {
           }
         }} />}
       {gallery && (
-        <Suspense fallback={null}>
         <AttachmentLightbox tradeId={gallery.trade.id} items={gallery.items} index={gallery.index}
           onIndex={(index) => setGallery((g) => ({ ...g, index }))}
           onClose={() => setGallery(null)}
@@ -591,7 +593,6 @@ export default function Trading({ user, sub, onSubChange }) {
             else setGallery(null);
             load(true);
           }} />
-        </Suspense>
       )}
       {viewShot && (
         <Modal title={`${viewShot.instrument} — chart screenshot`} wide onClose={() => setViewShot(null)}>
@@ -1239,10 +1240,8 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           <Field label="Notes" span><textarea value={form.notes} onChange={set('notes')} placeholder="Setup and lessons" /></Field>
         </div>
         <div style={{ marginTop: 16 }}>
-          <Suspense fallback={<p className="muted small">Loading attachments…</p>}>
-            <AttachmentsPanel tradeId={savedId} queue={queue} setQueue={setQueue}
-              onChanged={onAttachmentsChanged} />
-          </Suspense>
+          <AttachmentsPanel tradeId={savedId} queue={queue} setQueue={setQueue}
+            onChanged={onAttachmentsChanged} />
           {item?.screenshot_url && !(item.attachment_count ?? item.attachments?.length) && (
             <p className="muted small" style={{ marginTop: 8 }}>
               This trade also has an older single screenshot, still shown in the journal.

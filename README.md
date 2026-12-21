@@ -1646,3 +1646,81 @@ keeps Verify JWT ON. Then upload the files in
 watch Market → Background evaluator for the next successful
 check. See `BACKGROUND-EVALUATOR-SETUP-v13.15.3.md`. Analysis
 only throughout: nothing can place, change or close a trade.
+
+## Upgrade to v13.16.0 (Home analytics, Guide, instant navigation, auto-recovery)
+
+**Dashboard crash fixed.** After a deploy, a phone/tablet could hold
+the previous cached document/app chunk, which then requested a lazy
+page chunk (for example `assets/Dashboard-<old-hash>.js`) that no
+longer exists; the section error boundary appeared and its
+“Try again” could never succeed, because React.lazy caches the
+rejected import. Now **Home is bundled eagerly and renders first and
+immediately**, every other page loads through a retryable loader
+(retries with backoff, never caches a rejection), a surviving
+chunk-load failure or a `version.json` mismatch **recovers
+automatically** — service-worker caches cleared, worker updated, one
+guarded cache-busting reload preserving the page you were on, no
+manual refresh — and an inline boot watchdog covers a stale document
+whose app chunk is gone entirely. A new version is never applied
+while you are typing in a form or a dialog is open; it waits until
+you navigate. The error boundary also retries by itself twice before
+showing its friendly card.
+
+**Instant navigation.** After sign-in, Home paints first; then, when
+the browser is idle, the other main pages' code and first-load data
+(Finance, Trading, Reports, Budgets, Planning, Work, Shopping,
+Guide, Market, Clock, Settings) are preloaded/prefetched in the
+background, and hovering/focusing/touching a nav item prefetches that
+page at once. One shared, **user-isolated, memory-only** query cache
+serves repeat visits instantly (skeletons only on a genuine first
+load), revalidates stale entries in the background, is **invalidated
+by every data-changing request** (then quietly re-warmed), and is
+cleared on sign-out/user switch — nothing financial is stored in the
+browser. Exactness-critical reads (statement-import duplicate
+checks, delete previews, backups, admin, auth, live Market) are never
+cached. The service worker now caches only same-origin hashed code
+assets (content-addressed, so never stale; Guide included), serves
+the document and `version.json` network-first, purges old caches on
+activation, and never touches Supabase/API data.
+
+**Home analytics.** Home now includes selected analytics from both
+**Finance** (last 12 months, unfiltered: income, expenses, net,
+saving and positive debt movement, transfers, current balance, top
+spending categories, balance trend — the same
+`/finance/analytics?range=12` calculation as Finance → Analytics) and
+the **Trading Journal** (net PnL, win rate, profit factor, maximum
+drawdown, average risk-to-reward, expectancy, average win/loss,
+best/worst trade, streaks, latest month, and strongest
+strategy/instrument/session — the same `/trades/analytics`
+calculation as Trading → Analytics). No figure is re-derived or
+invented; missing values show as —, debt stays positive, and
+FX-missing amounts stay excluded with a warning, never converted 1:1.
+
+**Guide.** A complete in-app **Guide — how to use FinJournal OS**
+(sidebar / More on the phone, `#/guide`, plus a Home quick action)
+covers every section precisely — getting started, Home, Finance,
+Budgets, Planning, Work Hours, Shopping, Trading Journal, Market &
+SMC signals, Market Clock, AI Assistant, Reports, Settings, Admin &
+roles, money/currency rules, backup/privacy, and
+updates/troubleshooting — with search, contents, exact steps, rules
+and a jump link into each section, in the existing formal design on
+phone, tablet and computer. The Guide chunk is preloaded and cached
+like every other page.
+
+Design, navigation, features and calculations are otherwise
+unchanged: English only, dark theme, background `#000000`, boxes Jet
+Black `#0A0A0A`, thin `#35A2F5` borders, desktop sidebar + phone
+bottom navigation, strict per-user isolation, and strict **M5
+XAUUSD/EURUSD signals at minimum 1:3 RR** with the every-minute
+background evaluator and Telegram alerts exactly as v13.15.3.
+
+Upgrade order: back up first (Settings → My backup, keep off the
+site), run `upgrade-v13.16.0.sql` in the Supabase SQL Editor
+(idempotent **version stamp only** — no table, policy, cron or data
+change; verify schema_version 13.16.0), then upload the files in
+`UPLOAD-LIST-v13.16.0.txt` and wait for Pages. **No Edge Function
+redeploy and no secret changes are needed** (the paste bundles only
+carry the new version header; market-prices keeps Verify JWT OFF for
+market-prices only, every other function ON, exactly as before).
+Open the app: it updates itself safely and shows 13.16.0 — Home
+first, Guide in the navigation, and no hard-refresh needed.

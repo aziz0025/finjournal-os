@@ -1,6 +1,6 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 
-export const APP_VERSION = '13.15.3';
+export const APP_VERSION = '13.16.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -126,7 +126,8 @@ export function normalizeDebtRow(row) {
     : row.debt_net != null ? Number(row.debt_net) : undefined;
   return { ...row, debt, debt_paid: paid, debt_received: received, debt_net: net };
 }
-export const normalizeDebtRows = (rows) => (rows || []).map(normalizeDebtRow);
+export const normalizeDebtRows = (rows) => (Array.isArray(rows) ? rows : [])
+  .filter((r) => r && typeof r === 'object').map(normalizeDebtRow);
 /** Positive debt magnitude from a totals/summary object. */
 export function debtMagnitude(totals) {
   if (!totals) return undefined;
@@ -295,7 +296,7 @@ export const cleanPayload = (obj) => Object.fromEntries(Object.entries(obj).filt
 export function normalizeBreakdown(input) {
   if (!input) return [];
   if (Array.isArray(input)) {
-    return input.map((r) => ({
+    return input.filter((r) => r && typeof r === 'object').map((r) => ({
       name: r.name ?? r.category_name ?? r.category ?? r.strategy ?? r.instrument ?? r.session ?? r.label ?? '—',
       value: Number(r.value ?? r.total ?? r.amount ?? r.net_pnl ?? r.pnl ?? r.profit_loss ?? 0),
       trades: r.trades ?? r.total_trades ?? r.count ?? null,
@@ -880,7 +881,8 @@ export function chartDateLabel(value) {
 }
 /** Equity-curve rows for NetAreaChart: keep real dates, not month slices. */
 export function equityChartRows(curve = []) {
-  return (curve || []).map((p) => ({
+  return (Array.isArray(curve) ? curve : [])
+    .filter((p) => p && typeof p === 'object').map((p) => ({
     date: p.date || p.month || '',
     label: chartDateLabel(p.date || p.month),
     tooltipLabel: p.date ? fmtDate(p.date) : monthLabel(p.month),
@@ -988,7 +990,7 @@ export function sectionErrorCopy(section) {
   return {
     title: `${name} hit a problem`,
     body: 'The rest of FinJournal OS is still working and your data is safe. '
-      + 'Try again — if it keeps happening, reload the app.',
+      + 'The app already retried by itself — try again, or reload FinJournal OS.',
     retryLabel: 'Try again',
     reloadLabel: 'Reload FinJournal OS',
   };

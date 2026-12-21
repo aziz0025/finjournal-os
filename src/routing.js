@@ -9,7 +9,7 @@
 
 export const VIEW_IDS = [
   'dashboard', 'finance', 'budgets', 'planning', 'work', 'shopping', 'trading',
-  'market', 'clock', 'ai', 'reports', 'settings', 'admin',
+  'market', 'clock', 'ai', 'reports', 'guide', 'settings', 'admin',
 ];
 
 /** Valid sub-sections per view (tabs / collapsible groups). */
