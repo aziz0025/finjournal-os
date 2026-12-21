@@ -14,7 +14,7 @@ from any phone, tablet, or computer — **with no home server to run**.
 - Market clock for Sydney / Tokyo / London / New York sessions.
 - Market page: read-only IG prices and charts for XAUUSD, BTCUSD,
   EURUSD, GBPUSD, US30 and NAS100 (optional; needs IG secrets in
-  Supabase, see the v13.12.1 upgrade notes). It cannot trade.
+  Supabase, see the v13.12.2 upgrade notes). It cannot trade.
 - Registration with email verification, then **admin approval** —
   nobody gets in unless you approve them.
 - Strict privacy: every user sees **only their own data**. Even the
@@ -1020,7 +1020,7 @@ won; the audit file maps each source to what was applied.
 
 Second design pass from additional GitHub frontend skills (guidance only, no code copied): addyosmani/agent-skills (MIT), GoogleChrome/modern-web-guidance (Apache-2.0), pbakaus/impeccable (Apache-2.0), imsaif/design-with-claude (MIT), oh-da/dataink (MIT), danielteles/awesome-agent-skills (CC BY 4.0), emilkowalski/skills (MIT), Kaivian/ui-ux-agent-skills (MIT), wshobson/agents kpi-dashboard-design (MIT). Focus-not-obscured, forced-colors and contrast preferences, form invalid states, chart accessible names, data-ink tables/KPIs, container-aware cards, disciplined motion. English-only, dark-only, formal blue, same navigation; no feature/calculation/filter/data change; print/PDF unchanged. No SQL, no Edge Function redeploy (version header only).
 
-## Upgrade to v13.12.1 (Market page — read-only IG prices)
+## Upgrade to v13.12.2 (Market page — read-only IG prices)
 
 New **Market** page (Trading group, `#/market`): live IG snapshot
 cards for **XAUUSD, BTCUSD, EURUSD, GBPUSD, US30 and NAS100** with
@@ -1047,7 +1047,7 @@ chat):
 
 1. **Back up first.** Settings -> My backup -> create/download;
    keep the file off the site.
-2. **Database:** no SQL needed — v13.12.1 adds or removes no
+2. **Database:** no SQL needed — v13.12.2 adds or removes no
    tables or columns.
 3. **Edge Function (new):** Supabase Dashboard -> Edge Functions ->
    Deploy a new function, name it exactly `market-prices`, paste
@@ -1059,8 +1059,8 @@ chat):
    keys) and `IG_ENV` set to `demo` or `live`, matching the IG
    account. Demo and live credentials cannot be mixed.
 5. **GitHub code:** upload the changed files listed in
-   `UPLOAD-LIST-v13.12.1.txt`, wait for the Pages deploy to go
-   green, hard-refresh, and confirm version **13.12.1**. Then open
+   `UPLOAD-LIST-v13.12.2.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.12.2**. Then open
    Market on phone, tablet and computer and check the six prices
    and the chart. Design is unchanged: black `#000000` page,
    `#0A0A0A` boxes, thin 0.5px `#35A2F5` borders, English-only,

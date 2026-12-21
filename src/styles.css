@@ -3644,7 +3644,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.12.1 — Market page (IG read-only, screen only).
+   v13.12.2 — Market page (IG read-only, screen only).
    Same exact scheme: page #000000, boxes #0A0A0A, thin
    0.5px #35A2F5 borders. No inner divider lines, no
    coloured side lines; up/down colours are text/candles only.

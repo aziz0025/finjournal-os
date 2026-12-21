@@ -5,10 +5,11 @@ import {
   MARKET_SECRET_NAMES, MARKET_SYMBOLS, MARKET_TIMEFRAMES,
   candleRange, changeDirection, formatCandleTime, formatChange,
   formatMarketDateTime, formatMarketPrice, formatSpread,
-  isMarketSymbol, isMarketTimeframe, marketSymbol, normalizeCandles,
+  isFallbackQuote, isMarketSymbol, isMarketTimeframe, marketSymbol,
+  normalizeCandles, quoteStatusLabel,
 } from '../lib/market.js';
 
-/* Market (v13.12.1) — read-only IG prices.
+/* Market (v13.12.2) — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -29,12 +30,6 @@ function loadPrefs() {
   } catch {
     return { symbol: 'XAUUSD', timeframe: 'M15', chartType: 'candles' };
   }
-}
-
-function statusLabel(status) {
-  if (!status) return 'Unknown';
-  return String(status).toLowerCase().replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function SetupInstructions({ missing, invalidEnv, functionMissing }) {
@@ -361,8 +356,8 @@ export default function Market() {
                 >
                   <span className="market-quote-top">
                     <strong>{def.symbol}</strong>
-                    <span className={`market-status ${quote?.status === 'TRADEABLE' ? 'is-open' : ''}`}>
-                      {statusLabel(quote?.status)}
+                    <span className={`market-status ${quote?.status === 'TRADEABLE' && !isFallbackQuote(quote) ? 'is-open' : ''}`}>
+                      {quoteStatusLabel(quote)}
                     </span>
                   </span>
                   <span className="market-quote-name" title={def.name}>{def.name}</span>
@@ -395,6 +390,9 @@ export default function Market() {
                   </span>
                   {' '}· High {formatMarketPrice(selected?.high, symbol)} · Low{' '}
                   {formatMarketPrice(selected?.low, symbol)}
+                  {isFallbackQuote(selected)
+                    ? ' · No live quote (market closed or IG snapshot unavailable) — showing last candle close'
+                    : ''}
                 </p>
               </div>
               <div className="market-chart-controls">

@@ -1,4 +1,4 @@
-/* FinJournal OS v13.12.1 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.12.2 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -39,10 +39,12 @@ export function isMarketTimeframe(id) {
 }
 
 /** Price with the symbol's decimals and thousands separators. */
-export function formatMarketPrice(value, symbol) {
+export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   if (value === null || value === undefined || value === '') return '—';
   const n = Number(value);
-  if (!Number.isFinite(n)) return '—';
+  // 0 is never a real price for these symbols (IG zeroed snapshot);
+  // show an em dash instead of a misleading 0.00.
+  if (!Number.isFinite(n) || (!allowZero && n === 0)) return '—';
   const decimals = marketSymbol(symbol).decimals;
   return n.toLocaleString('en-GB', {
     minimumFractionDigits: decimals,
@@ -54,11 +56,11 @@ export function formatMarketPrice(value, symbol) {
 export function formatSpread(quote) {
   if (!quote) return '—';
   const spread = quote.spread === null || quote.spread === undefined ? NaN : Number(quote.spread);
-  if (Number.isFinite(spread)) return formatMarketPrice(spread, quote.symbol);
+  if (Number.isFinite(spread)) return formatMarketPrice(spread, quote.symbol, { allowZero: true });
   const bid = Number(quote.bid);
   const ask = Number(quote.ask);
   if (!Number.isFinite(bid) || !Number.isFinite(ask)) return '—';
-  return formatMarketPrice(ask - bid, quote.symbol);
+  return formatMarketPrice(ask - bid, quote.symbol, { allowZero: true });
 }
 
 /** Signed day change, e.g. +12.40 (+0.34%). */
@@ -70,7 +72,7 @@ export function formatChange(quote) {
   const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '');
   const parts = [];
   if (Number.isFinite(change)) {
-    parts.push(`${sign(change)}${formatMarketPrice(Math.abs(change), quote.symbol)}`);
+    parts.push(`${sign(change)}${formatMarketPrice(Math.abs(change), quote.symbol, { allowZero: true })}`);
   }
   if (Number.isFinite(pct)) {
     parts.push(`(${sign(pct)}${Math.abs(pct).toFixed(2)}%)`);
@@ -101,7 +103,7 @@ export function normalizeCandles(candles) {
     const high = Number(candle.high);
     const low = Number(candle.low);
     const close = Number(candle.close);
-    if (!time || ![open, high, low, close].every(Number.isFinite)) continue;
+    if (!time || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0)) continue;
     byTime.set(time, {
       time,
       open,
@@ -155,4 +157,20 @@ export function formatMarketDateTime(value) {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
   });
+}
+
+/** True when the price came from the latest candle, not a live quote
+ *  (closed/weekend market or an IG zeroed snapshot). */
+export function isFallbackQuote(quote) {
+  return Boolean(quote?.is_fallback || quote?.price_source === 'last_candle');
+}
+
+/** Card status text: never claim "Tradeable" for a last-close price. */
+export function quoteStatusLabel(quote) {
+  if (isFallbackQuote(quote)) return 'Last close';
+  const status = String(quote?.status || '').toUpperCase();
+  if (status === 'TRADEABLE') return 'Tradeable';
+  if (status) return status.toLowerCase().replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return 'Unknown';
 }
