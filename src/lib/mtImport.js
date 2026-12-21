@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.6 — MetaTrader history import (pure helpers).
+/* FinJournal OS v13.15.0 — MetaTrader history import (pure helpers).
    Parses MT4/MT5 history exports (CSV/TSV/TXT, with or without a
    header) into UTC candles for the shared Market candle store.
    No React, no network: the Market page previews exactly what this
@@ -31,18 +31,17 @@ import {
   isPlausibleMarketPrice, marketBucketStart,
 } from './market.js';
 
-/* v13.14.6: bounded import (was 200k rows / 25 MB / 5k batches,
-   which let one heavy M1 export bloat market_candles past 100 MB).
-   Retention is enforced again server-side per timeframe. */
+/* Bounded import (a heavy M1 export once bloated market_candles
+   past 100 MB). v13.15.0 retention is a rolling latest 300
+   candles per symbol/timeframe, enforced here, in the Edge
+   Function, and again in the database RPC. */
 export const MT_IMPORT_MAX_ROWS = 50_000;
 export const MT_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MT_IMPORT_BATCH_SIZE = 2_000;
-/** Days of history kept per timeframe; null = keep all. Older
- *  candles in an import are skipped server-side (counted as
- *  pruned), and upgrade-v13.14.6.sql prunes what is already stored. */
-export const MT_RETENTION_DAYS = {
-  M1: 30, M5: 180, M15: 180, H1: null, H4: null, D1: null,
-};
+/** Rolling retention: exactly the latest 300 candles per
+ *  timeframe are kept (M1 M5 M15 H1 H4 D1 alike); anything older
+ *  in an import is pruned, never stored. */
+export const MT_ROLLING_CANDLES = 300;
 export const MT_IMPORT_SOURCE = 'metatrader_import';
 const MAX_STORED_ERRORS = 50;
 const MIN_YEAR = 2000;
@@ -64,7 +63,7 @@ export function formatServerOffset(offsetMinutes) {
   return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
 }
 
-/* Market import is XAUUSD + EURUSD only (v13.14.6); a file for any
+/* Market import is XAUUSD + EURUSD only; a file for any
    other symbol is not auto-detected and cannot be selected. */
 const SYMBOL_ALIASES = [
   ['XAUUSD', ['XAUUSD', 'GOLD', 'XAU']],
@@ -395,12 +394,17 @@ export const MT_AGGREGATE_TIMEFRAMES = ['M5', 'M15', 'H1', 'H4', 'D1'];
  * can split a bucket. Each batch is chunked for the Edge limit.
  */
 export function planMtImportBatches(candles, timeframe, { aggregate = false } = {}) {
-  const groups = [{ timeframe, candles: candles || [] }];
+  // Rolling latest 300 per timeframe: only the newest 300 candles
+  // of each timeframe are ever sent (the server trims again).
+  const latest = (rows) => [...(rows || [])]
+    .sort((a, b) => String(a.time).localeCompare(String(b.time)))
+    .slice(-MT_ROLLING_CANDLES);
+  const groups = [{ timeframe, candles: latest(candles) }];
   if (aggregate && timeframe === 'M1') {
     for (const target of MT_AGGREGATE_TIMEFRAMES) {
       groups.push({
         timeframe: target,
-        candles: aggregateMtCandles(candles, 'M1', target),
+        candles: latest(aggregateMtCandles(candles, 'M1', target)),
       });
     }
   }

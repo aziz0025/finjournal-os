@@ -3840,3 +3840,65 @@ tbody tr:hover{background:var(--surface-2)}
     .market-import{border:1px solid ButtonText}
   }
 }
+
+/* v13.15.0 — SMC signal history + notification center (screen) */
+@media screen{
+  .signal-panel{background:#0A0A0A;margin-top:18px;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .signal-panel-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .signal-panel-head h3{flex:1 1 auto;min-width:0}
+  .signal-bell{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+  .signal-order{background:#000000;color:#35A2F5;font-weight:600}
+  .signal-order.is-up{color:var(--green)}
+  .signal-order.is-down{color:var(--red)}
+  .signal-status{background:#000000;color:var(--text);font-weight:600}
+  .signal-status.is-tp{color:var(--green)}
+  .signal-status.is-sl,.signal-status.is-invalidated{color:var(--red)}
+  .signal-status.is-active{color:#35A2F5}
+  .signal-status.is-expired{color:var(--muted)}
+  .signal-filters{display:grid;gap:14px;margin:16px 0;
+    grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+  .signal-filters .field{min-width:0;margin:0}
+  .signal-list{list-style:none;margin:0;padding:0;display:flex;
+    flex-direction:column;gap:14px}
+  .signal-row{background:#000000;border-radius:var(--radius-sm);
+    padding:14px;min-width:0}
+  .signal-row-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .signal-grid{display:grid;gap:14px;margin-top:14px;
+    grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .signal-grid>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .signal-grid span{color:var(--muted);font-size:.78rem}
+  .signal-grid strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .signal-grid small{color:var(--faint);overflow-wrap:anywhere}
+  .signal-reasons{margin-top:12px;color:var(--muted)}
+  .signal-reasons summary{cursor:pointer;min-height:32px}
+  .signal-reasons ul{margin:8px 0;padding-left:20px;line-height:1.65}
+  .signal-notifications{background:#000000;border-radius:var(--radius-sm);
+    padding:14px;margin:14px 0}
+  .signal-notifications-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .signal-notifications-head strong{flex:1 1 auto}
+  .signal-notification-list{list-style:none;margin:12px 0;padding:0;
+    display:flex;flex-direction:column;gap:10px;max-height:320px;overflow:auto}
+  .signal-notification-list li{display:flex;flex-direction:column;gap:2px;
+    padding:10px;border-radius:var(--radius-sm);min-width:0}
+  .signal-notification-list li.is-unread{
+    background:color-mix(in srgb,#35A2F5 12%,transparent)}
+  .signal-notification-list span{color:var(--muted);overflow-wrap:anywhere}
+  .signal-notification-list small{color:var(--faint)}
+  .signal-prefs{display:flex;flex-wrap:wrap;gap:10px 22px;margin:14px 0;
+    color:var(--muted)}
+  .signal-prefs label{display:inline-flex;align-items:center;gap:8px;
+    min-height:44px;cursor:pointer}
+  .signal-prefs input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto}
+  .signal-min-confidence input{width:76px;min-height:40px}
+  .signal-enable-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .signal-enable-row .btn{min-height:44px}
+  @media(max-width:640px){
+    .signal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .signal-filters{grid-template-columns:minmax(0,1fr)}
+    .signal-bell{flex:1 1 100%;justify-content:center}
+  }
+  @media(forced-colors:active){
+    .signal-panel,.signal-row,.signal-notifications{border:1px solid ButtonText}
+  }
+}

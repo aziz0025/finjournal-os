@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { describeError, fetchMarketPrices } from '../api.js';
+import {
+  describeError, fetchMarketNotificationPrefs, fetchMarketPrices,
+  fetchMarketSignals, recordMarketSignal, saveMarketNotificationPrefs,
+  saveMarketPushSubscription, updateMarketSignal,
+} from '../api.js';
 import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
   MARKET_MAX_CANDLES, MARKET_SECRET_NAMES, MARKET_SYMBOLS, MARKET_TIMEFRAMES,
@@ -15,13 +19,17 @@ import {
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 import {
-  MT_IMPORT_MAX_FILE_BYTES, MT_IMPORT_MAX_ROWS, MT_RETENTION_DAYS,
+  MT_IMPORT_MAX_FILE_BYTES, MT_IMPORT_MAX_ROWS, MT_ROLLING_CANDLES,
   MT_SERVER_OFFSETS, aggregateMtCandles,
   detectMtFilename, formatServerOffset, parseMetaTraderHistory,
   planMtImportBatches,
 } from '../lib/mtImport.js';
+import {
+  SIGNAL_ORDER_TYPES, SIGNAL_STATUSES, buildSignalRecord,
+  evaluateSignal, signalEventLabel,
+} from '../lib/signals.js';
 
-/* Market (v13.14.6) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.15.0) — SMC Analysis Robot + signal history (read-only) + IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -33,7 +41,7 @@ const SNAPSHOT_REFRESH_MS = 5_000;
 const CANDLE_REFRESH_MS = 15_000;
 const HTF_TTL_MS = 60_000;
 const PREFS_KEY = 'fj-market-prefs';
-const CACHE_KEY = 'fj-market-cache-v3'; // v13.14.6: drop six-symbol cache
+const CACHE_KEY = 'fj-market-cache-v3'; // XAUUSD/EURUSD cache
 function loadMarketCache() {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
 }
@@ -524,7 +532,7 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   );
 }
 
-function SmcPanel({ smc, backtest, symbol, timeframe }) {
+function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
   if (!smc) return null;
   if (!smc.ready) {
     return (
@@ -540,15 +548,26 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
     watching: 'Watching', waiting: 'Waiting for structure', invalidated: 'Invalidated',
     'no-trade': 'No trade',
   }[sig.state] || sig.state || '—';
+  const record = buildSignalRecord(sig, {
+    symbol, timeframe, currentPrice, spread,
+  });
   return (
     <div className="card smc-panel">
       <div className="smc-panel-head">
         <h3>SMC Analysis Robot · {symbol} {timeframe}</h3>
+        {record && (
+          <span className={`badge signal-order is-${record.direction}`}>
+            {record.order_type}
+          </span>
+        )}
         <span className={`badge smc-state is-${sig.state || 'waiting'}`}>{stateLabel}</span>
       </div>
       <p className="muted small">
         Read-only analysis on FinJournal own stored candles — it cannot place,
         change or close any trade, and it is not financial advice.
+        {record
+          ? ` This setup is recorded in the signal history below as a ${record.order_type}.`
+          : ''}
       </p>
       <div className="smc-grid">
         <div><span>HTF bias</span><strong>{smc.bias.label}</strong><small>{smc.bias.source}</small></div>
@@ -585,7 +604,300 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
 }
 
 
-/* Import history (v13.14.6): MetaTrader MT4/MT5 export -> preview
+
+/* Signal history + notification center (v13.15.0). Shared SMC
+   analysis signals recorded by the robot: order type, entry zone,
+   SL/TP, status and result. Analysis only — nothing here can
+   place, change or close a trade. Notifications are in-app plus
+   browser notifications while the app is open/installed; closed-
+   app push needs Web Push (VAPID) server keys, wired below but
+   inactive until VITE_VAPID_PUBLIC_KEY is configured. */
+const NOTIFICATIONS_KEY = 'fj-market-notifications-v1';
+const VAPID_PUBLIC_KEY = import.meta.env.VITE_VAPID_PUBLIC_KEY || '';
+
+function loadNotifications() {
+  try {
+    const rows = JSON.parse(localStorage.getItem(NOTIFICATIONS_KEY) || '[]');
+    return Array.isArray(rows) ? rows.slice(0, 100) : [];
+  } catch { return []; }
+}
+function saveNotifications(rows) {
+  try {
+    localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(rows.slice(0, 100)));
+  } catch { /* storage full/blocked: notifications are best-effort */ }
+}
+
+async function registerMarketServiceWorker() {
+  if (!('serviceWorker' in navigator)) return null;
+  try {
+    const base = window.location.pathname.replace(/[^/]*$/, '');
+    return await navigator.serviceWorker.register(`${base}sw.js`);
+  } catch { return null; }
+}
+
+function urlBase64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+async function showBrowserNotification(title, body) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') {
+    return;
+  }
+  try {
+    const registration = await registerMarketServiceWorker();
+    if (registration?.showNotification) {
+      await registration.showNotification(title, {
+        body, icon: './favicon.svg', badge: './favicon.svg',
+        tag: `finjournal-signal-${title}`,
+      });
+      return;
+    }
+  } catch { /* fall through to the plain Notification constructor */ }
+  try { new Notification(title, { body, icon: './favicon.svg' }); }
+  catch { /* browser refused (e.g. needs a service worker) */ }
+}
+
+function SignalHistoryPanel({
+  signals, signalsError, notifications, prefs, onPrefsChange,
+  onMarkAllRead, browserPermission, onEnableNotifications,
+  pushState,
+}) {
+  const [symbolFilter, setSymbolFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [orderFilter, setOrderFilter] = useState('all');
+  const [showNotifications, setShowNotifications] = useState(false);
+  const unread = notifications.filter((n) => !n.read).length;
+  const visible = signals.filter((s) => (
+    (symbolFilter === 'all' || s.symbol === symbolFilter)
+    && (statusFilter === 'all' || s.status === statusFilter)
+    && (orderFilter === 'all' || s.order_type === orderFilter)
+  ));
+  const toggleSymbol = (symbol) => {
+    const symbols = prefs.symbols.includes(symbol)
+      ? prefs.symbols.filter((x) => x !== symbol)
+      : [...prefs.symbols, symbol];
+    onPrefsChange({ ...prefs, symbols });
+  };
+  return (
+    <div className="card signal-panel">
+      <div className="signal-panel-head">
+        <h3>SMC Signal History</h3>
+        <button
+          type="button" className="btn signal-bell"
+          aria-expanded={showNotifications}
+          aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}
+          onClick={() => setShowNotifications((v) => !v)}
+        >
+          <Icon name="bell" size={15} />
+          Notifications{unread ? ` (${unread})` : ''}
+        </button>
+      </div>
+      <p className="muted small">
+        Every ready / waiting-retrace SMC setup for XAUUSD and EURUSD is
+        recorded once with its order type (Market Buy/Sell, Buy/Sell
+        Limit/Stop), entry zone, stop loss and take profit, then followed
+        to TP, SL, Expired or Invalidated. Analysis history only — it
+        cannot place or change trades, and it is not financial advice.
+      </p>
+      {signalsError && (
+        <p className="alert alert-warn" role="alert">{signalsError}</p>
+      )}
+
+      {showNotifications && (
+        <div className="signal-notifications">
+          <div className="signal-notifications-head">
+            <strong>Notification center</strong>
+            {unread > 0 && (
+              <button type="button" className="btn" onClick={onMarkAllRead}>
+                Mark all read
+              </button>
+            )}
+          </div>
+          {notifications.length ? (
+            <ul className="signal-notification-list">
+              {notifications.map((n) => (
+                <li key={n.id} className={n.read ? '' : 'is-unread'}>
+                  <strong>{n.title}</strong>
+                  <span>{n.body}</span>
+                  <small>{formatMarketDateTime(n.at)}</small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">
+              No notifications yet. New, triggered, TP, SL, expired and
+              invalidated signals will appear here.
+            </p>
+          )}
+          <div className="signal-prefs">
+            <label>
+              <input
+                type="checkbox" checked={prefs.in_app_enabled}
+                onChange={(e) => onPrefsChange(
+                  { ...prefs, in_app_enabled: e.target.checked })}
+              />
+              <span>In-app notifications</span>
+            </label>
+            <label>
+              <input
+                type="checkbox" checked={prefs.browser_enabled}
+                onChange={(e) => onPrefsChange(
+                  { ...prefs, browser_enabled: e.target.checked })}
+              />
+              <span>Browser notifications (while the app is open)</span>
+            </label>
+            {MARKET_SYMBOLS.map((def) => (
+              <label key={def.symbol}>
+                <input
+                  type="checkbox"
+                  checked={prefs.symbols.includes(def.symbol)}
+                  onChange={() => toggleSymbol(def.symbol)}
+                />
+                <span>{def.symbol}</span>
+              </label>
+            ))}
+            <label className="signal-min-confidence">
+              <span>Minimum confidence</span>
+              <input
+                type="number" min="0" max="100" step="5"
+                value={prefs.min_confidence}
+                aria-label="Minimum confidence for notifications"
+                onChange={(e) => onPrefsChange({
+                  ...prefs,
+                  min_confidence: Math.max(0, Math.min(100,
+                    Number(e.target.value) || 0)),
+                })}
+              />
+            </label>
+          </div>
+          <div className="row signal-enable-row">
+            <button
+              type="button" className="btn btn-primary"
+              onClick={onEnableNotifications}
+              disabled={browserPermission === 'granted' && prefs.browser_enabled}
+            >
+              {browserPermission === 'granted'
+                ? 'Browser notifications enabled'
+                : 'Enable notifications'}
+            </button>
+            {browserPermission === 'denied' && (
+              <span className="muted small">
+                Notifications are blocked in this browser — allow them in
+                the browser/site settings, then try again.
+              </span>
+            )}
+            {browserPermission === 'unsupported' && (
+              <span className="muted small">
+                This browser does not support notifications; in-app
+                notifications above still work.
+              </span>
+            )}
+          </div>
+          <p className="muted small">
+            Browser notifications work on phone, tablet and computer while
+            FinJournal OS is open or installed. Notifications while the
+            app is fully closed need Web Push server keys (VAPID), which
+            are {VAPID_PUBLIC_KEY
+              ? `configured — this device is ${pushState}.`
+              : 'not configured yet, so closed-app push is not active.'}
+          </p>
+        </div>
+      )}
+
+      <div className="signal-filters">
+        <label className="field">
+          <span>Symbol</span>
+          <select value={symbolFilter} aria-label="Filter signals by symbol"
+            onChange={(e) => setSymbolFilter(e.target.value)}>
+            <option value="all">All symbols</option>
+            {MARKET_SYMBOLS.map((def) => (
+              <option key={def.symbol} value={def.symbol}>{def.symbol}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Status</span>
+          <select value={statusFilter} aria-label="Filter signals by status"
+            onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="all">All statuses</option>
+            {SIGNAL_STATUSES.map((status) => (
+              <option key={status} value={status}>{status}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Order type</span>
+          <select value={orderFilter} aria-label="Filter signals by order type"
+            onChange={(e) => setOrderFilter(e.target.value)}>
+            <option value="all">All order types</option>
+            {SIGNAL_ORDER_TYPES.map((type) => (
+              <option key={type} value={type}>{type}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {visible.length ? (
+        <ul className="signal-list">
+          {visible.map((s) => (
+            <li key={s.id || s.dedupe_key} className="signal-row">
+              <div className="signal-row-head">
+                <strong>{s.symbol} {s.timeframe}</strong>
+                <span className={`badge signal-order is-${s.direction}`}>
+                  {s.order_type}
+                </span>
+                <span className={`badge signal-status is-${String(s.status).toLowerCase()}`}>
+                  {s.status}
+                </span>
+                <span className="muted small">
+                  {s.direction === 'up' ? 'Long' : 'Short'} · Confidence{' '}
+                  {s.confidence}/100
+                </span>
+              </div>
+              <div className="signal-grid">
+                <div><span>Entry</span><strong>{formatMarketPrice(s.entry, s.symbol)}</strong>
+                  <small>{s.entry_zone_bottom != null && s.entry_zone_top != null
+                    ? `${formatMarketPrice(s.entry_zone_bottom, s.symbol)} – ${formatMarketPrice(s.entry_zone_top, s.symbol)}`
+                    : ''}</small></div>
+                <div><span>Stop loss</span><strong>{formatMarketPrice(s.stop_loss, s.symbol)}</strong></div>
+                <div><span>Take profit</span><strong>{formatMarketPrice(s.take_profit, s.symbol)}</strong>
+                  <small>{s.rr != null ? `${Number(s.rr).toFixed(2)}R` : ''}</small></div>
+                <div><span>Price at signal</span><strong>{formatMarketPrice(s.current_price_at_signal, s.symbol)}</strong></div>
+                <div><span>Received</span><strong>{formatMarketDateTime(s.created_at)}</strong></div>
+                <div><span>Triggered</span><strong>{s.triggered_at ? formatMarketDateTime(s.triggered_at) : '—'}</strong></div>
+                <div><span>Result</span><strong>{s.result_at ? formatMarketDateTime(s.result_at) : '—'}</strong>
+                  <small>{s.result_price != null
+                    ? `${formatMarketPrice(s.result_price, s.symbol)}${s.result_r != null ? ` · ${Number(s.result_r) > 0 ? '+' : ''}${Number(s.result_r).toFixed(2)}R` : ''}`
+                    : ''}</small></div>
+              </div>
+              {Array.isArray(s.reasons) && s.reasons.length > 0 && (
+                <details className="signal-reasons">
+                  <summary>Reasons</summary>
+                  <ul>{s.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+                  {s.invalidation && (
+                    <p className="muted small">
+                      <strong>Invalidation:</strong> {s.invalidation}
+                    </p>
+                  )}
+                </details>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">
+          No signals recorded yet for this filter. When the SMC robot finds
+          a ready or waiting-retrace setup it is recorded here automatically.
+        </p>
+      )}
+    </div>
+  );
+}
+
+
+/* Import history (v13.15.0): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -732,13 +1044,15 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
         Market keeps XAUUSD and EURUSD only. One file may hold at most{' '}
         {MT_IMPORT_MAX_ROWS.toLocaleString('en-GB')} rows
         ({Math.round(MT_IMPORT_MAX_FILE_BYTES / 1024 / 1024)} MB); split a
-        larger export and import it in parts. Stored history is pruned by
-        timeframe — M1 keeps the last {MT_RETENTION_DAYS.M1} days, M5/M15
-        the last {MT_RETENTION_DAYS.M5} days, H1/H4/D1 keep everything —
-        and imported candles older than that are skipped automatically
-        (shown as pruned), so a heavy M1 file cannot bloat the database
-        again. Charts always read only the latest {MARKET_MAX_CANDLES}{' '}
-        candles. After a prune, an admin can reclaim disk space by running
+        larger export and import it in parts. Stored history is a rolling
+        latest {MT_ROLLING_CANDLES} candles per symbol and timeframe
+        (M1, M5, M15, H1, H4 and D1 alike): only the newest{' '}
+        {MT_ROLLING_CANDLES} candles of each timeframe are kept, older
+        imported candles are pruned automatically (shown as pruned), and
+        live snapshot collection prunes the same way, so a heavy M1 file
+        cannot bloat the database again. Charts load the latest{' '}
+        {MARKET_MAX_CANDLES} candles and show about the latest 120.
+        After a prune, an admin can reclaim disk space by running
         VACUUM ANALYZE on market_candles as a separate SQL query.
       </p>
       <div className="market-import-grid">
@@ -860,7 +1174,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
           {result.skipped
             ? `, ${result.skipped.toLocaleString('en-GB')} skipped (current live candle protected)` : ''}
           {result.pruned
-            ? `, ${result.pruned.toLocaleString('en-GB')} pruned (older than the retention window)` : ''}.
+            ? `, ${result.pruned.toLocaleString('en-GB')} pruned (rolling latest ${MT_ROLLING_CANDLES} kept)` : ''}.
           Charts and SMC now use this history.
         </p>
       )}
@@ -893,6 +1207,120 @@ export default function Market() {
   const candleRetry = useRef({ failures: 0, blockedUntil: 0 });
   const htfCache = useRef(loadMarketCache().htf || {});
   const requestSeq = useRef(0);
+  /* Signal history + notifications (v13.15.0). */
+  const [signals, setSignals] = useState([]);
+  const [signalsError, setSignalsError] = useState('');
+  const [notifications, setNotifications] = useState(loadNotifications);
+  const [notifPrefs, setNotifPrefs] = useState({
+    in_app_enabled: true, browser_enabled: false,
+    symbols: ['XAUUSD', 'EURUSD'], min_confidence: 0,
+  });
+  const [browserPermission, setBrowserPermission] = useState(
+    () => ('Notification' in window ? Notification.permission : 'unsupported'));
+  const [pushState, setPushState] = useState('not subscribed');
+  const prefsRef = useRef(notifPrefs);
+  prefsRef.current = notifPrefs;
+  const lastRecordedKey = useRef('');
+  const signalUpdateInFlight = useRef(new Set());
+
+  const notifySignalEvent = useCallback((event, signal) => {
+    const prefs = prefsRef.current;
+    if (!signal || !prefs.symbols.includes(signal.symbol)
+        || Number(signal.confidence || 0) < prefs.min_confidence) return;
+    const title = signalEventLabel(event, signal);
+    const body = `Entry ${formatMarketPrice(signal.entry, signal.symbol)} · `
+      + `SL ${formatMarketPrice(signal.stop_loss, signal.symbol)} · `
+      + `TP ${formatMarketPrice(signal.take_profit, signal.symbol)}`
+      + (signal.result_r != null
+        ? ` · ${Number(signal.result_r) > 0 ? '+' : ''}${Number(signal.result_r).toFixed(2)}R`
+        : '');
+    if (prefs.in_app_enabled) {
+      setNotifications((prev) => {
+        const next = [{
+          id: `${Date.now()}-${signal.id || signal.dedupe_key}-${event}`,
+          at: new Date().toISOString(), event, title, body, read: false,
+        }, ...prev].slice(0, 100);
+        saveNotifications(next);
+        return next;
+      });
+    }
+    if (prefs.browser_enabled) showBrowserNotification(title, body);
+  }, []);
+
+  const upsertSignalLocal = useCallback((signal) => {
+    if (!signal) return;
+    setSignals((prev) => {
+      const rest = prev.filter((row) => row.id !== signal.id
+        && row.dedupe_key !== signal.dedupe_key);
+      return [signal, ...rest]
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+        .slice(0, 100);
+    });
+  }, []);
+
+  const loadSignals = useCallback(async () => {
+    try {
+      const rows = await fetchMarketSignals({ limit: 100 });
+      setSignals(rows);
+      setSignalsError('');
+    } catch (err) {
+      setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.0.sql has run and market-prices is redeployed.`);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSignals();
+    fetchMarketNotificationPrefs()
+      .then((prefs) => { if (prefs) setNotifPrefs((prev) => ({ ...prev, ...prefs })); })
+      .catch(() => { /* defaults stay; panel explains setup */ });
+    registerMarketServiceWorker();
+    const timer = setInterval(() => {
+      if (!document.hidden) loadSignals();
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [loadSignals]);
+
+  const changeNotifPrefs = useCallback((prefs) => {
+    setNotifPrefs(prefs);
+    saveMarketNotificationPrefs(prefs)
+      .then((saved) => { if (saved) setNotifPrefs((prev) => ({ ...prev, ...saved })); })
+      .catch(() => { /* local prefs still apply this session */ });
+  }, []);
+
+  const enableNotifications = useCallback(async () => {
+    if (!('Notification' in window)) {
+      setBrowserPermission('unsupported');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setBrowserPermission(permission);
+    if (permission !== 'granted') return;
+    changeNotifPrefs({ ...prefsRef.current, browser_enabled: true });
+    const registration = await registerMarketServiceWorker();
+    if (VAPID_PUBLIC_KEY && registration?.pushManager) {
+      try {
+        const subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+        });
+        await saveMarketPushSubscription(subscription.toJSON());
+        setPushState('subscribed for closed-app push');
+      } catch {
+        setPushState('not subscribed (push subscription failed)');
+      }
+    }
+    showBrowserNotification('FinJournal OS notifications enabled',
+      'SMC signal notifications will appear here while the app is open.');
+  }, [changeNotifPrefs]);
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotifications((prev) => {
+      const next = prev.map((n) => ({ ...n, read: true }));
+      saveNotifications(next);
+      return next;
+    });
+  }, []);
+
 
   const updatePrefs = useCallback((patch) => {
     setPrefs((prev) => {
@@ -1013,6 +1441,64 @@ export default function Market() {
     () => (smcOn && candleRows.length >= 80 ? backtestSmc(candleRows, { spread: smcSpread }) : null),
     [smcOn, candleRows, smcSpread],
   );
+
+  /* Record a ready / waiting-retrace SMC setup once (server
+     de-duplicates on dedupe_key; client only sends when the key
+     changes, so refresh polling never spams). */
+  useEffect(() => {
+    if (!smcOn || !smc?.signal || !selected?.mid) return;
+    const record = buildSignalRecord(smc.signal, {
+      symbol, timeframe, currentPrice: selected.mid,
+      environment: environment || 'demo', spread: smcSpread,
+    });
+    if (!record || record.dedupe_key === lastRecordedKey.current) return;
+    lastRecordedKey.current = record.dedupe_key;
+    recordMarketSignal(record)
+      .then((result) => {
+        const saved = result?.signal || record;
+        upsertSignalLocal(saved);
+        setSignalsError('');
+        if (result?.created) notifySignalEvent('new', saved);
+      })
+      .catch((err) => {
+        setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.0.sql has run and market-prices is redeployed.`);
+      });
+  }, [smcOn, smc, selected, symbol, timeframe, environment, smcSpread,
+    notifySignalEvent, upsertSignalLocal]);
+
+  /* Follow open signals for the visible symbol/timeframe on every
+     candle/quote refresh; forward transitions are validated and
+     stored server-side, terminal states never change. */
+  useEffect(() => {
+    if (!candleRows.length) return;
+    const open = signals.filter((s) => (
+      (s.status === 'Pending' || s.status === 'Active')
+      && s.symbol === symbol && s.timeframe === timeframe
+      && (!environment || !s.environment || s.environment === environment)
+      && !signalUpdateInFlight.current.has(s.id)
+    ));
+    for (const signal of open) {
+      const { signal: next, changed, event } = evaluateSignal(
+        signal, candleRows,
+        { now: new Date(), currentPrice: selected?.mid || null });
+      if (!changed || !event) continue;
+      signalUpdateInFlight.current.add(signal.id);
+      updateMarketSignal({
+        id: signal.id, status: next.status,
+        triggered_at: next.triggered_at, result_at: next.result_at,
+        result_price: next.result_price, result_r: next.result_r,
+      })
+        .then((result) => {
+          const saved = result?.signal || next;
+          upsertSignalLocal(saved);
+          if (result?.changed) notifySignalEvent(event, saved);
+        })
+        .catch(() => { /* next refresh retries the same transition */ })
+        .finally(() => signalUpdateInFlight.current.delete(signal.id));
+    }
+  }, [signals, candleRows, selected, symbol, timeframe, environment,
+    notifySignalEvent, upsertSignalLocal]);
+
 
   return (
     <div className="market-page">
@@ -1191,9 +1677,21 @@ export default function Market() {
               {' '}Prices are indicative and may be delayed; check IG before trading.
             </p>
           </div>
-          {smcOn && <SmcPanel smc={smc} backtest={smcBacktest} symbol={symbol} timeframe={timeframe} />}
+          {smcOn && <SmcPanel smc={smc} backtest={smcBacktest} symbol={symbol} timeframe={timeframe} currentPrice={selected?.mid} spread={smcSpread} />}
         </>
       )}
+
+      <SignalHistoryPanel
+        signals={signals}
+        signalsError={signalsError}
+        notifications={notifications}
+        prefs={notifPrefs}
+        onPrefsChange={changeNotifPrefs}
+        onMarkAllRead={markAllNotificationsRead}
+        browserPermission={browserPermission}
+        onEnableNotifications={enableNotifications}
+        pushState={pushState}
+      />
 
       <ImportHistoryPanel
         environment={environment || 'demo'}

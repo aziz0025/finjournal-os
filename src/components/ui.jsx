@@ -56,6 +56,7 @@ const PATHS = {
   eyeOff: 'M4 4l16 16M9.9 5.9A9.5 9.5 0 0112 5.5c6.5 0 10 6.5 10 6.5a17.6 17.6 0 01-3.2 3.7M6 8.2A16.9 16.9 0 002 12s3.5 6.5 10 6.5c1.2 0 2.3-.2 3.3-.6',
   copy: 'M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  bell: 'M18 16H6c1.2-1.4 2-3 2-6a4 4 0 018 0c0 3 .8 4.6 2 6zM10 19a2.2 2.2 0 004 0',
 };
 /**
  * The single icon set for the whole app: inline SVG, 24x24 viewBox,

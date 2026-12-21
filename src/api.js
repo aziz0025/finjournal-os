@@ -466,8 +466,10 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
 /** Market data via the market-prices Edge Function (read-only IG
  *  prices; import_history stores user-confirmed MetaTrader history
  *  into shared candles and cannot trade).
- *  Body: {action:'snapshot'}, {action:'candles',symbol,timeframe} or
- *  {action:'import_history',symbol,timeframe,environment,candles}.
+ *  Body: {action:'snapshot'}, {action:'candles',symbol,timeframe},
+ *  {action:'import_history',symbol,timeframe,environment,candles} or
+ *  the v13.15.0 signal actions (signals / record_signal /
+ *  signal_update / notification_prefs / push_subscription).
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
  *  set yet, so the Market page can show setup instructions. */
 export async function fetchMarketPrices(body) {
@@ -475,6 +477,39 @@ export async function fetchMarketPrices(body) {
   return invokeEdge('market-prices', body, {
     timeoutMs: body?.action === 'import_history' ? 60_000 : 25_000,
   });
+}
+/** SMC signal history (v13.15.0) via the same market-prices Edge
+ *  Function. Signals are shared analysis records (order type,
+ *  entry zone, SL/TP, status/result); recording or updating one
+ *  can never place, change or close a trade. */
+export async function fetchMarketSignals(filters = {}) {
+  const result = await fetchMarketPrices({ action: 'signals', ...filters });
+  return Array.isArray(result?.signals) ? result.signals : [];
+}
+export async function recordMarketSignal(signal) {
+  return fetchMarketPrices({ action: 'record_signal', signal });
+}
+export async function updateMarketSignal(update) {
+  return fetchMarketPrices({ action: 'signal_update', ...update });
+}
+export async function fetchMarketNotificationPrefs() {
+  const result = await fetchMarketPrices({ action: 'notification_prefs' });
+  return result?.prefs || null;
+}
+export async function saveMarketNotificationPrefs(prefs) {
+  const result = await fetchMarketPrices(
+    { action: 'notification_prefs', prefs });
+  return result?.prefs || null;
+}
+export async function saveMarketPushSubscription(subscription) {
+  return fetchMarketPrices({
+    action: 'push_subscription', subscription,
+    user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
+  });
+}
+export async function removeMarketPushSubscription(endpoint) {
+  return fetchMarketPrices(
+    { action: 'push_subscription', unsubscribe_endpoint: endpoint });
 }
 async function audit(action, details = {}) {
   try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }

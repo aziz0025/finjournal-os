@@ -1,0 +1,65 @@
+FinJournal OS SITE edition v13.15.0 — GitHub upload list
+Market XAUUSD + EURUSD only with rolling latest-300 candles per
+symbol/timeframe (M1 M5 M15 H1 H4 D1): upgrade SQL deletes other
+symbols and everything beyond the newest 300; snapshot collector
+and MetaTrader import prune back to 300 after every write.
+SMC signal history: ready/waiting-retrace setups recorded once
+with order type (Market Buy/Sell, Buy/Sell Limit/Stop), entry
+zone, SL/TP, RR, confidence, reasons, status
+Pending/Active/TP/SL/Expired/Invalidated and result R, followed
+on each refresh; symbol/status/order-type filters. Notification
+center with unread count, per-user prefs, browser notifications
+while the app is open/installed (service worker + manifest);
+closed-app Web Push stays inactive until VAPID keys exist.
+
+Deploy order (parent/user, not done by this build):
+1. Back up (Settings -> Personal backup, keep off the site).
+2. Supabase SQL Editor: run upgrade-v13.15.0.sql once.
+   Verify schema_version = 13.15.0.
+3. Separate query: VACUUM ANALYZE public.market_candles;
+4. Redeploy market-prices Edge Function (paste
+   edge-functions/market-prices.ts, Verify JWT ON).
+5. Upload the files below, wait for Pages, hard-refresh,
+   confirm version 13.15.0. No secret changes.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.15.0.txt
+index.html
+.env.example
+public/sw.js
+public/manifest.webmanifest
+public/icon-192.png
+public/icon-512.png
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+setup.sql
+upgrade.sql
+upgrade-v13.15.0.sql
+supabase/migrations/0016_v13_15_0_rolling300_signals.sql
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+src/api.js
+src/utils.js
+src/styles.css
+src/components/ui.jsx
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/signals.js
+src/lib/smc.js
+src/views/Market.jsx
+
+Test files:
+tests/v13150-signals-rolling300.test.js
+tests/v13145-market-two-symbols.test.js
+tests/v13143-mt-history-import.test.js
+(plus version-string updates in the other tests/*.test.js)

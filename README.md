@@ -1448,3 +1448,49 @@ SMC labels are de-overlapped and clamped. Market stays XAUUSD +
 EURUSD only. No SQL and no secret changes: redeploy market-prices
 (Verify JWT ON), upload UPLOAD-LIST-v13.14.6.txt files, hard-refresh
 and confirm 13.14.6.
+
+## Upgrade to v13.15.0 (rolling 300 candles + SMC signal history)
+
+Market stays XAUUSD + EURUSD only, and stored candles are now a
+rolling latest 300 per environment/symbol/timeframe (M1, M5, M15,
+H1, H4, D1 alike): the upgrade SQL deletes other symbols and
+everything beyond the newest 300, and both the live snapshot
+collector and the MetaTrader history import prune back to 300
+after every write (imports are also trimmed to their latest 300
+per timeframe before storing, reported as pruned). Charts still
+load 300 candles and show about the latest 120.
+
+The SMC robot now records every ready / waiting-retrace setup
+once in a shared signal history (`market_signals`): order type
+(Market Buy/Sell, Buy/Sell Limit/Stop, from entry vs current
+price), entry zone, stop loss, take profit, RR, confidence,
+reasons, invalidation, received/triggered/result times and
+result R. Open signals are followed on each refresh to
+Pending → Active → TP / SL / Expired / Invalidated (SL first
+inside one candle; expiry after 100 bars of the timeframe).
+Signal history has symbol/status/order-type filters. A
+notification center (bell in the Market signal panel) lists
+new/triggered/TP/SL/expired/invalidated events with unread
+count and mark-all-read; per-user preferences (in-app on/off,
+browser on/off, symbols, minimum confidence) are stored in
+`market_notification_prefs`. "Enable notifications" requests
+browser permission and shows notifications on phone, tablet and
+computer while the app is open or installed (service worker
+`public/sw.js` + `public/manifest.webmanifest` for
+installability). Closed-app push needs Web Push (VAPID) server
+keys: the subscription code and `market_push_subscriptions`
+table are wired, but stay inactive until `VITE_VAPID_PUBLIC_KEY`
+is set at build time and a push sender with the private key
+exists — the UI says so plainly. Analysis only throughout:
+nothing can place, change or close a trade.
+
+Upgrade order: back up first, run `upgrade-v13.15.0.sql` in the
+Supabase SQL Editor (deletes Market candles beyond the rolling
+latest 300 and creates the signal/prefs/push tables — shared
+Market data only, never user financial records; verify
+schema_version 13.15.0), then run
+`VACUUM ANALYZE public.market_candles;` as a separate query.
+Redeploy the `market-prices` Edge Function from the paste bundle
+(`edge-functions/market-prices.ts`, Verify JWT ON), upload the
+files in `UPLOAD-LIST-v13.15.0.txt`, hard-refresh and confirm
+13.15.0. No secret changes.
