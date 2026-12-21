@@ -8,9 +8,9 @@ import {
   isFallbackQuote, isMarketSymbol, isMarketTimeframe, marketSymbol,
   normalizeCandles, quoteStatusLabel,
 } from '../lib/market.js';
-import { analyzeSmc, backtestSmc } from '../lib/smc.js';
+import { analyzeSmc, backtestSmc, smcLabelLayout } from '../lib/smc.js';
 
-/* Market (v13.13.0) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.13.1) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -206,9 +206,18 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
                 <line x1={padL} x2={padL + plotW} y1={y(smc.signal.entry)} y2={y(smc.signal.entry)} className="smc-entry-line" />
                 <line x1={padL} x2={padL + plotW} y1={y(smc.signal.stop)} y2={y(smc.signal.stop)} className="smc-stop-line" />
                 <line x1={padL} x2={padL + plotW} y1={y(smc.signal.target)} y2={y(smc.signal.target)} className="smc-target-line" />
-                <text x={padL + 4} y={y(smc.signal.entry) - 4} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
-                <text x={padL + 4} y={y(smc.signal.stop) + 12} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
-                <text x={padL + 4} y={y(smc.signal.target) - 4} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
+                {(() => {
+                  const labelY = smcLabelLayout([
+                    { key: 'entry', y: y(smc.signal.entry) - 4 },
+                    { key: 'stop', y: y(smc.signal.stop) + 12 },
+                    { key: 'target', y: y(smc.signal.target) - 4 },
+                  ], { minGap: 14, minY: padT + 10, maxY: padT + plotH - 2 });
+                  return (<>
+                    <text x={padL + 4} y={labelY.entry} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
+                    <text x={padL + 4} y={labelY.stop} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
+                    <text x={padL + 4} y={labelY.target} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
+                  </>);
+                })()}
               </>
             )}
           </g>
@@ -402,7 +411,7 @@ export default function Market() {
   const functionMissing = Boolean(error) && !snapshot && !candles;
   const smcSpread = Number(selected?.spread) || 0;
   const smc = useMemo(
-    () => (smcOn && candleRows.length ? analyzeSmc(candleRows, { htfCandles, spread: smcSpread }) : null),
+    () => (smcOn && candleRows.length ? analyzeSmc(candleRows, { htfCandles, spread: smcSpread, decimals: marketSymbol(symbol).decimals }) : null),
     [smcOn, candleRows, htfCandles, smcSpread],
   );
   const smcBacktest = useMemo(

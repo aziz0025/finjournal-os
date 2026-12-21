@@ -1,4 +1,4 @@
-/* FinJournal OS v13.13.0 — SMC Analysis Robot (read-only).
+/* FinJournal OS v13.13.1 — SMC Analysis Robot (read-only).
    Causal Smart Money Concepts engine over closed candles only.
    Clean-room implementation from published definitions (see
    research report 2026-12-21): swings are known only at their
@@ -15,6 +15,37 @@ export const SMC_DEFAULTS = {
 };
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+
+/** Price rounded to the symbol's decimals, thousands separators. */
+export function formatSmcPrice(value, decimals = 2) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '—';
+  const d = Math.max(0, Math.min(8, Math.trunc(decimals) || 0));
+  return n.toLocaleString('en-GB', {
+    minimumFractionDigits: d, maximumFractionDigits: d,
+  });
+}
+
+/**
+ * De-overlap chart label baselines: labels keep their order and a
+ * minimum vertical gap, clamped inside [minY, maxY], so Entry/TP/SL
+ * never print on top of each other when levels are close.
+ */
+export function smcLabelLayout(labels, { minGap = 14, minY = 0, maxY = Infinity } = {}) {
+  const sorted = [...labels].sort((a, b) => a.y - b.y);
+  let prev = -Infinity;
+  for (const l of sorted) {
+    l.y = Math.max(l.y, prev + minGap, minY);
+    prev = l.y;
+  }
+  let next = Infinity;
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    sorted[i].y = Math.min(sorted[i].y, next - minGap, maxY);
+    next = sorted[i].y;
+  }
+  return Object.fromEntries(sorted.map((l) => [l.key, l.y]));
+}
+
 
 export function normalizeSmcCandles(candles) {
   if (!Array.isArray(candles)) return [];
@@ -296,7 +327,7 @@ function biasFrom(rows) {
  * sweep -> MSS+displacement -> retrace into FVG/OB in
  * discount (long) / premium (short). Read-only analysis.
  */
-export function analyzeSmc(candles, { htfCandles = null, spread = 0 } = {}) {
+export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 2 } = {}) {
   const rows = normalizeSmcCandles(candles);
   const empty = {
     rows, ready: false, trend: 'none', bias: { trend: 'none', label: 'No data' },
@@ -320,7 +351,7 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0 } = {}) {
     ? { ...biasFrom(htfRows), source: 'HTF candles' }
     : { trend: structure.trend, label: structure.trend === 'up' ? 'Bullish' : structure.trend === 'down' ? 'Bearish' : 'Neutral', source: 'This timeframe (external structure)' };
 
-  const signal = buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread });
+  const signal = buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals });
   return {
     rows, ready: true, trend: structure.trend, bias,
     events: structure.events, sweeps, fvgs, blocks, pools, range,
@@ -330,7 +361,8 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0 } = {}) {
   };
 }
 
-function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread }) {
+function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals = 2 }) {
+  const px = (v) => formatSmcPrice(v, decimals);
   const lastIndex = rows.length - 1;
   const price = rows[lastIndex].close;
   const recentEvent = [...structure.events].reverse()
@@ -340,7 +372,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   }
   const dir = recentEvent.direction;
   const long = dir === 'up';
-  const reasons = [`${recentEvent.kind} ${dir} at ${recentEvent.level}`];
+  const reasons = [`${recentEvent.kind} ${dir} at ${px(recentEvent.level)}`];
   let confidence = recentEvent.kind === 'MSS' ? 35 : recentEvent.kind === 'CHoCH' ? 25 : 20;
   if (recentEvent.displacement) { confidence += 15; reasons.push('Displacement on the break leg.'); }
   const sweep = [...sweeps].reverse().find((s) => s.direction === dir && s.index <= recentEvent.index && recentEvent.index - s.index <= 15);
@@ -355,7 +387,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   const zoneFvg = [...fvgs].reverse().find((f) => f.direction === dir && !f.inverted && !f.mitigated && f.index <= recentEvent.index + 3 && lastIndex - f.index <= 30);
   const zoneBlock = [...blocks].reverse().find((b) => b.direction === dir && !b.violated && lastIndex - b.index <= 30);
   let entryZone = null; let zoneLabel = null;
-  if (zoneFvg) { entryZone = { top: zoneFvg.top, bottom: zoneFvg.bottom }; zoneLabel = `${zoneFvg.kind} ${zoneFvg.bottom}–${zoneFvg.top}`; confidence += 10; }
+  if (zoneFvg) { entryZone = { top: zoneFvg.top, bottom: zoneFvg.bottom }; zoneLabel = `${zoneFvg.kind} ${px(zoneFvg.bottom)}–${px(zoneFvg.top)}`; confidence += 10; }
   else if (zoneBlock) { entryZone = { top: zoneBlock.top, bottom: zoneBlock.bottom }; zoneLabel = `${zoneBlock.kind} block`; confidence += 5; }
   else if (range) { entryZone = long ? range.oteLong : range.oteShort; zoneLabel = 'OTE 62–79% retracement'; }
   if (zoneLabel) reasons.push(`Entry zone: ${zoneLabel}.`);
@@ -385,7 +417,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
     state, direction: dir, entry, entryZone, stop, target: targetR,
     rr: SMC_DEFAULTS.targetR, risk, confidence: Math.max(0, Math.min(100, confidence)),
     reasons,
-    invalidation: `Close ${long ? 'below' : 'above'} ${stop} (beyond ${sweep ? 'sweep extreme' : 'zone edge'} + buffer) cancels the setup.`,
+    invalidation: `Close ${long ? 'below' : 'above'} ${px(stop)} (beyond ${sweep ? 'sweep extreme' : 'zone edge'} + buffer) cancels the setup.`,
     event: recentEvent, sweep: sweep || null,
   };
 }

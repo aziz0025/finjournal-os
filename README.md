@@ -1299,3 +1299,22 @@ navigation), Finance filters exactly as v13.7.5.
    **13.10.0**. Then open Finance -> Analytics, try All time and
    a Custom range with and without top filters, and check the
    grouped panels on phone, tablet and computer.
+
+## Upgrade to v13.13.1 (SMC display fixes)
+
+SMC signal reasons and the invalidation line now round every price
+to the symbol's decimals (XAUUSD 2, BTCUSD/US30/NAS100 1,
+EURUSD/GBPUSD 5) with thousands separators, and the chart
+Entry/SL/TP labels are de-overlapped so they never print on top of
+each other when levels are close. Display only — analysis,
+calculations and data are unchanged. No SQL, no secret changes, no
+trading endpoints; Edge Functions changed only in version header,
+redeploy optional.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **GitHub code:** upload the files in
+   `UPLOAD-LIST-v13.13.1.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.13.1**. Then open
+   Market and check the SMC reasons, invalidation line and
+   Entry/SL/TP labels.
