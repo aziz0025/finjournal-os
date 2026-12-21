@@ -3644,7 +3644,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.13.3 — Market page (IG read-only, screen only).
+   v13.14.0 — Market page (IG read-only, screen only).
    Same exact scheme: page #000000, boxes #0A0A0A, thin
    0.5px #35A2F5 borders. No inner divider lines, no
    coloured side lines; up/down colours are text/candles only.
@@ -3758,7 +3758,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.13.3 — SMC Analysis Robot (screen only, same scheme) */
+/* v13.14.0 — SMC Analysis Robot (screen only, same scheme) */
 @media screen{
   .smc-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
@@ -3795,7 +3795,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.13.3 — TradingView-like chart navigation (screen only) */
+/* v13.14.0 — TradingView-like chart navigation (screen only) */
 @media screen{
   .market-chart{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
   .market-chart.is-dragging{cursor:grabbing}

@@ -1339,13 +1339,18 @@ only in version header, redeploy optional.
    Market and try wheel zoom, drag pan, pinch and Reset on phone,
    tablet and computer.
 
-## Upgrade to v13.13.3 (IG historical allowance fix)
+## Upgrade to v13.14.0 (own Market candles, no IG historical quota)
 
-Market candles now use far fewer IG historical points: 60-80
-points with long shared cache, snapshot fallback shares the D1
-cache, HTF cached 1h, client refresh 30s/5min, last data
-persisted in the browser, and an allowance circuit-breaker
-serves stale candles with a clear message instead of retrying.
-Redeploy the `market-prices` Edge Function (paste bundle,
-Verify JWT ON) — required for the server cache/breaker.
-No SQL, no secret changes, no trading.
+Market no longer calls IG historical prices in the normal path.
+The Edge Function polls IG live snapshots (5s shared cache) and
+merges bid/ask/mid into FinJournal's own `market_candles` table for
+M1/M5/M15/H1/H4/D1; charts and SMC read those stored candles.
+Optional labelled seed history is OFF by default
+(MARKET_SEED_ENABLED=true) because no single free no-key source was
+legally clean for all symbols; seeds never overwrite own candles. Collection happens while Market is open (or an
+approved `collect` action is scheduled); gaps remain gaps.
+
+Upgrade order: back up, run `upgrade-v13.14.sql` in Supabase SQL
+Editor (verify schema_version 13.14.0), redeploy `market-prices`
+paste bundle with Verify JWT ON, upload `UPLOAD-LIST-v13.14.0.txt`,
+hard-refresh and confirm 13.14.0. No secret changes, no trading.

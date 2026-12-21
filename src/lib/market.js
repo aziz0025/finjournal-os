@@ -1,4 +1,4 @@
-/* FinJournal OS v13.13.3 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.0 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -173,4 +173,30 @@ export function quoteStatusLabel(quote) {
   if (status) return status.toLowerCase().replace(/_/g, ' ')
     .replace(/\b\w/g, (c) => c.toUpperCase());
   return 'Unknown';
+}
+
+/** Own-candle aggregation (v13.14.0): UTC epoch-aligned buckets. */
+export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
+export function marketBucketStart(observedAt, timeframe) {
+  const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];
+  const ms = new Date(observedAt).getTime();
+  if (!seconds || !Number.isFinite(ms)) return null;
+  return new Date(Math.floor(ms / (seconds * 1000)) * seconds * 1000).toISOString();
+}
+export function aggregateMarketTicks(ticks, timeframe) {
+  const byBucket = new Map();
+  for (const tick of [...(ticks || [])].sort((a,b)=>String(a.observed_at||a.time).localeCompare(String(b.observed_at||b.time)))) {
+    const price = Number(tick.mid ?? tick.price ?? tick.close);
+    const at = tick.observed_at || tick.time;
+    const bucket = marketBucketStart(at, timeframe);
+    if (!bucket || !Number.isFinite(price) || price <= 0) continue;
+    const row = byBucket.get(bucket);
+    if (!row) byBucket.set(bucket, { time:bucket, open:price, high:price, low:price, close:price,
+      bid:tick.bid ?? null, ask:tick.ask ?? null,
+      spread:tick.bid != null && tick.ask != null ? Number(tick.ask)-Number(tick.bid) : null, ticks:1 });
+    else { row.high=Math.max(row.high,price); row.low=Math.min(row.low,price); row.close=price;
+      row.bid=tick.bid ?? row.bid; row.ask=tick.ask ?? row.ask;
+      row.spread=row.bid != null && row.ask != null ? Number(row.ask)-Number(row.bid) : row.spread; row.ticks+=1; }
+  }
+  return [...byBucket.values()];
 }

@@ -14,19 +14,19 @@ import {
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 
-/* Market (v13.13.3) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.0) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
    candles. Nothing here can place, change or close a trade. */
 
-// IG historical allowance (~10k points/week) is precious: snapshot
-// 30s (not historical), candles 5min, HTF 1h, last data persisted.
-const SNAPSHOT_REFRESH_MS = 30_000;
-const CANDLE_REFRESH_MS = 300_000;
-const HTF_TTL_MS = 3_600_000;
+// Own candles: snapshot polling 5s builds/stores OHLC server-side;
+// candle reads are own DB only, no IG historical allowance.
+const SNAPSHOT_REFRESH_MS = 5_000;
+const CANDLE_REFRESH_MS = 15_000;
+const HTF_TTL_MS = 60_000;
 const PREFS_KEY = 'fj-market-prefs';
-const CACHE_KEY = 'fj-market-cache-v1';
+const CACHE_KEY = 'fj-market-cache-v2';
 function loadMarketCache() {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
 }
@@ -36,8 +36,7 @@ function saveMarketCache(patch) {
   } catch { /* storage full/blocked: cache is best-effort */ }
 }
 export function candleBackoffMs(failures, message = '') {
-  if (/allowance/i.test(message)) return 3_600_000;
-  return Math.min(1_800_000, 60_000 * 2 ** Math.max(0, failures - 1));
+    return Math.min(1_800_000, 60_000 * 2 ** Math.max(0, failures - 1));
 }
 
 function loadPrefs() {
@@ -95,7 +94,7 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
       </ol>
       <p className="muted small">
         Read-only: the function only logs in to IG and reads market
-        snapshots and historical prices. It has no order or position
+        snapshots and own stored candles. It has no order or position
         endpoints, so it cannot open, change or close any trade.
       </p>
     </div>
@@ -509,7 +508,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
         <span className={`badge smc-state is-${sig.state || 'waiting'}`}>{stateLabel}</span>
       </div>
       <p className="muted small">
-        Read-only analysis on the fetched IG candles — it cannot place,
+        Read-only analysis on FinJournal own stored candles — it cannot place,
         change or close any trade, and it is not financial advice.
       </p>
       <div className="smc-grid">
@@ -530,7 +529,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
       {sig.invalidation && <p className="muted small"><strong>Invalidation:</strong> {sig.invalidation}</p>}
       {backtest && (
         <div className="smc-backtest">
-          <h4>Backtest on these fetched candles ({backtest.bars} bars)</h4>
+          <h4>Backtest on these own stored candles ({backtest.bars} bars)</h4>
           {backtest.trades ? (
             <p className="muted small">
               {backtest.trades} trades · Win rate {Math.round(backtest.winRate * 100)}% ·
@@ -638,7 +637,7 @@ export default function Market() {
         htfCache.current = entry; saveMarketCache({ htf: entry });
         setHtfCandles(entry.candles);
       })
-      .catch(() => { /* keep last HTF candles; never burn allowance retrying */ });
+      .catch(() => { /* keep last HTF candles; own DB read */ });
     return () => { cancelled = true; };
   }, [symbol, timeframe]);
 
@@ -726,9 +725,7 @@ export default function Market() {
       )}
       {stale && !error && (
         <div className="alert alert-warn" role="status">
-          {candles?.allowance_blocked || snapshot?.allowance_blocked
-            ? 'IG weekly historical-data allowance is used up — showing last saved candles; live prices still update and candles resume automatically after IG resets it.'
-            : 'IG is briefly unreachable — showing the last cached prices.'}
+          Showing last saved own candles; live snapshot collection continues automatically.
         </div>
       )}
 
@@ -855,7 +852,7 @@ export default function Market() {
             <p className="muted small market-foot">
               Source: IG{environment ? ` (${environment})` : ''} · Updated{' '}
               {formatMarketDateTime(fetchedAt)}
-              {autoRefresh ? ' · Prices refresh every 30 seconds, candles every 5 minutes (IG historical allowance).' : ' · Live refresh is off.'}
+              {autoRefresh ? ' · Prices refresh every 5 seconds; candles are built and stored by FinJournal OS (no IG historical allowance).' : ' · Live refresh is off.'}
               {' '}Prices are indicative and may be delayed; check IG before trading.
             </p>
           </div>
