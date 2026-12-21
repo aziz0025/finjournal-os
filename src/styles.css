@@ -3841,7 +3841,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.15.1 — strict M15 SMC signal history + notifications + Telegram (screen) */
+/* v13.15.2 — strict M15 SMC signals + Telegram + background evaluator (screen) */
 @media screen{
   .signal-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
@@ -3899,6 +3899,8 @@ tbody tr:hover{background:var(--surface-2)}
   .signal-telegram span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
   .signal-telegram code{overflow-wrap:anywhere}
   .signal-telegram .btn{min-height:44px}
+  .signal-background{margin-top:0}
+  .signal-background strong{flex:0 0 auto}
   .signal-enable-row .btn{min-height:44px}
   @media(max-width:640px){
     .signal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

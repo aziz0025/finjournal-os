@@ -1,8 +1,21 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient, writeAudit } from "../_shared/supabase.ts";
+// Pure SMC + signal logic generated verbatim from src/lib/smc.js +
+// src/lib/signals.js (scripts/build-market-shared.py), so the
+// background evaluator uses exactly the browser rules.
+import {
+  SIGNAL_COOLDOWN_MS, SIGNAL_MIN_CONFIDENCE, SIGNAL_MIN_RR,
+  SIGNAL_ORDER_TYPES, SIGNAL_STATUSES, SIGNAL_TIMEFRAME,
+  analyzeSmc, backgroundEvaluatorSummary, buildSignalRecord,
+  evaluateSignal,
+} from "../_shared/market-smc.ts";
+export {
+  SIGNAL_COOLDOWN_MS, SIGNAL_MIN_CONFIDENCE, SIGNAL_MIN_RR,
+  SIGNAL_ORDER_TYPES, SIGNAL_STATUSES, SIGNAL_TIMEFRAME,
+};
 
-// market-prices — read-only IG market data + SMC signals (v13.15.1).
+// market-prices — read-only IG market data + SMC signals (strict M15).
 //
 // Request body (JSON), signed-in approved users only:
 //   { "action": "snapshot" }
@@ -15,18 +28,39 @@ import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient, writeAudi
 //   { "action": "push_subscription", "subscription": {...} }
 //   { "action": "telegram_status" }
 //   { "action": "telegram_test" }   (owner/admin only)
+//   { "action": "background_status" }  (last background check)
+//   { "action": "background_evaluate" }  (v13.15.2: pg_cron every
+//     minute via pg_net with the x-market-cron-secret header, or
+//     owner/admin manual run; collect + evaluate + Telegram)
 //   { "action": "import_history", "symbol": "XAUUSD",
 //     "timeframe": "M15", "environment": "demo",
 //     "candles": [{ "time": "2026-12-18T08:00:00.000Z", "open": 3650.1,
 //       "high": 3652, "low": 3649.5, "close": 3651.25, "volume": 1234 }] }
 // Signal actions persist shared SMC analysis signals (order type,
 // entry zone, SL/TP, status/result) and per-user notification
-// prefs / Web Push subscriptions. The browser evaluates open
-// signals with the pure src/lib/signals.js logic; this function
-// re-validates every field and only allows forward status
-// transitions (terminal states are immutable, enforced again in
-// the update_market_signal_status RPC). Analysis records only:
-// no action here can place, change or close a trade.
+// prefs / Web Push subscriptions. The browser and the v13.15.2
+// background evaluator share the pure src/lib/smc.js +
+// src/lib/signals.js logic (generated into _shared/market-smc.ts);
+// this function re-validates every field and only allows forward
+// status transitions (terminal states are immutable, enforced
+// again in the update_market_signal_status RPC). Analysis records
+// only: no action here can place, change or close a trade.
+//
+// Background evaluator (strict M15): Supabase pg_cron runs every
+// minute and pg_net POSTs {action:"background_evaluate"} with an
+// x-market-cron-secret header whose value comes from Supabase
+// Vault (never from SQL/repo text). Only a constant-time match
+// against the MARKET_CRON_SECRET Edge Function secret bypasses
+// the signed-in approved-user gate, and only for that one action;
+// every other action still requires an approved user (an
+// owner/admin may also run background_evaluate manually). The run
+// collects XAUUSD/EURUSD snapshots (rolling latest 300 candles),
+// evaluates open M15 signals, records new strict M15 setups and
+// sends Telegram created/triggered/TP/SL alerts exactly once via
+// the market_signal_notifications claim table, so alerts arrive
+// with the app closed. Overlap is prevented by the
+// market_background_runs claim (one running row, database
+// enforced); every run is logged there for the Market UI.
 // import_history stores user-confirmed MetaTrader history into the
 // shared market_candles (source metatrader_import) via the
 // service-role-only import_market_candles RPC. It needs no IG
@@ -37,10 +71,13 @@ import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient, writeAudi
 // Secrets (Supabase Dashboard -> Edge Functions -> Secrets; names
 // only ever leave this function, never values):
 //   IG_USERNAME, IG_PASSWORD, IG_API_KEY, IG_ENV ("demo" | "live")
-//   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (optional, v13.15.1:
+//   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (optional:
 //   signal created/triggered/TP/SL messages via the Telegram Bot
 //   API; read only via Deno.env here, never sent to the browser,
 //   never stored in the repo/frontend. Unset = gracefully off.)
+//   MARKET_CRON_SECRET (v13.15.2: internal secret for the pg_cron
+//   background evaluator; the matching value lives in Supabase
+//   Vault for pg_net. Names only ever leave this function.)
 // With any secret missing — or IG_ENV not demo/live — the function
 // answers HTTP 200 { ok:true, configured:false, missing:[...] } so
 // the Market page can show setup instructions instead of an error.
@@ -731,7 +768,7 @@ async function recordQuotes(svc: SupabaseClient, environment: string, quotes: Qu
     symbol:q.symbol, mid:q.mid,
     bid:plausiblePrice(q.symbol,q.bid), ask:plausiblePrice(q.symbol,q.ask),
     observed_at:observedAt,
-    source:q.price_source==="public_fallback" ? "public_fallback:v13.15.1" : "ig_snapshot:v13.15.1",
+    source:q.price_source==="public_fallback" ? "public_fallback:v13.15.2" : "ig_snapshot:v13.15.2",
   }));
   if (!payload.length) return { stored:false, reason:"no_live_quotes" };
   const { data, error } = await svc.rpc("record_market_quotes", { p_environment: environment, p_quotes: payload }).abortSignal(dbAbortSignal());
@@ -791,7 +828,7 @@ async function seedCandles(svc:SupabaseClient, environment:string, def:SymbolDef
       const lines=(await r.text()).trim().split(/\r?\n/).slice(1).slice(-MAX_CANDLE_POINTS);
       rows=lines.flatMap(line=>{const [d,o,h,l,c]=line.split(",");
         return d&&Number(c)>0?[{environment,symbol:def.symbol,timeframe,bucket_start:`${d}T00:00:00.000Z`,
-          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.15.1"}]:[];});
+          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.15.2"}]:[];});
     }
   } catch { return 0; }
   rows=rows.filter(r=>plausibleCandle(def.symbol,r));
@@ -1051,8 +1088,8 @@ async function importHistory(
 }
 
 
-// ---- SMC signal history + notifications (v13.15.1) ----
-// Strict v13.15.1 signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR,
+// ---- SMC signal history + notifications (v13.15.2) ----
+// Strict M15 signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR,
 // confidence >= 70, kill zone + HTF alignment + sweep +
 // displacement + FVG/OB required (quality attestation re-checked
 // here), 4-hour per-symbol/direction cooldown plus one open
@@ -1063,21 +1100,13 @@ async function importHistory(
 // only, like market_candles). The browser builds/evaluates signals
 // with src/lib/signals.js; everything is re-validated here and
 // status transitions are forward-only (also enforced in the RPC).
-export const SIGNAL_ORDER_TYPES = [
-  "Market Buy", "Market Sell", "Buy Limit", "Buy Stop",
-  "Sell Limit", "Sell Stop",
-];
-export const SIGNAL_STATUSES = [
-  "Pending", "Active", "TP", "SL", "Expired", "Invalidated",
-];
+// SIGNAL_ORDER_TYPES / SIGNAL_STATUSES / SIGNAL_TIMEFRAME (M15) /
+// SIGNAL_MIN_RR (4) / SIGNAL_MIN_CONFIDENCE (70) /
+// SIGNAL_COOLDOWN_MS (4h) are imported above from the generated
+// shared module — one definition for browser and server alike.
 const SIGNAL_TERMINAL = ["TP", "SL", "Expired", "Invalidated"];
 
-export const SIGNAL_TIMEFRAME = "M15";
-export const SIGNAL_MIN_RR = 4;
-export const SIGNAL_MIN_CONFIDENCE = 70;
-export const SIGNAL_COOLDOWN_MS = 4 * 60 * 60 * 1000;
-
-// ---- Telegram notifications (v13.15.1) ----
+// ---- Telegram notifications (strict M15) ----
 // Bot token + chat id come only from Edge Function secrets via
 // Deno.env. Values never leave this function: status answers carry
 // configured/missing-names only, logs carry HTTP status only (the
@@ -1092,6 +1121,9 @@ export interface TelegramStatus {
   reason?: string;
   missing?: string[];
   http_status?: number;
+  // v13.15.2 exactly-once claim bookkeeping.
+  claimed?: boolean;
+  event?: string;
 }
 
 function telegramConfig(): { token: string; chatId: string; missing: string[] } {
@@ -1206,17 +1238,77 @@ export function formatTelegramSignalMessage(
   return lines.join("\n");
 }
 
-async function notifyTelegramSignal(
-  event: "new" | "triggered" | "tp" | "sl",
+type TelegramSignalEvent = "new" | "triggered" | "tp" | "sl";
+
+function isMissingRpcError(
+  error: { code?: string; message?: string } | null,
+  name: string,
+): boolean {
+  return error?.code === "PGRST202" || error?.code === "42883"
+    || error?.code === "42P01"
+    || new RegExp(name).test(error?.message || "");
+}
+
+/**
+ * Send one signal Telegram alert exactly once (v13.15.2).
+ * The (signal_id, event) row in market_signal_notifications is
+ * claimed atomically before sending, so the browser, the
+ * background evaluator and retries can never duplicate an alert:
+ * whoever claims sends, everyone else sees already_notified.
+ * A failed / not-configured attempt is recorded and retried by
+ * the background evaluator (see retryPendingTelegramNotifications);
+ * a claim abandoned for over 10 minutes (function died mid-send)
+ * may be reclaimed. Telegram has no idempotency key, so a death
+ * between Telegram accepting the message and recording the result
+ * is the one unavoidable duplicate window — it is minutes wide,
+ * not per-refresh. If the claim RPC is missing (Edge deployed
+ * before upgrade-v13.15.2.sql) the alert still sends directly,
+ * exactly like v13.15.1, and says so in the result.
+ */
+async function notifyTelegramSignalOnce(
+  svc: SupabaseClient,
+  event: TelegramSignalEvent,
   signal: Record<string, unknown> | null,
 ): Promise<TelegramStatus> {
-  if (!signal) {
-    const { configured, missing } = telegramConfigured();
-    return { configured, sent: false, reason: "no_signal",
+  const { configured, missing } = telegramConfigured();
+  if (!signal || typeof signal.id !== "string" || !signal.id) {
+    return { configured, sent: false, reason: "no_signal", event,
       ...(configured ? {} : { missing }) };
   }
-  return await sendTelegramMessage(
+  const signalId = signal.id;
+  const { data: claim, error: claimError } = await svc.rpc(
+    "claim_market_signal_notification",
+    { p_signal_id: signalId, p_event: event },
+  ).abortSignal(dbAbortSignal());
+  if (claimError) {
+    if (isMissingRpcError(claimError, "claim_market_signal_notification")) {
+      const sent = await sendTelegramMessage(
+        formatTelegramSignalMessage(event, signal));
+      return { ...sent, claimed: false, event,
+        reason: sent.sent
+          ? "sent_without_claim_setup_required" : sent.reason };
+    }
+    return { configured, sent: false, reason: "claim_failed",
+      claimed: false, event,
+      ...(configured ? {} : { missing }) };
+  }
+  if (!(claim as Record<string, unknown> | null)?.claimed) {
+    return { configured, sent: false, reason: "already_notified",
+      claimed: false, event,
+      ...(configured ? {} : { missing }) };
+  }
+  const status = await sendTelegramMessage(
     formatTelegramSignalMessage(event, signal));
+  // Record the outcome so failures are retried and successes are
+  // never resent. Best-effort: the send result stands either way.
+  await svc.rpc("finish_market_signal_notification", {
+    p_signal_id: signalId, p_event: event,
+    p_status: status.sent ? "sent"
+      : status.configured ? "failed" : "not_configured",
+    p_http_status: status.http_status ?? null,
+    p_error_code: status.sent ? null : (status.reason ?? "send_failed"),
+  }).abortSignal(dbAbortSignal()).catch(() => null);
+  return { ...status, claimed: true, event };
 }
 
 function telegramStatusResult(role: string): Record<string, unknown> {
@@ -1322,7 +1414,7 @@ export function validateSignalRecord(
     return { error: "Signal entry must sit inside its FVG/OB entry zone." };
   }
   const risk = Math.abs(entry - stop);
-  // RR recomputed from prices; minimum 1:4 (v13.15.1), sanity cap 20.
+  // RR recomputed from prices; minimum 1:4 (strict M15), sanity cap 20.
   const rr = Math.abs(target - entry) / risk;
   if (!(rr >= SIGNAL_MIN_RR - 1e-9 && rr <= 20)) {
     return { error: "Signal RR must be at least 1:4." };
@@ -1420,19 +1512,24 @@ async function listSignals(
   return { ok: true, action: "signals", signals: data ?? [] };
 }
 
-async function recordSignal(
-  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+/**
+ * Persist one already-validated strict signal record (shared by
+ * the browser record_signal action and the background evaluator):
+ * cooldown / one-open suppression, dedupe upsert, exactly-once
+ * Telegram "new" alert. callerId is null for background runs
+ * (no user actor to audit; the run log is the record).
+ */
+async function persistSignalRecord(
+  svc: SupabaseClient,
+  checked: Record<string, unknown>,
+  callerId: string | null,
 ): Promise<Record<string, unknown>> {
-  const checked = validateSignalRecord(body.signal, Date.now());
-  if ("error" in checked) {
-    return signalError(400, "invalid_signal", String(checked.error));
-  }
   const { configured, missing } = telegramConfigured();
   const telegramOff = (reason: string): TelegramStatus => ({
     configured, sent: false, reason,
     ...(configured ? {} : { missing }),
   });
-  // Cooldown / de-duplication (v13.15.1): one open signal per
+  // Cooldown / de-duplication (strict M15): one open signal per
   // environment/symbol/direction, and no new signal for that
   // symbol/direction within 4 hours of the previous one. The same
   // dedupe_key falls through to the upsert, which returns the
@@ -1454,8 +1551,7 @@ async function recordSignal(
     const cooling = Number.isFinite(createdMs)
       && nowMs - createdMs < SIGNAL_COOLDOWN_MS;
     if (open || cooling) {
-      return { ok: true, action: "record_signal", created: false,
-        suppressed: true,
+      return { created: false, suppressed: true,
         reason: open ? "open-signal" : "cooldown-4h",
         signal: other, telegram: telegramOff("suppressed") };
     }
@@ -1468,8 +1564,8 @@ async function recordSignal(
     // gracefully instead of failing the recording browser.
     if (error.code === "23505"
         || /market_signals_one_open/.test(error.message || "")) {
-      return { ok: true, action: "record_signal", created: false,
-        suppressed: true, reason: "open-signal", signal: null,
+      return { created: false, suppressed: true,
+        reason: "open-signal", signal: null,
         telegram: telegramOff("suppressed") };
     }
     return signalSetupError(error);
@@ -1478,18 +1574,32 @@ async function recordSignal(
   const saved = (result.signal ?? null) as Record<string, unknown> | null;
   let telegram: TelegramStatus;
   if (result.created) {
-    await writeAudit(svc, callerId, "market_signal_recorded", {
-      symbol: checked.symbol, timeframe: checked.timeframe,
-      order_type: checked.order_type, confidence: checked.confidence,
-      rr: checked.rr,
-    });
-    // Best-effort: Telegram failure never fails the saved signal.
-    telegram = await notifyTelegramSignal("new", saved);
+    if (callerId) {
+      await writeAudit(svc, callerId, "market_signal_recorded", {
+        symbol: checked.symbol, timeframe: checked.timeframe,
+        order_type: checked.order_type, confidence: checked.confidence,
+        rr: checked.rr,
+      });
+    }
+    // Best-effort + exactly once: Telegram failure never fails
+    // the saved signal, and a duplicate record never resends.
+    telegram = await notifyTelegramSignalOnce(svc, "new", saved);
   } else {
     telegram = telegramOff("duplicate");
   }
-  return { ok: true, action: "record_signal",
-    created: Boolean(result.created), signal: saved, telegram };
+  return { created: Boolean(result.created), signal: saved, telegram };
+}
+
+async function recordSignal(
+  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const checked = validateSignalRecord(body.signal, Date.now());
+  if ("error" in checked) {
+    return signalError(400, "invalid_signal", String(checked.error));
+  }
+  const result = await persistSignalRecord(svc, checked, callerId);
+  if (typeof result.__status === "number") return result;
+  return { ok: true, action: "record_signal", ...result };
 }
 
 async function updateSignal(
@@ -1545,33 +1655,68 @@ async function updateSignal(
     if (status === "TP" && resultR === null) resultR = num(existing.rr);
     if (status === "SL") resultR = -1;
   }
+  const applied = await applySignalTransition(svc, existing, status, {
+    triggeredAt, resultAt, resultPrice, resultR,
+  });
+  if (typeof applied.__status === "number") return applied;
+  return { ok: true, action: "signal_update", ...applied };
+}
+
+/**
+ * Apply one forward status transition (shared by the browser
+ * signal_update action and the background evaluator) and send the
+ * Telegram alerts for it exactly once. Events: a Pending signal
+ * that triggers (including triggering and hitting TP/SL in the
+ * same candle/quote) sends "triggered" first, then "tp"/"sl";
+ * Expired/Invalidated stay in-app only. A Market signal is born
+ * Active, so its "new" alert is its trigger alert (no separate
+ * "triggered" message). Best-effort: a Telegram failure never
+ * fails the saved transition; the claim row is retried by the
+ * background evaluator.
+ */
+async function applySignalTransition(
+  svc: SupabaseClient,
+  existing: Record<string, unknown>,
+  status: string,
+  times: {
+    triggeredAt: string | null; resultAt: string | null;
+    resultPrice: number | null; resultR: number | null;
+  },
+): Promise<Record<string, unknown>> {
+  const nowIso = new Date().toISOString();
   const { data, error } = await svc.rpc("update_market_signal_status", {
-    p_id: id, p_status: status,
-    p_triggered_at: triggeredAt
-      || (status === "Active" ? new Date(nowMs).toISOString() : null),
+    p_id: existing.id, p_status: status,
+    p_triggered_at: times.triggeredAt
+      || (status === "Active" ? nowIso : null),
     p_result_at: SIGNAL_TERMINAL.includes(status)
-      ? (resultAt || new Date(nowMs).toISOString()) : null,
-    p_result_price: resultPrice, p_result_r: resultR,
+      ? (times.resultAt || nowIso) : null,
+    p_result_price: times.resultPrice, p_result_r: times.resultR,
   }).abortSignal(dbAbortSignal());
   if (error) return signalSetupError(error);
   const result = (data ?? {}) as Record<string, unknown>;
   const saved = (result.signal ?? null) as Record<string, unknown> | null;
-  // Telegram on triggered / TP / SL only (best-effort; a Telegram
-  // failure never fails the saved transition). Expired/Invalidated
-  // stay in-app only.
-  let telegram: TelegramStatus;
-  const event = status === "Active" ? "triggered"
-    : status === "TP" ? "tp" : status === "SL" ? "sl" : null;
-  if (result.changed && event) {
-    telegram = await notifyTelegramSignal(event, saved);
-  } else {
-    const { configured, missing } = telegramConfigured();
-    telegram = { configured, sent: false,
-      reason: result.changed ? "not_notified" : "unchanged",
-      ...(configured ? {} : { missing }) };
+  const events: TelegramSignalEvent[] = [];
+  if (result.changed && saved) {
+    if (existing.status === "Pending" && !existing.triggered_at
+        && saved.triggered_at
+        && status !== "Expired" && status !== "Invalidated") {
+      events.push("triggered");
+    }
+    if (status === "TP") events.push("tp");
+    if (status === "SL") events.push("sl");
   }
-  return { ok: true, action: "signal_update",
-    changed: Boolean(result.changed), signal: saved, telegram };
+  const telegrams: TelegramStatus[] = [];
+  for (const event of events) {
+    telegrams.push(await notifyTelegramSignalOnce(svc, event, saved));
+  }
+  const { configured, missing } = telegramConfigured();
+  const telegram: TelegramStatus = telegrams.length
+    ? telegrams[telegrams.length - 1]
+    : { configured, sent: false,
+        reason: result.changed ? "not_notified" : "unchanged",
+        ...(configured ? {} : { missing }) };
+  return { changed: Boolean(result.changed), signal: saved,
+    telegram, telegrams, events };
 }
 
 const DEFAULT_NOTIFICATION_PREFS = {
@@ -1649,6 +1794,398 @@ async function pushSubscription(
   return { ok: true, action: "push_subscription", subscribed: true };
 }
 
+
+// ---- Background evaluator (v13.15.2) ----
+// pg_cron (every minute) -> pg_net -> this action, so strict M15
+// signals are collected, recorded, followed to TP/SL/Expired/
+// Invalidated and sent to Telegram with the app closed. The only
+// credential on that path is the internal MARKET_CRON_SECRET:
+// pg_net reads its copy from Supabase Vault at call time (the SQL
+// contains only the Vault secret NAME), this function reads its
+// copy from Edge Function secrets, and the comparison is
+// constant-time. No service-role key is ever sent over HTTP: the
+// function uses its own injected service client internally, as
+// every action here does. Verify JWT stays ON in the Dashboard:
+// pg_net also sends the publishable anon key from Vault as the
+// Authorization bearer so the platform JWT check passes, then
+// this function applies the internal-secret / approved-user gate
+// itself (see the handler below).
+
+export const MARKET_CRON_SECRET_HEADER = "x-market-cron-secret";
+export const MARKET_CRON_SECRET_MIN_LENGTH = 16;
+export const MARKET_BACKGROUND_SCHEDULE = "* * * * *";
+
+/** Constant-time string comparison (no early exit on mismatch;
+ *  length difference is folded into the result). */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  let diff = ea.length ^ eb.length;
+  const len = Math.max(ea.length, eb.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+function cronSecretValue(): string {
+  return (Deno.env.get("MARKET_CRON_SECRET") ?? "").trim();
+}
+
+/** Configured = present and long enough. Names/booleans only ever
+ *  leave this function; the value never does. */
+export function cronSecretConfigured(): boolean {
+  return cronSecretValue().length >= MARKET_CRON_SECRET_MIN_LENGTH;
+}
+
+/** True only when the request carries the exact internal secret. */
+export function cronSecretMatches(req: Request): boolean {
+  const expected = cronSecretValue();
+  const provided = req.headers.get(MARKET_CRON_SECRET_HEADER) ?? "";
+  return expected.length >= MARKET_CRON_SECRET_MIN_LENGTH
+    && provided.length > 0
+    && constantTimeEqual(provided, expected);
+}
+
+function backgroundSetupError(
+  error: { code?: string; message?: string } | null,
+) {
+  const missing = isMissingRpcError(error, "market_background")
+    || /market_background_runs/.test(error?.message || "");
+  return missing
+    ? signalError(503, "background_setup_required",
+      "Run upgrade-v13.15.2.sql in the Supabase SQL Editor, then try again.")
+    : signalError(500, "background_failed",
+      "The background evaluator request failed. Please try again.");
+}
+
+/** Retry Telegram alerts whose claim row is failed / not yet
+ *  configured / abandoned. Runs at the start of every background
+ *  run, so a transient Telegram outage delays an alert by about
+ *  a minute instead of losing it. Exactly-once is preserved by
+ *  the claim RPC inside notifyTelegramSignalOnce. */
+async function retryPendingTelegramNotifications(
+  svc: SupabaseClient,
+): Promise<Record<string, unknown>> {
+  const { data, error } = await svc.rpc(
+    "list_pending_market_signal_notifications", { p_limit: 10 },
+  ).abortSignal(dbAbortSignal());
+  if (error) {
+    return { retried: 0, sent: 0, failed: 0,
+      setup_required: isMissingRpcError(
+        error, "list_pending_market_signal_notifications") };
+  }
+  const rows = Array.isArray(data) ? data as Record<string, unknown>[] : [];
+  let sent = 0;
+  let failed = 0;
+  for (const row of rows) {
+    const event = String(row.event || "") as TelegramSignalEvent;
+    if (!["new", "triggered", "tp", "sl"].includes(event)) continue;
+    const signal = (row.signal ?? null) as Record<string, unknown> | null;
+    if (!signal) continue;
+    const status = await notifyTelegramSignalOnce(svc, event, signal);
+    if (status.sent) sent++;
+    else if (status.reason !== "already_notified") failed++;
+  }
+  return { retried: rows.length, sent, failed };
+}
+
+function telegramFailed(status: unknown): boolean {
+  const t = (status ?? {}) as TelegramStatus;
+  return !t.sent
+    && t.reason !== "already_notified"
+    && t.reason !== "duplicate"
+    && t.reason !== "suppressed"
+    && t.reason !== "unchanged"
+    && t.reason !== "not_notified";
+}
+
+/**
+ * One background run: claim (overlap-proof), retry pending
+ * Telegram alerts, collect fresh XAUUSD/EURUSD snapshots into the
+ * rolling latest-300 candles, evaluate every open M15 signal
+ * (triggered/TP/SL/Expired/Invalidated), then analyse M15 with
+ * H4 HTF bias and record a new strict setup when one passes.
+ * Always answers HTTP 200 once claimed (status/error live in the
+ * run log + response), so pg_net/cron see a completed invocation
+ * and the Market UI shows the real outcome.
+ */
+async function runBackgroundEvaluation(
+  svc: SupabaseClient, trigger: "cron" | "manual",
+): Promise<Record<string, unknown>> {
+  const { data: claimData, error: claimError } = await svc.rpc(
+    "claim_market_background_run", { p_trigger: trigger },
+  ).abortSignal(dbAbortSignal());
+  if (claimError) return backgroundSetupError(claimError);
+  const claim = (claimData ?? {}) as Record<string, unknown>;
+  if (!claim.claimed) {
+    return { ok: true, action: "background_evaluate", skipped: true,
+      reason: "already_running", trigger,
+      run: claim.run ?? null,
+      background: backgroundEvaluatorSummary(claim.run ?? null) };
+  }
+  const run = (claim.run ?? {}) as Record<string, unknown>;
+  const runId = String(run.id || "");
+  const details: Record<string, unknown> = {
+    trigger, symbols: {}, created: [], transitions: [],
+    suppressed: [], telegram: [], errors: [],
+  };
+  const errors = details.errors as Record<string, unknown>[];
+  const telegramLog = details.telegram as Record<string, unknown>[];
+  let status: "success" | "partial" | "error" = "success";
+  let errorCode: string | null = null;
+  const markPartial = () => { if (status === "success") status = "partial"; };
+
+  try {
+    const retries = await retryPendingTelegramNotifications(svc);
+    details.notification_retries = retries;
+    if (Number(retries.failed || 0) > 0) markPartial();
+
+    const { config, missing, invalidEnv } = readConfig();
+    if (!config) {
+      status = "error";
+      errorCode = invalidEnv
+        ? "ig_invalid_environment" : "ig_not_configured";
+      details.missing = missing;
+      errors.push({ code: errorCode, missing });
+    } else {
+      details.environment = config.env;
+      // Fresh collect (not the browser snapshot cache): one IG
+      // snapshot for both symbols, merged into all six timeframes
+      // and pruned to the rolling latest 300 by the RPC.
+      const snapshot = await fetchSnapshot(config, svc);
+      details.fetched_at = snapshot.fetched_at ?? null;
+      details.candle_store = snapshot.candle_store ?? null;
+      const quotes = Array.isArray(snapshot.quotes)
+        ? snapshot.quotes as Quote[] : [];
+      const quoteBySymbol = new Map(quotes.map((q) => [q.symbol, q]));
+      details.quotes = quotes.map((q) => ({
+        symbol: q.symbol, mid: q.mid ?? null,
+        price_source: q.price_source ?? null,
+      }));
+      const candleStore = (snapshot.candle_store ?? {}) as
+        Record<string, unknown>;
+      if (!candleStore.stored
+          && quotes.some((q) => plausiblePrice(q.symbol, q.mid) !== null)) {
+        markPartial();
+        errors.push({ code: "candle_store_failed" });
+      }
+
+      let anyQuote = false;
+      for (const def of SYMBOLS) {
+        const sym: Record<string, unknown> = {};
+        (details.symbols as Record<string, unknown>)[def.symbol] = sym;
+        try {
+          const quote = quoteBySymbol.get(def.symbol);
+          const mid = plausiblePrice(def.symbol, quote?.mid);
+          const spread = num(quote?.spread) ?? 0;
+          sym.mid = mid;
+          sym.price_source = quote?.price_source ?? null;
+          if (mid !== null) anyQuote = true;
+          else {
+            markPartial();
+            errors.push({ symbol: def.symbol, code: "no_live_quote" });
+          }
+          const m15 = await readOwnCandles(
+            svc, config.env, def.symbol, SIGNAL_TIMEFRAME,
+            MAX_CANDLE_POINTS);
+          const h4 = await readOwnCandles(
+            svc, config.env, def.symbol, "H4", MAX_CANDLE_POINTS);
+          sym.candles = { M15: m15.length, H4: h4.length };
+
+          // 1) Follow open signals first (same pessimistic rules
+          // as the browser): triggered / TP / SL / Expired /
+          // Invalidated, Telegram exactly once per event.
+          const { data: open, error: openError } = await svc
+            .from("market_signals").select("*")
+            .eq("environment", config.env)
+            .eq("symbol", def.symbol)
+            .eq("timeframe", SIGNAL_TIMEFRAME)
+            .in("status", ["Pending", "Active"])
+            .order("created_at", { ascending: true }).limit(20)
+            .abortSignal(dbAbortSignal());
+          if (openError) throw openError;
+          for (const signal of (open ?? []) as
+              Record<string, unknown>[]) {
+            const evaluated = evaluateSignal(signal, m15, {
+              now: new Date(), currentPrice: mid,
+            });
+            if (!evaluated.changed) continue;
+            const next = evaluated.signal as Record<string, unknown>;
+            const applied = await applySignalTransition(
+              svc, signal, String(next.status), {
+                triggeredAt: (next.triggered_at as string) ?? null,
+                resultAt: (next.result_at as string) ?? null,
+                resultPrice: num(next.result_price),
+                resultR: num(next.result_r),
+              });
+            if (typeof applied.__status === "number") {
+              markPartial();
+              errors.push({ symbol: def.symbol,
+                code: "signal_transition_failed",
+                signal_id: signal.id });
+              continue;
+            }
+            (details.transitions as Record<string, unknown>[]).push({
+              symbol: def.symbol, signal_id: signal.id,
+              from: signal.status, to: next.status,
+              event: evaluated.event, changed: applied.changed,
+            });
+            for (const t of (applied.telegrams as TelegramStatus[])) {
+              telegramLog.push({ symbol: def.symbol,
+                signal_id: signal.id, event: t.event,
+                sent: t.sent, reason: t.reason ?? null });
+              if (telegramFailed(t)) markPartial();
+            }
+          }
+
+          // 2) Analyse M15 (H4 HTF bias, like the browser) and
+          // record a new setup only when the full strict gate
+          // passes. buildSignalRecord + validateSignalRecord +
+          // cooldown/one-open are the same checks as record_signal.
+          if (mid !== null) {
+            const analysis = analyzeSmc(m15, {
+              htfCandles: h4, spread, decimals: def.decimals,
+              timeframe: SIGNAL_TIMEFRAME, symbol: def.symbol,
+            });
+            const sig = analysis.signal as
+              Record<string, unknown> | null;
+            sym.analysis = {
+              ready: Boolean(analysis.ready),
+              state: sig?.state ?? null,
+              direction: sig?.direction ?? null,
+              confidence: sig?.confidence ?? null,
+              recordable: Boolean(sig?.recordable),
+              quality_failures: sig?.qualityFailures ?? [],
+            };
+            const record = buildSignalRecord(sig, {
+              symbol: def.symbol, timeframe: SIGNAL_TIMEFRAME,
+              currentPrice: mid, now: new Date(),
+              environment: config.env, spread,
+            });
+            if (record) {
+              const checked = validateSignalRecord(record, Date.now());
+              if ("error" in checked) {
+                markPartial();
+                errors.push({ symbol: def.symbol,
+                  code: "signal_record_rejected",
+                  message: String(checked.error) });
+              } else {
+                const persisted = await persistSignalRecord(
+                  svc, checked, null);
+                if (typeof persisted.__status === "number") {
+                  markPartial();
+                  errors.push({ symbol: def.symbol,
+                    code: "signal_record_failed" });
+                } else if (persisted.created) {
+                  const saved = (persisted.signal ?? {}) as
+                    Record<string, unknown>;
+                  (details.created as Record<string, unknown>[]).push({
+                    symbol: def.symbol, signal_id: saved.id ?? null,
+                    order_type: saved.order_type ?? null,
+                    status: saved.status ?? null,
+                  });
+                  const t = persisted.telegram as TelegramStatus;
+                  telegramLog.push({ symbol: def.symbol,
+                    signal_id: saved.id ?? null, event: "new",
+                    sent: t?.sent ?? false,
+                    reason: t?.reason ?? null });
+                  if (telegramFailed(t)) markPartial();
+                } else if (persisted.suppressed) {
+                  (details.suppressed as Record<string, unknown>[])
+                    .push({ symbol: def.symbol,
+                      reason: persisted.reason ?? null });
+                }
+              }
+            }
+          }
+        } catch (err) {
+          markPartial();
+          errors.push({ symbol: def.symbol,
+            code: err instanceof IgError ? err.code
+              : "symbol_evaluation_failed" });
+        }
+      }
+      if (!anyQuote) {
+        status = "error";
+        errorCode = "no_live_quotes";
+      }
+    }
+  } catch (err) {
+    status = "error";
+    errorCode = err instanceof IgError ? err.code : "background_failed";
+    errors.push({ code: errorCode });
+  }
+
+  let finishedData: unknown = null;
+  let finishError: unknown = null;
+  try {
+    const finishedResult = await svc.rpc(
+      "finish_market_background_run", {
+        p_run_id: runId, p_status: status,
+        p_details: details, p_error_code: errorCode,
+      },
+    ).abortSignal(dbAbortSignal());
+    finishedData = finishedResult.data;
+    finishError = finishedResult.error;
+  } catch (err) {
+    finishError = err;
+  }
+  const finished = ((finishedData as Record<string, unknown> | null)
+    ?.run ?? null) as Record<string, unknown> | null;
+  const finalRun = finished ?? {
+    ...run, status, finished_at: new Date().toISOString(),
+    error_code: errorCode, details,
+    ...(finishError ? { finish_recorded: false } : {}),
+  };
+  return { ok: true, action: "background_evaluate", skipped: false,
+    trigger, run: finalRun, status, error_code: errorCode,
+    details,
+    background: backgroundEvaluatorSummary(finalRun),
+    telegram: telegramConfigured(),
+    cron_secret_configured: cronSecretConfigured() };
+}
+
+/** Last background check for the Market UI (approved users). */
+async function backgroundStatus(
+  svc: SupabaseClient, role: string,
+): Promise<Record<string, unknown>> {
+  const base = {
+    schedule: MARKET_BACKGROUND_SCHEDULE,
+    cron_secret_configured: cronSecretConfigured(),
+    cron_secret_name: "MARKET_CRON_SECRET",
+    vault_secret_name: "market_cron_secret",
+    telegram: telegramConfigured(),
+    can_run_manual: role === "owner" || role === "admin",
+  };
+  const { data, error } = await svc.from("market_background_runs")
+    .select("*").order("started_at", { ascending: false }).limit(1)
+    .abortSignal(dbAbortSignal());
+  if (error) {
+    return { ok: true, action: "background_status",
+      background: { ...base, setup_required: true,
+        message: "Run upgrade-v13.15.2.sql in the Supabase SQL "
+          + "Editor and finish the background evaluator setup.",
+        last_run: null, last_success_at: null,
+        summary: backgroundEvaluatorSummary(null) } };
+  }
+  const lastRun = ((data ?? [])[0] ?? null) as
+    Record<string, unknown> | null;
+  let lastSuccessAt: unknown = null;
+  try {
+    const { data: successRows } = await svc.from("market_background_runs")
+      .select("finished_at").in("status", ["success", "partial"])
+      .order("started_at", { ascending: false }).limit(1)
+      .abortSignal(dbAbortSignal());
+    lastSuccessAt = ((successRows ?? [])[0] as
+      Record<string, unknown> | undefined)?.finished_at ?? null;
+  } catch { /* last run above is the essential status */ }
+  return { ok: true, action: "background_status",
+    background: { ...base, setup_required: false,
+      last_run: lastRun, last_success_at: lastSuccessAt,
+      summary: backgroundEvaluatorSummary(lastRun) } };
+}
+
 Deno.serve(async (req: Request) => {
   const preflight = handleOptions(req);
   if (preflight) return preflight;
@@ -1658,23 +2195,77 @@ Deno.serve(async (req: Request) => {
 
   try {
     const svc = serviceClient();
+    // Bounded body: the largest legitimate request is a 5,000
+    // candle history-import batch, far under this cap.
+    const contentLength = Number(req.headers.get("content-length") || 0);
+    if (contentLength > 5_000_000) {
+      return errorJson(req, 413, "payload_too_large",
+        "Request body is too large.");
+    }
+    const body = await readJson(req);
+    const action = typeof body?.action === "string" ? body.action : "snapshot";
+    const BACKGROUND_ACTIONS = ["background_evaluate", "collect_evaluate"];
+    // Background evaluator (v13.15.2): the internal secret bypasses
+    // the user JWT gate for this one action only, and only on a
+    // constant-time match. A wrong secret header is rejected
+    // outright (rate-limited, generic 401, nothing logged about
+    // the value); no header at all falls through to the approved-
+    // user gate below, where only owner/admin may run it manually.
+    if (BACKGROUND_ACTIONS.includes(action)
+        && req.headers.has(MARKET_CRON_SECRET_HEADER)) {
+      if (!cronSecretMatches(req)) {
+        if (!rateLimitOk("market-background-auth-fail", 10, 60_000)) {
+          return errorJson(req, 429, "rate_limited",
+            "Too many requests. Please wait a moment.");
+        }
+        return errorJson(req, 401, "unauthorized", "Unauthorized.");
+      }
+      if (!rateLimitOk("market-background-cron", 10, 60_000)) {
+        return errorJson(req, 429, "rate_limited",
+          "Too many background runs. Please wait a moment.");
+      }
+      const result = await runBackgroundEvaluation(svc, "cron");
+      if (typeof result.__status === "number") {
+        return errorJson(req, result.__status, String(result.__code),
+          String(result.__message));
+      }
+      return json(req, result);
+    }
     const caller = await getCaller(svc, req);
     if (!caller) return errorJson(req, 401, "unauthorized", "Please sign in again.");
     const profile = await loadProfile(svc, caller.id);
     if (!profile || profile.status !== "approved") {
       return errorJson(req, 403, "forbidden", "Your account is not approved yet.");
     }
-    const body = await readJson(req);
-    const action = typeof body?.action === "string" ? body.action : "snapshot";
     const SIGNAL_ACTIONS = ["signals", "record_signal", "signal_update",
       "notification_prefs", "push_subscription",
-      "telegram_status", "telegram_test"];
+      "telegram_status", "telegram_test", "background_status"];
     if (action !== "snapshot" && action !== "candles" && action !== "collect"
-        && action !== "import_history" && !SIGNAL_ACTIONS.includes(action)) {
+        && action !== "import_history" && !SIGNAL_ACTIONS.includes(action)
+        && !BACKGROUND_ACTIONS.includes(action)) {
       return errorJson(req, 400, "invalid_action",
         "Action must be snapshot, collect, candles, import_history, "
         + "signals, record_signal, signal_update, notification_prefs, "
-        + "push_subscription, telegram_status or telegram_test.");
+        + "push_subscription, telegram_status, telegram_test, "
+        + "background_status or background_evaluate.");
+    }
+    if (BACKGROUND_ACTIONS.includes(action)) {
+      // Manual run from the Market page: owner/admin only (the
+      // every-minute pg_cron path above uses the internal secret).
+      if (profile.role !== "owner" && profile.role !== "admin") {
+        return errorJson(req, 403, "forbidden",
+          "Only the owner or an admin can run the background evaluator manually.");
+      }
+      if (!rateLimitOk(`market-background-manual:${caller.id}`, 6, 600_000)) {
+        return errorJson(req, 429, "rate_limited",
+          "Too many manual background runs. Please wait a few minutes.");
+      }
+      const result = await runBackgroundEvaluation(svc, "manual");
+      if (typeof result.__status === "number") {
+        return errorJson(req, result.__status, String(result.__code),
+          String(result.__message));
+      }
+      return json(req, result);
     }
     // Imports arrive as sequential confirmed batches, so they get
     // their own (still bounded) bucket instead of the polling one.
@@ -1710,7 +2301,9 @@ Deno.serve(async (req: Request) => {
                 ? telegramStatusResult(profile.role)
                 : action === "telegram_test"
                   ? await telegramTest(svc, caller.id, profile.role)
-                  : await pushSubscription(svc, caller.id, body ?? {});
+                  : action === "background_status"
+                    ? await backgroundStatus(svc, profile.role)
+                    : await pushSubscription(svc, caller.id, body ?? {});
       if (typeof result.__status === "number") {
         return errorJson(req, result.__status, String(result.__code),
           String(result.__message));

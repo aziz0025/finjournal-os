@@ -1,0 +1,73 @@
+FinJournal OS SITE edition v13.15.2 — GitHub upload list
+Background Market evaluator: Supabase pg_cron + pg_net every
+minute invoke market-prices background_evaluate with an internal
+secret header sourced from Vault (MARKET_CRON_SECRET Edge secret
++ market_cron_secret Vault secret, values never in SQL/repo).
+Collects XAUUSD/EURUSD (rolling latest 300 candles), evaluates
+open strict M15 signals (triggered/TP/SL/Expired/Invalidated),
+records new strict setups with the exact browser SMC logic
+(generated shared module, parity-tested), Telegram
+created/triggered/TP/SL exactly once via claim table with retry.
+Run log + Market UI last background check/status/next expected,
+owner/admin manual run. Verify JWT stays ON (publishable anon
+key from Vault for the platform check; no service-role over HTTP).
+
+Deploy order (parent/user, not done by this build):
+1. Back up (Settings -> Personal backup, keep off the site).
+2. Follow BACKGROUND-EVALUATOR-SETUP-v13.15.2.md:
+   generate internal secret; Edge Functions -> Secrets add
+   MARKET_CRON_SECRET; Vault add market_cron_secret (same value),
+   market_edge_function_url, market_supabase_anon_key (names
+   exact, values only there); enable pg_cron + pg_net
+   (Database -> Extensions).
+3. Supabase SQL Editor: run upgrade-v13.15.2.sql once
+   (idempotent; schedules finjournal-market-background-every-minute
+   '* * * * *'). Verify schema_version = 13.15.2 and cron.job row.
+4. Redeploy market-prices Edge Function (paste
+   edge-functions/market-prices.ts, Verify JWT ON).
+5. Upload the files below, wait for Pages, hard-refresh,
+   confirm version 13.15.2, watch Market -> Background evaluator
+   for the first successful check within ~1-2 minutes.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+BACKGROUND-EVALUATOR-SETUP-v13.15.2.md
+UPLOAD-LIST-v13.15.2.txt
+.env.example
+public/sw.js
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+scripts/build-market-shared.py
+setup.sql
+upgrade.sql
+upgrade-v13.15.2.sql
+supabase/config.toml
+supabase/migrations/0018_v13_15_2_background_evaluator.sql
+supabase/functions/README.md
+supabase/functions/_shared/cors.ts
+supabase/functions/_shared/market-smc.ts
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+src/api.js
+src/utils.js
+src/styles.css
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/signals.js
+src/lib/smc.js
+src/views/Market.jsx
+
+Test files:
+tests/v13152-background-evaluator.test.js
+tests/v13151-m15-strict-signals-telegram.test.js
+tests/v13150-signals-rolling300.test.js
+(plus version-string updates in the other tests/*.test.js)

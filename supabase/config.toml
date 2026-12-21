@@ -38,3 +38,13 @@ verify_jwt = true
 
 [functions.ai-assistant]
 verify_jwt = true
+
+# market-prices: Verify JWT stays ON. The every-minute
+# pg_cron/pg_net background evaluator (v13.15.2) sends the
+# publishable anon key from Vault for this platform check plus an
+# x-market-cron-secret header the function constant-time-compares
+# with MARKET_CRON_SECRET. Only that exact secret bypasses the
+# approved-user gate, and only for background_evaluate. See
+# BACKGROUND-EVALUATOR-SETUP-v13.15.2.md.
+[functions.market-prices]
+verify_jwt = true

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  describeError, fetchMarketNotificationPrefs, fetchMarketPrices,
+  describeError, fetchMarketBackgroundStatus,
+  fetchMarketNotificationPrefs, fetchMarketPrices,
   fetchMarketSignals, fetchTelegramStatus, recordMarketSignal,
-  saveMarketNotificationPrefs, saveMarketPushSubscription,
-  sendTelegramTest, updateMarketSignal,
+  runMarketBackgroundEvaluation, saveMarketNotificationPrefs,
+  saveMarketPushSubscription, sendTelegramTest, updateMarketSignal,
 } from '../api.js';
 import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
@@ -27,12 +28,17 @@ import {
 } from '../lib/mtImport.js';
 import {
   SIGNAL_MIN_CONFIDENCE, SIGNAL_MIN_RR, SIGNAL_ORDER_TYPES,
-  SIGNAL_STATUSES, SIGNAL_TIMEFRAME, buildSignalRecord,
-  evaluateSignal, signalCooldownBlock, signalEventLabel,
+  SIGNAL_STATUSES, SIGNAL_TIMEFRAME, backgroundEvaluatorSummary,
+  buildSignalRecord, evaluateSignal, signalCooldownBlock,
+  signalEventLabel,
 } from '../lib/signals.js';
 
-/* Market (v13.15.1) — SMC Analysis Robot + strict M15 signal
-   history (read-only) + IG prices + Telegram alerts. Signals are
+/* Market (v13.15.2) — SMC Analysis Robot + strict M15 signal
+   history (read-only) + IG prices + Telegram alerts + the
+   every-minute background evaluator (pg_cron/pg_net server-side,
+   so collection, signal evaluation and Telegram alerts continue
+   with the app closed; this page only shows its last check).
+   Signals are
    M15 XAUUSD/EURUSD only (min 1:4 RR, confidence >= 70, kill
    zone + HTF + sweep + displacement + FVG/OB); other timeframes
    are analysis only and never recorded or notified.
@@ -619,7 +625,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
 
 
 
-/* Signal history + notification center (v13.15.1). Shared strict
+/* Signal history + notification center (v13.15.2). Shared strict
    M15 SMC
    analysis signals recorded by the robot: order type, entry zone,
    SL/TP, status and result. Analysis only — nothing here can
@@ -678,6 +684,7 @@ function SignalHistoryPanel({
   signals, signalsError, notifications, prefs, onPrefsChange,
   onMarkAllRead, browserPermission, onEnableNotifications,
   pushState, telegramStatus, telegramTestState, onTelegramTest,
+  backgroundStatus, backgroundRunState, onRunBackground,
 }) {
   const [symbolFilter, setSymbolFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -759,6 +766,52 @@ function SignalHistoryPanel({
         {telegramTestState && telegramTestState !== 'sending' && (
           <span className="muted small" role="status">
             {telegramTestState}
+          </span>
+        )}
+      </div>
+      <div className="signal-telegram signal-background">
+        <strong>Background evaluator</strong>
+        {backgroundStatus === null ? (
+          <span className="muted small">
+            Checking the background evaluator…
+          </span>
+        ) : (() => {
+          const summary = backgroundEvaluatorSummary(
+            backgroundStatus.last_run || null, new Date());
+          const lastRun = backgroundStatus.last_run || null;
+          return (
+            <span className="muted small">
+              {backgroundStatus.setup_required
+                ? 'Not set up yet — run upgrade-v13.15.2.sql and finish BACKGROUND-EVALUATOR-SETUP-v13.15.2.md (pg_cron + pg_net every minute, MARKET_CRON_SECRET in Edge Function secrets and market_cron_secret in Vault; values there only, never in GitHub, the website or chat).'
+                : `${summary.label}. `
+                  + (summary.lastCheckAt
+                    ? `Last background check ${formatMarketDateTime(summary.lastCheckAt)}`
+                      + `${lastRun?.trigger ? ` (${lastRun.trigger})` : ''}`
+                      + `${summary.status ? ` · status ${summary.status}` : ''}. `
+                    : 'No background check has run yet. ')
+                  + `Next expected about ${formatMarketDateTime(summary.nextExpectedAt)}. `
+                  + 'It collects XAUUSD/EURUSD and evaluates strict M15 signals every minute, even with the app closed.'
+                  + (summary.errorCode
+                    ? ` Last error: ${summary.errorCode}.` : '')
+                  + (!backgroundStatus.cron_secret_configured
+                    ? ' MARKET_CRON_SECRET is not configured in Edge Function secrets yet.'
+                    : '')}
+            </span>
+          );
+        })()}
+        {backgroundStatus?.can_run_manual && (
+          <button
+            type="button" className="btn"
+            onClick={onRunBackground}
+            disabled={backgroundRunState === 'running'}
+          >
+            {backgroundRunState === 'running'
+              ? 'Running check…' : 'Run background check now'}
+          </button>
+        )}
+        {backgroundRunState && backgroundRunState !== 'running' && (
+          <span className="muted small" role="status">
+            {backgroundRunState}
           </span>
         )}
       </div>
@@ -960,7 +1013,7 @@ function SignalHistoryPanel({
 }
 
 
-/* Import history (v13.15.1): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.15.2): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -1270,7 +1323,7 @@ export default function Market() {
   const candleRetry = useRef({ failures: 0, blockedUntil: 0 });
   const htfCache = useRef(loadMarketCache().htf || {});
   const requestSeq = useRef(0);
-  /* Signal history + notifications (v13.15.1, M15 only). */
+  /* Signal history + notifications (v13.15.2, M15 only). */
   const [signals, setSignals] = useState([]);
   const [signalsError, setSignalsError] = useState('');
   const [notifications, setNotifications] = useState(loadNotifications);
@@ -1283,6 +1336,8 @@ export default function Market() {
   const [pushState, setPushState] = useState('not subscribed');
   const [telegramStatus, setTelegramStatus] = useState(null);
   const [telegramTestState, setTelegramTestState] = useState('');
+  const [backgroundStatus, setBackgroundStatus] = useState(null);
+  const [backgroundRunState, setBackgroundRunState] = useState('');
   const [m15Candles, setM15Candles] = useState(null);
   const prefsRef = useRef(notifPrefs);
   prefsRef.current = notifPrefs;
@@ -1334,8 +1389,18 @@ export default function Market() {
     }
   }, []);
 
+  const loadBackgroundStatus = useCallback(async () => {
+    try {
+      setBackgroundStatus(await fetchMarketBackgroundStatus()
+        || { setup_required: true, last_run: null });
+    } catch {
+      setBackgroundStatus({ setup_required: true, last_run: null });
+    }
+  }, []);
+
   useEffect(() => {
     loadSignals();
+    loadBackgroundStatus();
     fetchMarketNotificationPrefs()
       .then((prefs) => { if (prefs) setNotifPrefs((prev) => ({ ...prev, ...prefs })); })
       .catch(() => { /* defaults stay; panel explains setup */ });
@@ -1346,10 +1411,10 @@ export default function Market() {
       .catch(() => setTelegramStatus(
         { configured: false, missing: [], can_test: false }));
     const timer = setInterval(() => {
-      if (!document.hidden) loadSignals();
+      if (!document.hidden) { loadSignals(); loadBackgroundStatus(); }
     }, 60_000);
     return () => clearInterval(timer);
-  }, [loadSignals]);
+  }, [loadSignals, loadBackgroundStatus]);
 
   const changeNotifPrefs = useCallback((prefs) => {
     setNotifPrefs(prefs);
@@ -1412,6 +1477,20 @@ export default function Market() {
     }
   }, []);
 
+
+  const runBackgroundNow = useCallback(async () => {
+    setBackgroundRunState('running');
+    try {
+      const result = await runMarketBackgroundEvaluation();
+      setBackgroundRunState(result?.skipped
+        ? 'A background check is already running.'
+        : `Background check finished: ${result?.status || 'done'}`
+          + `${result?.error_code ? ` (${result.error_code})` : ''}.`);
+      await Promise.all([loadSignals(), loadBackgroundStatus()]);
+    } catch (err) {
+      setBackgroundRunState(describeError(err));
+    }
+  }, [loadSignals, loadBackgroundStatus]);
 
   const updatePrefs = useCallback((patch) => {
     setPrefs((prev) => {
@@ -1813,6 +1892,9 @@ export default function Market() {
         telegramStatus={telegramStatus}
         telegramTestState={telegramTestState}
         onTelegramTest={sendTelegramTestMessage}
+        backgroundStatus={backgroundStatus}
+        backgroundRunState={backgroundRunState}
+        onRunBackground={runBackgroundNow}
       />
 
       <ImportHistoryPanel

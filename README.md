@@ -1542,3 +1542,57 @@ financial records; verify schema_version 13.15.1). Redeploy the
 (`edge-functions/market-prices.ts`, Verify JWT ON), optionally
 add the two Telegram secrets above, upload the files in
 `UPLOAD-LIST-v13.15.1.txt`, hard-refresh and confirm 13.15.1.
+
+## Upgrade to v13.15.2 (background evaluator — alerts with the app closed)
+
+Strict M15 signals no longer depend on somebody keeping Market
+open. Supabase **pg_cron** ticks every minute (`* * * * *`) and
+**pg_net** calls the `market-prices` Edge Function's
+`background_evaluate` action, which collects fresh XAUUSD/EURUSD
+snapshots into the rolling latest-300 candles, follows every open
+M15 signal to triggered / TP / SL / Expired / Invalidated,
+analyses M15 with H4 HTF bias using exactly the browser's SMC
+logic (generated into the function from `src/lib/smc.js` +
+`src/lib/signals.js`, parity-tested), records a new setup only
+when the full strict gate passes (1:4+ RR, confidence 70+, kill
+zone, HTF alignment, sweep, displacement, FVG/OB; 4-hour
+cooldown, one open per symbol/direction), and sends Telegram
+created/triggered/TP/SL alerts. Telegram alerts are claimed
+atomically per signal/event before sending, so browser +
+background + retries cannot duplicate them; failed alerts are
+retried by later runs. Overlapping ticks are skipped by a
+database-enforced single-running-run claim, and every run is
+logged in `market_background_runs` — the Market signal panel
+shows the **last background check**, its status/error and the
+next expected tick, plus an owner/admin **Run background check
+now** button.
+
+Security: the cron job command contains no secret. pg_net reads
+`market_cron_secret`, `market_edge_function_url` and
+`market_supabase_anon_key` from **Supabase Vault by name** at call
+time and sends the internal secret as an `x-market-cron-secret`
+header; the function constant-time-compares it with the
+`MARKET_CRON_SECRET` Edge Function secret and only then bypasses
+the signed-in approved-user gate, for that one action only.
+**Verify JWT stays ON** (the publishable anon key from Vault
+passes the platform check; the service-role key is never sent
+over HTTP). No secret value belongs in SQL, GitHub, the website
+or chat.
+
+Upgrade order: back up first, then follow
+`BACKGROUND-EVALUATOR-SETUP-v13.15.2.md` step by step — generate
+the internal secret, add Edge Function secret
+`MARKET_CRON_SECRET`, add the three Vault secrets by name, enable
+`pg_cron` + `pg_net` (Database → Extensions), run
+`upgrade-v13.15.2.sql` in the SQL Editor (idempotent; creates the
+run log, notification claims and the every-minute job; deletes
+nothing except run logs older than the newest 10,080; verify
+schema_version 13.15.2 and the `cron.job` row), redeploy
+`market-prices` from the paste bundle (Verify JWT ON), upload the
+files in `UPLOAD-LIST-v13.15.2.txt`, hard-refresh, confirm
+13.15.2 and watch the Background evaluator status in Market for
+the first successful check. Until the secrets exist the minute
+tick is a harmless no-op and Market says so. If the project is
+paused (free tier), cron does not run until it is restored.
+Analysis only throughout: nothing can place, change or close a
+trade.

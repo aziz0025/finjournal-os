@@ -1,5 +1,5 @@
-/* FinJournal OS v13.15.1 — SMC Analysis Robot (read-only).
-   v13.15.1 strict signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR
+/* FinJournal OS v13.15.2 — SMC Analysis Robot (read-only).
+   v13.15.2 strict signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR
    to the nearest realistic opposing liquidity/structure level,
    confidence >= 70, and kill zone + HTF alignment + liquidity
    sweep + displacement + FVG/OB entry zone are all required
@@ -396,7 +396,7 @@ export function selectOpposingTarget({ direction, entry, risk, candidates = [], 
   return { target: nearest.price, rr, label: nearest.label };
 }
 
-/** Strict v13.15.1 quality gate failures for a built signal. */
+/** Strict v13.15.2 quality gate failures for a built signal. */
 export function signalQualityFailures(signal, { timeframe = null, symbol = null } = {}) {
   const sig = signal || {};
   const q = sig.quality || {};

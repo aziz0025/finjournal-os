@@ -1,5 +1,9 @@
-/* FinJournal OS v13.15.1 — SMC signal records (pure logic).
-   Strict v13.15.1: signals are M15 XAUUSD/EURUSD only, minimum
+/* FinJournal OS v13.15.2 — SMC signal records (pure logic).
+   v13.15.2: the same pure logic is generated into the
+   market-prices Edge Function (scripts/build-market-shared.py)
+   so the every-minute background evaluator records/evaluates
+   signals with exactly the browser's rules, app open or closed.
+   Strict signals: M15 XAUUSD/EURUSD only, minimum
    1:4 RR, confidence >= 70, with kill zone + HTF alignment +
    sweep + displacement + FVG/OB all required; other timeframes
    are analysis only and are never recorded or notified. A 4-hour
@@ -136,7 +140,7 @@ export function buildSignalRecord(analysisSignal, {
   if (sig.state && sig.state !== 'ready' && sig.state !== 'waiting-retrace') {
     return null;
   }
-  // Strict gate (v13.15.1): M15 XAUUSD/EURUSD only, every quality
+  // Strict gate (v13.15.2): M15 XAUUSD/EURUSD only, every quality
   // flag present. RR/confidence are checked from the prices below.
   if (timeframe !== SIGNAL_TIMEFRAME) return null;
   if (!SIGNAL_SYMBOLS.includes(symbol)) return null;
@@ -420,5 +424,67 @@ export function trimToLatestCandles(candles, keep = MARKET_ROLLING_CANDLES) {
   return {
     kept: limit ? rows.slice(-limit) : [],
     pruned: Math.max(0, rows.length - limit),
+  };
+}
+
+/** Background evaluator schedule: pg_cron every minute (v13.15.2). */
+export const MARKET_BACKGROUND_INTERVAL_MS = 60_000;
+/** A background check older than this is shown as stale in Market. */
+export const MARKET_BACKGROUND_STALE_MS = 3 * 60_000;
+
+/**
+ * Summarize the latest background-evaluator run for the Market UI.
+ * `run` is the market_background_runs row (or null before the first
+ * run / before upgrade-v13.15.2.sql). Returns a plain status object:
+ * state 'never' | 'running' | 'ok' | 'partial' | 'error' | 'stale',
+ * the last check time, and when the next minute tick is expected
+ * (the next whole minute after `now`, matching '* * * * *').
+ */
+export function backgroundEvaluatorSummary(run, now) {
+  const nowMs = now === undefined || now === null
+    ? Date.now()
+    : (now instanceof Date ? now.getTime() : new Date(now).getTime());
+  const nextExpectedAt = Number.isFinite(nowMs)
+    ? new Date(Math.floor(nowMs / MARKET_BACKGROUND_INTERVAL_MS)
+      * MARKET_BACKGROUND_INTERVAL_MS
+      + MARKET_BACKGROUND_INTERVAL_MS).toISOString()
+    : null;
+  if (!run || typeof run !== 'object') {
+    return {
+      state: 'never', label: 'Waiting for the first background check',
+      lastCheckAt: null, finishedAt: null, status: null,
+      trigger: null, errorCode: null, stale: true, nextExpectedAt,
+    };
+  }
+  const startedMs = Date.parse(run.started_at || '');
+  const finishedMs = Date.parse(run.finished_at || '');
+  const lastMs = Number.isFinite(finishedMs) ? finishedMs : startedMs;
+  const stale = !Number.isFinite(lastMs)
+    || (Number.isFinite(nowMs)
+      && nowMs - lastMs > MARKET_BACKGROUND_STALE_MS
+      && run.status !== 'running');
+  const state = run.status === 'running' ? 'running'
+    : stale ? 'stale'
+      : run.status === 'success' ? 'ok'
+        : run.status === 'partial' ? 'partial'
+          : run.status === 'error' ? 'error' : 'never';
+  const label = {
+    running: 'Background check running now',
+    ok: 'Background evaluator active (every minute)',
+    partial: 'Background check finished with warnings',
+    error: 'Last background check failed',
+    stale: 'Background checks look stopped (stale)',
+    never: 'Waiting for the first background check',
+  }[state];
+  return {
+    state, label,
+    lastCheckAt: Number.isFinite(startedMs)
+      ? new Date(startedMs).toISOString() : null,
+    finishedAt: Number.isFinite(finishedMs)
+      ? new Date(finishedMs).toISOString() : null,
+    status: run.status || null,
+    trigger: run.trigger || null,
+    errorCode: run.error_code || null,
+    stale, nextExpectedAt,
   };
 }

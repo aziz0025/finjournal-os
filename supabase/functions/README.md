@@ -7,12 +7,13 @@ secret ever reaches the browser.
 
 | Function | What it does | Who can call it |
 |---|---|---|
-| `admin-actions` | Approve / reject / block / unblock a user, set module access, delete a user (files + profile + login) | Approved admins only |
-| `delete-account` | Delete your own account completely (blocked for the sole admin) | Any signed-in user, for themselves only |
-| `send-email` | New-request alert to admins, approval/rejection emails, report email to your own address | Signed-in users; approval/rejection admins only |
-| `ai-assistant` | Optional AI analysis of a summary of your own data | Approved users |
+| `admin-actions` | Approve / reject / block / activate a user (Ubuntu state machine), set module access or role, delete a user (files + profile + login). Emails the account decision itself and returns `email_sent` | Approved admins only |
+| `delete-account` | Delete your own account completely; requires `{password, confirm:"DELETE"}` (password re-verified; blocked for the sole admin) | Any signed-in user, for themselves only |
+| `send-email` | New-request alert to admins, account-notice resends, admin test email, report email with PDF attachment to your own address (SMTP or Resend) | Signed-in users; notices + test admins only |
+| `ai-assistant` | AI analysis of a summary of your own data; offline summary fallback with no key, optional per-request user key | Approved users |
+| `market-prices` | Read-only IG market data for XAUUSD + EURUSD (own rolling latest-300 candles), strict M15 SMC signal history + Telegram alerts, and the every-minute background evaluator (`background_evaluate`, pg_cron/pg_net). No order/position endpoints exist in it | Approved users; background action also via internal `MARKET_CRON_SECRET` header (pg_cron) or owner/admin manual run |
 
-Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`).
+Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`, and `market-smc.ts` — the SMC/signal logic generated verbatim from `src/lib/smc.js` + `src/lib/signals.js` by `scripts/build-market-shared.py` so browser and background evaluator share one implementation).
 
 ## Secrets
 
@@ -24,16 +25,28 @@ not set them, and you must never copy the service-role key anywhere else.
 | Secret | Required? | Example |
 |---|---|---|
 | `ALLOWED_ORIGIN` | Recommended | `https://yourname.github.io` (your GitHub Pages origin, no path) |
-| `RESEND_API_KEY` | For email | `re_...` from resend.com |
-| `EMAIL_FROM` | For email | `FinJournal OS <noreply@yourdomain.com>` |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | For email (preferred) | `smtp.gmail.com` / `587` / sender email / app password / `FinJournal OS <sender>` |
+| `RESEND_API_KEY` + `EMAIL_FROM` | Email alternative | `re_...` from resend.com |
 | `AI_API_KEY` | Optional (AI) | API key of an OpenAI-compatible provider |
 | `AI_BASE_URL` | Optional | `https://api.openai.com/v1` (default) |
 | `AI_MODEL` | Optional | `gpt-4o-mini` (default) |
+| `IG_USERNAME` / `IG_PASSWORD` / `IG_API_KEY` | For Market page | Your IG login + API key (My IG → Settings → API keys) |
+| `IG_ENV` | For Market page | `demo` or `live` — must match the IG account above |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional (Market alerts) | Telegram Bot API token + target chat id; values only here |
+| `MARKET_CRON_SECRET` | For background evaluator (v13.15.2) | Long random internal secret; matching Vault secret `market_cron_secret` (see `BACKGROUND-EVALUATOR-SETUP-v13.15.2.md`) |
 
-Without `RESEND_API_KEY`, `send-email` replies
-`{ ok: false, error: "email_not_configured" }` and the app keeps working.
-Without `AI_API_KEY`, `ai-assistant` replies
-`{ ok: false, error: "ai_not_configured" }`.
+Without SMTP/Resend secrets, `send-email` replies
+`{ ok: false, error: "email_not_configured", message: "..." }` naming the
+secrets to set, and the app keeps working. Without `AI_API_KEY` (and no
+per-request user key), `ai-assistant` returns an offline summary of the
+provided numbers: `{ ok: true, mode: "offline", answer: "..." }`.
+Without the IG secrets, `market-prices` replies HTTP 200
+`{ ok: true, configured: false, missing: [...] }` (secret names only)
+and the Market page shows setup instructions. The IG login is only
+used to read prices (`POST /session`, `GET /markets`, `GET /prices`);
+the function contains no trading endpoints, and IG credentials must
+only ever be entered as Edge Function secrets — never in GitHub,
+the website settings or chat.
 
 ## Deploy — Option A: Supabase Dashboard (no terminal)
 
@@ -41,22 +54,20 @@ Without `AI_API_KEY`, `ai-assistant` replies
 2. In the left menu click **Edge Functions**.
 3. Click **Deploy a new function** → **Via Editor**.
 4. Name it exactly `admin-actions`.
-5. Delete the sample code, then paste the contents of
-   `supabase/functions/admin-actions/index.ts`.
-   - **Important:** the file imports from `../_shared/...`. In the
-     dashboard editor, add the two shared files as well: use the file
-     panel to create `_shared/cors.ts` and `_shared/supabase.ts` and
-     paste their contents. If the editor will not let you create files
-     outside the function folder, use Option B (CLI) instead — it is
-     one command per function and always works.
+5. Delete the sample code, then paste the single-file bundle
+   `edge-functions/admin-actions.ts` (shared helpers already inlined;
+   regenerate with `python3 scripts/build-edge-bundles.py edge-functions`).
 6. Click **Deploy function**.
-7. Repeat for `delete-account`, `send-email`, and `ai-assistant`.
+7. Repeat for `delete-account`, `send-email`, `ai-assistant`, and
+   `market-prices` (new in v13.13.0).
 8. Open **Edge Functions → Secrets** and add the secrets from the table
    above. Redeploy (or wait a minute) after changing secrets.
 
-Keep **Verify JWT** switched **ON** for all four functions (it is on by
+Keep **Verify JWT** switched **ON** for all five functions (it is on by
 default). The functions also check the caller themselves, so this is a
-second lock on the door.
+second lock on the door. The pg_cron background evaluator sends the
+publishable anon key from Vault for this check plus its internal
+secret header; see `BACKGROUND-EVALUATOR-SETUP-v13.15.2.md`.
 
 ## Deploy — Option B: Supabase CLI (recommended)
 
@@ -70,8 +81,9 @@ supabase functions deploy admin-actions
 supabase functions deploy delete-account
 supabase functions deploy send-email
 supabase functions deploy ai-assistant
+supabase functions deploy market-prices
 supabase secrets set ALLOWED_ORIGIN=https://yourname.github.io
-supabase secrets set RESEND_API_KEY=re_your_key EMAIL_FROM="FinJournal OS <noreply@yourdomain.com>"
+supabase secrets set SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_USER=sender@example.com SMTP_PASS=app-password SMTP_FROM="FinJournal OS <sender@example.com>"
 # Optional AI:
 supabase secrets set AI_API_KEY=your_key AI_MODEL=gpt-4o-mini
 ```

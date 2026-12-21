@@ -2,7 +2,8 @@
 """Assemble setup.sql / upgrade.sql / upgrade-v12.4.sql / upgrade-v12.5.sql
 / upgrade-v13.4.sql / upgrade-v13.5.sql / upgrade-v13.14.sql
 / upgrade-v13.14.2.sql / upgrade-v13.14.3.sql / upgrade-v13.14.4.sql
-/ upgrade-v13.14.5.sql / upgrade-v13.15.0.sql / upgrade-v13.15.1.sql.
+/ upgrade-v13.14.5.sql / upgrade-v13.15.0.sql / upgrade-v13.15.1.sql
+/ upgrade-v13.15.2.sql.
 
 setup.sql and upgrade.sql share one body: the v11.1 SQL
 (supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
@@ -39,6 +40,7 @@ V13144 = (MIGRATIONS / "0014_v13_14_4_btc_tiny_quote_cleanup.sql").read_text()
 V13145 = (MIGRATIONS / "0015_v13_14_5_market_two_symbols_prune.sql").read_text()
 V13150 = (MIGRATIONS / "0016_v13_15_0_rolling300_signals.sql").read_text()
 V13151 = (MIGRATIONS / "0017_v13_15_1_m15_strict_signals_telegram.sql").read_text()
+V13152 = (MIGRATIONS / "0018_v13_15_2_background_evaluator.sql").read_text()
 BODY = (
     (MIGRATIONS / "0005_v11_1.sql").read_text()
     + "\n"
@@ -65,10 +67,12 @@ BODY = (
     + V13150
     + "\n"
     + V13151
+    + "\n"
+    + V13152
 )
 
 SETUP_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) v13.15.1 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.15.2 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -84,13 +88,17 @@ SETUP_HEADER = """-- ===========================================================
 -- data (shared Market candles prune to XAUUSD/EURUSD latest 300
 -- per timeframe), and re-running can never change or duplicate
 -- the existing Owner.
--- EXISTING project already on v13.15.0? Use
--- upgrade-v13.15.1.sql instead (the v13.15.1 delta only: strict
--- M15-only SMC signals, minimum 1:4 RR, confidence >= 70;
--- deletes non-M15 / rr<4 / confidence<70 signal history).
+-- EXISTING project already on v13.15.1? Use
+-- upgrade-v13.15.2.sql instead (the v13.15.2 delta only:
+-- background Market evaluator -- pg_cron + pg_net every minute,
+-- run log, exactly-once Telegram claims; then finish
+-- BACKGROUND-EVALUATOR-SETUP-v13.15.2.md: Edge secret
+-- MARKET_CRON_SECRET + Vault secrets by name, no values in SQL).
+-- On v13.15.0? Run upgrade-v13.15.1.sql, then
+-- upgrade-v13.15.2.sql.
 -- On v13.14.5/v13.14.6? Run upgrade-v13.15.0.sql, then
--- upgrade-v13.15.1.sql (then VACUUM ANALYZE
--- public.market_candles as a separate query).
+-- upgrade-v13.15.1.sql, then upgrade-v13.15.2.sql (then VACUUM
+-- ANALYZE public.market_candles as a separate query).
 -- On v13.4.0? Use upgrade-v13.14.sql, then upgrade-v13.14.2.sql,
 -- then upgrade-v13.14.3.sql, upgrade-v13.14.4.sql and
 -- upgrade-v13.14.5.sql. On
@@ -104,13 +112,13 @@ SETUP_HEADER = """-- ===========================================================
 """
 
 UPGRADE_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.15.1
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.15.2
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
 -- the full v11.1 body + v11.2 delta + v12.4.0 roles delta + v12.5.0
 -- delta + v13.4.0 shopping delta + v13.14.0 shopping types/templates
--- delta, all idempotent). Already on v13.15.0?
--- upgrade-v13.15.1.sql (delta only) is enough; running this full
+-- delta, all idempotent). Already on v13.15.1?
+-- upgrade-v13.15.2.sql (delta only) is enough; running this full
 -- file is also safe. NOTE: the Market deltas delete candles for
 -- symbols other than XAUUSD/EURUSD and prune to the rolling
 -- latest 300 candles per symbol/timeframe (shared Market data
@@ -121,7 +129,7 @@ UPGRADE_HEADER = """-- =========================================================
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.15.1
+--      -> 13.15.2
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -129,7 +137,13 @@ UPGRADE_HEADER = """-- =========================================================
 --      module toggle knows the `shopping` flag. (Coming from before
 --      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
---      green, then hard-refresh the app and check version 13.15.1.
+--      green, then hard-refresh the app and check version 13.15.2.
+--   6. Background Market evaluator (v13.15.2): follow
+--      BACKGROUND-EVALUATOR-SETUP-v13.15.2.md (enable pg_cron +
+--      pg_net, Edge secret MARKET_CRON_SECRET, Vault secrets
+--      market_cron_secret / market_edge_function_url /
+--      market_supabase_anon_key by name, redeploy market-prices
+--      with Verify JWT ON). No secret values in SQL or GitHub.
 -- v13.14.0: Shopping items gain editable type/subtype (with the
 --      existing category; sensible defaults, custom values kept),
 --      and lists can be reusable templates (is_template): save a
@@ -168,6 +182,7 @@ UPGRADE_HEADER = """-- =========================================================
 (ROOT / "upgrade-v13.14.5.sql").write_text(V13145)
 (ROOT / "upgrade-v13.15.0.sql").write_text(V13150)
 (ROOT / "upgrade-v13.15.1.sql").write_text(V13151)
+(ROOT / "upgrade-v13.15.2.sql").write_text(V13152)
 print("wrote setup.sql, upgrade.sql from", len(BODY),
       "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
       "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",

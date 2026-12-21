@@ -1,4 +1,4 @@
-/* FinJournal OS v13.15.1 — service worker.
+/* FinJournal OS v13.15.2 — service worker.
    Handles browser-notification clicks and Web Push display.
    It deliberately does NOT cache the app: financial data and app
    code always come from the network, so nothing stale is served.

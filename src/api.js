@@ -470,16 +470,20 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
  *  {action:'import_history',symbol,timeframe,environment,candles} or
  *  the signal actions (signals / record_signal / signal_update /
  *  notification_prefs / push_subscription / telegram_status /
- *  telegram_test). Strict v13.15.1: M15 signals only.
+ *  telegram_test / background_status / background_evaluate).
+ *  Strict M15 signals only; the background evaluator (pg_cron
+ *  every minute) uses the same function with an internal secret
+ *  the browser never sees.
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
  *  set yet, so the Market page can show setup instructions. */
 export async function fetchMarketPrices(body) {
   // Import batches get longer; snapshot/candle reads stay snappy.
   return invokeEdge('market-prices', body, {
-    timeoutMs: body?.action === 'import_history' ? 60_000 : 25_000,
+    timeoutMs: body?.action === 'import_history'
+      || body?.action === 'background_evaluate' ? 60_000 : 25_000,
   });
 }
-/** SMC signal history (v13.15.1, M15 only) via the same market-prices Edge
+/** SMC signal history (v13.15.2, M15 only) via the same market-prices Edge
  *  Function. Signals are shared analysis records (order type,
  *  entry zone, SL/TP, status/result); recording or updating one
  *  can never place, change or close a trade. */
@@ -508,7 +512,7 @@ export async function saveMarketPushSubscription(subscription) {
     user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
   });
 }
-/** Telegram status (v13.15.1): configured/not + missing secret
+/** Telegram status (v13.15.2): configured/not + missing secret
  *  NAMES only, via the Edge Function. The bot token/chat id live
  *  only in Supabase Edge Function secrets, never in the browser. */
 export async function fetchTelegramStatus() {
@@ -520,6 +524,21 @@ export async function fetchTelegramStatus() {
 export async function sendTelegramTest() {
   const result = await fetchMarketPrices({ action: 'telegram_test' });
   return result?.telegram || null;
+}
+/** Background evaluator status (v13.15.2): last pg_cron check,
+ *  its status/error and the next expected minute tick, via the
+ *  market-prices Edge Function. Secret NAMES/booleans only; the
+ *  MARKET_CRON_SECRET value lives in Edge Function secrets +
+ *  Supabase Vault, never in the browser. */
+export async function fetchMarketBackgroundStatus() {
+  const result = await fetchMarketPrices({ action: 'background_status' });
+  return result?.background || null;
+}
+/** Run one background collect/evaluate now (owner/admin only,
+ *  enforced server-side; the every-minute path is pg_cron with
+ *  the internal secret, not the browser). */
+export async function runMarketBackgroundEvaluation() {
+  return fetchMarketPrices({ action: 'background_evaluate' });
 }
 export async function removeMarketPushSubscription(endpoint) {
   return fetchMarketPrices(
