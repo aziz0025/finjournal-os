@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { describeError, fetchMarketPrices } from '../api.js';
 import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
-  MARKET_SECRET_NAMES, MARKET_SYMBOLS, MARKET_TIMEFRAMES,
+  MARKET_MAX_CANDLES, MARKET_SECRET_NAMES, MARKET_SYMBOLS, MARKET_TIMEFRAMES,
   candleRange, changeDirection, formatCandleTime, formatChange,
   formatMarketDateTime, formatMarketPrice, formatSpread,
   isFallbackQuote, isMarketSymbol, isMarketTimeframe, marketSymbol,
@@ -14,12 +14,13 @@ import {
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 import {
-  MT_IMPORT_MAX_FILE_BYTES, MT_SERVER_OFFSETS, aggregateMtCandles,
+  MT_IMPORT_MAX_FILE_BYTES, MT_IMPORT_MAX_ROWS, MT_RETENTION_DAYS,
+  MT_SERVER_OFFSETS, aggregateMtCandles,
   detectMtFilename, formatServerOffset, parseMetaTraderHistory,
   planMtImportBatches,
 } from '../lib/mtImport.js';
 
-/* Market (v13.14.4) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.5) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -31,7 +32,7 @@ const SNAPSHOT_REFRESH_MS = 5_000;
 const CANDLE_REFRESH_MS = 15_000;
 const HTF_TTL_MS = 60_000;
 const PREFS_KEY = 'fj-market-prefs';
-const CACHE_KEY = 'fj-market-cache-v2';
+const CACHE_KEY = 'fj-market-cache-v3'; // v13.14.5: drop six-symbol cache
 function loadMarketCache() {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
 }
@@ -551,7 +552,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
 }
 
 
-/* Import history (v13.14.4): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.14.5): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -640,7 +641,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
     setImporting(true);
     setError('');
     setResult(null);
-    const totals = { inserted: 0, updated: 0, skipped: 0 };
+    const totals = { inserted: 0, updated: 0, skipped: 0, pruned: 0 };
     try {
       for (let i = 0; i < batches.length; i += 1) {
         setProgress(`Importing batch ${i + 1} of ${batches.length} (${batches[i].timeframe}, ${batches[i].candles.length.toLocaleString('en-GB')} candles)…`);
@@ -654,6 +655,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
         totals.inserted += Number(response?.inserted || 0);
         totals.updated += Number(response?.updated || 0);
         totals.skipped += Number(response?.skipped || 0);
+        totals.pruned += Number(response?.pruned || 0);
       }
       setResult({ ...totals, symbol, timeframe });
       setProgress('');
@@ -692,6 +694,19 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
         Imported candles replace older imported or snapshot-built history
         for the same time; the current live candle is never overwritten.
         This cannot place or change trades.
+      </p>
+      <p className="muted small">
+        Market keeps XAUUSD and EURUSD only. One file may hold at most{' '}
+        {MT_IMPORT_MAX_ROWS.toLocaleString('en-GB')} rows
+        ({Math.round(MT_IMPORT_MAX_FILE_BYTES / 1024 / 1024)} MB); split a
+        larger export and import it in parts. Stored history is pruned by
+        timeframe — M1 keeps the last {MT_RETENTION_DAYS.M1} days, M5/M15
+        the last {MT_RETENTION_DAYS.M5} days, H1/H4/D1 keep everything —
+        and imported candles older than that are skipped automatically
+        (shown as pruned), so a heavy M1 file cannot bloat the database
+        again. Charts always read only the latest {MARKET_MAX_CANDLES}{' '}
+        candles. After a prune, an admin can reclaim disk space by running
+        VACUUM ANALYZE on market_candles as a separate SQL query.
       </p>
       <div className="market-import-grid">
         <label className="field">
@@ -810,7 +825,9 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
           {result.inserted.toLocaleString('en-GB')} new,{' '}
           {result.updated.toLocaleString('en-GB')} updated
           {result.skipped
-            ? `, ${result.skipped.toLocaleString('en-GB')} skipped (current live candle protected)` : ''}.
+            ? `, ${result.skipped.toLocaleString('en-GB')} skipped (current live candle protected)` : ''}
+          {result.pruned
+            ? `, ${result.pruned.toLocaleString('en-GB')} pruned (older than the retention window)` : ''}.
           Charts and SMC now use this history.
         </p>
       )}
@@ -875,6 +892,7 @@ export default function Market() {
     try {
       const result = await fetchMarketPrices({
         action: 'candles', symbol: forSymbol, timeframe: forTimeframe,
+        limit: MARKET_MAX_CANDLES,
       });
       candleRetry.current = { failures: 0, blockedUntil: 0 };
       if (requestSeq.current === seq) {
@@ -914,7 +932,7 @@ export default function Market() {
       setHtfCandles(hit.candles || null); return undefined;
     }
     if (Date.now() < candleRetry.current.blockedUntil) return undefined;
-    fetchMarketPrices({ action: 'candles', symbol, timeframe: htf })
+    fetchMarketPrices({ action: 'candles', symbol, timeframe: htf, limit: MARKET_MAX_CANDLES })
       .then((result) => {
         if (cancelled) return;
         const entry = { key, at: Date.now(), candles: result?.candles || null };
@@ -969,7 +987,7 @@ export default function Market() {
         <div>
           <h2>Market</h2>
           <p>
-            Live IG prices for gold, bitcoin, euro, pound, US 30 and Nasdaq 100.
+            Live IG prices for gold (XAUUSD) and euro (EURUSD) only.
             Read-only — this page cannot place or change trades.
           </p>
         </div>

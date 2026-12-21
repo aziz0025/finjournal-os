@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.4 — MetaTrader history import (pure helpers).
+/* FinJournal OS v13.14.5 — MetaTrader history import (pure helpers).
    Parses MT4/MT5 history exports (CSV/TSV/TXT, with or without a
    header) into UTC candles for the shared Market candle store.
    No React, no network: the Market page previews exactly what this
@@ -31,9 +31,18 @@ import {
   isPlausibleMarketPrice, marketBucketStart,
 } from './market.js';
 
-export const MT_IMPORT_MAX_ROWS = 200_000;
-export const MT_IMPORT_MAX_FILE_BYTES = 25 * 1024 * 1024;
-export const MT_IMPORT_BATCH_SIZE = 5_000;
+/* v13.14.5: bounded import (was 200k rows / 25 MB / 5k batches,
+   which let one heavy M1 export bloat market_candles past 100 MB).
+   Retention is enforced again server-side per timeframe. */
+export const MT_IMPORT_MAX_ROWS = 50_000;
+export const MT_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MT_IMPORT_BATCH_SIZE = 2_000;
+/** Days of history kept per timeframe; null = keep all. Older
+ *  candles in an import are skipped server-side (counted as
+ *  pruned), and upgrade-v13.14.5.sql prunes what is already stored. */
+export const MT_RETENTION_DAYS = {
+  M1: 30, M5: 180, M15: 180, H1: null, H4: null, D1: null,
+};
 export const MT_IMPORT_SOURCE = 'metatrader_import';
 const MAX_STORED_ERRORS = 50;
 const MIN_YEAR = 2000;
@@ -55,13 +64,11 @@ export function formatServerOffset(offsetMinutes) {
   return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
 }
 
+/* Market import is XAUUSD + EURUSD only (v13.14.5); a file for any
+   other symbol is not auto-detected and cannot be selected. */
 const SYMBOL_ALIASES = [
   ['XAUUSD', ['XAUUSD', 'GOLD', 'XAU']],
-  ['BTCUSD', ['BTCUSD', 'BTCUSDT', 'BTC']],
   ['EURUSD', ['EURUSD']],
-  ['GBPUSD', ['GBPUSD']],
-  ['US30', ['US30', 'DOW30', 'DJ30', 'WS30', 'DJI']],
-  ['NAS100', ['NAS100', 'NASDAQ100', 'US100', 'USTEC', 'NDX100', 'NAS']],
 ];
 const TIMEFRAME_ALIASES = [
   ['M1', ['M1', 'PERIODM1', '1M', 'MIN1']],
@@ -77,7 +84,7 @@ const NUMERIC_TIMEFRAMES = { 1: 'M1', 5: 'M5', 15: 'M15', 60: 'H1', 240: 'H4', 1
 /**
  * Best-effort symbol/timeframe from an export filename, e.g.
  * XAUUSD_M15_202601010000_202612312359.csv, EURUSD60.csv,
- * GOLD_M1.txt, US30_H4.csv. Returns { symbol, timeframe } with
+ * GOLD_M1.txt, EURUSD_H4.csv. Returns { symbol, timeframe } with
  * null for whatever was not recognised; the user can always
  * override both selects before confirming.
  */

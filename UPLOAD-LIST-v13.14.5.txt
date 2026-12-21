@@ -1,0 +1,57 @@
+FinJournal OS SITE edition v13.14.5 — GitHub upload list
+Market is XAUUSD + EURUSD ONLY (cards/chart/SMC/snapshot/collect/
+public fallback/MetaTrader import); BTCUSD/GBPUSD/US30/NAS100 are
+removed from Market (trading-journal symbols unchanged). Fixes the
+heavy-history edge_function_error: candle reads are latest-N only
+(hard maximum 500, indexed bucket_start desc, abort timeout),
+public/seed fetches time out in 3s, snapshot probing has a 20s
+budget, the chart never waits on a slow collect, and the browser
+aborts hung market requests. Import capped at 50,000 rows / 10 MB
+per file, 2,000-candle batches; retention M1 30 days, M5/M15
+180 days, H1/H4/D1 keep all (older imports skipped as pruned).
+SQL REQUIRED: back up, run upgrade-v13.14.5.sql in Supabase SQL
+Editor (deletes Market candles for the four removed symbols and
+prunes old M1/M5/M15; shared Market data only; verify
+schema_version 13.14.5), then run VACUUM ANALYZE
+public.market_candles; as a SEPARATE query to reclaim space.
+Edge Functions: redeploy market-prices REQUIRED (paste
+edge-functions/market-prices.ts, Verify JWT ON). No secret changes.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.14.5.txt
+setup.sql
+upgrade.sql
+upgrade-v13.14.3.sql
+upgrade-v13.14.5.sql
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+src/api.js
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/smc.js
+src/styles.css
+src/utils.js
+src/views/Market.jsx
+supabase/migrations/0015_v13_14_5_market_two_symbols_prune.sql
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+
+Test files:
+tests/v13145-market-two-symbols.test.js
+tests/v13120-market.test.js
+tests/v13121-market-ig-error.test.js
+tests/v13123-market-fx-scaling.test.js
+tests/v13141-zero-snapshot-recovery.test.js
+tests/v13142-market-fx-btc-fallback.test.js
+tests/v13143-mt-history-import.test.js
+tests/v13144-btc-tiny-quote.test.js

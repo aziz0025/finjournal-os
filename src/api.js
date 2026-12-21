@@ -435,9 +435,25 @@ async function deleteRows(table, build, { expect = 1 } = {}) {
   if (expect >= 1 && count === 0) notFound();
   return count;
 }
-async function invokeEdge(name, body) {
+async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
   requireConfigured();
-  const { data, error } = await supabase.functions.invoke(name, { body });
+  // Bounded wait: a hung Edge Function must surface as an error the
+  // page can retry, not spin forever (v13.14.5 Market timeouts).
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let data; let error;
+  try {
+    ({ data, error } = await supabase.functions.invoke(name, {
+      body, signal: controller.signal,
+    }));
+  } catch (err) {
+    if (controller.signal.aborted) {
+      throw new ApiError(504, 'The server took too long to respond. Please try again.', 'edge_function_timeout');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if (error) {
     let payload = null;
     const status = error.context?.status || 502;
@@ -455,7 +471,10 @@ async function invokeEdge(name, body) {
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
  *  set yet, so the Market page can show setup instructions. */
 export async function fetchMarketPrices(body) {
-  return invokeEdge('market-prices', body);
+  // Import batches get longer; snapshot/candle reads stay snappy.
+  return invokeEdge('market-prices', body, {
+    timeoutMs: body?.action === 'import_history' ? 60_000 : 25_000,
+  });
 }
 async function audit(action, details = {}) {
   try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }

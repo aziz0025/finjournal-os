@@ -2,7 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient, writeAudit } from "../_shared/supabase.ts";
 
-// market-prices — read-only IG market data (v13.14.4).
+// market-prices — read-only IG market data (v13.14.5).
 //
 // Request body (JSON), signed-in approved users only:
 //   { "action": "snapshot" }
@@ -51,7 +51,7 @@ interface SymbolDef {
   decimals: number;
   // IG quotes FX pairs in points (EURUSD 10681.45 = 1.068145):
   // divide every IG price/change by this to get the real price.
-  // Gold/BTC/indices are already real prices (scale 1).
+  // Gold is already a real price (scale 1).
   scale: number;
   // IG epics differ slightly by account type/region (CFD vs spread
   // bet vs cash). The first epic that IG accepts is remembered.
@@ -67,33 +67,13 @@ const SYMBOLS: SymbolDef[] = [
     search: "Spot Gold", nameKeys: ["gold"],
   },
   {
-    symbol: "BTCUSD", name: "Bitcoin / US Dollar", decimals: 1, scale: 1,
-    epics: ["CS.D.BITCOIN.TODAY.IP", "CS.D.BITCOIN.CFD.IP", "CS.D.BITCOIN.CASH.IP"],
-    search: "Bitcoin", nameKeys: ["bitcoin"],
-  },
-  {
     symbol: "EURUSD", name: "Euro / US Dollar", decimals: 5, scale: 10_000,
     epics: ["CS.D.EURUSD.TODAY.IP", "CS.D.EURUSD.CFD.IP", "CX.D.EURUSD.CASH.IP"],
     search: "EUR/USD", nameKeys: ["eur/usd", "eurusd"],
   },
-  {
-    symbol: "GBPUSD", name: "British Pound / US Dollar", decimals: 5, scale: 10_000,
-    epics: ["CS.D.GBPUSD.TODAY.IP", "CS.D.GBPUSD.CFD.IP", "CX.D.GBPUSD.CASH.IP"],
-    search: "GBP/USD", nameKeys: ["gbp/usd", "gbpusd"],
-  },
-  {
-    symbol: "US30", name: "US 30 (Dow Jones)", decimals: 1, scale: 1,
-    epics: ["IX.D.DOW.IFD.IP", "IX.D.DOW.DAILY.IP", "IX.D.DOW.CFD.IP"],
-    search: "Wall Street", nameKeys: ["wall street"],
-  },
-  {
-    symbol: "NAS100", name: "US Tech 100 (Nasdaq)", decimals: 1, scale: 1,
-    epics: ["IX.D.NASDAQ.IFD.IP", "IX.D.NASDAQ.CASH.IP", "IX.D.NASDAQ.DAILY.IP"],
-    search: "US Tech 100", nameKeys: ["us tech 100", "nasdaq"],
-  },
 ];
 
-// Own candles (v13.14.4): IG is polled for live snapshots only and
+// Own candles (v13.14.5): IG is polled for live snapshots only and
 // every quote is merged into public.market_candles. The normal chart
 // path NEVER calls IG historical prices endpoint, so weekly allowance is unused.
 const TIMEFRAMES: Record<string, { seconds: number; points: number }> = {
@@ -105,7 +85,42 @@ const SNAPSHOT_CACHE_MS = 5_000;
 const SNAPSHOT_STALE_MS = 300_000;
 const CANDLE_STALE_MS = 86_400_000;
 export const OWN_CANDLE_MESSAGE = "Candles are built and stored by FinJournal OS from live IG snapshots; IG historical allowance is not used.";
-const IG_TIMEOUT_MS = 10_000;
+const IG_TIMEOUT_MS = 8_000;
+/** Hard cap on candles returned per read (latest N, indexed desc
+ *  query). Stored history may be far larger; reads never scan it. */
+export const MAX_CANDLE_POINTS = 500;
+export function clampCandlePoints(points: unknown): number {
+  const n = Math.floor(Number(points));
+  if (!Number.isFinite(n) || n < 1) return 180;
+  return Math.min(n, MAX_CANDLE_POINTS);
+}
+/** Public-fallback / seed fetches must never hang the function:
+ *  before v13.14.5 they had no timeout at all, so one slow source
+ *  (probed sequentially for six symbols) ran into the Edge runtime
+ *  limit and the client saw a non-JSON edge_function_error. */
+const PUBLIC_TIMEOUT_MS = 3_000;
+const DB_TIMEOUT_MS = 10_000;
+/** How long a candle read waits for the snapshot collect before
+ *  serving stored candles anyway (keeps the whole request well
+ *  inside the browser's 25s abort). */
+const CANDLE_COLLECT_WAIT_MS = 10_000;
+function dbAbortSignal(timeoutMs = DB_TIMEOUT_MS): AbortSignal {
+  return AbortSignal.timeout(timeoutMs);
+}
+/** Overall budget for optional probing/search/public fallback in one
+ *  snapshot; past it we serve the zero quote + own-candle fallback
+ *  instead of stacking 8s IG timeouts until the runtime kills us. */
+const SNAPSHOT_PROBE_BUDGET_MS = 20_000;
+async function fetchWithTimeout(url: string, init: RequestInit = {},
+                                timeoutMs = PUBLIC_TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const SECRET_NAMES = ["IG_USERNAME", "IG_PASSWORD", "IG_API_KEY", "IG_ENV"];
 
 interface IgConfig {
@@ -183,9 +198,8 @@ function scaled(def: SymbolDef, value: number | null): number | null {
 /** Sanity ranges per symbol. A mis-scaled FX price (0.00011) or a
  *  zero BTC fallback must never be displayed or stored as a candle. */
 export const PRICE_RANGES: Record<string, [number, number]> = {
-  XAUUSD: [100, 20000], BTCUSD: [1000, 1000000],
-  EURUSD: [0.2, 5], GBPUSD: [0.2, 5],
-  US30: [1000, 200000], NAS100: [1000, 200000],
+  XAUUSD: [100, 20000],
+  EURUSD: [0.2, 5],
 };
 export function plausiblePrice(symbol: string, value: unknown): number | null {
   const n = priceNum(value);
@@ -326,7 +340,7 @@ function toQuote(def: SymbolDef, detail: Record<string, unknown> | null): Quote 
   const snapshot = (detail?.snapshot ?? {}) as Record<string, unknown>;
   const instrument = (detail?.instrument ?? {}) as Record<string, unknown>;
   const rawBid = priceNum(snapshot.bid);
-  // v13.14.4: IG can return a tiny positive BTC bid/offer (rounds to
+  // IG can return a tiny positive bid/offer (rounds to
   // 0.0) with a real percentage change. Positive is not enough: only
   // a plausible price is a live snapshot, otherwise probe/fallback.
   const bid = plausiblePrice(def.symbol, igScaled(def, rawBid, rawBid));
@@ -406,11 +420,11 @@ export function scoreEpicCandidate(def: SymbolDef, market: Record<string, unknow
   if (/\.(TODAY|DAILY|CFD)\.IP$/.test(epic)) score += 8;
   if (String(market.marketStatus ?? "").toUpperCase() === "TRADEABLE") score += 6;
   // A search row that itself carries a live bid/offer beats a known
-  // epic whose snapshot is zeroed (the v13.14.4 stuck-epic bug).
+  // epic whose snapshot is zeroed (the v13.14.5 stuck-epic bug).
   const rawBid = priceNum(market.bid);
   if (plausiblePrice(def.symbol, igScaled(def, rawBid, rawBid)) !== null ||
       plausiblePrice(def.symbol, igScaled(def, priceNum(market.offer), rawBid)) !== null) score += 100;
-  for (const bad of ["mini","weekend","future","option","forward","binary","sprint","turbo","bitcoin cash","bitcoin gold"])
+  for (const bad of ["mini","weekend","future","option","forward","binary","sprint","turbo"])
     if (name.includes(bad)) score -= 40;
   return score;
 }
@@ -447,8 +461,8 @@ async function searchQuote(config: IgConfig, def: SymbolDef): Promise<Quote | nu
   return null;
 }
 /** Public live-quote fallback (only when IG snapshot is zero):
- *  Stooq intraday quote CSV (XAU/EUR/GBP) + Binance public ticker
- *  (BTC), no key. Labelled price_source=public_fallback, cached 60s,
+ *  Stooq intraday quote CSV (XAU/EUR) + Frankfurter EUR rate,
+ *  no key. Labelled price_source=public_fallback, cached 60s,
  *  disable with MARKET_PUBLIC_FALLBACK=false. Personal-use sources;
  *  IG remains primary and replaces it as soon as it quotes again. */
 const publicCache = new Map<string,{at:number,price:number|null,attempts:Array<Record<string,unknown>>}>();
@@ -469,32 +483,13 @@ export function parseStooqDaily(csv: string): number | null {
   }
   return null;
 }
-export function parseBinanceTicker(data: unknown): number | null {
-  return priceNum((data as Record<string, unknown>)?.price);
-}
-export function parseKrakenTicker(data: unknown): number | null {
-  const result = (data as Record<string, unknown>)?.result as Record<string, unknown> | undefined;
-  const row = result ? Object.values(result)[0] as Record<string, unknown> : undefined;
-  const last = Array.isArray(row?.c) ? row.c[0] : null;
-  return priceNum(last);
-}
-export function parseCoinbaseTicker(data: unknown): number | null {
-  return priceNum((data as Record<string, unknown>)?.price);
-}
-export function parseCoinbaseSpot(data: unknown): number | null {
-  const d = (data as Record<string, unknown>)?.data as Record<string, unknown> | undefined;
-  return priceNum(d?.amount);
-}
-export function parseBitstampTicker(data: unknown): number | null {
-  return priceNum((data as Record<string, unknown>)?.last);
-}
 /** Frankfurter reference rate: {rates:{USD:1.0688}} for base EUR. */
 export function parseFrankfurter(data: unknown): number | null {
   const rates = (data as Record<string, unknown>)?.rates as Record<string, unknown> | undefined;
   return priceNum(rates?.USD);
 }
 async function fetchJson(url: string): Promise<unknown> {
-  const r = await fetch(url, { headers: { "Accept": "application/json" } });
+  const r = await fetchWithTimeout(url, { headers: { "Accept": "application/json" } });
   if (!r.ok) throw new Error(`http_${r.status}`);
   return await r.json();
 }
@@ -502,50 +497,28 @@ async function publicQuote(def: SymbolDef): Promise<PublicQuoteResult> {
   if ((Deno.env.get("MARKET_PUBLIC_FALLBACK") ?? "").toLowerCase() === "false")
     return { price:null, attempts:[{source:"disabled",ok:false}] };
   const hit = publicCache.get(def.symbol);
-  // Cache successes 60s, failures only 15s so a geo-blocked endpoint
-  // does not pin BTC at zero while the next source would work.
+  // Cache successes 60s, failures only 15s so a blocked endpoint
+  // does not pin the price at zero while the next source would work.
   if (hit && Date.now() - hit.at < (hit.price !== null ? 60_000 : 15_000))
     return { price:hit.price, attempts:hit.attempts };
   let price: number | null = null;
   const attempts: Array<[string, () => Promise<number | null>]> = [];
-  if (def.symbol === "BTCUSD") {
-    // api.binance.com answers HTTP 451 from geo-restricted regions
-    // (incl. Supabase Edge egress); data-api.binance.vision is
-    // Binance's public market-data-only host. Kraken/Coinbase follow.
-    attempts.push(["binance_vision", async () => parseBinanceTicker(await fetchJson(
-      "https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT"))]);
-    attempts.push(["kraken", async () => parseKrakenTicker(await fetchJson(
-      "https://api.kraken.com/0/public/Ticker?pair=XBTUSD"))]);
-    attempts.push(["coinbase_exchange", async () => parseCoinbaseTicker(await fetchJson(
-      "https://api.exchange.coinbase.com/products/BTC-USD/ticker"))]);
-    attempts.push(["coinbase_spot", async () => parseCoinbaseSpot(await fetchJson(
-      "https://api.coinbase.com/v2/prices/BTC-USD/spot"))]);
-    attempts.push(["bitstamp", async () => parseBitstampTicker(await fetchJson(
-      "https://www.bitstamp.net/api/v2/ticker/btcusd/"))]);
-    attempts.push(["stooq_btcusd", async () => {
-      const r = await fetch("https://stooq.com/q/l/?s=btcusd&f=sd2t2ohlcv&h&e=csv");
-      if (!r.ok) throw new Error(`http_${r.status}`);
-      return parseStooqQuote(await r.text());
-    }]);
-    attempts.push(["binance", async () => parseBinanceTicker(await fetchJson(
-      "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT"))]);
-  } else if (STOOQ[def.symbol] && !STOOQ[def.symbol].startsWith("^")) {
+  if (STOOQ[def.symbol]) {
     // Stooq already returns the REAL price (EURUSD 1.068xx): never
     // divide by the IG points scale here.
     attempts.push(["stooq_quote", async () => {
-      const r = await fetch(`https://stooq.com/q/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&f=sd2t2ohlcv&h&e=csv`);
+      const r = await fetchWithTimeout(`https://stooq.com/q/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&f=sd2t2ohlcv&h&e=csv`);
       if (!r.ok) throw new Error(`http_${r.status}`);
       return parseStooqQuote(await r.text());
     }]);
     attempts.push(["stooq_daily", async () => {
-      const r = await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&i=d`);
+      const r = await fetchWithTimeout(`https://stooq.com/q/d/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&i=d`);
       if (!r.ok) throw new Error(`http_${r.status}`);
       return parseStooqDaily(await r.text());
     }]);
-    if (def.symbol === "EURUSD" || def.symbol === "GBPUSD") {
-      const base = def.symbol.slice(0, 3);
+    if (def.symbol === "EURUSD") {
       attempts.push(["frankfurter", async () => parseFrankfurter(await fetchJson(
-        `https://api.frankfurter.dev/v1/latest?base=${base}&symbols=USD`))]);
+        "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD"))]);
     }
   }
   const diagnostics: Array<Record<string,unknown>> = [];
@@ -592,6 +565,8 @@ export function sanitizeQuote(quote: Quote): Quote {
   return quote;
 }
 async function fetchSnapshot(config: IgConfig, svc?: SupabaseClient): Promise<Record<string, unknown>> {
+  const probeDeadline = Date.now() + SNAPSHOT_PROBE_BUDGET_MS;
+  const probeTimeLeft = () => Date.now() < probeDeadline;
   const epics = SYMBOLS.map((def) => resolvedEpic.get(def.symbol) ?? def.epics[0]);
   let details: Record<string, unknown>[] = [];
   try {
@@ -632,6 +607,7 @@ async function fetchSnapshot(config: IgConfig, svc?: SupabaseClient): Promise<Re
       logZeroSnapshot(def, q);
       let live: Quote | null = null;
       for (const epic of def.epics.filter((e) => e !== known)) {
+        if (!probeTimeLeft()) break;
         try {
           const data = await igGet(config,
             `/markets?epics=${encodeURIComponent(epic)}&filter=SNAPSHOT_ONLY`, "2");
@@ -645,12 +621,13 @@ async function fetchSnapshot(config: IgConfig, svc?: SupabaseClient): Promise<Re
           }
         } catch (err) { if (!isEpicNotFound(err)) throw err; }
       }
-      quotes.push(live ?? await searchQuote(config, def) ?? q);
+      quotes.push(live ?? (probeTimeLeft() ? await searchQuote(config, def) : null) ?? q);
       continue;
     }
     // Missing from the bulk answer: try each candidate epic in turn.
     let quote: Quote | null = null;
     for (const epic of def.epics) {
+      if (!probeTimeLeft()) break;
       try {
         const data = await igGet(
           config,
@@ -675,7 +652,7 @@ async function fetchSnapshot(config: IgConfig, svc?: SupabaseClient): Promise<Re
   // Still zero after IG probing/search: public live quote seeds own
   // candles (labelled), never a displayed 0.00.
   for (const quote of quotes) {
-    if (quote.price_source === "snapshot") continue;
+    if (quote.price_source === "snapshot" || !probeTimeLeft()) continue;
     const def = SYMBOLS.find((x) => x.symbol === quote.symbol)!;
     const result = await publicQuote(def);
     const price = result.price;
@@ -734,23 +711,34 @@ async function recordQuotes(svc: SupabaseClient, environment: string, quotes: Qu
     symbol:q.symbol, mid:q.mid,
     bid:plausiblePrice(q.symbol,q.bid), ask:plausiblePrice(q.symbol,q.ask),
     observed_at:observedAt,
-    source:q.price_source==="public_fallback" ? "public_fallback:v13.14.4" : "ig_snapshot:v13.14.4",
+    source:q.price_source==="public_fallback" ? "public_fallback:v13.14.5" : "ig_snapshot:v13.14.5",
   }));
   if (!payload.length) return { stored:false, reason:"no_live_quotes" };
-  const { data, error } = await svc.rpc("record_market_quotes", { p_environment: environment, p_quotes: payload });
+  const { data, error } = await svc.rpc("record_market_quotes", { p_environment: environment, p_quotes: payload }).abortSignal(dbAbortSignal());
   if (error) return { stored:false, setup_required:true,
     message:"Run upgrade-v13.14.sql to create FinJournal own Market candles." };
   return { stored:true, rows:Number(data||0), observed_at:observedAt };
 }
 
 async function readOwnCandles(svc: SupabaseClient, environment:string, symbol:string, timeframe:string, points:number) {
-  const { data, error } = await svc.from("market_candles")
-    .select("bucket_start,open,high,low,close,bid,ask,spread,ticks,source,updated_at")
-    .eq("environment",environment).eq("symbol",symbol).eq("timeframe",timeframe)
-    .order("bucket_start",{ascending:false}).limit(points);
+  // Latest N only via the (environment,symbol,timeframe,
+  // bucket_start desc) index, hard-capped at MAX_CANDLE_POINTS,
+  // with an abort timeout so a slow query cannot hang the function.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DB_TIMEOUT_MS);
+  let data, error;
+  try {
+    ({ data, error } = await svc.from("market_candles")
+      .select("bucket_start,open,high,low,close,bid,ask,spread,ticks,source,updated_at")
+      .eq("environment",environment).eq("symbol",symbol).eq("timeframe",timeframe)
+      .order("bucket_start",{ascending:false}).limit(clampCandlePoints(points))
+      .abortSignal(controller.signal));
+  } finally {
+    clearTimeout(timer);
+  }
   if (error) throw error;
   // Ignore mis-scaled legacy rows (e.g. EURUSD 0.00011) even before
-  // the v13.14.4 cleanup SQL deletes them.
+  // the v13.14.5 cleanup SQL deletes them.
   return (data||[]).filter((r:Record<string,unknown>)=>plausibleCandle(symbol,r))
     .reverse().map((r:Record<string,unknown>)=>({
     time:String(r.bucket_start), open:Number(r.open), high:Number(r.high),
@@ -763,13 +751,13 @@ async function readOwnCandles(svc: SupabaseClient, environment:string, symbol:st
 
 // Optional seed fallback (OFF unless MARKET_SEED_ENABLED=true; research
 // found no single free no-key source legally clean for all symbols):
-// Binance public klines for BTCUSD and Stooq daily CSV for others. Seeds are labelled,
+// Stooq daily CSV for XAUUSD/EURUSD. Seeds are labelled,
 // inserted ignore-duplicates, throttled 6h, and never overwrite own IG
 // snapshot candles. If a source/terms/availability changes, own live
 // accumulation continues unaffected.
 const SEED_TTL_MS = 6*3_600_000;
 const seedAt = new Map<string,number>();
-const STOOQ: Record<string,string> = {XAUUSD:"xauusd",EURUSD:"eurusd",GBPUSD:"gbpusd",US30:"^dji",NAS100:"^ndq"};
+const STOOQ: Record<string,string> = {XAUUSD:"xauusd",EURUSD:"eurusd"};
 async function seedCandles(svc:SupabaseClient, environment:string, def:SymbolDef, timeframe:string) {
   if ((Deno.env.get("MARKET_SEED_ENABLED")||"").toLowerCase()!=="true") return 0;
   const key=`${def.symbol}:${timeframe}`;
@@ -777,39 +765,37 @@ async function seedCandles(svc:SupabaseClient, environment:string, def:SymbolDef
   seedAt.set(key,Date.now());
   let rows:Record<string,unknown>[]=[];
   try {
-    if (def.symbol==="BTCUSD") {
-      const interval={M1:"1m",M5:"5m",M15:"15m",H1:"1h",H4:"4h",D1:"1d"}[timeframe];
-      const r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=${interval}&limit=180`);
-      if(!r.ok) return 0;
-      const data=await r.json();
-      rows=(Array.isArray(data)?data:[]).map((k:unknown[])=>({environment,symbol:def.symbol,timeframe,
-        bucket_start:new Date(Number(k[0])).toISOString(),open:Number(k[1]),high:Number(k[2]),
-        low:Number(k[3]),close:Number(k[4]),ticks:1,source:"seed:binance-public:v13.14.4"}));
-    } else if (timeframe==="D1" && STOOQ[def.symbol]) {
-      const r=await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&i=d`);
+    if (timeframe==="D1" && STOOQ[def.symbol]) {
+      const r=await fetchWithTimeout(`https://stooq.com/q/d/l/?s=${encodeURIComponent(STOOQ[def.symbol])}&i=d`);
       if(!r.ok) return 0;
       const lines=(await r.text()).trim().split(/\r?\n/).slice(1).slice(-180);
       rows=lines.flatMap(line=>{const [d,o,h,l,c]=line.split(",");
         return d&&Number(c)>0?[{environment,symbol:def.symbol,timeframe,bucket_start:`${d}T00:00:00.000Z`,
-          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.14.4"}]:[];});
+          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.14.5"}]:[];});
     }
   } catch { return 0; }
   rows=rows.filter(r=>plausibleCandle(def.symbol,r));
   if(!rows.length) return 0;
-  const {error}=await svc.from("market_candles").upsert(rows,{onConflict:"environment,symbol,timeframe,bucket_start",ignoreDuplicates:true});
+  const {error}=await svc.from("market_candles").upsert(rows,{onConflict:"environment,symbol,timeframe,bucket_start",ignoreDuplicates:true}).abortSignal(dbAbortSignal());
   return error?0:rows.length;
 }
 
-async function fetchCandles(config:IgConfig, svc:SupabaseClient, def:SymbolDef, timeframe:string) {
-  // Collect one fresh snapshot first (5s shared cache), then read own DB.
-  await cached(`snapshot:${config.env}`,SNAPSHOT_CACHE_MS,SNAPSHOT_STALE_MS,()=>fetchSnapshot(config,svc)).catch(()=>null);
-  let candles=await readOwnCandles(svc,config.env,def.symbol,timeframe,TIMEFRAMES[timeframe].points).catch(()=>[]);
+async function fetchCandles(config:IgConfig, svc:SupabaseClient, def:SymbolDef, timeframe:string, points?:unknown) {
+  // Collect one fresh snapshot first (5s shared cache), then read
+  // own DB. The collect is time-boxed: a slow IG/public probe must
+  // never block the chart, which reads stored candles regardless.
+  await Promise.race([
+    cached(`snapshot:${config.env}`,SNAPSHOT_CACHE_MS,SNAPSHOT_STALE_MS,()=>fetchSnapshot(config,svc)).catch(()=>null),
+    new Promise((resolve) => setTimeout(resolve, CANDLE_COLLECT_WAIT_MS)),
+  ]);
+  const limit = clampCandlePoints(points ?? TIMEFRAMES[timeframe].points);
+  let candles=await readOwnCandles(svc,config.env,def.symbol,timeframe,limit).catch(()=>[]);
   let seeded=0;
   if(candles.length<20){ seeded=await seedCandles(svc,config.env,def,timeframe);
-    if(seeded) candles=await readOwnCandles(svc,config.env,def.symbol,timeframe,TIMEFRAMES[timeframe].points).catch(()=>candles); }
+    if(seeded) candles=await readOwnCandles(svc,config.env,def.symbol,timeframe,limit).catch(()=>candles); }
   return { ok:true, configured:true, source:"FinJournal own candles (IG live snapshots)",
     environment:config.env, symbol:def.symbol, name:def.name, timeframe,
-    fetched_at:new Date().toISOString(), candles, seeded,
+    fetched_at:new Date().toISOString(), candles: candles.slice(-MAX_CANDLE_POINTS), seeded,
     message:candles.length?OWN_CANDLE_MESSAGE:"Own candles are collecting from live IG snapshots; keep Market open or schedule collect.",
     setup_required:candles.length===0 };
 }
@@ -847,10 +833,20 @@ async function cached(
 }
 
 
-// ---- MetaTrader history import (v13.14.4) ----
+// ---- MetaTrader history import (v13.14.5) ----
 // The browser parses/previews the MT4/MT5 file and only sends
 // candles after the user confirms; nothing here trusts that parse.
-export const IMPORT_MAX_CANDLES = 10_000;
+export const IMPORT_MAX_CANDLES = 5_000;
+/** Retention per timeframe (days; null = keep all). Imported
+ *  candles older than this are skipped, never stored, so a heavy
+ *  M1 export cannot bloat market_candles again (v13.14.5). */
+export const RETENTION_DAYS: Record<string, number | null> = {
+  M1: 30, M5: 180, M15: 180, H1: null, H4: null, D1: null,
+};
+export function retentionCutoffMs(timeframe: string, nowMs: number): number | null {
+  const days = RETENTION_DAYS[timeframe];
+  return days === null || days === undefined ? null : nowMs - days * 86_400_000;
+}
 export const IMPORT_SOURCE = "metatrader_import";
 
 export interface ImportCandle {
@@ -973,20 +969,31 @@ async function importHistory(
     }
   }
   const results: Record<string, unknown>[] = [];
-  let inserted = 0, updated = 0, skipped = 0;
+  let inserted = 0, updated = 0, skipped = 0, pruned = 0;
+  const nowMs = Date.now();
   for (const group of groups) {
-    if (!group.candles.length) continue;
+    const cutoff = retentionCutoffMs(group.timeframe, nowMs);
+    const kept = cutoff === null ? group.candles
+      : group.candles.filter((c) => Date.parse(c.time) >= cutoff);
+    const groupPruned = group.candles.length - kept.length;
+    pruned += groupPruned;
+    group.candles = kept;
+    if (!group.candles.length) {
+      results.push({ timeframe: group.timeframe, candles: 0,
+        inserted: 0, updated: 0, skipped: 0, pruned: groupPruned });
+      continue;
+    }
     const { data, error } = await svc.rpc("import_market_candles", {
       p_environment: environment, p_symbol: symbol,
       p_timeframe: group.timeframe, p_candles: group.candles,
-    });
+    }).abortSignal(dbAbortSignal(30_000));
     if (error) {
       const missing = error.code === "PGRST202" || error.code === "42883"
         || /import_market_candles/.test(error.message || "");
       return { __status: missing ? 503 : 500,
         __code: missing ? "import_setup_required" : "import_failed",
         __message: missing
-          ? "Run upgrade-v13.14.4.sql in the Supabase SQL Editor, then import again."
+          ? "Run upgrade-v13.14.5.sql in the Supabase SQL Editor, then import again."
           : "The history import failed. Nothing in this batch was stored; please try again." };
     }
     const counts = (data ?? {}) as Record<string, unknown>;
@@ -996,12 +1003,12 @@ async function importHistory(
     results.push({ timeframe: group.timeframe, candles: group.candles.length,
       inserted: Number(counts.inserted || 0),
       updated: Number(counts.updated || 0),
-      skipped: Number(counts.skipped || 0) });
+      skipped: Number(counts.skipped || 0), pruned: groupPruned });
   }
   await writeAudit(svc, callerId, "market_history_import", {
     symbol, timeframe, environment, source: IMPORT_SOURCE,
     candles: checked.candles.length, duplicates: checked.duplicates,
-    inserted, updated, skipped,
+    inserted, updated, skipped, pruned,
     first: checked.candles[0]?.time ?? null,
     last: checked.candles[checked.candles.length - 1]?.time ?? null,
     aggregated: groups.length > 1,
@@ -1010,7 +1017,7 @@ async function importHistory(
     environment, source: IMPORT_SOURCE,
     received: Array.isArray(body.candles) ? body.candles.length : 0,
     candles: checked.candles.length, duplicates: checked.duplicates,
-    inserted, updated, skipped, results,
+    inserted, updated, skipped, pruned, results,
     first: checked.candles[0]?.time ?? null,
     last: checked.candles[checked.candles.length - 1]?.time ?? null };
 }
@@ -1100,7 +1107,7 @@ Deno.serve(async (req: Request) => {
         `Timeframe must be one of ${Object.keys(TIMEFRAMES).join(", ")}.`,
       );
     }
-    const result = await fetchCandles(config, svc, def, timeframe);
+    const result = await fetchCandles(config, svc, def, timeframe, body?.limit);
     return json(req, result);
   } catch (err) {
     if (err instanceof IgError) {

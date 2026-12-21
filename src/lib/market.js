@@ -1,17 +1,21 @@
-/* FinJournal OS v13.14.4 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.5 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
    `market-prices` Edge Function, which holds the IG secrets. */
 
+/* v13.14.5: Market is XAUUSD + EURUSD only (heavy imported history
+   for six symbols bloated the database and timed the Edge Function
+   out). The trading journal keeps its own full symbol list; this
+   allow-list is Market-only. */
 export const MARKET_SYMBOLS = [
   { symbol: 'XAUUSD', name: 'Gold / US Dollar', short: 'Gold', decimals: 2 },
-  { symbol: 'BTCUSD', name: 'Bitcoin / US Dollar', short: 'Bitcoin', decimals: 1 },
   { symbol: 'EURUSD', name: 'Euro / US Dollar', short: 'Euro', decimals: 5 },
-  { symbol: 'GBPUSD', name: 'British Pound / US Dollar', short: 'Pound', decimals: 5 },
-  { symbol: 'US30', name: 'US 30 (Dow Jones)', short: 'US 30', decimals: 1 },
-  { symbol: 'NAS100', name: 'US Tech 100 (Nasdaq)', short: 'Nasdaq 100', decimals: 1 },
 ];
+
+/** Hard cap on candles per chart/SMC read: latest N only, never a
+ *  full-history scan, however much history is stored. */
+export const MARKET_MAX_CANDLES = 500;
 
 export const MARKET_TIMEFRAMES = [
   { id: 'M1', label: '1m', resolution: 'MINUTE' },
@@ -45,7 +49,7 @@ export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   // 0 is never a real price for these symbols (IG zeroed snapshot);
   // show an em dash instead of a misleading 0.00.
   if (!Number.isFinite(n) || (!allowZero && n === 0)) return '—';
-  // v13.14.4: a tiny positive BTC price rounds to 0.0 — never show it.
+  // A tiny positive price rounds to 0.0 — never show it.
   if (!allowZero && symbol && MARKET_PRICE_RANGES[symbol]
       && !isPlausibleMarketPrice(symbol, n)) return '—';
   const decimals = marketSymbol(symbol).decimals;
@@ -113,9 +117,8 @@ export function changeDirection(quote) {
  * normalises IG prices; this guards the chart against partial data.
  */
 export const MARKET_PRICE_RANGES = {
-  XAUUSD: [100, 20000], BTCUSD: [1000, 1000000],
-  EURUSD: [0.2, 5], GBPUSD: [0.2, 5],
-  US30: [1000, 200000], NAS100: [1000, 200000],
+  XAUUSD: [100, 20000],
+  EURUSD: [0.2, 5],
 };
 export function isPlausibleMarketPrice(symbol, value) {
   const range = MARKET_PRICE_RANGES[symbol];
@@ -143,7 +146,9 @@ export function normalizeCandles(candles, symbol) {
       close,
     });
   }
-  return [...byTime.values()].sort((a, b) => (a.time < b.time ? -1 : 1));
+  return [...byTime.values()]
+    .sort((a, b) => (a.time < b.time ? -1 : 1))
+    .slice(-MARKET_MAX_CANDLES);
 }
 
 /** Min/max across candles with a small pad so wicks never clip. */
@@ -207,7 +212,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.14.4): UTC epoch-aligned buckets. */
+/** Own-candle aggregation (v13.14.5): UTC epoch-aligned buckets. */
 export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
 export function marketBucketStart(observedAt, timeframe) {
   const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];

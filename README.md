@@ -1402,3 +1402,39 @@ SQL Editor (verify schema_version 13.14.4), redeploy the
 (`edge-functions/market-prices.ts`, Verify JWT ON), upload the
 files in `UPLOAD-LIST-v13.14.4.txt`, hard-refresh and confirm
 13.14.4. No secret changes.
+
+## Upgrade to v13.14.5 (Market: XAUUSD + EURUSD only, history prune)
+
+Market now shows **XAUUSD and EURUSD only** — cards, chart, SMC,
+snapshot collection, public fallback and MetaTrader history import.
+The other four symbols (BTCUSD, GBPUSD, US30, NAS100) are removed
+from Market; the trading journal's own symbol list is unchanged.
+This follows a heavy history import that grew the shared
+`market_candles` table past 100 MB until Market stopped opening
+with `edge_function_error`: public-fallback and seed fetches had no
+timeout and were probed sequentially for six symbols, so one slow
+source could run the Edge Function into its runtime limit.
+
+v13.14.5 bounds everything: candle reads return only the latest
+candles (hard maximum 500, indexed `bucket_start desc` query, abort
+timeout), every public/seed fetch times out in 3 seconds, snapshot
+probing has an overall 20-second budget, the chart never waits on a
+slow snapshot collect, and the browser aborts a hung market request
+instead of spinning. Import is capped at 50,000 rows / 10 MB per
+file in 2,000-candle batches (server maximum 5,000). Retention:
+M1 keeps the last 30 days, M5/M15 the last 180 days, H1/H4/D1 keep
+everything; imported candles older than the window are skipped and
+reported as pruned.
+
+Upgrade order: back up, run `upgrade-v13.14.5.sql` in the Supabase
+SQL Editor (it deletes Market candles for the four removed symbols
+and prunes M1 older than 30 days / M5+M15 older than 180 days —
+shared Market data only, never user financial records; verify
+schema_version 13.14.5), then run
+`VACUUM ANALYZE public.market_candles;` as a **separate** query to
+reclaim the freed space (VACUUM cannot run inside a transaction;
+use `VACUUM FULL` only at a quiet moment if the file must shrink
+immediately, as it locks the table). Redeploy the `market-prices`
+Edge Function from the paste bundle (`edge-functions/market-prices.ts`,
+Verify JWT ON), upload the files in `UPLOAD-LIST-v13.14.5.txt`,
+hard-refresh and confirm 13.14.5. No secret changes.
