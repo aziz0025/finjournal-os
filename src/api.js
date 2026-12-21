@@ -96,7 +96,7 @@ import {
   isCacheableGet, mutationInvalidatesCache, queryCache, userIdFromToken,
 } from './lib/queryCache.js';
 
-/* v13.16.0 shared query cache: instant page navigation from one
+/* v13.16.1 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */

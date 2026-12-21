@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.0 — service worker registration, safe update
+/* FinJournal OS v13.16.1 — service worker registration, safe update
  * and stale-build auto-recovery (browser only; every function is a
  * safe no-op outside a browser).
  *

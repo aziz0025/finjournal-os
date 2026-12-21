@@ -1724,3 +1724,42 @@ carry the new version header; market-prices keeps Verify JWT OFF for
 market-prices only, every other function ON, exactly as before).
 Open the app: it updates itself safely and shows 13.16.0 — Home
 first, Guide in the navigation, and no hard-refresh needed.
+
+## Upgrade to v13.16.1 (every launch starts on Home)
+
+**Every fresh app launch, reopen or refresh now starts on Home
+(Dashboard)** — whatever page the browser restored. If you closed
+the app on Reports, Finance or any other section, reopening it (or
+refreshing the tab) lands on Home, with no flash of the restored
+page: the initial address is normalized to `#/dashboard` before
+anything renders. This also applies to an **explicit deep link
+opened as a fresh launch** — a link straight to `#/reports` (or any
+other section) opens Home instead; that is the requested launch
+behaviour, not a broken link. Once the app is open, everything
+works as before for the rest of the session: sidebar / bottom-nav
+navigation, Guide jump links, sub-tabs, and browser Back/Forward
+all follow the address normally until you close or refresh the app.
+
+Everything else from v13.16.0 is preserved: Home bundled eagerly
+and rendering first, background preload/prefetch of the other pages
+and their data after sign-in, the shared user-isolated in-memory
+query cache, stale-build auto-recovery (its one recovery reload is
+a fresh launch, so it lands on Home too), selected Home
+Finance/Trading analytics, the complete in-app Guide (updated with
+this launch rule), the formal dark design (`#000000` background,
+Jet Black `#0A0A0A` boxes, thin `#35A2F5` borders, desktop sidebar
++ phone bottom navigation), strict per-user isolation, and strict
+**M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with the
+every-minute background evaluator and Telegram alerts exactly as
+v13.15.3/v13.16.0.
+
+Upgrade order: back up first (Settings → My backup, keep off the
+site), run `upgrade-v13.16.1.sql` in the Supabase SQL Editor
+(idempotent **version stamp only** — no table, policy, cron or data
+change; verify schema_version 13.16.1), then upload the files in
+`UPLOAD-LIST-v13.16.1.txt` and wait for Pages. **No Edge Function
+redeploy and no secret changes are needed** (the paste bundles only
+carry the new version header; market-prices keeps Verify JWT OFF for
+market-prices only, every other function ON, exactly as before).
+Open the app: it updates itself safely, starts on Home and shows
+13.16.1. Close it on any page and reopen — Home again.

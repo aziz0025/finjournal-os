@@ -1,0 +1,93 @@
+FinJournal OS SITE edition v13.16.1 — GitHub upload list
+Every fresh launch/reopen/refresh starts on Home (Dashboard).
+
+Launch rule: whatever hash the browser restored (for example
+#/reports or #/finance/transactions), a fresh app launch, reopen
+or refresh always starts on Home. The initial hash is normalized
+to #/dashboard with history.replaceState in src/main.jsx before
+createRoot/render (App's initial route repeats the same
+normalization), so the restored section never flashes and no
+extra history entry is added; path and query string are kept.
+An explicit deep link opened as a fresh launch also goes Home —
+that is the requested launch behaviour. After launch, in-session
+navigation, Guide jump links, sub-tabs, hash changes and browser
+back/forward work normally for the rest of the session.
+
+Preserved from v13.16.0: Home bundled eagerly rendering first,
+retryable lazy pages, background preload/prefetch after sign-in,
+shared user-isolated memory-only query cache, stale-build
+auto-recovery (its recovery reload is a fresh launch, so it lands
+on Home), selected Home Finance/Trading analytics, complete
+in-app Guide (updated with the launch rule), design/nav/features/
+calculations (English only, dark, #000000 background, #0A0A0A
+boxes, thin #35A2F5 borders, sidebar + phone bottom nav, strict
+per-user isolation), strict M5 XAUUSD/EURUSD signals minimum 1:3
+RR, background evaluator every minute, Telegram alerts unchanged.
+
+Deploy order (parent/user, not done by this build):
+1. Back up (Settings -> My backup, keep off the site).
+2. Supabase SQL Editor: run upgrade-v13.16.1.sql once
+   (idempotent version stamp only; no table/policy/cron/data
+   change). Verify schema_version = 13.16.1.
+3. NO Edge Function redeploy and NO secret changes needed
+   (bundles only carry the v13.16.1 header; market-prices keeps
+   Verify JWT OFF for market-prices ONLY, others ON, as before).
+4. Upload the files below, wait for Pages, open the app: it
+   updates itself safely, shows 13.16.1 and starts on Home.
+   Close it on any page and reopen/refresh: Home again.
+   No hard-refresh needed.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.16.1.txt
+.env.example
+index.html
+public/sw.js
+public/version.json
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+scripts/build-market-shared.py
+setup.sql
+upgrade.sql
+upgrade-v13.16.1.sql
+supabase/migrations/0021_v13_16_1_launch_home.sql
+supabase/functions/_shared/market-smc.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+src/main.jsx
+src/App.jsx
+src/routing.js
+src/api.js
+src/utils.js
+src/styles.css
+src/components/ui.jsx
+src/components/lazyView.jsx
+src/lib/routing.js
+src/lib/guideContent.js
+src/lib/recovery.js
+src/lib/queryCache.js
+src/lib/serviceWorker.js
+src/lib/prefetch.js
+src/lib/homeAnalytics.js
+src/lib/compute.js
+src/lib/money.js
+src/lib/market.js
+src/lib/mtImport.js
+src/lib/signals.js
+src/lib/smc.js
+src/lib/chartViewport.js
+src/views/Dashboard.jsx
+src/views/Guide.jsx
+src/views/Market.jsx
+src/views/Trading.jsx
+
+Test files:
+tests/v13161-launch-home.test.js
+tests/v13160-home-guide-recovery.test.js
+tests/schema.test.mjs
+(plus version-string updates in the other tests/*.test.js)

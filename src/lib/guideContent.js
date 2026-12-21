@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.0 — in-app Guide content ("How to use").
+/* FinJournal OS v13.16.1 — in-app Guide content ("How to use").
  *
  * Precise, section-by-section instructions for the whole app. This is
  * static content: it ships inside the Guide page chunk, is preloaded
@@ -46,6 +46,7 @@ export const GUIDE_SECTIONS = [
       'Home is never Finance-filtered: it always shows overall balances, opening balances included.',
       'If an exchange rate is missing, the affected currency is excluded from base-currency totals and a warning names it — amounts are never converted 1:1. Add a dated rate in Settings → Exchange rates.',
       'Debt is shown as a positive movement (received + paid), never as a negative value.',
+      'Every fresh launch, reopen or refresh starts on Home — even if the browser restored another page, and even from a link straight to another section. Once the app is open, moving between pages, and browser Back/Forward, work normally until you close or refresh it.',
       'Home loads first and instantly; the other pages and their data are prepared quietly in the background, so moving between pages does not reload or flash a skeleton after the first visit.',
     ],
     link: { view: 'dashboard', label: 'Open Home' },
@@ -288,8 +289,8 @@ export const GUIDE_SECTIONS = [
     title: 'Updates, speed & troubleshooting',
     summary: 'The app updates itself safely and recovers from a stale cached build without a manual refresh.',
     steps: [
-      'Home opens first and immediately. Other pages and their data load quietly in the background after sign-in, so switching pages is instant and skeletons appear only on a genuine first load.',
-      'When a new version is deployed, the app notices, updates its cached code safely and reloads itself once — preserving the page you were on. It never reloads while you are typing in a form or a dialog is open; it waits until you navigate.',
+      'Every fresh launch, reopen or refresh opens Home first — whatever page the browser restored, and even from a link straight to another section (for example Reports). After that, navigation and browser Back/Forward work normally for the rest of the session. Other pages and their data load quietly in the background after sign-in, so switching pages is instant and skeletons appear only on a genuine first load.',
+      'When a new version is deployed, the app notices, updates its cached code safely and reloads itself once and lands on Home, like every fresh launch. It never reloads while you are typing in a form or a dialog is open; it waits until you navigate.',
       'If a page ever shows “hit a problem”, the app first retries by itself. Your data is safe and the rest of the app keeps working; use Try again only if it stays.',
       'If figures look old after using another device, reopen the page — data refreshes in the background and after every change you make.',
       'Check the version at the bottom of the sidebar (or in More on the phone) to confirm you are on the latest release.',

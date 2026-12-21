@@ -5,8 +5,19 @@ import './styles.css';
 import {
   checkForAppUpdate, recoverFromStaleBuild, registerServiceWorker,
 } from './lib/serviceWorker.js';
+import { normalizeLaunchHash } from './routing.js';
 
-/* v13.16.0: register the service worker for every page (previously
+/* v13.16.1 launch rule, before anything renders: every fresh app
+ * launch, reopen or refresh starts on Home (Dashboard), whatever
+ * hash the browser restored — an explicit deep link opened as a
+ * fresh launch (for example #/reports) also goes Home. The initial
+ * hash is rewritten to #/dashboard with history.replaceState here,
+ * before createRoot/render, so the restored section never flashes.
+ * In-session navigation, hash changes and back/forward afterwards
+ * work normally (App's hashchange listener). */
+normalizeLaunchHash();
+
+/* v13.16.0 (preserved in v13.16.1): register the service worker for every page (previously
  * only Market did), check for a newer deployed build in parallel
  * (Home renders first — never blocked on the check), and recover
  * automatically if a lazy chunk/preload fails because this running

@@ -7,12 +7,14 @@ import { isStaff } from './roles.js';
 import { Icon, Loading, Modal } from './components/ui.jsx';
 import { createLazyView } from './components/lazyView.jsx';
 import Auth from './views/Auth.jsx';
-/* v13.16.0 Home-first: Dashboard is bundled eagerly so Home renders
+/* v13.16.0 Home-first (preserved in v13.16.1): Dashboard is bundled eagerly so Home renders
  * immediately with no lazy chunk to fetch (or to go stale after a
  * deploy — the Dashboard crash). Every other page loads through the
  * retryable loader and is preloaded in the background after idle. */
 import Dashboard from './views/Dashboard.jsx';
-import { hashFor, parseHash, routeFromLocation } from './routing.js';
+import {
+  hashFor, normalizeLaunchHash, parseHash, routeFromLocation,
+} from './routing.js';
 import { isChunkLoadError, retryDelayMs } from './lib/recovery.js';
 import {
   applyPendingUpdate, checkForAppUpdate, recoverFromStaleBuild,
@@ -145,9 +147,14 @@ export default function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [checkError, setCheckError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
-  // Hash routing (v10.1): location.hash is the source of truth, so
-  // refresh, back/forward and deep links (#/trading/journal) work.
-  const [route, setRoute] = useState(routeFromLocation);
+  // Launch rule (v13.16.1): a fresh launch/reopen/refresh always
+  // starts on Home — main.jsx already normalized the initial hash
+  // to #/dashboard via replaceState before render, and this initial
+  // state repeats that normalization so the restored/deep-linked
+  // section can never render first, even if App mounts on its own.
+  // After launch, location.hash is the source of truth within the
+  // session: navigation, hashchange and back/forward work normally.
+  const [route, setRoute] = useState(() => normalizeLaunchHash());
   const view = route.view;
   const [sheet, setSheet] = useState(null); // 'add' | 'more' | null (phone sheets)
 
@@ -157,9 +164,10 @@ export default function App() {
     else setRoute(parseHash(hash));
   }, []);
   useEffect(() => {
-    if (!window.location.hash) {
-      window.history.replaceState(null, '', hashFor(route.view, route.sub));
-    }
+    // In-session only: follow every later hash change (nav clicks,
+    // Guide jump links, manual hash edits, browser back/forward).
+    // The launch hash was already normalized to #/dashboard before
+    // render; nothing here resets a route the user chose in-session.
     const onHash = () => setRoute(routeFromLocation());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -196,6 +204,7 @@ export default function App() {
   useEffect(() => {
     const fn = () => {
       setUser(null); resetPrefetchState();
+      window.history.replaceState(null, '', hashFor('dashboard'));
       setRoute({ view: 'dashboard', sub: '' });
     };
     window.addEventListener('finjournal:unauthorized', fn);
@@ -335,7 +344,7 @@ export default function App() {
       </div>
     );
   }
-  if (!user) return <Auth onLogin={(u) => setUser(u)} />; // keep the deep-linked hash
+  if (!user) return <Auth onLogin={(u) => setUser(u)} />; // launch already normalized to Home; sign-in lands on Dashboard
 
   return (
     <div className="shell">
