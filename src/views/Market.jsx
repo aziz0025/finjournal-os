@@ -33,13 +33,13 @@ import {
   signalEventLabel,
 } from '../lib/signals.js';
 
-/* Market (v13.15.2) — SMC Analysis Robot + strict M15 signal
+/* Market (v13.15.3) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
    with the app closed; this page only shows its last check).
    Signals are
-   M15 XAUUSD/EURUSD only (min 1:4 RR, confidence >= 70, kill
+   M5 XAUUSD/EURUSD only (min 1:3 RR, confidence >= 70, kill
    zone + HTF + sweep + displacement + FVG/OB); other timeframes
    are analysis only and never recorded or notified.
    The browser never sees IG credentials: it calls the
@@ -71,12 +71,12 @@ function loadPrefs() {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
     return {
       symbol: isMarketSymbol(saved.symbol) ? saved.symbol : 'XAUUSD',
-      timeframe: isMarketTimeframe(saved.timeframe) ? saved.timeframe : 'M15',
+      timeframe: isMarketTimeframe(saved.timeframe) ? saved.timeframe : 'M5',
       chartType: saved.chartType === 'line' ? 'line' : 'candles',
       smc: saved.smc !== false,
     };
   } catch {
-    return { symbol: 'XAUUSD', timeframe: 'M15', chartType: 'candles', smc: true };
+    return { symbol: 'XAUUSD', timeframe: 'M5', chartType: 'candles', smc: true };
   }
 }
 
@@ -98,7 +98,12 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
           In Supabase, open <strong>Edge Functions → Deploy a new function</strong>,
           name it exactly <code>market-prices</code>, paste the whole
           <code> edge-functions/market-prices.ts</code> file from this release,
-          keep <strong>Verify JWT</strong> on, and deploy.
+          turn <strong>Verify JWT OFF for market-prices only</strong>
+          (the publishable <code>sb_publishable_</code> key is not a JWT,
+          so the platform check would reject the background call; this
+          function still verifies the signed-in approved user / internal
+          cron secret itself — every other function keeps Verify JWT ON),
+          and deploy.
         </li>
         <li>
           Open <strong>Edge Functions → Secrets</strong> and add these four
@@ -582,7 +587,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
         HTF alignment, liquidity sweep, displacement and an FVG/OB entry
         zone all required.
         {timeframe !== SIGNAL_TIMEFRAME
-          ? ` This ${timeframe} view is analysis only — nothing here is recorded or notified; switch to M15 for signals.`
+          ? ` This ${timeframe} view is analysis only — nothing here is recorded or notified; switch to ${SIGNAL_TIMEFRAME} for signals.`
           : record
             ? ` This setup is recorded in the signal history below as a ${record.order_type}.`
             : sig.qualityFailures?.length
@@ -597,7 +602,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
         <div><span>Direction</span><strong>{sig.direction === 'up' ? 'Long idea' : sig.direction === 'down' ? 'Short idea' : '—'}</strong><small>Confidence {sig.confidence ?? 0}/100</small></div>
         <div><span>Entry</span><strong>{formatMarketPrice(sig.entry, symbol)}</strong><small>{sig.entryZone ? `${formatMarketPrice(sig.entryZone.bottom, symbol)} – ${formatMarketPrice(sig.entryZone.top, symbol)}` : ''}</small></div>
         <div><span>Stop loss</span><strong>{formatMarketPrice(sig.stop, symbol)}</strong><small>{sig.risk ? `Risk ${formatMarketPrice(sig.risk, symbol, { allowZero: true })}` : ''}</small></div>
-        <div><span>Take profit</span><strong>{formatMarketPrice(sig.target, symbol)}</strong><small>{sig.target && sig.rr ? `${Number(sig.rr).toFixed(2)}R at opposing liquidity/structure` : 'No opposing level at 1:4 — rejected'}</small></div>
+        <div><span>Take profit</span><strong>{formatMarketPrice(sig.target, symbol)}</strong><small>{sig.target && sig.rr ? `${Number(sig.rr).toFixed(2)}R at opposing liquidity/structure` : 'No opposing level at 1:3 — rejected'}</small></div>
       </div>
       {sig.reasons?.length > 0 && (
         <ul className="smc-reasons">
@@ -625,8 +630,8 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
 
 
 
-/* Signal history + notification center (v13.15.2). Shared strict
-   M15 SMC
+/* Signal history + notification center (v13.15.3). Shared strict
+   M5 SMC
    analysis signals recorded by the robot: order type, entry zone,
    SL/TP, status and result. Analysis only — nothing here can
    place, change or close a trade. Notifications are in-app plus
@@ -717,12 +722,12 @@ function SignalHistoryPanel({
         </button>
       </div>
       <p className="muted small">
-        Strict M15 signals only: a ready / waiting-retrace XAUUSD or
+        Strict M5 signals only: a ready / waiting-retrace XAUUSD or
         EURUSD setup is recorded once only when it reaches at least
         1:{SIGNAL_MIN_RR} RR to the nearest opposing liquidity/structure,
         confidence at least {SIGNAL_MIN_CONFIDENCE}/100, inside a kill
         zone with HTF alignment, a liquidity sweep, displacement and an
-        FVG/OB entry zone (4-hour cooldown per symbol/direction). Other
+        FVG/OB entry zone (2-hour cooldown per symbol/direction). Other
         timeframes are analysis only. Each signal keeps its order type
         (Market Buy/Sell, Buy/Sell Limit/Stop), entry zone, stop loss
         and take profit, then is followed to TP, SL, Expired or
@@ -737,7 +742,7 @@ function SignalHistoryPanel({
           </span>
         ) : telegramStatus.configured ? (
           <span className="muted small">
-            Configured — new, triggered, TP and SL M15 signals are sent
+            Configured — new, triggered, TP and SL M5 signals are sent
             to Telegram by the market-prices function.
           </span>
         ) : (
@@ -782,7 +787,7 @@ function SignalHistoryPanel({
           return (
             <span className="muted small">
               {backgroundStatus.setup_required
-                ? 'Not set up yet — run upgrade-v13.15.2.sql and finish BACKGROUND-EVALUATOR-SETUP-v13.15.2.md (pg_cron + pg_net every minute, MARKET_CRON_SECRET in Edge Function secrets and market_cron_secret in Vault; values there only, never in GitHub, the website or chat).'
+                ? 'Not set up yet — run upgrade-v13.15.2.sql then upgrade-v13.15.3.sql and finish BACKGROUND-EVALUATOR-SETUP-v13.15.3.md (pg_cron + pg_net every minute, MARKET_CRON_SECRET in Edge Function secrets and market_cron_secret in Vault; values there only, never in GitHub, the website or chat).'
                 : `${summary.label}. `
                   + (summary.lastCheckAt
                     ? `Last background check ${formatMarketDateTime(summary.lastCheckAt)}`
@@ -790,7 +795,7 @@ function SignalHistoryPanel({
                       + `${summary.status ? ` · status ${summary.status}` : ''}. `
                     : 'No background check has run yet. ')
                   + `Next expected about ${formatMarketDateTime(summary.nextExpectedAt)}. `
-                  + 'It collects XAUUSD/EURUSD and evaluates strict M15 signals every minute, even with the app closed.'
+                  + 'It collects XAUUSD/EURUSD and evaluates strict M5 signals every minute, even with the app closed.'
                   + (summary.errorCode
                     ? ` Last error: ${summary.errorCode}.` : '')
                   + (!backgroundStatus.cron_secret_configured
@@ -1003,7 +1008,7 @@ function SignalHistoryPanel({
       ) : (
         <p className="muted small">
           No signals recorded yet for this filter. When the SMC robot finds
-          a strict M15 setup (1:{SIGNAL_MIN_RR}+ RR, confidence{' '}
+          a strict M5 setup (1:{SIGNAL_MIN_RR}+ RR, confidence{' '}
           {SIGNAL_MIN_CONFIDENCE}+, kill zone, HTF, sweep, displacement,
           FVG/OB) it is recorded here automatically.
         </p>
@@ -1013,7 +1018,7 @@ function SignalHistoryPanel({
 }
 
 
-/* Import history (v13.15.2): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.15.3): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -1323,7 +1328,7 @@ export default function Market() {
   const candleRetry = useRef({ failures: 0, blockedUntil: 0 });
   const htfCache = useRef(loadMarketCache().htf || {});
   const requestSeq = useRef(0);
-  /* Signal history + notifications (v13.15.2, M15 only). */
+  /* Signal history + notifications (v13.15.3, M5 only). */
   const [signals, setSignals] = useState([]);
   const [signalsError, setSignalsError] = useState('');
   const [notifications, setNotifications] = useState(loadNotifications);
@@ -1338,7 +1343,7 @@ export default function Market() {
   const [telegramTestState, setTelegramTestState] = useState('');
   const [backgroundStatus, setBackgroundStatus] = useState(null);
   const [backgroundRunState, setBackgroundRunState] = useState('');
-  const [m15Candles, setM15Candles] = useState(null);
+  const [signalCandles, setSignalCandles] = useState(null);
   const prefsRef = useRef(notifPrefs);
   prefsRef.current = notifPrefs;
   const lastRecordedKey = useRef('');
@@ -1385,7 +1390,7 @@ export default function Market() {
       setSignals(rows);
       setSignalsError('');
     } catch (err) {
-      setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.1.sql has run and market-prices is redeployed.`);
+      setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.3.sql has run (after the earlier Market upgrades) and market-prices is redeployed.`);
     }
   }, []);
 
@@ -1612,7 +1617,7 @@ export default function Market() {
     [smcOn, candleRows, smcSpread, timeframe, symbol],
   );
 
-  /* Record a strict M15 ready / waiting-retrace SMC setup once (server
+  /* Record a strict M5 ready / waiting-retrace SMC setup once (server
      de-duplicates on dedupe_key; client only sends when the key
      changes, so refresh polling never spams). */
   useEffect(() => {
@@ -1622,7 +1627,7 @@ export default function Market() {
       environment: environment || 'demo', spread: smcSpread,
     });
     if (!record || record.dedupe_key === lastRecordedKey.current) return;
-    // 4-hour cooldown / one open per symbol+direction (server
+    // 2-hour cooldown / one open per symbol+direction (server
     // enforces the same; this just avoids pointless requests).
     if (signalCooldownBlock(record, signals)) return;
     lastRecordedKey.current = record.dedupe_key;
@@ -1634,40 +1639,40 @@ export default function Market() {
         if (result?.created) notifySignalEvent('new', saved);
       })
       .catch((err) => {
-        setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.1.sql has run and market-prices is redeployed.`);
+        setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.3.sql has run (after the earlier Market upgrades) and market-prices is redeployed.`);
       });
   }, [smcOn, smc, selected, symbol, timeframe, environment, smcSpread,
     signals, notifySignalEvent, upsertSignalLocal]);
 
-  /* Signals are M15 only, so open signals are always followed on
-     M15 candles — fetched separately while another timeframe is on
+  /* Signals are M5 only, so open signals are always followed on
+     M5 candles — fetched separately while another timeframe is on
      screen, so triggered/TP/SL (and Telegram) still fire. */
   useEffect(() => {
     if (timeframe === SIGNAL_TIMEFRAME) return undefined;
     let cancelled = false;
-    const loadM15 = () => {
+    const loadSignalCandles = () => {
       if (document.hidden) return;
       fetchMarketPrices({
         action: 'candles', symbol, timeframe: SIGNAL_TIMEFRAME,
         limit: MARKET_MAX_CANDLES,
       }).then((result) => {
         if (!cancelled && result?.candles) {
-          setM15Candles({ symbol, candles: result.candles });
+          setSignalCandles({ symbol, candles: result.candles });
         }
       }).catch(() => { /* next minute retries */ });
     };
-    loadM15();
-    const timer = setInterval(loadM15, 60_000);
+    loadSignalCandles();
+    const timer = setInterval(loadSignalCandles, 60_000);
     return () => { cancelled = true; clearInterval(timer); };
   }, [symbol, timeframe]);
 
-  /* Follow open M15 signals for the visible symbol on every
+  /* Follow open M5 signals for the visible symbol on every
      candle/quote refresh; forward transitions are validated and
      stored server-side, terminal states never change. */
   useEffect(() => {
     const followRows = timeframe === SIGNAL_TIMEFRAME
       ? candleRows
-      : (m15Candles?.symbol === symbol ? m15Candles.candles : []);
+      : (signalCandles?.symbol === symbol ? signalCandles.candles : []);
     if (!followRows.length) return;
     const open = signals.filter((s) => (
       (s.status === 'Pending' || s.status === 'Active')
@@ -1694,7 +1699,7 @@ export default function Market() {
         .catch(() => { /* next refresh retries the same transition */ })
         .finally(() => signalUpdateInFlight.current.delete(signal.id));
     }
-  }, [signals, candleRows, m15Candles, selected, symbol, timeframe,
+  }, [signals, candleRows, signalCandles, selected, symbol, timeframe,
     environment, notifySignalEvent, upsertSignalLocal]);
 
 

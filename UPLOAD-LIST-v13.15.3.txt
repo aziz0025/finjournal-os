@@ -1,0 +1,81 @@
+FinJournal OS SITE edition v13.15.3 — GitHub upload list
+Strict SMC signals move from M15 / minimum 1:4 RR to
+M5 XAUUSD/EURUSD only / minimum 1:3 RR. Confidence >= 70,
+kill zone, HTF alignment (H4), liquidity sweep, displacement
+and a fresh FVG/OB entry zone are all still required; the take
+profit is the nearest realistic opposing liquidity/structure
+level only when it is at least 1:3 away (no projected target).
+Other timeframes are analysis only, never recorded or notified.
+Cooldown is now 2 hours per symbol/direction (24 M5 bars) plus
+one open signal per symbol/direction and dedupe. The browser,
+generated shared SMC logic, market-prices background evaluator
+(every minute, app closed), Edge record/validation, database
+constraints/RPC and Telegram text (M5, minimum 1:3) all use
+the same gate. Existing cron job, background/notification
+tables and all secret setup are preserved unchanged.
+
+Deploy order (parent/user, not done by this build):
+1. Back up (Settings -> Personal backup, keep off the site).
+2. Supabase SQL Editor: run upgrade-v13.15.3.sql once
+   (idempotent; deletes shared signal history that is not M5,
+   has RR under 3 or confidence under 70, plus older duplicate
+   open signals; never user financial records). Verify
+   schema_version = 13.15.3. The existing
+   finjournal-market-background-every-minute cron job, run log,
+   notification claims and Vault/Edge secrets stay as they are.
+3. Redeploy market-prices Edge Function (paste
+   edge-functions/market-prices.ts) with Verify JWT OFF for
+   market-prices ONLY: the publishable sb_publishable_ key is
+   not a JWT, so the platform check would reject the pg_net
+   background call; the function still enforces the internal
+   secret / approved-user gate itself. Every other function
+   keeps Verify JWT ON. No secret changes.
+4. Upload the files below, wait for Pages, hard-refresh,
+   confirm version 13.15.3, watch Market -> Background
+   evaluator for the next successful check within ~1-2 minutes
+   and confirm the signal panel says Strict M5 / 1:3.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+BACKGROUND-EVALUATOR-SETUP-v13.15.3.md
+UPLOAD-LIST-v13.15.3.txt
+.env.example
+public/sw.js
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+scripts/build-market-shared.py
+setup.sql
+upgrade.sql
+upgrade-v13.15.3.sql
+supabase/config.toml
+supabase/migrations/0019_v13_15_3_m5_strict_signals.sql
+supabase/functions/README.md
+supabase/functions/_shared/cors.ts
+supabase/functions/_shared/market-smc.ts
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+src/api.js
+src/utils.js
+src/styles.css
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/signals.js
+src/lib/smc.js
+src/views/Market.jsx
+
+Test files:
+tests/v13153-m5-strict-signals.test.js
+tests/v13152-background-evaluator.test.js
+tests/v13151-m15-strict-signals-telegram.test.js
+tests/v13150-signals-rolling300.test.js
+tests/schema.test.mjs
+(plus version-string updates in the other tests/*.test.js)

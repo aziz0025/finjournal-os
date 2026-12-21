@@ -3841,7 +3841,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.15.2 — strict M15 SMC signals + Telegram + background evaluator (screen) */
+/* v13.15.3 — strict M5 SMC signals + Telegram + background evaluator (screen) */
 @media screen{
   .signal-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}

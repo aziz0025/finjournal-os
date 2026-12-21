@@ -1,5 +1,5 @@
-/* FinJournal OS v13.15.2 — SMC Analysis Robot (read-only).
-   v13.15.2 strict signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR
+/* FinJournal OS v13.15.3 — SMC Analysis Robot (read-only).
+   v13.15.3 strict signals: M5 XAUUSD/EURUSD only, minimum 1:3 RR
    to the nearest realistic opposing liquidity/structure level,
    confidence >= 70, and kill zone + HTF alignment + liquidity
    sweep + displacement + FVG/OB entry zone are all required
@@ -17,7 +17,7 @@ export const SMC_DEFAULTS = {
   internalSwing: 2, externalSwing: 5, atrPeriod: 14,
   displacementBodyMultiple: 1.5, displacementRangeAtr: 1.2,
   minFvgAtr: 0.05, sweepAtr: 0.05, eqToleranceAtr: 0.15,
-  minRr: 4, targetR: 4, minConfidence: 70, signalTimeframe: 'M15',
+  minRr: 3, targetR: 3, minConfidence: 70, signalTimeframe: 'M5',
 };
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
@@ -374,8 +374,8 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 
  * The NEAREST such level is the take profit: price is expected to
  * react there, so jumping over a nearer opposing level to claim a
  * bigger RR is not realistic. Returns { target, rr, label } only
- * when that nearest level is at least minRr (default 1:4) away;
- * otherwise null (setup rejected, never a projected 4R target
+ * when that nearest level is at least minRr (default 1:3) away;
+ * otherwise null (setup rejected, never a projected 3R target
  * with no structure behind it).
  */
 export function selectOpposingTarget({ direction, entry, risk, candidates = [], minRr = SMC_DEFAULTS.minRr } = {}) {
@@ -396,14 +396,14 @@ export function selectOpposingTarget({ direction, entry, risk, candidates = [], 
   return { target: nearest.price, rr, label: nearest.label };
 }
 
-/** Strict v13.15.2 quality gate failures for a built signal. */
+/** Strict v13.15.3 quality gate failures for a built signal. */
 export function signalQualityFailures(signal, { timeframe = null, symbol = null } = {}) {
   const sig = signal || {};
   const q = sig.quality || {};
   const failures = [];
   if (timeframe !== null && timeframe !== undefined
       && timeframe !== SMC_DEFAULTS.signalTimeframe) {
-    failures.push(`Signals are M15 only (this is ${timeframe} analysis).`);
+    failures.push(`Signals are M5 only (this is ${timeframe} analysis).`);
   }
   if (symbol && !['XAUUSD', 'EURUSD'].includes(symbol)) {
     failures.push('Signals are XAUUSD/EURUSD only.');
@@ -414,7 +414,7 @@ export function signalQualityFailures(signal, { timeframe = null, symbol = null 
   if (!q.displacement) failures.push('No displacement on the break leg.');
   if (!q.fvgOrOb) failures.push('No FVG/OB entry zone (OTE alone is not enough).');
   if (!(Number(sig.rr) >= SMC_DEFAULTS.minRr - 1e-9)) {
-    failures.push('Nearest opposing liquidity/structure is under 1:4 RR.');
+    failures.push('Nearest opposing liquidity/structure is under 1:3 RR.');
   }
   if (!(Number(sig.confidence) >= SMC_DEFAULTS.minConfidence)) {
     failures.push(`Confidence under ${SMC_DEFAULTS.minConfidence}/100.`);
@@ -490,7 +490,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   if (!(risk > 0)) return { state: 'no-trade', direction: dir, reasons: [...reasons, 'Invalid stop distance.'], confidence: 0, quality, recordable: false, qualityFailures: ['Invalid stop distance.'], invalidation: '—' };
 
   // Take profit: nearest opposing liquidity/structure only, and
-  // only when it is at least 1:4. No structure at 4R = no signal.
+  // only when it is at least 1:3. No structure at 3R = no signal.
   const opposingSide = long ? 'BSL' : 'SSL';
   const candidates = [
     ...external
@@ -505,9 +505,9 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   const target = chosen ? roundPx(chosen.target) : null;
   const rr = target !== null ? Math.abs(target - entry) / risk : 0;
   if (chosen && rr >= SMC_DEFAULTS.minRr - 1e-9) {
-    reasons.push(`Take profit at ${chosen.label} ${px(target)} (${rr.toFixed(2)}R, minimum 1:4).`);
+    reasons.push(`Take profit at ${chosen.label} ${px(target)} (${rr.toFixed(2)}R, minimum 1:3).`);
   } else {
-    reasons.push('Rejected: nearest opposing liquidity/structure is under 1:4 RR (or none in range).');
+    reasons.push('Rejected: nearest opposing liquidity/structure is under 1:3 RR (or none in range).');
   }
   const inZone = price >= Math.min(entryZone.bottom, entryZone.top) && price <= Math.max(entryZone.bottom, entryZone.top);
   const passedEntry = long ? price < entryZone.bottom : price > entryZone.top;
@@ -538,7 +538,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
  * (pessimistic), subtract spread cost per trade. Small sample —
  * indicative only, never a profit claim.
  */
-export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M15', symbol = null, decimals = 2 } = {}) {
+export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M5', symbol = null, decimals = 2 } = {}) {
   const rows = normalizeSmcCandles(candles).slice(-maxBars);
   const trades = [];
   let open = null;

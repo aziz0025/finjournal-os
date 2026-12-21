@@ -1,18 +1,18 @@
-// FinJournal OS v13.15.2 — GENERATED FILE, do not edit.
+// FinJournal OS v13.15.3 — GENERATED FILE, do not edit.
 // Pure SMC + signal logic for the market-prices Edge
 // Function background evaluator, generated verbatim from
 // the frontend modules by scripts/build-market-shared.py:
-//   src/lib/smc.js sha256:64375caff91fea0d900cde694644ae1113d5ab99c0a1a8c625940ad57e72fbe6
-//   src/lib/signals.js sha256:a14dc99bc2f04464bf4a76c954762ae760ec6f1975174fade44c0806815f45fa
+//   src/lib/smc.js sha256:3a5b23799fe6b88e8b5e3340954b4aabf93d0dd149c512283fe3d520e4107aa4
+//   src/lib/signals.js sha256:51893c5dc497f9ee45e4d93c2808aa3ddc25439a4746c12f14c344f08d03cdcb
 // Edit src/lib/smc.js / src/lib/signals.js, then regenerate
 // this file and the edge-functions/ paste bundles. The
-// parity test (tests/v13152-background-evaluator.test.js)
+// parity test (tests/v13153-m5-strict-signals.test.js)
 // fails if this file is stale or behaves differently.
 // @ts-nocheck -- plain-JS pure logic, shared with the browser.
 
 // ---- generated from src/lib/smc.js ----
-/* FinJournal OS v13.15.2 — SMC Analysis Robot (read-only).
-   v13.15.2 strict signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR
+/* FinJournal OS v13.15.3 — SMC Analysis Robot (read-only).
+   v13.15.3 strict signals: M5 XAUUSD/EURUSD only, minimum 1:3 RR
    to the nearest realistic opposing liquidity/structure level,
    confidence >= 70, and kill zone + HTF alignment + liquidity
    sweep + displacement + FVG/OB entry zone are all required
@@ -30,7 +30,7 @@ export const SMC_DEFAULTS = {
   internalSwing: 2, externalSwing: 5, atrPeriod: 14,
   displacementBodyMultiple: 1.5, displacementRangeAtr: 1.2,
   minFvgAtr: 0.05, sweepAtr: 0.05, eqToleranceAtr: 0.15,
-  minRr: 4, targetR: 4, minConfidence: 70, signalTimeframe: 'M15',
+  minRr: 3, targetR: 3, minConfidence: 70, signalTimeframe: 'M5',
 };
 
 const smcNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
@@ -387,8 +387,8 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 
  * The NEAREST such level is the take profit: price is expected to
  * react there, so jumping over a nearer opposing level to claim a
  * bigger RR is not realistic. Returns { target, rr, label } only
- * when that nearest level is at least minRr (default 1:4) away;
- * otherwise null (setup rejected, never a projected 4R target
+ * when that nearest level is at least minRr (default 1:3) away;
+ * otherwise null (setup rejected, never a projected 3R target
  * with no structure behind it).
  */
 export function selectOpposingTarget({ direction, entry, risk, candidates = [], minRr = SMC_DEFAULTS.minRr } = {}) {
@@ -409,14 +409,14 @@ export function selectOpposingTarget({ direction, entry, risk, candidates = [], 
   return { target: nearest.price, rr, label: nearest.label };
 }
 
-/** Strict v13.15.2 quality gate failures for a built signal. */
+/** Strict v13.15.3 quality gate failures for a built signal. */
 export function signalQualityFailures(signal, { timeframe = null, symbol = null } = {}) {
   const sig = signal || {};
   const q = sig.quality || {};
   const failures = [];
   if (timeframe !== null && timeframe !== undefined
       && timeframe !== SMC_DEFAULTS.signalTimeframe) {
-    failures.push(`Signals are M15 only (this is ${timeframe} analysis).`);
+    failures.push(`Signals are M5 only (this is ${timeframe} analysis).`);
   }
   if (symbol && !['XAUUSD', 'EURUSD'].includes(symbol)) {
     failures.push('Signals are XAUUSD/EURUSD only.');
@@ -427,7 +427,7 @@ export function signalQualityFailures(signal, { timeframe = null, symbol = null 
   if (!q.displacement) failures.push('No displacement on the break leg.');
   if (!q.fvgOrOb) failures.push('No FVG/OB entry zone (OTE alone is not enough).');
   if (!(Number(sig.rr) >= SMC_DEFAULTS.minRr - 1e-9)) {
-    failures.push('Nearest opposing liquidity/structure is under 1:4 RR.');
+    failures.push('Nearest opposing liquidity/structure is under 1:3 RR.');
   }
   if (!(Number(sig.confidence) >= SMC_DEFAULTS.minConfidence)) {
     failures.push(`Confidence under ${SMC_DEFAULTS.minConfidence}/100.`);
@@ -503,7 +503,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   if (!(risk > 0)) return { state: 'no-trade', direction: dir, reasons: [...reasons, 'Invalid stop distance.'], confidence: 0, quality, recordable: false, qualityFailures: ['Invalid stop distance.'], invalidation: '—' };
 
   // Take profit: nearest opposing liquidity/structure only, and
-  // only when it is at least 1:4. No structure at 4R = no signal.
+  // only when it is at least 1:3. No structure at 3R = no signal.
   const opposingSide = long ? 'BSL' : 'SSL';
   const candidates = [
     ...external
@@ -518,9 +518,9 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   const target = chosen ? roundPx(chosen.target) : null;
   const rr = target !== null ? Math.abs(target - entry) / risk : 0;
   if (chosen && rr >= SMC_DEFAULTS.minRr - 1e-9) {
-    reasons.push(`Take profit at ${chosen.label} ${px(target)} (${rr.toFixed(2)}R, minimum 1:4).`);
+    reasons.push(`Take profit at ${chosen.label} ${px(target)} (${rr.toFixed(2)}R, minimum 1:3).`);
   } else {
-    reasons.push('Rejected: nearest opposing liquidity/structure is under 1:4 RR (or none in range).');
+    reasons.push('Rejected: nearest opposing liquidity/structure is under 1:3 RR (or none in range).');
   }
   const inZone = price >= Math.min(entryZone.bottom, entryZone.top) && price <= Math.max(entryZone.bottom, entryZone.top);
   const passedEntry = long ? price < entryZone.bottom : price > entryZone.top;
@@ -551,7 +551,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
  * (pessimistic), subtract spread cost per trade. Small sample —
  * indicative only, never a profit claim.
  */
-export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M15', symbol = null, decimals = 2 } = {}) {
+export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M5', symbol = null, decimals = 2 } = {}) {
   const rows = normalizeSmcCandles(candles).slice(-maxBars);
   const trades = [];
   let open = null;
@@ -602,17 +602,17 @@ export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M
 }
 
 // ---- generated from src/lib/signals.js ----
-/* FinJournal OS v13.15.2 — SMC signal records (pure logic).
-   v13.15.2: the same pure logic is generated into the
+/* FinJournal OS v13.15.3 — SMC signal records (pure logic).
+   v13.15.3: the same pure logic is generated into the
    market-prices Edge Function (scripts/build-market-shared.py)
    so the every-minute background evaluator records/evaluates
    signals with exactly the browser's rules, app open or closed.
-   Strict signals: M15 XAUUSD/EURUSD only, minimum
-   1:4 RR, confidence >= 70, with kill zone + HTF alignment +
+   Strict signals: M5 XAUUSD/EURUSD only, minimum
+   1:3 RR, confidence >= 70, with kill zone + HTF alignment +
    sweep + displacement + FVG/OB all required; other timeframes
-   are analysis only and are never recorded or notified. A 4-hour
-   per-symbol/direction cooldown (and any still-open signal for
-   that symbol/direction) suppresses repeats.
+   are analysis only and are never recorded or notified. A 2-hour
+   per-symbol/direction cooldown (24 M5 bars; and any still-open
+   signal for that symbol/direction) suppresses repeats.
    Turns a read-only SMC analysis signal into a persisted signal
    record with a broker-style order type, and follows it forward
    (Pending -> Active -> TP / SL / Expired / Invalidated) against
@@ -663,11 +663,11 @@ export const SIGNAL_TIMEFRAME_SECONDS = {
   M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400,
 };
 export const SIGNAL_DEFAULT_MAX_AGE_BARS = 100;
-export const SIGNAL_TIMEFRAME = 'M15';
+export const SIGNAL_TIMEFRAME = 'M5';
 export const SIGNAL_SYMBOLS = ['XAUUSD', 'EURUSD'];
-export const SIGNAL_MIN_RR = 4;
+export const SIGNAL_MIN_RR = 3;
 export const SIGNAL_MIN_CONFIDENCE = 70;
-export const SIGNAL_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+export const SIGNAL_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const SIGNAL_QUALITY_KEYS = [
   'killZone', 'htfAligned', 'sweep', 'displacement', 'fvgOrOb',
 ];
@@ -744,7 +744,7 @@ export function buildSignalRecord(analysisSignal, {
   if (sig.state && sig.state !== 'ready' && sig.state !== 'waiting-retrace') {
     return null;
   }
-  // Strict gate (v13.15.2): M15 XAUUSD/EURUSD only, every quality
+  // Strict gate (v13.15.3): M5 XAUUSD/EURUSD only, every quality
   // flag present. RR/confidence are checked from the prices below.
   if (timeframe !== SIGNAL_TIMEFRAME) return null;
   if (!SIGNAL_SYMBOLS.includes(symbol)) return null;
@@ -766,7 +766,7 @@ export function buildSignalRecord(analysisSignal, {
   const risk = Math.abs(entry - stop);
   if (!(risk > 0)) return null;
   // RR is always recomputed from entry/SL/TP (a claimed rr in the
-  // analysis is never trusted) and must reach the 1:4 minimum.
+  // analysis is never trusted) and must reach the 1:3 minimum.
   const rr = Math.abs(target - entry) / risk;
   if (!(rr >= SIGNAL_MIN_RR - 1e-9)) return null;
   const confidence = Math.round(signalNum(sig.confidence) || 0);
@@ -831,7 +831,7 @@ export function buildSignalRecord(analysisSignal, {
  * reason string when `record` must be suppressed, else null.
  * Suppressed when another signal for the same environment, symbol
  * and direction is still Pending/Active, or was created within
- * the last 4 hours. The same dedupe_key is not a cooldown block
+ * the last 2 hours. The same dedupe_key is not a cooldown block
  * (the server returns the existing row unchanged instead).
  */
 export function signalCooldownBlock(record, existingSignals, now) {
@@ -852,7 +852,7 @@ export function signalCooldownBlock(record, existingSignals, now) {
     if (Number.isFinite(createdMs) && Number.isFinite(nowMs)
         && nowMs - createdMs < SIGNAL_COOLDOWN_MS
         && createdMs <= nowMs + 5 * 60_000) {
-      return 'cooldown-4h';
+      return 'cooldown-2h';
     }
   }
   return null;
@@ -908,7 +908,7 @@ export function evaluateSignal(signal, candles, {
   const nowMs = now === undefined || now === null
     ? Date.now()
     : (now instanceof Date ? now.getTime() : new Date(now).getTime());
-  const tfSeconds = SIGNAL_TIMEFRAME_SECONDS[s.timeframe] || 900;
+  const tfSeconds = SIGNAL_TIMEFRAME_SECONDS[s.timeframe] || 300;
   const ageLimitMs = maxAgeMs !== null && maxAgeMs !== undefined
     ? signalNum(maxAgeMs)
     : Math.max(1, signalNum(maxAgeBars) || SIGNAL_DEFAULT_MAX_AGE_BARS)
@@ -1031,7 +1031,7 @@ export function trimToLatestCandles(candles, keep = MARKET_ROLLING_CANDLES) {
   };
 }
 
-/** Background evaluator schedule: pg_cron every minute (v13.15.2). */
+/** Background evaluator schedule: pg_cron every minute (v13.15.3). */
 export const MARKET_BACKGROUND_INTERVAL_MS = 60_000;
 /** A background check older than this is shown as stale in Market. */
 export const MARKET_BACKGROUND_STALE_MS = 3 * 60_000;
@@ -1039,7 +1039,7 @@ export const MARKET_BACKGROUND_STALE_MS = 3 * 60_000;
 /**
  * Summarize the latest background-evaluator run for the Market UI.
  * `run` is the market_background_runs row (or null before the first
- * run / before upgrade-v13.15.2.sql). Returns a plain status object:
+ * run / before the background-evaluator upgrade). Returns a status object:
  * state 'never' | 'running' | 'ok' | 'partial' | 'error' | 'stale',
  * the last check time, and when the next minute tick is expected
  * (the next whole minute after `now`, matching '* * * * *').

@@ -1596,3 +1596,53 @@ tick is a harmless no-op and Market says so. If the project is
 paused (free tier), cron does not run until it is restored.
 Analysis only throughout: nothing can place, change or close a
 trade.
+
+## Upgrade to v13.15.3 (strict M5 signals, minimum 1:3 RR)
+
+Strict SMC signals move from **M15 / minimum 1:4 RR** to
+**M5 XAUUSD/EURUSD only / minimum 1:3 RR**. Every other strict
+rule is unchanged: **confidence at least 70/100**, inside a
+**kill zone**, **HTF bias aligned** (H4 HTF candles), a
+**liquidity sweep** before the shift, **displacement** on the
+break leg, and a fresh **FVG/OB entry zone** (OTE alone is not
+enough). The take profit is still the **nearest realistic
+opposing liquidity/structure level** and only when that nearest
+level is at least 1:3 away — a nearer opposing level under 3R
+rejects the setup; no projected/fabricated target is ever used.
+Other timeframes (M1, M15, H1, H4, D1) still show SMC analysis,
+but nothing there is recorded or notified. The cooldown is now
+**2 hours** per symbol/direction (24 M5 bars, chosen for the
+faster M5 cadence; the previous 4 hours was 16 M15 bars), and
+one open Pending/Active signal per symbol/direction still
+suppresses repeats, with dedupe on the same setup. The same
+gate is enforced in the browser, the generated shared SMC logic
+inside the `market-prices` background evaluator, the Edge
+Function record/validation path, the database constraints and
+the `upsert_market_signal` RPC. Telegram created/triggered/TP/SL
+messages now say **M5** with the actual RR (minimum 1:3).
+Open M5 signals are followed on M5 candles even while another
+timeframe is on screen, and expiry stays 100 bars (about
+8 hours 20 minutes on M5).
+
+Upgrade order: back up first, run `upgrade-v13.15.3.sql` in the
+Supabase SQL Editor (**it deletes shared signal history that is
+not M5, has RR under 3, or confidence under 70, plus older
+duplicate open signals per symbol/direction** — never user
+financial records, candles or trades; verify schema_version
+13.15.3). The every-minute pg_cron job, `market_background_runs`
+/ `market_signal_notifications` tables and all secret setup
+(Edge Function secrets and Vault secrets by name) are preserved
+unchanged — do not recreate or rotate them for this upgrade.
+Redeploy the `market-prices` Edge Function from the paste bundle
+with **Verify JWT OFF for `market-prices` only**: the project
+publishable key (`sb_publishable_...`) is not a JWT, so the
+platform Verify JWT check would reject the pg_net background
+call before the function runs; the function still enforces a
+verified signed-in approved user for normal actions and the
+exact internal `MARKET_CRON_SECRET` header (or owner/admin
+login) for `background_evaluate`. Every other Edge Function
+keeps Verify JWT ON. Then upload the files in
+`UPLOAD-LIST-v13.15.3.txt`, hard-refresh, confirm 13.15.3 and
+watch Market → Background evaluator for the next successful
+check. See `BACKGROUND-EVALUATOR-SETUP-v13.15.3.md`. Analysis
+only throughout: nothing can place, change or close a trade.

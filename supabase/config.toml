@@ -25,8 +25,9 @@ otp_length = 6
 # Code validity in seconds (3600 = 1 hour).
 otp_expiry = 3600
 
-# Edge Functions: always verify the caller's login token.
-# (Each function ALSO checks the caller's role/status itself.)
+# Edge Functions: verify the caller's login token at the platform
+# (Verify JWT ON) -- except market-prices, see below. Each
+# function ALSO checks the caller's role/status itself.
 [functions.admin-actions]
 verify_jwt = true
 
@@ -39,12 +40,16 @@ verify_jwt = true
 [functions.ai-assistant]
 verify_jwt = true
 
-# market-prices: Verify JWT stays ON. The every-minute
-# pg_cron/pg_net background evaluator (v13.15.2) sends the
-# publishable anon key from Vault for this platform check plus an
-# x-market-cron-secret header the function constant-time-compares
-# with MARKET_CRON_SECRET. Only that exact secret bypasses the
-# approved-user gate, and only for background_evaluate. See
-# BACKGROUND-EVALUATOR-SETUP-v13.15.2.md.
+# market-prices: Verify JWT OFF for this function ONLY
+# (v13.15.3). The project publishable key (sb_publishable_...)
+# is not a JWT, so the platform Verify JWT check rejects the
+# every-minute pg_cron/pg_net background call before the
+# function runs. The function enforces its own gate itself:
+# getCaller verifies the signed-in user's token + approved
+# status for every normal action, and background_evaluate
+# requires the exact x-market-cron-secret header
+# (constant-time compared with MARKET_CRON_SECRET) or an
+# owner/admin login. Every other function keeps Verify JWT ON.
+# See BACKGROUND-EVALUATOR-SETUP-v13.15.3.md.
 [functions.market-prices]
-verify_jwt = true
+verify_jwt = false

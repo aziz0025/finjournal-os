@@ -2,7 +2,7 @@
 """Generate supabase/functions/_shared/market-smc.ts from the pure
 frontend modules src/lib/smc.js + src/lib/signals.js.
 
-The v13.15.2 background evaluator runs inside the market-prices
+The v13.15.3 background evaluator runs inside the market-prices
 Edge Function, which cannot import from src/. Instead of keeping a
 hand-copied second SMC implementation (which would drift), this
 script generates the Edge copy mechanically from the exact same
@@ -14,8 +14,9 @@ source files the browser uses. The only transforms are:
     tests can prove the generated file is current (parity).
 
 Everything else is byte-for-byte the frontend logic: same strict
-M15 gate (RR >= 1:4, confidence >= 70, kill zone + HTF + sweep +
-displacement + FVG/OB), same record building, same pessimistic
+M5 gate (RR >= 1:3, confidence >= 70, kill zone + HTF + sweep +
+displacement + FVG/OB, 2-hour cooldown), same record building,
+same pessimistic
 signal evaluation. Run after editing either source module:
 
   python3 scripts/build-market-shared.py
@@ -54,7 +55,7 @@ def main() -> None:
         + "\n".join(hashes) + "\n"
         "// Edit src/lib/smc.js / src/lib/signals.js, then regenerate\n"
         "// this file and the edge-functions/ paste bundles. The\n"
-        "// parity test (tests/v13152-background-evaluator.test.js)\n"
+        "// parity test (tests/v13153-m5-strict-signals.test.js)\n"
         "// fails if this file is stale or behaves differently.\n"
         "// @ts-nocheck -- plain-JS pure logic, shared with the browser.\n\n"
     )

@@ -15,11 +15,11 @@ export {
   SIGNAL_ORDER_TYPES, SIGNAL_STATUSES, SIGNAL_TIMEFRAME,
 };
 
-// market-prices — read-only IG market data + SMC signals (strict M15).
+// market-prices — read-only IG market data + SMC signals (strict M5).
 //
 // Request body (JSON), signed-in approved users only:
 //   { "action": "snapshot" }
-//   { "action": "candles", "symbol": "XAUUSD", "timeframe": "M15" }
+//   { "action": "candles", "symbol": "XAUUSD", "timeframe": "M5" }
 //   { "action": "signals", "symbol": "XAUUSD", "status": "Pending" }
 //   { "action": "record_signal", "signal": { ... } }
 //   { "action": "signal_update", "id": "...", "status": "TP", ... }
@@ -29,7 +29,7 @@ export {
 //   { "action": "telegram_status" }
 //   { "action": "telegram_test" }   (owner/admin only)
 //   { "action": "background_status" }  (last background check)
-//   { "action": "background_evaluate" }  (v13.15.2: pg_cron every
+//   { "action": "background_evaluate" }  (v13.15.3: pg_cron every
 //     minute via pg_net with the x-market-cron-secret header, or
 //     owner/admin manual run; collect + evaluate + Telegram)
 //   { "action": "import_history", "symbol": "XAUUSD",
@@ -38,7 +38,7 @@ export {
 //       "high": 3652, "low": 3649.5, "close": 3651.25, "volume": 1234 }] }
 // Signal actions persist shared SMC analysis signals (order type,
 // entry zone, SL/TP, status/result) and per-user notification
-// prefs / Web Push subscriptions. The browser and the v13.15.2
+// prefs / Web Push subscriptions. The browser and the v13.15.3
 // background evaluator share the pure src/lib/smc.js +
 // src/lib/signals.js logic (generated into _shared/market-smc.ts);
 // this function re-validates every field and only allows forward
@@ -46,7 +46,7 @@ export {
 // again in the update_market_signal_status RPC). Analysis records
 // only: no action here can place, change or close a trade.
 //
-// Background evaluator (strict M15): Supabase pg_cron runs every
+// Background evaluator (strict M5): Supabase pg_cron runs every
 // minute and pg_net POSTs {action:"background_evaluate"} with an
 // x-market-cron-secret header whose value comes from Supabase
 // Vault (never from SQL/repo text). Only a constant-time match
@@ -55,7 +55,7 @@ export {
 // every other action still requires an approved user (an
 // owner/admin may also run background_evaluate manually). The run
 // collects XAUUSD/EURUSD snapshots (rolling latest 300 candles),
-// evaluates open M15 signals, records new strict M15 setups and
+// evaluates open M5 signals, records new strict M5 setups and
 // sends Telegram created/triggered/TP/SL alerts exactly once via
 // the market_signal_notifications claim table, so alerts arrive
 // with the app closed. Overlap is prevented by the
@@ -75,7 +75,7 @@ export {
 //   signal created/triggered/TP/SL messages via the Telegram Bot
 //   API; read only via Deno.env here, never sent to the browser,
 //   never stored in the repo/frontend. Unset = gracefully off.)
-//   MARKET_CRON_SECRET (v13.15.2: internal secret for the pg_cron
+//   MARKET_CRON_SECRET (v13.15.3: internal secret for the pg_cron
 //   background evaluator; the matching value lives in Supabase
 //   Vault for pg_net. Names only ever leave this function.)
 // With any secret missing — or IG_ENV not demo/live — the function
@@ -768,7 +768,7 @@ async function recordQuotes(svc: SupabaseClient, environment: string, quotes: Qu
     symbol:q.symbol, mid:q.mid,
     bid:plausiblePrice(q.symbol,q.bid), ask:plausiblePrice(q.symbol,q.ask),
     observed_at:observedAt,
-    source:q.price_source==="public_fallback" ? "public_fallback:v13.15.2" : "ig_snapshot:v13.15.2",
+    source:q.price_source==="public_fallback" ? "public_fallback:v13.15.3" : "ig_snapshot:v13.15.3",
   }));
   if (!payload.length) return { stored:false, reason:"no_live_quotes" };
   const { data, error } = await svc.rpc("record_market_quotes", { p_environment: environment, p_quotes: payload }).abortSignal(dbAbortSignal());
@@ -828,7 +828,7 @@ async function seedCandles(svc:SupabaseClient, environment:string, def:SymbolDef
       const lines=(await r.text()).trim().split(/\r?\n/).slice(1).slice(-MAX_CANDLE_POINTS);
       rows=lines.flatMap(line=>{const [d,o,h,l,c]=line.split(",");
         return d&&Number(c)>0?[{environment,symbol:def.symbol,timeframe,bucket_start:`${d}T00:00:00.000Z`,
-          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.15.2"}]:[];});
+          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.15.3"}]:[];});
     }
   } catch { return 0; }
   rows=rows.filter(r=>plausibleCandle(def.symbol,r));
@@ -1088,11 +1088,11 @@ async function importHistory(
 }
 
 
-// ---- SMC signal history + notifications (v13.15.2) ----
-// Strict M15 signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR,
+// ---- SMC signal history + notifications (v13.15.3) ----
+// Strict M5 signals: M5 XAUUSD/EURUSD only, minimum 1:3 RR,
 // confidence >= 70, kill zone + HTF alignment + sweep +
 // displacement + FVG/OB required (quality attestation re-checked
-// here), 4-hour per-symbol/direction cooldown plus one open
+// here), 2-hour per-symbol/direction cooldown plus one open
 // signal per symbol/direction. Telegram notifications (created /
 // triggered / TP / SL) are best-effort: a Telegram failure never
 // fails saving the signal, and the telegram status is returned.
@@ -1100,13 +1100,13 @@ async function importHistory(
 // only, like market_candles). The browser builds/evaluates signals
 // with src/lib/signals.js; everything is re-validated here and
 // status transitions are forward-only (also enforced in the RPC).
-// SIGNAL_ORDER_TYPES / SIGNAL_STATUSES / SIGNAL_TIMEFRAME (M15) /
-// SIGNAL_MIN_RR (4) / SIGNAL_MIN_CONFIDENCE (70) /
-// SIGNAL_COOLDOWN_MS (4h) are imported above from the generated
+// SIGNAL_ORDER_TYPES / SIGNAL_STATUSES / SIGNAL_TIMEFRAME (M5) /
+// SIGNAL_MIN_RR (3) / SIGNAL_MIN_CONFIDENCE (70) /
+// SIGNAL_COOLDOWN_MS (2h) are imported above from the generated
 // shared module — one definition for browser and server alike.
 const SIGNAL_TERMINAL = ["TP", "SL", "Expired", "Invalidated"];
 
-// ---- Telegram notifications (strict M15) ----
+// ---- Telegram notifications (strict M5) ----
 // Bot token + chat id come only from Edge Function secrets via
 // Deno.env. Values never leave this function: status answers carry
 // configured/missing-names only, logs carry HTTP status only (the
@@ -1121,7 +1121,7 @@ export interface TelegramStatus {
   reason?: string;
   missing?: string[];
   http_status?: number;
-  // v13.15.2 exactly-once claim bookkeeping.
+  // v13.15.3 exactly-once claim bookkeeping.
   claimed?: boolean;
   event?: string;
 }
@@ -1214,7 +1214,7 @@ export function formatTelegramSignalMessage(
   const rr = num(signal.rr);
   const lines = [
     `FinJournal OS — ${title}`,
-    `${symbol} M15 · ${String(signal.order_type || "")} · ${
+    `${symbol} M5 · ${String(signal.order_type || "")} · ${
       signal.direction === "up" ? "Long" : "Short"}`,
     `Entry: ${telegramPrice(symbol, signal.entry)}`,
     `Stop loss: ${telegramPrice(symbol, signal.stop_loss)}`,
@@ -1250,7 +1250,7 @@ function isMissingRpcError(
 }
 
 /**
- * Send one signal Telegram alert exactly once (v13.15.2).
+ * Send one signal Telegram alert exactly once (v13.15.3).
  * The (signal_id, event) row in market_signal_notifications is
  * claimed atomically before sending, so the browser, the
  * background evaluator and retries can never duplicate an alert:
@@ -1262,7 +1262,7 @@ function isMissingRpcError(
  * between Telegram accepting the message and recording the result
  * is the one unavoidable duplicate window — it is minutes wide,
  * not per-refresh. If the claim RPC is missing (Edge deployed
- * before upgrade-v13.15.2.sql) the alert still sends directly,
+ * before upgrade-v13.15.3.sql) the alert still sends directly,
  * exactly like v13.15.1, and says so in the result.
  */
 async function notifyTelegramSignalOnce(
@@ -1331,7 +1331,7 @@ async function telegramTest(
   }
   const telegram = await sendTelegramMessage(
     "FinJournal OS — Telegram test notification.\n"
-    + "M15 XAUUSD/EURUSD SMC signal alerts (created, triggered, "
+    + "M5 XAUUSD/EURUSD SMC signal alerts (created, triggered, "
     + "TP, SL) will arrive here. Analysis only.");
   await writeAudit(svc, callerId, "market_telegram_test", {
     configured: telegram.configured, sent: telegram.sent,
@@ -1350,7 +1350,7 @@ function signalSetupError(error: { code?: string; message?: string } | null) {
     || /market_signal|market_notification|market_push|upsert_market_signal|update_market_signal/.test(error?.message || "");
   return missing
     ? signalError(503, "signals_setup_required",
-      "Run upgrade-v13.15.1.sql in the Supabase SQL Editor, then try again.")
+      "Run upgrade-v13.15.3.sql in the Supabase SQL Editor (after the earlier Market upgrades), then try again.")
     : signalError(500, "signals_failed",
       "The signal request failed. Please try again.");
 }
@@ -1381,7 +1381,7 @@ export function validateSignalRecord(
     return { error: "Signal symbol must be XAUUSD or EURUSD." };
   }
   if (timeframe !== SIGNAL_TIMEFRAME) {
-    return { error: "Signals are M15 only; other timeframes are analysis only." };
+    return { error: "Signals are M5 only; other timeframes are analysis only." };
   }
   if (environment !== "demo" && environment !== "live") {
     return { error: "Signal environment must be demo or live." };
@@ -1414,10 +1414,10 @@ export function validateSignalRecord(
     return { error: "Signal entry must sit inside its FVG/OB entry zone." };
   }
   const risk = Math.abs(entry - stop);
-  // RR recomputed from prices; minimum 1:4 (strict M15), sanity cap 20.
+  // RR recomputed from prices; minimum 1:3 (strict M5), sanity cap 20.
   const rr = Math.abs(target - entry) / risk;
   if (!(rr >= SIGNAL_MIN_RR - 1e-9 && rr <= 20)) {
-    return { error: "Signal RR must be at least 1:4." };
+    return { error: "Signal RR must be at least 1:3." };
   }
   const confidence = Math.round(Number(s.confidence));
   if (!Number.isFinite(confidence)
@@ -1488,7 +1488,7 @@ async function listSignals(
   if (timeframe) {
     if (timeframe !== SIGNAL_TIMEFRAME) {
       return signalError(400, "invalid_timeframe",
-        "Signals are M15 only.");
+        "Signals are M5 only.");
     }
     query = query.eq("timeframe", timeframe);
   }
@@ -1529,9 +1529,9 @@ async function persistSignalRecord(
     configured, sent: false, reason,
     ...(configured ? {} : { missing }),
   });
-  // Cooldown / de-duplication (strict M15): one open signal per
+  // Cooldown / de-duplication (strict M5): one open signal per
   // environment/symbol/direction, and no new signal for that
-  // symbol/direction within 4 hours of the previous one. The same
+  // symbol/direction within 2 hours of the previous one. The same
   // dedupe_key falls through to the upsert, which returns the
   // existing row unchanged (created=false, no repeat Telegram).
   const { data: recent, error: recentError } = await svc
@@ -1552,7 +1552,7 @@ async function persistSignalRecord(
       && nowMs - createdMs < SIGNAL_COOLDOWN_MS;
     if (open || cooling) {
       return { created: false, suppressed: true,
-        reason: open ? "open-signal" : "cooldown-4h",
+        reason: open ? "open-signal" : "cooldown-2h",
         signal: other, telegram: telegramOff("suppressed") };
     }
   }
@@ -1795,8 +1795,8 @@ async function pushSubscription(
 }
 
 
-// ---- Background evaluator (v13.15.2) ----
-// pg_cron (every minute) -> pg_net -> this action, so strict M15
+// ---- Background evaluator (v13.15.3) ----
+// pg_cron (every minute) -> pg_net -> this action, so strict M5
 // signals are collected, recorded, followed to TP/SL/Expired/
 // Invalidated and sent to Telegram with the app closed. The only
 // credential on that path is the internal MARKET_CRON_SECRET:
@@ -1805,11 +1805,15 @@ async function pushSubscription(
 // copy from Edge Function secrets, and the comparison is
 // constant-time. No service-role key is ever sent over HTTP: the
 // function uses its own injected service client internally, as
-// every action here does. Verify JWT stays ON in the Dashboard:
-// pg_net also sends the publishable anon key from Vault as the
-// Authorization bearer so the platform JWT check passes, then
-// this function applies the internal-secret / approved-user gate
-// itself (see the handler below).
+// every action here does. Verify JWT is OFF for market-prices
+// ONLY in the Dashboard: the project's publishable key
+// (sb_publishable_...) is not a JWT, so the platform Verify JWT
+// check would reject pg_net's call before this code runs. This
+// function therefore applies the internal-secret / approved-user
+// gate itself (see the handler below: getCaller verifies the
+// signed-in user's token; background_evaluate needs the exact
+// internal secret or an owner/admin login). Every other Edge
+// Function keeps Verify JWT ON.
 
 export const MARKET_CRON_SECRET_HEADER = "x-market-cron-secret";
 export const MARKET_CRON_SECRET_MIN_LENGTH = 16;
@@ -1854,7 +1858,7 @@ function backgroundSetupError(
     || /market_background_runs/.test(error?.message || "");
   return missing
     ? signalError(503, "background_setup_required",
-      "Run upgrade-v13.15.2.sql in the Supabase SQL Editor, then try again.")
+      "Run upgrade-v13.15.3.sql then upgrade-v13.15.3.sql in the Supabase SQL Editor, then try again.")
     : signalError(500, "background_failed",
       "The background evaluator request failed. Please try again.");
 }
@@ -1903,8 +1907,8 @@ function telegramFailed(status: unknown): boolean {
 /**
  * One background run: claim (overlap-proof), retry pending
  * Telegram alerts, collect fresh XAUUSD/EURUSD snapshots into the
- * rolling latest-300 candles, evaluate every open M15 signal
- * (triggered/TP/SL/Expired/Invalidated), then analyse M15 with
+ * rolling latest-300 candles, evaluate every open M5 signal
+ * (triggered/TP/SL/Expired/Invalidated), then analyse M5 with
  * H4 HTF bias and record a new strict setup when one passes.
  * Always answers HTTP 200 once claimed (status/error live in the
  * run log + response), so pg_net/cron see a completed invocation
@@ -1986,12 +1990,12 @@ async function runBackgroundEvaluation(
             markPartial();
             errors.push({ symbol: def.symbol, code: "no_live_quote" });
           }
-          const m15 = await readOwnCandles(
+          const m5 = await readOwnCandles(
             svc, config.env, def.symbol, SIGNAL_TIMEFRAME,
             MAX_CANDLE_POINTS);
           const h4 = await readOwnCandles(
             svc, config.env, def.symbol, "H4", MAX_CANDLE_POINTS);
-          sym.candles = { M15: m15.length, H4: h4.length };
+          sym.candles = { M5: m5.length, H4: h4.length };
 
           // 1) Follow open signals first (same pessimistic rules
           // as the browser): triggered / TP / SL / Expired /
@@ -2007,7 +2011,7 @@ async function runBackgroundEvaluation(
           if (openError) throw openError;
           for (const signal of (open ?? []) as
               Record<string, unknown>[]) {
-            const evaluated = evaluateSignal(signal, m15, {
+            const evaluated = evaluateSignal(signal, m5, {
               now: new Date(), currentPrice: mid,
             });
             if (!evaluated.changed) continue;
@@ -2039,12 +2043,12 @@ async function runBackgroundEvaluation(
             }
           }
 
-          // 2) Analyse M15 (H4 HTF bias, like the browser) and
+          // 2) Analyse M5 (H4 HTF bias, like the browser) and
           // record a new setup only when the full strict gate
           // passes. buildSignalRecord + validateSignalRecord +
           // cooldown/one-open are the same checks as record_signal.
           if (mid !== null) {
-            const analysis = analyzeSmc(m15, {
+            const analysis = analyzeSmc(m5, {
               htfCandles: h4, spread, decimals: def.decimals,
               timeframe: SIGNAL_TIMEFRAME, symbol: def.symbol,
             });
@@ -2164,8 +2168,9 @@ async function backgroundStatus(
   if (error) {
     return { ok: true, action: "background_status",
       background: { ...base, setup_required: true,
-        message: "Run upgrade-v13.15.2.sql in the Supabase SQL "
-          + "Editor and finish the background evaluator setup.",
+        message: "Run upgrade-v13.15.3.sql then upgrade-v13.15.3.sql "
+          + "in the Supabase SQL Editor and finish the background "
+          + "evaluator setup (BACKGROUND-EVALUATOR-SETUP-v13.15.3.md).",
         last_run: null, last_success_at: null,
         summary: backgroundEvaluatorSummary(null) } };
   }
@@ -2205,7 +2210,7 @@ Deno.serve(async (req: Request) => {
     const body = await readJson(req);
     const action = typeof body?.action === "string" ? body.action : "snapshot";
     const BACKGROUND_ACTIONS = ["background_evaluate", "collect_evaluate"];
-    // Background evaluator (v13.15.2): the internal secret bypasses
+    // Background evaluator (v13.15.3): the internal secret bypasses
     // the user JWT gate for this one action only, and only on a
     // constant-time match. A wrong secret header is rejected
     // outright (rate-limited, generic 401, nothing logged about
@@ -2349,7 +2354,7 @@ Deno.serve(async (req: Request) => {
     const symbol = typeof body?.symbol === "string" ? body.symbol.toUpperCase() : "";
     const timeframe = typeof body?.timeframe === "string"
       ? body.timeframe.toUpperCase()
-      : "M15";
+      : "M5";
     const def = SYMBOLS.find((s) => s.symbol === symbol);
     if (!def) {
       return errorJson(

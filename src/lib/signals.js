@@ -1,14 +1,14 @@
-/* FinJournal OS v13.15.2 — SMC signal records (pure logic).
-   v13.15.2: the same pure logic is generated into the
+/* FinJournal OS v13.15.3 — SMC signal records (pure logic).
+   v13.15.3: the same pure logic is generated into the
    market-prices Edge Function (scripts/build-market-shared.py)
    so the every-minute background evaluator records/evaluates
    signals with exactly the browser's rules, app open or closed.
-   Strict signals: M15 XAUUSD/EURUSD only, minimum
-   1:4 RR, confidence >= 70, with kill zone + HTF alignment +
+   Strict signals: M5 XAUUSD/EURUSD only, minimum
+   1:3 RR, confidence >= 70, with kill zone + HTF alignment +
    sweep + displacement + FVG/OB all required; other timeframes
-   are analysis only and are never recorded or notified. A 4-hour
-   per-symbol/direction cooldown (and any still-open signal for
-   that symbol/direction) suppresses repeats.
+   are analysis only and are never recorded or notified. A 2-hour
+   per-symbol/direction cooldown (24 M5 bars; and any still-open
+   signal for that symbol/direction) suppresses repeats.
    Turns a read-only SMC analysis signal into a persisted signal
    record with a broker-style order type, and follows it forward
    (Pending -> Active -> TP / SL / Expired / Invalidated) against
@@ -59,11 +59,11 @@ export const SIGNAL_TIMEFRAME_SECONDS = {
   M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400,
 };
 export const SIGNAL_DEFAULT_MAX_AGE_BARS = 100;
-export const SIGNAL_TIMEFRAME = 'M15';
+export const SIGNAL_TIMEFRAME = 'M5';
 export const SIGNAL_SYMBOLS = ['XAUUSD', 'EURUSD'];
-export const SIGNAL_MIN_RR = 4;
+export const SIGNAL_MIN_RR = 3;
 export const SIGNAL_MIN_CONFIDENCE = 70;
-export const SIGNAL_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+export const SIGNAL_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const SIGNAL_QUALITY_KEYS = [
   'killZone', 'htfAligned', 'sweep', 'displacement', 'fvgOrOb',
 ];
@@ -140,7 +140,7 @@ export function buildSignalRecord(analysisSignal, {
   if (sig.state && sig.state !== 'ready' && sig.state !== 'waiting-retrace') {
     return null;
   }
-  // Strict gate (v13.15.2): M15 XAUUSD/EURUSD only, every quality
+  // Strict gate (v13.15.3): M5 XAUUSD/EURUSD only, every quality
   // flag present. RR/confidence are checked from the prices below.
   if (timeframe !== SIGNAL_TIMEFRAME) return null;
   if (!SIGNAL_SYMBOLS.includes(symbol)) return null;
@@ -162,7 +162,7 @@ export function buildSignalRecord(analysisSignal, {
   const risk = Math.abs(entry - stop);
   if (!(risk > 0)) return null;
   // RR is always recomputed from entry/SL/TP (a claimed rr in the
-  // analysis is never trusted) and must reach the 1:4 minimum.
+  // analysis is never trusted) and must reach the 1:3 minimum.
   const rr = Math.abs(target - entry) / risk;
   if (!(rr >= SIGNAL_MIN_RR - 1e-9)) return null;
   const confidence = Math.round(num(sig.confidence) || 0);
@@ -227,7 +227,7 @@ export function buildSignalRecord(analysisSignal, {
  * reason string when `record` must be suppressed, else null.
  * Suppressed when another signal for the same environment, symbol
  * and direction is still Pending/Active, or was created within
- * the last 4 hours. The same dedupe_key is not a cooldown block
+ * the last 2 hours. The same dedupe_key is not a cooldown block
  * (the server returns the existing row unchanged instead).
  */
 export function signalCooldownBlock(record, existingSignals, now) {
@@ -248,7 +248,7 @@ export function signalCooldownBlock(record, existingSignals, now) {
     if (Number.isFinite(createdMs) && Number.isFinite(nowMs)
         && nowMs - createdMs < SIGNAL_COOLDOWN_MS
         && createdMs <= nowMs + 5 * 60_000) {
-      return 'cooldown-4h';
+      return 'cooldown-2h';
     }
   }
   return null;
@@ -304,7 +304,7 @@ export function evaluateSignal(signal, candles, {
   const nowMs = now === undefined || now === null
     ? Date.now()
     : (now instanceof Date ? now.getTime() : new Date(now).getTime());
-  const tfSeconds = SIGNAL_TIMEFRAME_SECONDS[s.timeframe] || 900;
+  const tfSeconds = SIGNAL_TIMEFRAME_SECONDS[s.timeframe] || 300;
   const ageLimitMs = maxAgeMs !== null && maxAgeMs !== undefined
     ? num(maxAgeMs)
     : Math.max(1, num(maxAgeBars) || SIGNAL_DEFAULT_MAX_AGE_BARS)
@@ -427,7 +427,7 @@ export function trimToLatestCandles(candles, keep = MARKET_ROLLING_CANDLES) {
   };
 }
 
-/** Background evaluator schedule: pg_cron every minute (v13.15.2). */
+/** Background evaluator schedule: pg_cron every minute (v13.15.3). */
 export const MARKET_BACKGROUND_INTERVAL_MS = 60_000;
 /** A background check older than this is shown as stale in Market. */
 export const MARKET_BACKGROUND_STALE_MS = 3 * 60_000;
@@ -435,7 +435,7 @@ export const MARKET_BACKGROUND_STALE_MS = 3 * 60_000;
 /**
  * Summarize the latest background-evaluator run for the Market UI.
  * `run` is the market_background_runs row (or null before the first
- * run / before upgrade-v13.15.2.sql). Returns a plain status object:
+ * run / before the background-evaluator upgrade). Returns a status object:
  * state 'never' | 'running' | 'ok' | 'partial' | 'error' | 'stale',
  * the last check time, and when the next minute tick is expected
  * (the next whole minute after `now`, matching '* * * * *').

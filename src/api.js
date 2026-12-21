@@ -471,7 +471,7 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
  *  the signal actions (signals / record_signal / signal_update /
  *  notification_prefs / push_subscription / telegram_status /
  *  telegram_test / background_status / background_evaluate).
- *  Strict M15 signals only; the background evaluator (pg_cron
+ *  Strict M5 signals only; the background evaluator (pg_cron
  *  every minute) uses the same function with an internal secret
  *  the browser never sees.
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
@@ -483,7 +483,7 @@ export async function fetchMarketPrices(body) {
       || body?.action === 'background_evaluate' ? 60_000 : 25_000,
   });
 }
-/** SMC signal history (v13.15.2, M15 only) via the same market-prices Edge
+/** SMC signal history (v13.15.3, M5 only) via the same market-prices Edge
  *  Function. Signals are shared analysis records (order type,
  *  entry zone, SL/TP, status/result); recording or updating one
  *  can never place, change or close a trade. */
@@ -512,7 +512,7 @@ export async function saveMarketPushSubscription(subscription) {
     user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
   });
 }
-/** Telegram status (v13.15.2): configured/not + missing secret
+/** Telegram status (v13.15.3): configured/not + missing secret
  *  NAMES only, via the Edge Function. The bot token/chat id live
  *  only in Supabase Edge Function secrets, never in the browser. */
 export async function fetchTelegramStatus() {
@@ -525,7 +525,7 @@ export async function sendTelegramTest() {
   const result = await fetchMarketPrices({ action: 'telegram_test' });
   return result?.telegram || null;
 }
-/** Background evaluator status (v13.15.2): last pg_cron check,
+/** Background evaluator status (v13.15.3): last pg_cron check,
  *  its status/error and the next expected minute tick, via the
  *  market-prices Edge Function. Secret NAMES/booleans only; the
  *  MARKET_CRON_SECRET value lives in Edge Function secrets +
