@@ -1,4 +1,10 @@
-/* FinJournal OS v13.15.0 — SMC Analysis Robot (read-only).
+/* FinJournal OS v13.15.1 — SMC Analysis Robot (read-only).
+   v13.15.1 strict signals: M15 XAUUSD/EURUSD only, minimum 1:4 RR
+   to the nearest realistic opposing liquidity/structure level,
+   confidence >= 70, and kill zone + HTF alignment + liquidity
+   sweep + displacement + FVG/OB entry zone are all required
+   before a setup is recordable/notifiable. Other timeframes are
+   analysis only. See signal.quality / qualityFailures.
    Causal Smart Money Concepts engine over closed candles only.
    Clean-room implementation from published definitions (see
    research report 2026-12-21): swings are known only at their
@@ -11,7 +17,7 @@ export const SMC_DEFAULTS = {
   internalSwing: 2, externalSwing: 5, atrPeriod: 14,
   displacementBodyMultiple: 1.5, displacementRangeAtr: 1.2,
   minFvgAtr: 0.05, sweepAtr: 0.05, eqToleranceAtr: 0.15,
-  minRr: 1.5, targetR: 2,
+  minRr: 4, targetR: 4, minConfidence: 70, signalTimeframe: 'M15',
 };
 
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
@@ -327,7 +333,7 @@ function biasFrom(rows) {
  * sweep -> MSS+displacement -> retrace into FVG/OB in
  * discount (long) / premium (short). Read-only analysis.
  */
-export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 2 } = {}) {
+export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 2, timeframe = null, symbol = null } = {}) {
   const rows = normalizeSmcCandles(candles);
   const empty = {
     rows, ready: false, trend: 'none', bias: { trend: 'none', label: 'No data' },
@@ -351,7 +357,7 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 
     ? { ...biasFrom(htfRows), source: 'HTF candles' }
     : { trend: structure.trend, label: structure.trend === 'up' ? 'Bullish' : structure.trend === 'down' ? 'Bearish' : 'Neutral', source: 'This timeframe (external structure)' };
 
-  const signal = buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals });
+  const signal = buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals, timeframe, symbol, pools, external });
   return {
     rows, ready: true, trend: structure.trend, bias,
     events: structure.events, sweeps, fvgs, blocks, pools, range,
@@ -361,14 +367,73 @@ export function analyzeSmc(candles, { htfCandles = null, spread = 0, decimals = 
   };
 }
 
-function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals = 2 }) {
+/**
+ * Nearest realistic opposing liquidity/structure target.
+ * Candidates are major levels in the profit direction (external
+ * swing highs/lows, equal-high/low pools, dealing-range extreme).
+ * The NEAREST such level is the take profit: price is expected to
+ * react there, so jumping over a nearer opposing level to claim a
+ * bigger RR is not realistic. Returns { target, rr, label } only
+ * when that nearest level is at least minRr (default 1:4) away;
+ * otherwise null (setup rejected, never a projected 4R target
+ * with no structure behind it).
+ */
+export function selectOpposingTarget({ direction, entry, risk, candidates = [], minRr = SMC_DEFAULTS.minRr } = {}) {
+  const long = direction === 'up';
+  if (!long && direction !== 'down') return null;
+  if (!(Number(entry) > 0) || !(Number(risk) > 0)) return null;
+  const levels = (Array.isArray(candidates) ? candidates : [])
+    .map((c) => (typeof c === 'number'
+      ? { price: c, label: 'opposing structure' }
+      : { price: num(c?.price), label: String(c?.label || 'opposing structure') }))
+    .filter((c) => Number.isFinite(c.price)
+      && (long ? c.price > entry : c.price < entry))
+    .sort((a, b) => (long ? a.price - b.price : b.price - a.price));
+  if (!levels.length) return null;
+  const nearest = levels[0];
+  const rr = Math.abs(nearest.price - entry) / risk;
+  if (rr < minRr - 1e-9) return null;
+  return { target: nearest.price, rr, label: nearest.label };
+}
+
+/** Strict v13.15.1 quality gate failures for a built signal. */
+export function signalQualityFailures(signal, { timeframe = null, symbol = null } = {}) {
+  const sig = signal || {};
+  const q = sig.quality || {};
+  const failures = [];
+  if (timeframe !== null && timeframe !== undefined
+      && timeframe !== SMC_DEFAULTS.signalTimeframe) {
+    failures.push(`Signals are M15 only (this is ${timeframe} analysis).`);
+  }
+  if (symbol && !['XAUUSD', 'EURUSD'].includes(symbol)) {
+    failures.push('Signals are XAUUSD/EURUSD only.');
+  }
+  if (!q.killZone) failures.push('Outside a kill zone.');
+  if (!q.htfAligned) failures.push('HTF bias does not agree (or no HTF candles).');
+  if (!q.sweep) failures.push('No liquidity sweep before the shift.');
+  if (!q.displacement) failures.push('No displacement on the break leg.');
+  if (!q.fvgOrOb) failures.push('No FVG/OB entry zone (OTE alone is not enough).');
+  if (!(Number(sig.rr) >= SMC_DEFAULTS.minRr - 1e-9)) {
+    failures.push('Nearest opposing liquidity/structure is under 1:4 RR.');
+  }
+  if (!(Number(sig.confidence) >= SMC_DEFAULTS.minConfidence)) {
+    failures.push(`Confidence under ${SMC_DEFAULTS.minConfidence}/100.`);
+  }
+  return failures;
+}
+
+function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread, decimals = 2, timeframe = null, symbol = null, pools = [], external = [] }) {
   const px = (v) => formatSmcPrice(v, decimals);
+  const roundPx = (v) => {
+    const f = 10 ** Math.max(0, Math.min(8, Math.trunc(decimals) || 0));
+    return Math.round(Number(v) * f) / f;
+  };
   const lastIndex = rows.length - 1;
   const price = rows[lastIndex].close;
   const recentEvent = [...structure.events].reverse()
     .find((e) => lastIndex - e.index <= 30 && (e.kind === 'MSS' || e.kind === 'CHoCH' || e.kind === 'BOS'));
   if (!recentEvent) {
-    return { state: 'waiting', direction: null, reasons: ['No recent BOS/CHoCH/MSS on confirmed swings.'], invalidation: 'A confirmed structure break starts a new setup.', confidence: 0 };
+    return { state: 'waiting', direction: null, reasons: ['No recent BOS/CHoCH/MSS on confirmed swings.'], invalidation: 'A confirmed structure break starts a new setup.', confidence: 0, recordable: false, quality: {}, qualityFailures: ['No recent structure break.'] };
   }
   const dir = recentEvent.direction;
   const long = dir === 'up';
@@ -378,18 +443,20 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
   const sweep = [...sweeps].reverse().find((s) => s.direction === dir && s.index <= recentEvent.index && recentEvent.index - s.index <= 15);
   if (sweep) { confidence += 20; reasons.push(`${sweep.side} liquidity swept (${sweep.poolType}) before the shift.`); }
   else reasons.push('No liquidity sweep before the shift (weaker setup).');
+  const htfAligned = bias.trend === dir && bias.source === 'HTF candles';
   if (bias.trend === dir) { confidence += 15; reasons.push(`HTF bias agrees (${bias.label}, ${bias.source}).`); }
   else if (bias.trend !== 'none') { confidence -= 15; reasons.push(`Against HTF bias (${bias.label}) — counter-trend bucket.`); }
   if (killZone.active.length) { confidence += 5; reasons.push(`Inside kill zone: ${killZone.label} (New York time).`); }
   else reasons.push('Outside kill zones.');
 
-  // Entry zone: freshest unmitigated FVG or OB in direction, else OTE.
+  // Entry zone: freshest unmitigated FVG or OB in direction, else OTE
+  // (OTE is analysis context only; it never makes a signal recordable).
   const zoneFvg = [...fvgs].reverse().find((f) => f.direction === dir && !f.inverted && !f.mitigated && f.index <= recentEvent.index + 3 && lastIndex - f.index <= 30);
   const zoneBlock = [...blocks].reverse().find((b) => b.direction === dir && !b.violated && lastIndex - b.index <= 30);
-  let entryZone = null; let zoneLabel = null;
-  if (zoneFvg) { entryZone = { top: zoneFvg.top, bottom: zoneFvg.bottom }; zoneLabel = `${zoneFvg.kind} ${px(zoneFvg.bottom)}–${px(zoneFvg.top)}`; confidence += 10; }
-  else if (zoneBlock) { entryZone = { top: zoneBlock.top, bottom: zoneBlock.bottom }; zoneLabel = `${zoneBlock.kind} block`; confidence += 5; }
-  else if (range) { entryZone = long ? range.oteLong : range.oteShort; zoneLabel = 'OTE 62–79% retracement'; }
+  let entryZone = null; let zoneLabel = null; let zoneKind = null;
+  if (zoneFvg) { entryZone = { top: zoneFvg.top, bottom: zoneFvg.bottom }; zoneLabel = `${zoneFvg.kind} ${px(zoneFvg.bottom)}–${px(zoneFvg.top)}`; zoneKind = zoneFvg.kind; confidence += 10; }
+  else if (zoneBlock) { entryZone = { top: zoneBlock.top, bottom: zoneBlock.bottom }; zoneLabel = `${zoneBlock.kind} block`; zoneKind = zoneBlock.kind; confidence += 5; }
+  else if (range) { entryZone = long ? range.oteLong : range.oteShort; zoneLabel = 'OTE 62–79% retracement'; zoneKind = 'OTE'; }
   if (zoneLabel) reasons.push(`Entry zone: ${zoneLabel}.`);
 
   if (range) {
@@ -398,28 +465,70 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
       confidence += 5; reasons.push(`Price in ${range.zone} of the dealing range.`);
     } else reasons.push(`Price in ${range.zone} — longs prefer discount, shorts premium.`);
   }
+  confidence = Math.max(0, Math.min(100, confidence));
+  const quality = {
+    killZone: killZone.active.length > 0,
+    htfAligned,
+    sweep: Boolean(sweep),
+    displacement: Boolean(recentEvent.displacement),
+    fvgOrOb: Boolean(zoneFvg || zoneBlock),
+    zoneKind,
+  };
 
   if (!entryZone) {
-    return { state: 'watching', direction: dir, reasons, confidence: Math.max(0, Math.min(100, confidence)), invalidation: 'Close through the protected swing cancels this idea.' };
+    const partial = { state: 'watching', direction: dir, reasons, confidence, quality, invalidation: 'Close through the protected swing cancels this idea.' };
+    return { ...partial, recordable: false, qualityFailures: signalQualityFailures(partial, { timeframe, symbol }) };
   }
-  const entry = long ? entryZone.top : entryZone.bottom;
+  // Precise entry: proximal edge of the FVG/OB zone (first touch on
+  // the retrace). Precise SL: beyond the sweep extreme / distal zone
+  // edge plus spread/ATR buffer, rounded to the symbol's decimals.
+  const entry = roundPx(long ? entryZone.top : entryZone.bottom);
   const buffer = Math.max(spread || 0, 0.05 * atr);
   const sweepExtreme = sweep ? sweep.extreme : (long ? Math.min(...rows.slice(recentEvent.index).map((r) => r.low)) : Math.max(...rows.slice(recentEvent.index).map((r) => r.high)));
-  const stop = long ? Math.min(sweepExtreme, entryZone.bottom) - buffer : Math.max(sweepExtreme, entryZone.top) + buffer;
+  const stop = roundPx(long ? Math.min(sweepExtreme, entryZone.bottom) - buffer : Math.max(sweepExtreme, entryZone.top) + buffer);
   const risk = Math.abs(entry - stop);
-  if (!(risk > 0)) return { state: 'no-trade', direction: dir, reasons: [...reasons, 'Invalid stop distance.'], confidence: 0, invalidation: '—' };
-  const targetR = entry + (long ? 1 : -1) * SMC_DEFAULTS.targetR * risk;
+  if (!(risk > 0)) return { state: 'no-trade', direction: dir, reasons: [...reasons, 'Invalid stop distance.'], confidence: 0, quality, recordable: false, qualityFailures: ['Invalid stop distance.'], invalidation: '—' };
+
+  // Take profit: nearest opposing liquidity/structure only, and
+  // only when it is at least 1:4. No structure at 4R = no signal.
+  const opposingSide = long ? 'BSL' : 'SSL';
+  const candidates = [
+    ...external
+      .filter((s) => (long ? s.type === 'high' : s.type === 'low'))
+      .map((s) => ({ price: s.price, label: long ? 'external swing high liquidity' : 'external swing low liquidity' })),
+    ...(pools || [])
+      .filter((p) => p.side === opposingSide && (p.type === 'EQH' || p.type === 'EQL'))
+      .map((p) => ({ price: p.price, label: `${p.type} liquidity pool` })),
+    ...(range ? [{ price: long ? range.high : range.low, label: 'dealing-range extreme' }] : []),
+  ];
+  const chosen = selectOpposingTarget({ direction: dir, entry, risk, candidates });
+  const target = chosen ? roundPx(chosen.target) : null;
+  const rr = target !== null ? Math.abs(target - entry) / risk : 0;
+  if (chosen && rr >= SMC_DEFAULTS.minRr - 1e-9) {
+    reasons.push(`Take profit at ${chosen.label} ${px(target)} (${rr.toFixed(2)}R, minimum 1:4).`);
+  } else {
+    reasons.push('Rejected: nearest opposing liquidity/structure is under 1:4 RR (or none in range).');
+  }
   const inZone = price >= Math.min(entryZone.bottom, entryZone.top) && price <= Math.max(entryZone.bottom, entryZone.top);
   const passedEntry = long ? price < entryZone.bottom : price > entryZone.top;
   const invalidated = long ? price < stop : price > stop;
   const state = invalidated ? 'invalidated' : inZone ? 'ready' : passedEntry ? 'watching' : 'waiting-retrace';
-  return {
-    state, direction: dir, entry, entryZone, stop, target: targetR,
-    rr: SMC_DEFAULTS.targetR, risk, confidence: Math.max(0, Math.min(100, confidence)),
-    reasons,
+  const signal = {
+    state, direction: dir, entry, entryZone, stop,
+    target: rr >= SMC_DEFAULTS.minRr - 1e-9 ? target : null,
+    rr: Math.round(rr * 10000) / 10000, risk, confidence,
+    reasons, quality,
     invalidation: `Close ${long ? 'below' : 'above'} ${px(stop)} (beyond ${sweep ? 'sweep extreme' : 'zone edge'} + buffer) cancels the setup.`,
     event: recentEvent, sweep: sweep || null,
   };
+  signal.qualityFailures = signalQualityFailures(signal, { timeframe, symbol });
+  signal.recordable = signal.qualityFailures.length === 0
+    && (state === 'ready' || state === 'waiting-retrace');
+  if (!signal.recordable && (state === 'ready' || state === 'waiting-retrace')) {
+    signal.reasons = [...reasons,
+      `Not recorded/notified: ${signal.qualityFailures.join(' ')}`];
+  }
+  return signal;
 }
 
 /**
@@ -429,7 +538,7 @@ function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZo
  * (pessimistic), subtract spread cost per trade. Small sample —
  * indicative only, never a profit claim.
  */
-export function backtestSmc(candles, { spread = 0, maxBars = 400 } = {}) {
+export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M15', symbol = null, decimals = 2 } = {}) {
   const rows = normalizeSmcCandles(candles).slice(-maxBars);
   const trades = [];
   let open = null;
@@ -457,9 +566,9 @@ export function backtestSmc(candles, { spread = 0, maxBars = 400 } = {}) {
       if (expired) pending = null;
       else continue;
     }
-    const analysis = analyzeSmc(rows.slice(0, i + 1), { spread });
+    const analysis = analyzeSmc(rows.slice(0, i + 1), { spread, timeframe, symbol, decimals });
     const s = analysis.signal;
-    if (s && (s.state === 'ready' || s.state === 'waiting-retrace') && s.entry && s.stop && s.target) {
+    if (s && s.recordable && (s.state === 'ready' || s.state === 'waiting-retrace') && s.entry && s.stop && s.target) {
       pending = { direction: s.direction, entry: s.entry, stop: s.stop, target: s.target, risk: s.risk, signalIndex: i, confidence: s.confidence };
     }
   }

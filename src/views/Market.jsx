@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   describeError, fetchMarketNotificationPrefs, fetchMarketPrices,
-  fetchMarketSignals, recordMarketSignal, saveMarketNotificationPrefs,
-  saveMarketPushSubscription, updateMarketSignal,
+  fetchMarketSignals, fetchTelegramStatus, recordMarketSignal,
+  saveMarketNotificationPrefs, saveMarketPushSubscription,
+  sendTelegramTest, updateMarketSignal,
 } from '../api.js';
 import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
@@ -25,11 +26,16 @@ import {
   planMtImportBatches,
 } from '../lib/mtImport.js';
 import {
-  SIGNAL_ORDER_TYPES, SIGNAL_STATUSES, buildSignalRecord,
-  evaluateSignal, signalEventLabel,
+  SIGNAL_MIN_CONFIDENCE, SIGNAL_MIN_RR, SIGNAL_ORDER_TYPES,
+  SIGNAL_STATUSES, SIGNAL_TIMEFRAME, buildSignalRecord,
+  evaluateSignal, signalCooldownBlock, signalEventLabel,
 } from '../lib/signals.js';
 
-/* Market (v13.15.0) — SMC Analysis Robot + signal history (read-only) + IG prices.
+/* Market (v13.15.1) — SMC Analysis Robot + strict M15 signal
+   history (read-only) + IG prices + Telegram alerts. Signals are
+   M15 XAUUSD/EURUSD only (min 1:4 RR, confidence >= 70, kill
+   zone + HTF + sweep + displacement + FVG/OB); other timeframes
+   are analysis only and never recorded or notified.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -565,9 +571,17 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
       <p className="muted small">
         Read-only analysis on FinJournal own stored candles — it cannot place,
         change or close any trade, and it is not financial advice.
-        {record
-          ? ` This setup is recorded in the signal history below as a ${record.order_type}.`
-          : ''}
+        Signals are {SIGNAL_TIMEFRAME} only, minimum 1:{SIGNAL_MIN_RR} RR,
+        confidence at least {SIGNAL_MIN_CONFIDENCE}/100, with kill zone,
+        HTF alignment, liquidity sweep, displacement and an FVG/OB entry
+        zone all required.
+        {timeframe !== SIGNAL_TIMEFRAME
+          ? ` This ${timeframe} view is analysis only — nothing here is recorded or notified; switch to M15 for signals.`
+          : record
+            ? ` This setup is recorded in the signal history below as a ${record.order_type}.`
+            : sig.qualityFailures?.length
+              ? ` Not recorded/notified: ${sig.qualityFailures.join(' ')}`
+              : ''}
       </p>
       <div className="smc-grid">
         <div><span>HTF bias</span><strong>{smc.bias.label}</strong><small>{smc.bias.source}</small></div>
@@ -577,7 +591,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
         <div><span>Direction</span><strong>{sig.direction === 'up' ? 'Long idea' : sig.direction === 'down' ? 'Short idea' : '—'}</strong><small>Confidence {sig.confidence ?? 0}/100</small></div>
         <div><span>Entry</span><strong>{formatMarketPrice(sig.entry, symbol)}</strong><small>{sig.entryZone ? `${formatMarketPrice(sig.entryZone.bottom, symbol)} – ${formatMarketPrice(sig.entryZone.top, symbol)}` : ''}</small></div>
         <div><span>Stop loss</span><strong>{formatMarketPrice(sig.stop, symbol)}</strong><small>{sig.risk ? `Risk ${formatMarketPrice(sig.risk, symbol, { allowZero: true })}` : ''}</small></div>
-        <div><span>Take profit</span><strong>{formatMarketPrice(sig.target, symbol)}</strong><small>{sig.rr ? `${sig.rr}R target` : ''}</small></div>
+        <div><span>Take profit</span><strong>{formatMarketPrice(sig.target, symbol)}</strong><small>{sig.target && sig.rr ? `${Number(sig.rr).toFixed(2)}R at opposing liquidity/structure` : 'No opposing level at 1:4 — rejected'}</small></div>
       </div>
       {sig.reasons?.length > 0 && (
         <ul className="smc-reasons">
@@ -605,7 +619,8 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
 
 
 
-/* Signal history + notification center (v13.15.0). Shared SMC
+/* Signal history + notification center (v13.15.1). Shared strict
+   M15 SMC
    analysis signals recorded by the robot: order type, entry zone,
    SL/TP, status and result. Analysis only — nothing here can
    place, change or close a trade. Notifications are in-app plus
@@ -662,7 +677,7 @@ async function showBrowserNotification(title, body) {
 function SignalHistoryPanel({
   signals, signalsError, notifications, prefs, onPrefsChange,
   onMarkAllRead, browserPermission, onEnableNotifications,
-  pushState,
+  pushState, telegramStatus, telegramTestState, onTelegramTest,
 }) {
   const [symbolFilter, setSymbolFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -695,12 +710,58 @@ function SignalHistoryPanel({
         </button>
       </div>
       <p className="muted small">
-        Every ready / waiting-retrace SMC setup for XAUUSD and EURUSD is
-        recorded once with its order type (Market Buy/Sell, Buy/Sell
-        Limit/Stop), entry zone, stop loss and take profit, then followed
-        to TP, SL, Expired or Invalidated. Analysis history only — it
-        cannot place or change trades, and it is not financial advice.
+        Strict M15 signals only: a ready / waiting-retrace XAUUSD or
+        EURUSD setup is recorded once only when it reaches at least
+        1:{SIGNAL_MIN_RR} RR to the nearest opposing liquidity/structure,
+        confidence at least {SIGNAL_MIN_CONFIDENCE}/100, inside a kill
+        zone with HTF alignment, a liquidity sweep, displacement and an
+        FVG/OB entry zone (4-hour cooldown per symbol/direction). Other
+        timeframes are analysis only. Each signal keeps its order type
+        (Market Buy/Sell, Buy/Sell Limit/Stop), entry zone, stop loss
+        and take profit, then is followed to TP, SL, Expired or
+        Invalidated. Analysis history only — it cannot place or change
+        trades, and it is not financial advice.
       </p>
+      <div className="signal-telegram">
+        <strong>Telegram alerts</strong>
+        {telegramStatus === null ? (
+          <span className="muted small">
+            Checking Telegram configuration…
+          </span>
+        ) : telegramStatus.configured ? (
+          <span className="muted small">
+            Configured — new, triggered, TP and SL M15 signals are sent
+            to Telegram by the market-prices function.
+          </span>
+        ) : (
+          <span className="muted small">
+            Not configured — add{' '}
+            {(telegramStatus.missing?.length
+              ? telegramStatus.missing
+              : ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'])
+              .map((name) => <code key={name}>{name}</code>)
+              .reduce((acc, el) => (acc.length ? [...acc, ' and ', el] : [el]), [])}
+            {' '}in Supabase → Edge Functions → Secrets (values there
+            only, never in GitHub, the website or chat), redeploy
+            market-prices, then refresh.
+          </span>
+        )}
+        {telegramStatus?.can_test && (
+          <button
+            type="button" className="btn"
+            onClick={onTelegramTest}
+            disabled={telegramTestState === 'sending'}
+          >
+            {telegramTestState === 'sending'
+              ? 'Sending test…' : 'Send Telegram test'}
+          </button>
+        )}
+        {telegramTestState && telegramTestState !== 'sending' && (
+          <span className="muted small" role="status">
+            {telegramTestState}
+          </span>
+        )}
+      </div>
       {signalsError && (
         <p className="alert alert-warn" role="alert">{signalsError}</p>
       )}
@@ -889,7 +950,9 @@ function SignalHistoryPanel({
       ) : (
         <p className="muted small">
           No signals recorded yet for this filter. When the SMC robot finds
-          a ready or waiting-retrace setup it is recorded here automatically.
+          a strict M15 setup (1:{SIGNAL_MIN_RR}+ RR, confidence{' '}
+          {SIGNAL_MIN_CONFIDENCE}+, kill zone, HTF, sweep, displacement,
+          FVG/OB) it is recorded here automatically.
         </p>
       )}
     </div>
@@ -897,7 +960,7 @@ function SignalHistoryPanel({
 }
 
 
-/* Import history (v13.15.0): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.15.1): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -1207,7 +1270,7 @@ export default function Market() {
   const candleRetry = useRef({ failures: 0, blockedUntil: 0 });
   const htfCache = useRef(loadMarketCache().htf || {});
   const requestSeq = useRef(0);
-  /* Signal history + notifications (v13.15.0). */
+  /* Signal history + notifications (v13.15.1, M15 only). */
   const [signals, setSignals] = useState([]);
   const [signalsError, setSignalsError] = useState('');
   const [notifications, setNotifications] = useState(loadNotifications);
@@ -1218,6 +1281,9 @@ export default function Market() {
   const [browserPermission, setBrowserPermission] = useState(
     () => ('Notification' in window ? Notification.permission : 'unsupported'));
   const [pushState, setPushState] = useState('not subscribed');
+  const [telegramStatus, setTelegramStatus] = useState(null);
+  const [telegramTestState, setTelegramTestState] = useState('');
+  const [m15Candles, setM15Candles] = useState(null);
   const prefsRef = useRef(notifPrefs);
   prefsRef.current = notifPrefs;
   const lastRecordedKey = useRef('');
@@ -1264,7 +1330,7 @@ export default function Market() {
       setSignals(rows);
       setSignalsError('');
     } catch (err) {
-      setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.0.sql has run and market-prices is redeployed.`);
+      setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.1.sql has run and market-prices is redeployed.`);
     }
   }, []);
 
@@ -1274,6 +1340,11 @@ export default function Market() {
       .then((prefs) => { if (prefs) setNotifPrefs((prev) => ({ ...prev, ...prefs })); })
       .catch(() => { /* defaults stay; panel explains setup */ });
     registerMarketServiceWorker();
+    fetchTelegramStatus()
+      .then((status) => setTelegramStatus(status
+        || { configured: false, missing: [], can_test: false }))
+      .catch(() => setTelegramStatus(
+        { configured: false, missing: [], can_test: false }));
     const timer = setInterval(() => {
       if (!document.hidden) loadSignals();
     }, 60_000);
@@ -1319,6 +1390,26 @@ export default function Market() {
       saveNotifications(next);
       return next;
     });
+  }, []);
+
+  const sendTelegramTestMessage = useCallback(async () => {
+    setTelegramTestState('sending');
+    try {
+      const telegram = await sendTelegramTest();
+      setTelegramStatus((prev) => ({
+        ...(prev || {}),
+        configured: Boolean(telegram?.configured),
+        missing: telegram?.missing || prev?.missing || [],
+        can_test: prev?.can_test ?? true,
+      }));
+      setTelegramTestState(telegram?.sent
+        ? 'Test message sent to Telegram.'
+        : telegram?.configured
+          ? 'Telegram test failed — check the bot token/chat id in Edge Function secrets.'
+          : 'Telegram is not configured yet (see the secret names above).');
+    } catch (err) {
+      setTelegramTestState(describeError(err));
+    }
   }, []);
 
 
@@ -1434,15 +1525,15 @@ export default function Market() {
   const functionMissing = Boolean(error) && !snapshot && !candles;
   const smcSpread = Number(selected?.spread) || 0;
   const smc = useMemo(
-    () => (smcOn && candleRows.length ? analyzeSmc(candleRows, { htfCandles, spread: smcSpread, decimals: marketSymbol(symbol).decimals }) : null),
-    [smcOn, candleRows, htfCandles, smcSpread],
+    () => (smcOn && candleRows.length ? analyzeSmc(candleRows, { htfCandles, spread: smcSpread, decimals: marketSymbol(symbol).decimals, timeframe, symbol }) : null),
+    [smcOn, candleRows, htfCandles, smcSpread, timeframe, symbol],
   );
   const smcBacktest = useMemo(
-    () => (smcOn && candleRows.length >= 80 ? backtestSmc(candleRows, { spread: smcSpread }) : null),
-    [smcOn, candleRows, smcSpread],
+    () => (smcOn && candleRows.length >= 80 ? backtestSmc(candleRows, { spread: smcSpread, timeframe, symbol, decimals: marketSymbol(symbol).decimals }) : null),
+    [smcOn, candleRows, smcSpread, timeframe, symbol],
   );
 
-  /* Record a ready / waiting-retrace SMC setup once (server
+  /* Record a strict M15 ready / waiting-retrace SMC setup once (server
      de-duplicates on dedupe_key; client only sends when the key
      changes, so refresh polling never spams). */
   useEffect(() => {
@@ -1452,34 +1543,62 @@ export default function Market() {
       environment: environment || 'demo', spread: smcSpread,
     });
     if (!record || record.dedupe_key === lastRecordedKey.current) return;
+    // 4-hour cooldown / one open per symbol+direction (server
+    // enforces the same; this just avoids pointless requests).
+    if (signalCooldownBlock(record, signals)) return;
     lastRecordedKey.current = record.dedupe_key;
     recordMarketSignal(record)
       .then((result) => {
         const saved = result?.signal || record;
-        upsertSignalLocal(saved);
+        if (result?.signal) upsertSignalLocal(saved);
         setSignalsError('');
         if (result?.created) notifySignalEvent('new', saved);
       })
       .catch((err) => {
-        setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.0.sql has run and market-prices is redeployed.`);
+        setSignalsError(`${describeError(err)} Signal history is unavailable until upgrade-v13.15.1.sql has run and market-prices is redeployed.`);
       });
   }, [smcOn, smc, selected, symbol, timeframe, environment, smcSpread,
-    notifySignalEvent, upsertSignalLocal]);
+    signals, notifySignalEvent, upsertSignalLocal]);
 
-  /* Follow open signals for the visible symbol/timeframe on every
+  /* Signals are M15 only, so open signals are always followed on
+     M15 candles — fetched separately while another timeframe is on
+     screen, so triggered/TP/SL (and Telegram) still fire. */
+  useEffect(() => {
+    if (timeframe === SIGNAL_TIMEFRAME) return undefined;
+    let cancelled = false;
+    const loadM15 = () => {
+      if (document.hidden) return;
+      fetchMarketPrices({
+        action: 'candles', symbol, timeframe: SIGNAL_TIMEFRAME,
+        limit: MARKET_MAX_CANDLES,
+      }).then((result) => {
+        if (!cancelled && result?.candles) {
+          setM15Candles({ symbol, candles: result.candles });
+        }
+      }).catch(() => { /* next minute retries */ });
+    };
+    loadM15();
+    const timer = setInterval(loadM15, 60_000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [symbol, timeframe]);
+
+  /* Follow open M15 signals for the visible symbol on every
      candle/quote refresh; forward transitions are validated and
      stored server-side, terminal states never change. */
   useEffect(() => {
-    if (!candleRows.length) return;
+    const followRows = timeframe === SIGNAL_TIMEFRAME
+      ? candleRows
+      : (m15Candles?.symbol === symbol ? m15Candles.candles : []);
+    if (!followRows.length) return;
     const open = signals.filter((s) => (
       (s.status === 'Pending' || s.status === 'Active')
-      && s.symbol === symbol && s.timeframe === timeframe
+      && s.symbol === symbol && s.timeframe === SIGNAL_TIMEFRAME
       && (!environment || !s.environment || s.environment === environment)
       && !signalUpdateInFlight.current.has(s.id)
     ));
     for (const signal of open) {
       const { signal: next, changed, event } = evaluateSignal(
-        signal, candleRows,
+        signal, followRows,
         { now: new Date(), currentPrice: selected?.mid || null });
       if (!changed || !event) continue;
       signalUpdateInFlight.current.add(signal.id);
@@ -1496,8 +1615,8 @@ export default function Market() {
         .catch(() => { /* next refresh retries the same transition */ })
         .finally(() => signalUpdateInFlight.current.delete(signal.id));
     }
-  }, [signals, candleRows, selected, symbol, timeframe, environment,
-    notifySignalEvent, upsertSignalLocal]);
+  }, [signals, candleRows, m15Candles, selected, symbol, timeframe,
+    environment, notifySignalEvent, upsertSignalLocal]);
 
 
   return (
@@ -1691,6 +1810,9 @@ export default function Market() {
         browserPermission={browserPermission}
         onEnableNotifications={enableNotifications}
         pushState={pushState}
+        telegramStatus={telegramStatus}
+        telegramTestState={telegramTestState}
+        onTelegramTest={sendTelegramTestMessage}
       />
 
       <ImportHistoryPanel

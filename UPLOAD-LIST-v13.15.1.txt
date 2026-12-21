@@ -1,0 +1,62 @@
+FinJournal OS SITE edition v13.15.1 — GitHub upload list
+Strict M15-only SMC signals for XAUUSD/EURUSD: minimum 1:4 RR to
+the nearest opposing liquidity/structure (nearer level under 4R
+rejects), confidence >= 70, kill zone + HTF alignment + sweep +
+displacement + FVG/OB all required; other timeframes analysis
+only, never recorded/notified. 4-hour cooldown per
+symbol/direction, one open signal per symbol/direction. Telegram
+created/triggered/TP/SL alerts from the market-prices Edge
+Function using TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID Edge
+Function secrets only (never frontend/repo values); Market shows
+configured/not and an owner/admin Telegram test button; Telegram
+failure never blocks saving a signal.
+
+Deploy order (parent/user, not done by this build):
+1. Back up (Settings -> Personal backup, keep off the site).
+2. Supabase SQL Editor: run upgrade-v13.15.1.sql once.
+   It deletes non-M15 / RR<4 / confidence<70 signal history and
+   older duplicate open signals. Verify schema_version = 13.15.1.
+3. Optional Telegram: Supabase -> Edge Functions -> Secrets, add
+   TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (values there only).
+4. Redeploy market-prices Edge Function (paste
+   edge-functions/market-prices.ts, Verify JWT ON).
+5. Upload the files below, wait for Pages, hard-refresh,
+   confirm version 13.15.1, check Telegram status in Market and
+   (owner/admin) send the Telegram test.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.15.1.txt
+.env.example
+public/sw.js
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+setup.sql
+upgrade.sql
+upgrade-v13.15.1.sql
+supabase/migrations/0017_v13_15_1_m15_strict_signals_telegram.sql
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+src/api.js
+src/utils.js
+src/styles.css
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/signals.js
+src/lib/smc.js
+src/views/Market.jsx
+
+Test files:
+tests/v13151-m15-strict-signals-telegram.test.js
+tests/v13150-signals-rolling300.test.js
+tests/v13130-smc.test.js
+(plus version-string updates in the other tests/*.test.js)

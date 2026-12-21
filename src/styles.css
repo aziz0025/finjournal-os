@@ -3841,7 +3841,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.15.0 — SMC signal history + notification center (screen) */
+/* v13.15.1 — strict M15 SMC signal history + notifications + Telegram (screen) */
 @media screen{
   .signal-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
@@ -3892,6 +3892,13 @@ tbody tr:hover{background:var(--surface-2)}
   .signal-prefs input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto}
   .signal-min-confidence input{width:76px;min-height:40px}
   .signal-enable-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .signal-telegram{display:flex;align-items:center;gap:10px 14px;
+    flex-wrap:wrap;background:#000000;border-radius:var(--radius-sm);
+    padding:14px;margin:14px 0;min-width:0}
+  .signal-telegram strong{flex:0 0 auto}
+  .signal-telegram span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+  .signal-telegram code{overflow-wrap:anywhere}
+  .signal-telegram .btn{min-height:44px}
   .signal-enable-row .btn{min-height:44px}
   @media(max-width:640px){
     .signal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

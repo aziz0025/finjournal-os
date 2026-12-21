@@ -1,4 +1,4 @@
-/* FinJournal OS v13.15.0 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.15.1 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the

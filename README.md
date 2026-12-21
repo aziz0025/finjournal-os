@@ -1494,3 +1494,51 @@ Redeploy the `market-prices` Edge Function from the paste bundle
 (`edge-functions/market-prices.ts`, Verify JWT ON), upload the
 files in `UPLOAD-LIST-v13.15.0.txt`, hard-refresh and confirm
 13.15.0. No secret changes.
+
+## Upgrade to v13.15.1 (strict M15 signals + Telegram alerts)
+
+SMC signals are now **M15 XAUUSD/EURUSD only**. Other timeframes
+still show SMC analysis, but nothing there is recorded or
+notified. A setup is recorded/notified only when every strict
+quality rule passes: at least **1:4 RR** to the nearest realistic
+opposing liquidity/structure level (a nearer opposing level under
+4R rejects the setup — no projected target), **confidence at
+least 70/100**, inside a **kill zone**, **HTF bias aligned**
+(real HTF candles), a **liquidity sweep** before the shift,
+**displacement** on the break leg, and an **FVG/OB entry zone**
+(OTE alone is not enough). Entry is the precise proximal zone
+edge; stop loss sits beyond the sweep extreme / distal zone edge
+plus buffer. A **4-hour cooldown** per symbol/direction (and one
+open Pending/Active signal per symbol/direction) suppresses
+repeats. The same gate is re-validated in the `market-prices`
+Edge Function and by database constraints/RPC. Open M15 signals
+are followed on M15 candles even while another timeframe is on
+screen.
+
+Telegram alerts (optional): when a strict signal is created,
+triggered, hits TP or hits SL, the `market-prices` Edge Function
+sends a Telegram Bot API message with symbol, order type, entry,
+SL, TP, RR, confidence, status and times. The bot token and chat
+id are read only from Edge Function secrets
+(`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`) — never from the
+frontend or repo. Create a bot with Telegram's @BotFather, send
+the bot a message from the target chat, get the chat id (for
+example via the Bot API `getUpdates` in your own browser), then
+add the two secrets in Supabase → Edge Functions → Secrets and
+redeploy `market-prices`. The Market signal panel shows
+Telegram configured/not configured (secret names only) and an
+owner/admin-only **Send Telegram test** button. If Telegram is
+not configured or sending fails, signals still save normally and
+the response reports the Telegram status. Expired/Invalidated
+stay in-app only. Analysis only throughout: nothing can place,
+change or close a trade.
+
+Upgrade order: back up first, run `upgrade-v13.15.1.sql` in the
+Supabase SQL Editor (**it deletes shared signal history that is
+not M15, has RR under 4, or confidence under 70, plus older
+duplicate open signals per symbol/direction** — never user
+financial records; verify schema_version 13.15.1). Redeploy the
+`market-prices` Edge Function from the paste bundle
+(`edge-functions/market-prices.ts`, Verify JWT ON), optionally
+add the two Telegram secrets above, upload the files in
+`UPLOAD-LIST-v13.15.1.txt`, hard-refresh and confirm 13.15.1.

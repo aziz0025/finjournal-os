@@ -1,4 +1,10 @@
-/* FinJournal OS v13.15.0 — SMC signal records (pure logic).
+/* FinJournal OS v13.15.1 — SMC signal records (pure logic).
+   Strict v13.15.1: signals are M15 XAUUSD/EURUSD only, minimum
+   1:4 RR, confidence >= 70, with kill zone + HTF alignment +
+   sweep + displacement + FVG/OB all required; other timeframes
+   are analysis only and are never recorded or notified. A 4-hour
+   per-symbol/direction cooldown (and any still-open signal for
+   that symbol/direction) suppresses repeats.
    Turns a read-only SMC analysis signal into a persisted signal
    record with a broker-style order type, and follows it forward
    (Pending -> Active -> TP / SL / Expired / Invalidated) against
@@ -49,6 +55,14 @@ export const SIGNAL_TIMEFRAME_SECONDS = {
   M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400,
 };
 export const SIGNAL_DEFAULT_MAX_AGE_BARS = 100;
+export const SIGNAL_TIMEFRAME = 'M15';
+export const SIGNAL_SYMBOLS = ['XAUUSD', 'EURUSD'];
+export const SIGNAL_MIN_RR = 4;
+export const SIGNAL_MIN_CONFIDENCE = 70;
+export const SIGNAL_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+export const SIGNAL_QUALITY_KEYS = [
+  'killZone', 'htfAligned', 'sweep', 'displacement', 'fvgOrOb',
+];
 /** Rolling candle retention: latest 300 per symbol/timeframe. */
 export const MARKET_ROLLING_CANDLES = 300;
 
@@ -122,6 +136,13 @@ export function buildSignalRecord(analysisSignal, {
   if (sig.state && sig.state !== 'ready' && sig.state !== 'waiting-retrace') {
     return null;
   }
+  // Strict gate (v13.15.1): M15 XAUUSD/EURUSD only, every quality
+  // flag present. RR/confidence are checked from the prices below.
+  if (timeframe !== SIGNAL_TIMEFRAME) return null;
+  if (!SIGNAL_SYMBOLS.includes(symbol)) return null;
+  const quality = sig.quality || {};
+  if (!SIGNAL_QUALITY_KEYS.every((k) => quality[k] === true)) return null;
+  if (sig.recordable === false) return null;
   const direction = sig.direction;
   const entry = num(sig.entry);
   const stop = num(sig.stop ?? sig.stop_loss);
@@ -136,8 +157,20 @@ export function buildSignalRecord(analysisSignal, {
   }
   const risk = Math.abs(entry - stop);
   if (!(risk > 0)) return null;
-  const rr = Number.isFinite(num(sig.rr)) && num(sig.rr) > 0
-    ? num(sig.rr) : Math.abs(target - entry) / risk;
+  // RR is always recomputed from entry/SL/TP (a claimed rr in the
+  // analysis is never trusted) and must reach the 1:4 minimum.
+  const rr = Math.abs(target - entry) / risk;
+  if (!(rr >= SIGNAL_MIN_RR - 1e-9)) return null;
+  const confidence = Math.round(num(sig.confidence) || 0);
+  if (!(confidence >= SIGNAL_MIN_CONFIDENCE && confidence <= 100)) {
+    return null;
+  }
+  // Entry must sit inside its FVG/OB zone (precise entry).
+  const zoneCheck = sig.entryZone || sig.entry_zone || null;
+  if (!zoneCheck
+      || !(num(zoneCheck.bottom) <= entry && entry <= num(zoneCheck.top))) {
+    return null;
+  }
   const tol = tolerance === null || tolerance === undefined
     ? Math.max(Math.abs(num(spread) || 0), 0.05 * risk)
     : Math.max(0, num(tolerance) || 0);
@@ -159,8 +192,14 @@ export function buildSignalRecord(analysisSignal, {
     stop_loss: stop,
     take_profit: target,
     rr: Math.round(rr * 10000) / 10000,
-    confidence: Math.max(0, Math.min(100,
-      Math.round(num(sig.confidence) || 0))),
+    confidence,
+    // Quality attestation for server re-validation; not a DB column
+    // (the Edge Function validates it, then strips it before insert).
+    quality: {
+      kill_zone: true, htf_aligned: true, sweep: true,
+      displacement: true, fvg_or_ob: true,
+      zone_kind: quality.zoneKind || null,
+    },
     reasons: Array.isArray(sig.reasons)
       ? sig.reasons.map((r) => String(r)).slice(0, 20) : [],
     invalidation: sig.invalidation ? String(sig.invalidation) : null,
@@ -177,6 +216,38 @@ export function buildSignalRecord(analysisSignal, {
     }),
     source: 'smc_robot',
   };
+}
+
+/**
+ * Cooldown / de-duplication against existing signals: returns a
+ * reason string when `record` must be suppressed, else null.
+ * Suppressed when another signal for the same environment, symbol
+ * and direction is still Pending/Active, or was created within
+ * the last 4 hours. The same dedupe_key is not a cooldown block
+ * (the server returns the existing row unchanged instead).
+ */
+export function signalCooldownBlock(record, existingSignals, now) {
+  if (!record) return 'no-record';
+  const nowMs = now === undefined || now === null
+    ? Date.now()
+    : (now instanceof Date ? now.getTime() : new Date(now).getTime());
+  for (const other of Array.isArray(existingSignals) ? existingSignals : []) {
+    if (!other || other.dedupe_key === record.dedupe_key) continue;
+    if ((other.environment || 'demo') !== (record.environment || 'demo')) continue;
+    if (other.symbol !== record.symbol) continue;
+    if (other.direction !== record.direction) continue;
+    if (other.timeframe && other.timeframe !== SIGNAL_TIMEFRAME) continue;
+    if (other.status === 'Pending' || other.status === 'Active') {
+      return 'open-signal';
+    }
+    const createdMs = Date.parse(other.created_at || '');
+    if (Number.isFinite(createdMs) && Number.isFinite(nowMs)
+        && nowMs - createdMs < SIGNAL_COOLDOWN_MS
+        && createdMs <= nowMs + 5 * 60_000) {
+      return 'cooldown-4h';
+    }
+  }
+  return null;
 }
 
 /** R multiple of exiting at `price` (signed, direction-aware). */

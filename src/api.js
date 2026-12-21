@@ -468,8 +468,9 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
  *  into shared candles and cannot trade).
  *  Body: {action:'snapshot'}, {action:'candles',symbol,timeframe},
  *  {action:'import_history',symbol,timeframe,environment,candles} or
- *  the v13.15.0 signal actions (signals / record_signal /
- *  signal_update / notification_prefs / push_subscription).
+ *  the signal actions (signals / record_signal / signal_update /
+ *  notification_prefs / push_subscription / telegram_status /
+ *  telegram_test). Strict v13.15.1: M15 signals only.
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
  *  set yet, so the Market page can show setup instructions. */
 export async function fetchMarketPrices(body) {
@@ -478,7 +479,7 @@ export async function fetchMarketPrices(body) {
     timeoutMs: body?.action === 'import_history' ? 60_000 : 25_000,
   });
 }
-/** SMC signal history (v13.15.0) via the same market-prices Edge
+/** SMC signal history (v13.15.1, M15 only) via the same market-prices Edge
  *  Function. Signals are shared analysis records (order type,
  *  entry zone, SL/TP, status/result); recording or updating one
  *  can never place, change or close a trade. */
@@ -506,6 +507,19 @@ export async function saveMarketPushSubscription(subscription) {
     action: 'push_subscription', subscription,
     user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
   });
+}
+/** Telegram status (v13.15.1): configured/not + missing secret
+ *  NAMES only, via the Edge Function. The bot token/chat id live
+ *  only in Supabase Edge Function secrets, never in the browser. */
+export async function fetchTelegramStatus() {
+  const result = await fetchMarketPrices({ action: 'telegram_status' });
+  return result?.telegram || null;
+}
+/** Send a Telegram test message (owner/admin only, enforced
+ *  server-side from the caller's profile role). */
+export async function sendTelegramTest() {
+  const result = await fetchMarketPrices({ action: 'telegram_test' });
+  return result?.telegram || null;
 }
 export async function removeMarketPushSubscription(endpoint) {
   return fetchMarketPrices(
