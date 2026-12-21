@@ -1,18 +1,18 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.3
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.4
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
 -- the full v11.1 body + v11.2 delta + v12.4.0 roles delta + v12.5.0
 -- delta + v13.4.0 shopping delta + v13.14.0 shopping types/templates
 -- delta, all idempotent). Already on v13.14.2?
--- upgrade-v13.14.3.sql (delta only) is enough; running this full
+-- upgrade-v13.14.4.sql (delta only) is enough; running this full
 -- file is also safe.
 --   1. Back up first: in the app, Settings -> Personal backup ->
 --      export/download, and keep the file off the site.
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.14.3
+--      -> 13.14.4
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -3613,4 +3613,18 @@ grant execute on function public.import_market_candles(text, text, text, jsonb)
 
 insert into public.app_meta (key, value)
 values ('schema_version','13.14.3'), ('app_version','13.14.3')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- FinJournal OS v13.14.4 delta (0014): delete implausible Market
+-- candles (e.g. tiny positive BTC rows that displayed as 0.0).
+-- Shared market data only; no user financial records touched.
+delete from public.market_candles
+where not (
+  (symbol='XAUUSD' and open between 100 and 20000 and high between 100 and 20000 and low between 100 and 20000 and close between 100 and 20000)
+  or (symbol='BTCUSD' and open between 1000 and 1000000 and high between 1000 and 1000000 and low between 1000 and 1000000 and close between 1000 and 1000000)
+  or (symbol in ('EURUSD','GBPUSD') and open between 0.2 and 5 and high between 0.2 and 5 and low between 0.2 and 5 and close between 0.2 and 5)
+  or (symbol in ('US30','NAS100') and open between 1000 and 200000 and high between 1000 and 200000 and low between 1000 and 200000 and close between 1000 and 200000)
+);
+insert into public.app_meta (key, value)
+values ('schema_version','13.14.4'), ('app_version','13.14.4')
 on conflict (key) do update set value=excluded.value, updated_at=now();

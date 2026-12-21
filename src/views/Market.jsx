@@ -6,7 +6,7 @@ import {
   candleRange, changeDirection, formatCandleTime, formatChange,
   formatMarketDateTime, formatMarketPrice, formatSpread,
   isFallbackQuote, isMarketSymbol, isMarketTimeframe, marketSymbol,
-  normalizeCandles, quoteStatusLabel,
+  normalizeCandles, quoteStatusLabel, sanitizeMarketQuote,
 } from '../lib/market.js';
 import { analyzeSmc, backtestSmc, smcLabelLayout } from '../lib/smc.js';
 import {
@@ -19,7 +19,7 @@ import {
   planMtImportBatches,
 } from '../lib/mtImport.js';
 
-/* Market (v13.14.3) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.4) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -551,7 +551,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
 }
 
 
-/* Import history (v13.14.3): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.14.4): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */
@@ -938,7 +938,7 @@ export default function Market() {
 
   const quotes = snapshot?.quotes || [];
   const quoteBySymbol = useMemo(
-    () => new Map(quotes.map((quote) => [quote.symbol, quote])),
+    () => new Map(quotes.map((quote) => [quote.symbol, sanitizeMarketQuote(quote)])),
     [quotes],
   );
   const selected = quoteBySymbol.get(symbol) || null;

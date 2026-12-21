@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble setup.sql / upgrade.sql / upgrade-v12.4.sql / upgrade-v12.5.sql
 / upgrade-v13.4.sql / upgrade-v13.5.sql / upgrade-v13.14.sql
-/ upgrade-v13.14.2.sql / upgrade-v13.14.3.sql.
+/ upgrade-v13.14.2.sql / upgrade-v13.14.4.sql.
 
 setup.sql and upgrade.sql share one body: the v11.1 SQL
 (supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
@@ -34,6 +34,7 @@ V135 = (MIGRATIONS / "0010_v13_5.sql").read_text()
 V1314 = (MIGRATIONS / "0011_v13_14_market_candles.sql").read_text()
 V13142 = (MIGRATIONS / "0012_v13_14_2_market_candle_cleanup.sql").read_text()
 V13143 = (MIGRATIONS / "0013_v13_14_3_market_history_import.sql").read_text()
+V13144 = (MIGRATIONS / "0014_v13_14_4_btc_tiny_quote_cleanup.sql").read_text()
 BODY = (
     (MIGRATIONS / "0005_v11_1.sql").read_text()
     + "\n"
@@ -52,10 +53,12 @@ BODY = (
     + V13142
     + "\n"
     + V13143
+    + "\n"
+    + V13144
 )
 
 SETUP_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) v13.14.3 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.14.4 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -69,10 +72,10 @@ SETUP_HEADER = """-- ===========================================================
 --      the earliest approved admin becomes Owner automatically.)
 -- Safe to run again: idempotent, never deletes data, and re-running
 -- can never change or duplicate the existing Owner.
--- EXISTING project already on v13.14.2? Use upgrade-v13.14.3.sql
--- instead (the v13.14.3 delta only: MetaTrader history import RPC).
+-- EXISTING project already on v13.14.2? Use upgrade-v13.14.4.sql
+-- instead (the v13.14.4 delta only: MetaTrader history import RPC).
 -- On v13.4.0? Use upgrade-v13.14.sql, then upgrade-v13.14.2.sql,
--- then upgrade-v13.14.3.sql. On
+-- then upgrade-v13.14.4.sql. On
 -- v12.5.0? Run upgrade-v13.4.sql then upgrade-v13.5.sql, or just
 -- upgrade.sql.
 -- Older project? Use upgrade.sql (same body as this file, upgrade
@@ -83,20 +86,20 @@ SETUP_HEADER = """-- ===========================================================
 """
 
 UPGRADE_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.3
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.4
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
 -- the full v11.1 body + v11.2 delta + v12.4.0 roles delta + v12.5.0
 -- delta + v13.4.0 shopping delta + v13.14.0 shopping types/templates
 -- delta, all idempotent). Already on v13.14.2?
--- upgrade-v13.14.3.sql (delta only) is enough; running this full
+-- upgrade-v13.14.4.sql (delta only) is enough; running this full
 -- file is also safe.
 --   1. Back up first: in the app, Settings -> Personal backup ->
 --      export/download, and keep the file off the site.
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.14.3
+--      -> 13.14.4
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -138,7 +141,8 @@ UPGRADE_HEADER = """-- =========================================================
 (ROOT / "upgrade-v13.5.sql").write_text(V135)
 (ROOT / "upgrade-v13.14.sql").write_text(V1314)
 (ROOT / "upgrade-v13.14.2.sql").write_text(V13142)
-(ROOT / "upgrade-v13.14.3.sql").write_text(V13143)
+(ROOT / "upgrade-v13.14.4.sql").write_text(V13143)
+(ROOT / "upgrade-v13.14.4.sql").write_text(V13144)
 print("wrote setup.sql, upgrade.sql from", len(BODY),
       "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
       "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",

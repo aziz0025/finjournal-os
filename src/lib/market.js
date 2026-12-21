@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.3 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.4 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -45,6 +45,9 @@ export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   // 0 is never a real price for these symbols (IG zeroed snapshot);
   // show an em dash instead of a misleading 0.00.
   if (!Number.isFinite(n) || (!allowZero && n === 0)) return '—';
+  // v13.14.4: a tiny positive BTC price rounds to 0.0 — never show it.
+  if (!allowZero && symbol && MARKET_PRICE_RANGES[symbol]
+      && !isPlausibleMarketPrice(symbol, n)) return '—';
   const decimals = marketSymbol(symbol).decimals;
   return n.toLocaleString('en-GB', {
     minimumFractionDigits: decimals,
@@ -55,6 +58,8 @@ export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
 /** Spread in price points (ask − bid), same decimals as the price. */
 export function formatSpread(quote) {
   if (!quote) return '—';
+  if (!isPlausibleMarketPrice(quote.symbol, quote.bid)
+      || !isPlausibleMarketPrice(quote.symbol, quote.ask)) return '—';
   const spread = quote.spread === null || quote.spread === undefined ? NaN : Number(quote.spread);
   if (Number.isFinite(spread)) return formatMarketPrice(spread, quote.symbol, { allowZero: true });
   const bid = Number(quote.bid);
@@ -64,8 +69,22 @@ export function formatSpread(quote) {
 }
 
 /** Signed day change, e.g. +12.40 (+0.34%). */
+export function sanitizeMarketQuote(quote) {
+  if (!quote) return quote;
+  const clean = { ...quote };
+  for (const k of ['bid','ask','mid','last_price','high','low'])
+    if (!isPlausibleMarketPrice(clean.symbol, clean[k])) clean[k] = null;
+  clean.spread = clean.bid !== null && clean.ask !== null
+    ? Number(clean.ask) - Number(clean.bid) : null;
+  if (clean.mid === null) {
+    clean.price_source = null; clean.available = false;
+    clean.change = null; clean.change_percent = null;
+  }
+  return clean;
+}
 export function formatChange(quote) {
   if (!quote) return '—';
+  if (quote.symbol && quote.mid != null) { quote = sanitizeMarketQuote(quote); if (quote.mid === null) return '—'; }
   const change = quote.change === null || quote.change === undefined ? NaN : Number(quote.change);
   const pct = quote.change_percent === null || quote.change_percent === undefined ? NaN : Number(quote.change_percent);
   if (!Number.isFinite(change) && !Number.isFinite(pct)) return '—';
@@ -188,7 +207,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.14.3): UTC epoch-aligned buckets. */
+/** Own-candle aggregation (v13.14.4): UTC epoch-aligned buckets. */
 export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
 export function marketBucketStart(observedAt, timeframe) {
   const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];

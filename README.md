@@ -1369,7 +1369,13 @@ upgrade-v13.14.2.sql (verify schema_version 13.14.2), redeploy
 market-prices paste bundle Verify JWT ON, upload
 UPLOAD-LIST-v13.14.2.txt, hard-refresh, confirm 13.14.2.
 
-## Upgrade to v13.14.3 (Market Import history — MetaTrader)
+## Upgrade to v13.14.4 (BTC tiny-quote fix + Market Import history)
+
+v13.14.4: a tiny positive IG BTC bid/offer that rounds to 0.0 is no
+longer accepted as a live snapshot; alternative epics/search and the
+labelled public fallback (Binance vision, Kraken, Coinbase exchange/
+spot, Bitstamp, Stooq) are actually invoked, diagnostics are logged
+sanitized, and zero/implausible prices display as —.
 
 Market gains **Import history**: upload a MetaTrader 4 or 5 history
 export (CSV/TSV/TXT, with or without a header — `<DATE> <TIME>
@@ -1390,9 +1396,9 @@ instead of duplicating. Only signed-in approved users can import;
 the Edge Function re-validates every candle and writes through a
 service-role-only RPC. No IG call is made and nothing can trade.
 
-Upgrade order: back up, run `upgrade-v13.14.3.sql` in the Supabase
-SQL Editor (verify schema_version 13.14.3), redeploy the
+Upgrade order: back up, run `upgrade-v13.14.4.sql` in the Supabase
+SQL Editor (verify schema_version 13.14.4), redeploy the
 `market-prices` Edge Function from the paste bundle
 (`edge-functions/market-prices.ts`, Verify JWT ON), upload the
-files in `UPLOAD-LIST-v13.14.3.txt`, hard-refresh and confirm
-13.14.3. No secret changes.
+files in `UPLOAD-LIST-v13.14.4.txt`, hard-refresh and confirm
+13.14.4. No secret changes.

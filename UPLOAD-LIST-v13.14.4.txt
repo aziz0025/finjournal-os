@@ -1,0 +1,51 @@
+FinJournal OS SITE edition v13.14.4 — GitHub upload list
+BTC tiny-quote fix + Market Import history: upload a MetaTrader 4/5 history export
+(CSV/TSV/TXT, header or no header, comma/semicolon/tab,
+yyyy.mm.dd) with symbol/timeframe selects, filename auto-detect,
+server-time offset selector (stored in UTC), preview of count,
+UTC range, first/last candle, duplicates and row errors, and
+explicit confirm before anything is imported. M1 files can also
+build M5/M15/H1/H4/D1. Candles go to shared market_candles with
+source metatrader_import via the approved-user import_history
+Edge action and a service-role-only RPC; re-import updates, the
+current live candle is protected, no IG call, no trading.
+SQL REQUIRED: run upgrade-v13.14.4.sql in Supabase SQL Editor
+(verify schema_version 13.14.4). Edge Functions: redeploy
+market-prices REQUIRED (paste edge-functions/market-prices.ts,
+Verify JWT ON). No secret changes.
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.14.4.txt
+setup.sql
+upgrade.sql
+upgrade-v13.14.4.sql
+scripts/build-sql.py
+scripts/build-edge-bundles.py
+src/api.js
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/smc.js
+src/styles.css
+src/utils.js
+src/views/Market.jsx
+supabase/migrations/0013_v13_14_3_market_history_import.sql
+supabase/migrations/0014_v13_14_4_btc_tiny_quote_cleanup.sql
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+
+Test files:
+tests/v13144-btc-tiny-quote.test.js
+tests/v13143-mt-history-import.test.js
+tests/v13120-market.test.js
+tests/v13142-market-fx-btc-fallback.test.js
+tests/roles.test.js
