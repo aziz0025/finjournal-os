@@ -1,27 +1,47 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v11.2.0
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.3
 -- ============================================================================
--- For the LIVE project (v11.1.0, or older -- this file contains the full
--- v11.1 body plus the v11.2 delta, both idempotent):
+-- For an EXISTING project on any earlier version (this file contains
+-- the full v11.1 body + v11.2 delta + v12.4.0 roles delta + v12.5.0
+-- delta + v13.4.0 shopping delta + v13.14.0 shopping types/templates
+-- delta, all idempotent). Already on v13.14.2?
+-- upgrade-v13.14.3.sql (delta only) is enough; running this full
+-- file is also safe.
 --   1. Back up first: in the app, Settings -> Personal backup ->
 --      export/download, and keep the file off the site.
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 11.2.0
---   4. Redeploy the four Edge Functions (admin-actions, delete-account,
---      send-email, ai-assistant) from the edge-functions/ single files:
---      open each function, select all (Ctrl+A), paste (Ctrl+V), keep
---      Verify JWT ON, Deploy.
+--      -> 13.14.3
+--      The earliest approved admin has become the Owner:
+--        select email, role from public.profiles where role='owner';
+--   4. Redeploy the admin-actions Edge Function from the
+--      edge-functions/ single file (Verify JWT ON) so the Admin
+--      module toggle knows the `shopping` flag. (Coming from before
+--      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
---      green, then hard-refresh the app and check version 11.2.0.
--- Idempotent and additive: no data loss. v11.2 adds email_verified,
--- attachment sort_order, backup safety-snapshot metadata and the debt
--- applied_to_account flag; backfills budget/plan/work vocabulary to the
--- exact Ubuntu values; adds canonical CHECK constraints, indexes, a
--- single-default-account trigger, a heartbeat RPC, and stronger profile
--- privilege protection. RLS stays on every table; admins still cannot
--- read other users' financial data.
+--      green, then hard-refresh the app and check version 13.14.0.
+-- v13.14.0: Shopping items gain editable type/subtype (with the
+--      existing category; sensible defaults, custom values kept),
+--      and lists can be reusable templates (is_template): save a
+--      list as a template, create a fresh unchecked list from a
+--      template, duplicate any list, reset (uncheck all) a list.
+--      Existing lists/items are preserved; still no prices.
+-- v13.4.0: Shopping list / checklist module -- per-user
+-- shopping_lists (name/date/store) + shopping_items (name, quantity,
+-- unit, category, note, checked; no prices), owner-only RLS, the
+-- `shopping` module flag defaulting on and switchable per user in
+-- Admin, included in reports and personal backup/restore.
+-- v12.5.0: user_storage_stats() also returns per-user record counts
+-- and backup count/last-backup (counts only, staff stay blind to row
+-- contents), and trading_accounts.account_type accepts real, demo,
+-- cent, standard, ecn, prop, other.
+-- v12.4.0 adds five roles -- owner (exactly one, cannot be blocked,
+-- demoted, restricted or deleted by admins; ownership moves only via
+-- the password-confirmed Transfer ownership action), admin, manager,
+-- support (Support / Moderator, read-only staff) and user. Staff see
+-- profiles/status and aggregate counts only; RLS stays on every table
+-- and no staff role can read other users' financial data.
 -- ============================================================================
 
 -- ============================================================================
@@ -389,7 +409,7 @@ create table if not exists public.trading_accounts (
   broker_name text not null default '',
   account_number text not null default '',
   account_type text not null default 'real'
-    check (account_type in ('real', 'demo', 'prop', 'other')),
+    check (account_type in ('real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other')),
   platform text not null default '',
   server_name text not null default '',
   currency text not null default 'USD',
@@ -1430,6 +1450,12 @@ $$;
 revoke all on function public.project_stats() from public, anon;
 grant execute on function public.project_stats() to authenticated, service_role;
 
+-- Drop first: the v12.5 delta at the end of this file recreates this
+-- function with extra return columns, and CREATE OR REPLACE cannot
+-- change a return type, so re-running this file would otherwise fail
+-- here. The delta recreates the full current definition.
+drop function if exists public.user_storage_stats();
+
 -- Admin RPC: per-user storage consumption (sizes only, no file contents).
 create or replace function public.user_storage_stats()
 returns table (
@@ -2044,3 +2070,1547 @@ on conflict (key) do update set value = excluded.value, updated_at = now();
 
 -- Done. Verify with:
 --   select value from public.app_meta where key = 'schema_version';  -- 11.2.0
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v12.4.0 roles delta (0007)
+-- ============================================================================
+-- Five roles: owner (exactly one, the creator), admin, manager,
+-- support (Support / Moderator, read-only staff) and user.
+--
+-- Run AFTER 0005_v11_1.sql + 0006_v11_2.sql (CLI: supabase db push
+-- applies migrations in order). setup.sql / upgrade.sql contain the
+-- 0005 + 0006 bodies followed by this file verbatim;
+-- upgrade-v12.4.sql is this file on its own for the live project:
+--   1. Back up first (Settings -> Personal backup -> export, keep the
+--      file off the site).
+--   2. Dashboard -> SQL Editor -> New query, paste, Run.
+--      Expect "Success. No rows returned". Safe to run twice.
+--   3. Verify:  select value from public.app_meta
+--               where key = 'schema_version';            -- 12.4.0
+--               select email, role from public.profiles
+--               where role = 'owner';   -- your account (see below)
+--   4. Redeploy the Edge Functions admin-actions, delete-account and
+--      send-email from the edge-functions/ single files (Verify JWT
+--      ON), then upload the changed GitHub files and hard-refresh.
+--
+-- The earliest approved admin becomes the Owner automatically (only
+-- when no owner exists yet), so the creator account is protected from
+-- then on: nobody -- not even another admin through the Edge
+-- Functions (service_role) -- can block, demote, restrict the modules
+-- of, or delete the owner. Ownership moves only through the
+-- password-confirmed Transfer ownership action, which calls
+-- public.transfer_ownership() (service_role only).
+--
+-- Idempotent and additive: no tables/columns dropped, no data deleted.
+-- Privacy unchanged: staff see profiles/status and aggregate counts
+-- only; NO staff role gets a policy on any financial table.
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 1. Widen the profiles.role CHECK to the five roles.
+--    The original inline check (0001/0005) is unnamed in the source, so
+--    Postgres named it profiles_role_check; find every CHECK constraint
+--    on profiles that mentions role (whatever its name) and replace it
+--    with one canonical constraint. Re-running drops and re-adds the
+--    same constraint, which is a no-op for the data.
+-- ----------------------------------------------------------------------------
+do $$
+declare
+  names text[];
+  n text;
+begin
+  select coalesce(array_agg(conname), '{}')
+    into names
+    from pg_constraint
+   where conrelid = 'public.profiles'::regclass
+     and contype = 'c'
+     and pg_get_constraintdef(oid) ilike '%role%';
+  foreach n in array names loop
+    execute format('alter table public.profiles drop constraint %I', n);
+  end loop;
+end;
+$$;
+
+-- Defensive: any unexpected legacy value becomes a plain user before
+-- the canonical constraint is added (owner/admin/manager/support/user
+-- rows are untouched).
+update public.profiles
+   set role = 'user'
+ where role not in ('owner', 'admin', 'manager', 'support', 'user');
+
+alter table public.profiles
+  add constraint profiles_role_check
+  check (role in ('owner', 'admin', 'manager', 'support', 'user'));
+
+-- ----------------------------------------------------------------------------
+-- 2. Promote the earliest approved admin to Owner (once only).
+--    Runs before the owner-protection trigger below is created, and is
+--    a no-op whenever an owner already exists -- including after an
+--    ownership transfer, so re-running this file can never steal or
+--    duplicate ownership. On a fresh install with no users yet this
+--    does nothing; the setup.sql header tells the first user to set
+--    role='owner' directly in the SQL Editor instead.
+-- ----------------------------------------------------------------------------
+update public.profiles
+   set role = 'owner'
+ where id = (
+   select id from public.profiles
+    where role = 'admin' and status = 'approved'
+    order by created_at asc, id asc
+    limit 1
+ )
+   and not exists (select 1 from public.profiles where role = 'owner');
+
+-- Exactly one owner, enforced by the database itself.
+create unique index if not exists profiles_one_owner_idx
+  on public.profiles (role) where role = 'owner';
+
+-- ----------------------------------------------------------------------------
+-- 3. Role helpers (security definer so RLS policies/RPCs can check the
+--    caller without recursing into profiles policies). All require an
+--    approved account: a blocked/pending staff account has no powers.
+--      is_admin()       owner or admin   (module bypass, settings)
+--      is_staff()       owner/admin/manager/support (users + system)
+--      can_view_audit() owner/admin/manager
+-- ----------------------------------------------------------------------------
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role in ('owner', 'admin') and status = 'approved'
+  );
+$$;
+
+create or replace function public.is_staff()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role in ('owner', 'admin', 'manager', 'support')
+      and status = 'approved'
+  );
+$$;
+
+create or replace function public.can_view_audit()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role in ('owner', 'admin', 'manager') and status = 'approved'
+  );
+$$;
+
+revoke all on function public.is_admin() from public, anon;
+revoke all on function public.is_staff() from public, anon;
+revoke all on function public.can_view_audit() from public, anon;
+grant execute on function public.is_admin() to authenticated, service_role;
+grant execute on function public.is_staff() to authenticated, service_role;
+grant execute on function public.can_view_audit() to authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- 4. Policies: staff read all profiles (account management only, still
+--    no financial tables); audit log readable by owner/admin/manager.
+-- ----------------------------------------------------------------------------
+alter table public.profiles enable row level security;
+alter table public.audit_log enable row level security;
+
+drop policy if exists profiles_select_admin on public.profiles;
+drop policy if exists profiles_select_staff on public.profiles;
+create policy profiles_select_staff on public.profiles
+  for select to authenticated using (public.is_staff());
+
+drop policy if exists audit_log_select_admin on public.audit_log;
+drop policy if exists audit_log_select_audit on public.audit_log;
+create policy audit_log_select_audit on public.audit_log
+  for select to authenticated using (public.can_view_audit());
+
+-- ----------------------------------------------------------------------------
+-- 5. Privileged profile columns: direct client updates of role/status/
+--    modules (and email/email_verified/approved_*) are blocked for
+--    EVERYONE, staff included -- account changes go through the
+--    admin-actions Edge Function (service_role), which enforces the
+--    role matrix, or the SQL Editor (postgres). Own-profile fields
+--    (name, base_currency, timezone, presence) stay editable.
+--    Security invoker on purpose so current_user is the real caller;
+--    security-definer helpers (heartbeat, email-confirmed hook) run as
+--    postgres and are unaffected.
+-- ----------------------------------------------------------------------------
+create or replace function public.protect_profile_privileges()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.id is distinct from old.id then
+    raise exception 'Profile id cannot be changed.' using errcode = '42501';
+  end if;
+
+  if current_user not in ('postgres', 'service_role', 'supabase_admin')
+     and (new.role is distinct from old.role
+          or new.status is distinct from old.status
+          or new.modules is distinct from old.modules
+          or new.email is distinct from old.email
+          or new.email_verified is distinct from old.email_verified
+          or new.approved_at is distinct from old.approved_at
+          or new.approved_by is distinct from old.approved_by) then
+    raise exception 'Role, status and module access can only be changed through the admin actions.'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_profile_privileges on public.profiles;
+create trigger protect_profile_privileges
+  before update on public.profiles
+  for each row execute function public.protect_profile_privileges();
+
+-- ----------------------------------------------------------------------------
+-- 6. Owner protection: the creator cannot be removed by admins.
+--    Changing the owner's role/status/modules, or deleting the owner
+--    row, raises for every caller -- including service_role (the Edge
+--    Functions) and the SQL Editor -- unless the transaction-local
+--    flag app.transfer_ownership='1' is set, which only
+--    public.transfer_ownership() below does, inside its own
+--    transaction. Ordinary owner profile edits (name, timezone,
+--    base_currency, presence) are unaffected.
+-- ----------------------------------------------------------------------------
+create or replace function public.protect_owner_profile()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if coalesce(current_setting('app.transfer_ownership', true), '') = '1' then
+    if tg_op = 'DELETE' then
+      return old;
+    end if;
+    return new;
+  end if;
+
+  if tg_op = 'DELETE' then
+    if old.role = 'owner' then
+      raise exception 'The owner account cannot be deleted. Transfer ownership first.'
+        using errcode = '42501';
+    end if;
+    return old;
+  end if;
+
+  if old.role = 'owner'
+     and (new.role is distinct from old.role
+          or new.status is distinct from old.status
+          or new.modules is distinct from old.modules) then
+    raise exception 'The owner account cannot be blocked, demoted or restricted. Transfer ownership first.'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists protect_owner_profile on public.profiles;
+create trigger protect_owner_profile
+  before update or delete on public.profiles
+  for each row execute function public.protect_owner_profile();
+
+-- ----------------------------------------------------------------------------
+-- 7. Atomic ownership transfer. Called ONLY by the admin-actions Edge
+--    Function (service_role) after it has verified the caller is the
+--    owner and re-checked the owner's password. The old owner becomes
+--    admin, the new owner must already be approved + email-verified.
+--    The transaction-local flag lets the swap pass the owner
+--    protection trigger; it is cleared again before returning so no
+--    later statement in the same transaction inherits it.
+-- ----------------------------------------------------------------------------
+create or replace function public.transfer_ownership(p_old uuid, p_new uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  old_role text;
+  new_role text;
+  new_status text;
+  new_verified boolean;
+begin
+  if p_old is null or p_new is null or p_old = p_new then
+    raise exception 'Ownership cannot be transferred to the same account.'
+      using errcode = '22023';
+  end if;
+
+  select role into old_role
+    from public.profiles where id = p_old for update;
+  if not found or old_role <> 'owner' then
+    raise exception 'Only the current owner can transfer ownership.'
+      using errcode = '42501';
+  end if;
+
+  select role, status, email_verified
+    into new_role, new_status, new_verified
+    from public.profiles where id = p_new for update;
+  if not found then
+    raise exception 'The new owner account was not found.'
+      using errcode = '22023';
+  end if;
+  if new_role = 'owner' then
+    raise exception 'That account is already the owner.'
+      using errcode = '22023';
+  end if;
+  if new_status <> 'approved' or not coalesce(new_verified, false) then
+    raise exception 'The new owner must be an approved, email-verified user.'
+      using errcode = '42501';
+  end if;
+
+  perform set_config('app.transfer_ownership', '1', true);
+  -- Old owner first, so the one-owner unique index never sees two.
+  update public.profiles set role = 'admin' where id = p_old;
+  update public.profiles set role = 'owner' where id = p_new;
+  perform set_config('app.transfer_ownership', '', true);
+end;
+$$;
+
+revoke all on function public.transfer_ownership(uuid, uuid)
+  from public, anon, authenticated;
+grant execute on function public.transfer_ownership(uuid, uuid)
+  to service_role;
+
+-- ----------------------------------------------------------------------------
+-- 8. System statistics RPCs: staff (owner/admin/manager/support) may
+--    view users + system status. Bodies identical to 0005 except the
+--    guard: is_staff() instead of is_admin(). Counts/sizes only,
+--    never contents; staff still cannot read financial tables.
+-- ----------------------------------------------------------------------------
+-- Staff RPC: whole-project statistics. Counts/sizes only, never contents.
+create or replace function public.project_stats()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if not public.is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'generated_at', now(),
+    'schema_version', (select value from public.app_meta where key = 'schema_version'),
+    'database_size_bytes', pg_database_size(current_database()),
+    'users', jsonb_build_object(
+      'total', (select count(*) from public.profiles),
+      'by_status', coalesce((
+        select jsonb_object_agg(status, cnt)
+        from (select status, count(*) as cnt
+              from public.profiles group by status) s
+      ), '{}'::jsonb),
+      'by_role', coalesce((
+        select jsonb_object_agg(role, cnt)
+        from (select role, count(*) as cnt
+              from public.profiles group by role) s
+      ), '{}'::jsonb)
+    ),
+    'tables', jsonb_build_object(
+      'profiles', (select count(*) from public.profiles),
+      'accounts', (select count(*) from public.accounts),
+      'transaction_types', (select count(*) from public.transaction_types),
+      'subtypes', (select count(*) from public.subtypes),
+      'categories', (select count(*) from public.categories),
+      'goals', (select count(*) from public.goals),
+      'debts', (select count(*) from public.debts),
+      'transactions', (select count(*) from public.transactions),
+      'transfers', (select count(*) from public.transfers),
+      'budgets', (select count(*) from public.budgets),
+      'plans', (select count(*) from public.plans),
+      'plan_links', (select count(*) from public.plan_links),
+      'work_settings', (select count(*) from public.work_settings),
+      'work_entries', (select count(*) from public.work_entries),
+      'trades', (select count(*) from public.trades),
+      'trade_attachments', (select count(*) from public.trade_attachments),
+      'exchange_rates', (select count(*) from public.exchange_rates),
+      'audit_log', (select count(*) from public.audit_log),
+      'personal_backups', (select count(*) from public.personal_backups),
+      'trading_accounts', (select count(*) from public.trading_accounts),
+      'trading_cash_movements', (select count(*) from public.trading_cash_movements),
+      'trading_symbols', (select count(*) from public.trading_symbols),
+      'user_settings', (select count(*) from public.user_settings)
+    ),
+    'storage', jsonb_build_object(
+      'total_objects', (
+        select count(*) from storage.objects
+        where bucket_id in ('trade-attachments', 'personal-backups')
+      ),
+      'total_bytes', coalesce((
+        select sum(case when metadata ->> 'size' ~ '^[0-9]+$'
+                        then (metadata ->> 'size')::bigint else 0 end)
+        from storage.objects
+        where bucket_id in ('trade-attachments', 'personal-backups')
+      ), 0),
+      'buckets', coalesce((
+        select jsonb_object_agg(bucket_id, jsonb_build_object(
+                 'objects', objects, 'bytes', bytes))
+        from (
+          select bucket_id, count(*) as objects,
+                 coalesce(sum(case when metadata ->> 'size' ~ '^[0-9]+$'
+                                   then (metadata ->> 'size')::bigint
+                                   else 0 end), 0) as bytes
+          from storage.objects
+          where bucket_id in ('trade-attachments', 'personal-backups')
+          group by bucket_id
+        ) s
+      ), '{}'::jsonb)
+    )
+  ) into result;
+
+  return result;
+end;
+$$;
+
+revoke all on function public.project_stats() from public, anon;
+grant execute on function public.project_stats() to authenticated, service_role;
+
+-- Staff RPC: per-user storage consumption (sizes only, no file contents).
+create or replace function public.user_storage_stats()
+returns table (
+  user_id uuid,
+  email text,
+  name text,
+  attachment_count bigint,
+  attachment_bytes bigint,
+  backup_count bigint,
+  backup_bytes bigint,
+  total_bytes bigint
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+
+  return query
+  with per_user as (
+    select
+      (storage.foldername(o.name))[1] as owner_folder,
+      count(*) filter (where o.bucket_id = 'trade-attachments') as att_count,
+      coalesce(sum(case when o.bucket_id = 'trade-attachments'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as att_bytes,
+      count(*) filter (where o.bucket_id = 'personal-backups') as bak_count,
+      coalesce(sum(case when o.bucket_id = 'personal-backups'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as bak_bytes
+    from storage.objects o
+    where o.bucket_id in ('trade-attachments', 'personal-backups')
+    group by (storage.foldername(o.name))[1]
+  )
+  select
+    p.id, p.email, p.name,
+    coalesce(u.att_count, 0)::bigint,
+    coalesce(u.att_bytes, 0)::bigint,
+    coalesce(u.bak_count, 0)::bigint,
+    coalesce(u.bak_bytes, 0)::bigint,
+    (coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0))::bigint
+  from public.profiles p
+  left join per_user u on u.owner_folder = p.id::text
+  order by coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0) desc, p.email;
+end;
+$$;
+
+revoke all on function public.user_storage_stats() from public, anon;
+grant execute on function public.user_storage_stats() to authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- 9. Version marker
+-- ----------------------------------------------------------------------------
+insert into public.app_meta (key, value)
+values ('schema_version', '12.4.0'), ('app_version', '12.4.0')
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+-- Done. Verify with:
+--   select value from public.app_meta where key = 'schema_version';  -- 12.4.0
+--   select email, role, status from public.profiles where role = 'owner';
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v12.5.0 delta (0008)
+-- ============================================================================
+-- Run AFTER the v12.4.0 schema (setup.sql / upgrade.sql already contain
+-- this delta at the end; this file is the delta on its own for the live
+-- project):
+--   1. Back up first (Settings -> Personal backup -> export, keep the
+--      file off the site).
+--   2. Dashboard -> SQL Editor -> New query, paste, Run.
+--      Expect "Success. No rows returned". Safe to run twice.
+--
+-- What changes:
+--   * user_storage_stats() also returns per-user record COUNTS only
+--     (trades / transactions / budgets / plans / work entries and
+--     their sum as records_count, matching the Ubuntu definition of
+--     "records") plus personal_backups backup_count and
+--     last_backup_at (max created_at). Still security definer +
+--     staff-only, still no row contents: staff remain blind to other
+--     users' financial data, they only see how many rows exist so the
+--     admin panel can show real counts and a DB-size estimate
+--     proportional to records instead of nulls.
+--   * app_meta schema_version / app_version set to 12.5.0.
+--   * trading_accounts.account_type check widened to the real Ubuntu
+--     vocabulary: real, demo, cent, standard, ecn, prop, other
+--     (previously cent/standard/ecn collapsed to 'other').
+-- Idempotent and additive: no tables/columns dropped, no data deleted
+-- (the function is dropped and recreated only because Postgres cannot
+-- change a function's return type with CREATE OR REPLACE).
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 1. Widen trading_accounts.account_type.
+--    The original inline check is unnamed in the source, so Postgres
+--    named it trading_accounts_account_type_check; find every CHECK
+--    constraint on trading_accounts that mentions account_type
+--    (whatever its name) and replace it with one canonical constraint.
+-- ----------------------------------------------------------------------------
+do $$
+declare
+  names text[];
+  n text;
+begin
+  select coalesce(array_agg(conname), '{}')
+    into names
+    from pg_constraint
+   where conrelid = 'public.trading_accounts'::regclass
+     and contype = 'c'
+     and pg_get_constraintdef(oid) ilike '%account_type%';
+  foreach n in array names loop
+    execute format('alter table public.trading_accounts drop constraint %I', n);
+  end loop;
+end;
+$$;
+
+-- Defensive: normalise any legacy capitalised/unknown value before the
+-- canonical constraint is added (valid lowercase rows are untouched).
+update public.trading_accounts
+   set account_type = case
+         when lower(trim(account_type)) in
+              ('real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other')
+           then lower(trim(account_type))
+         when lower(trim(account_type)) = 'pro' then 'prop'
+         else 'other'
+       end
+ where account_type not in
+       ('real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other');
+
+alter table public.trading_accounts
+  add constraint trading_accounts_account_type_check
+  check (account_type in
+         ('real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other'));
+
+-- ----------------------------------------------------------------------------
+-- 2. user_storage_stats(): storage bytes + record counts + backup meta.
+--    Counts only, grouped by user_id, across the user tables that make
+--    up Ubuntu's "records" (trades + transactions + budgets + plans +
+--    work entries). backup_count / last_backup_at come from the
+--    personal_backups metadata rows; backup_bytes stays the real
+--    storage-object bytes. Staff-only, security definer, exactly like
+--    the v12.4 definition it replaces.
+-- ----------------------------------------------------------------------------
+drop function if exists public.user_storage_stats();
+
+create function public.user_storage_stats()
+returns table (
+  user_id uuid,
+  email text,
+  name text,
+  attachment_count bigint,
+  attachment_bytes bigint,
+  backup_count bigint,
+  backup_bytes bigint,
+  total_bytes bigint,
+  records_count bigint,
+  trades_count bigint,
+  transactions_count bigint,
+  budgets_count bigint,
+  plans_count bigint,
+  work_entries_count bigint,
+  last_backup_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+
+  return query
+  with per_user as (
+    select
+      (storage.foldername(o.name))[1] as owner_folder,
+      count(*) filter (where o.bucket_id = 'trade-attachments') as att_count,
+      coalesce(sum(case when o.bucket_id = 'trade-attachments'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as att_bytes,
+      coalesce(sum(case when o.bucket_id = 'personal-backups'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as bak_bytes
+    from storage.objects o
+    where o.bucket_id in ('trade-attachments', 'personal-backups')
+    group by (storage.foldername(o.name))[1]
+  ),
+  trade_counts as (
+    select t.user_id, count(*) as c from public.trades t group by t.user_id
+  ),
+  transaction_counts as (
+    select t.user_id, count(*) as c from public.transactions t group by t.user_id
+  ),
+  budget_counts as (
+    select b.user_id, count(*) as c from public.budgets b group by b.user_id
+  ),
+  plan_counts as (
+    select p.user_id, count(*) as c from public.plans p group by p.user_id
+  ),
+  work_counts as (
+    select w.user_id, count(*) as c from public.work_entries w group by w.user_id
+  ),
+  backup_meta as (
+    select b.user_id, count(*) as c, max(b.created_at) as last_at
+      from public.personal_backups b
+     group by b.user_id
+  )
+  select
+    p.id, p.email, p.name,
+    coalesce(u.att_count, 0)::bigint,
+    coalesce(u.att_bytes, 0)::bigint,
+    coalesce(bm.c, 0)::bigint,
+    coalesce(u.bak_bytes, 0)::bigint,
+    (coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0))::bigint,
+    (coalesce(tc.c, 0) + coalesce(xc.c, 0) + coalesce(bc.c, 0)
+      + coalesce(pc.c, 0) + coalesce(wc.c, 0))::bigint,
+    coalesce(tc.c, 0)::bigint,
+    coalesce(xc.c, 0)::bigint,
+    coalesce(bc.c, 0)::bigint,
+    coalesce(pc.c, 0)::bigint,
+    coalesce(wc.c, 0)::bigint,
+    bm.last_at
+  from public.profiles p
+  left join per_user u on u.owner_folder = p.id::text
+  left join trade_counts tc on tc.user_id = p.id
+  left join transaction_counts xc on xc.user_id = p.id
+  left join budget_counts bc on bc.user_id = p.id
+  left join plan_counts pc on pc.user_id = p.id
+  left join work_counts wc on wc.user_id = p.id
+  left join backup_meta bm on bm.user_id = p.id
+  order by coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0) desc, p.email;
+end;
+$$;
+
+revoke all on function public.user_storage_stats() from public, anon;
+grant execute on function public.user_storage_stats() to authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- 3. Version marker
+-- ----------------------------------------------------------------------------
+insert into public.app_meta (key, value)
+values ('schema_version', '12.5.0'), ('app_version', '12.5.0')
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+-- Done. Verify with:
+--   select value from public.app_meta where key = 'schema_version';  -- 12.5.0
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v13.4.0 delta (0009): Shopping lists
+-- ============================================================================
+-- Run AFTER the v12.5.0 schema (setup.sql / upgrade.sql already contain
+-- this delta at the end; this file is the delta on its own for the live
+-- project, also shipped as upgrade-v13.4.sql):
+--   1. Back up first (Settings -> My backup -> create/download, keep
+--      the file off the site).
+--   2. Dashboard -> SQL Editor -> New query, paste, Run.
+--      Expect "Success. No rows returned". Safe to run twice.
+--   3. Verify:  select value from public.app_meta
+--                where key = 'schema_version';          -- 13.4.0
+--   4. Redeploy the admin-actions Edge Function from the
+--      edge-functions/ single file (Verify JWT ON) so the Admin
+--      module toggle can switch Shopping on/off per user, then upload
+--      the changed GitHub files and hard-refresh (version 13.4.0).
+--
+-- What changes:
+--   * New per-user tables shopping_lists (name / date / store / notes)
+--     and shopping_items (name / quantity / unit / category / note /
+--     checked). A checklist only: no price columns, no money totals.
+--   * Strict per-user isolation, exactly like every other user table:
+--     RLS owner-only + approved, no staff/admin policy, so staff stay
+--     blind to other users' shopping lists. A composite foreign key
+--     (list_id, user_id) also makes an item pointing at another
+--     user's list impossible at the database level.
+--   * The `shopping` module flag: default ON for new accounts and
+--     backfilled ON where absent (an explicit false set by an admin
+--     is kept), so existing users see Shopping and the owner/admin
+--     can disable it per user in Admin -> Users.
+--   * project_stats() / user_storage_stats() count the new tables
+--     (counts only, still staff-only, still no row contents).
+--   * app_meta schema_version / app_version set to 13.4.0.
+-- Idempotent and additive: no tables/columns dropped, no data deleted.
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 1. Tables
+-- ----------------------------------------------------------------------------
+create table if not exists public.shopping_lists (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  name text not null default '',
+  list_date date,                  -- the planned shopping day (optional)
+  store text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  -- Target of the composite FK from shopping_items: an item can only
+  -- ever belong to a list owned by the same user.
+  unique (id, user_id)
+);
+
+create table if not exists public.shopping_items (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  list_id uuid not null,
+  name text not null default '',
+  quantity numeric not null default 1 check (quantity > 0),
+  unit text not null default '',        -- pcs, kg, l, pack, ... (free text)
+  category text not null default '',    -- Groceries, Household, ... (free text)
+  note text not null default '',
+  checked boolean not null default false,
+  checked_at timestamptz,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (list_id, user_id)
+    references public.shopping_lists (id, user_id) on delete cascade,
+  check (checked or checked_at is null)
+);
+
+-- Converge a partially-created table (re-runs / manual experiments).
+alter table public.shopping_lists
+  add column if not exists name text not null default '',
+  add column if not exists list_date date,
+  add column if not exists store text not null default '',
+  add column if not exists notes text not null default '',
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+alter table public.shopping_items
+  add column if not exists name text not null default '',
+  add column if not exists quantity numeric not null default 1,
+  add column if not exists unit text not null default '',
+  add column if not exists category text not null default '',
+  add column if not exists note text not null default '',
+  add column if not exists checked boolean not null default false,
+  add column if not exists checked_at timestamptz,
+  add column if not exists sort_order integer not null default 0,
+  add column if not exists created_at timestamptz not null default now(),
+  add column if not exists updated_at timestamptz not null default now();
+
+create index if not exists shopping_lists_user_date_idx
+  on public.shopping_lists (user_id, list_date desc, created_at desc);
+create index if not exists shopping_items_list_idx
+  on public.shopping_items (list_id, checked, sort_order, created_at);
+create index if not exists shopping_items_user_idx
+  on public.shopping_items (user_id);
+
+-- updated_at maintenance (public.set_updated_at() exists since 0005).
+drop trigger if exists set_updated_at on public.shopping_lists;
+create trigger set_updated_at before update on public.shopping_lists
+  for each row execute function public.set_updated_at();
+drop trigger if exists set_updated_at on public.shopping_items;
+create trigger set_updated_at before update on public.shopping_items
+  for each row execute function public.set_updated_at();
+
+-- ----------------------------------------------------------------------------
+-- 2. Row Level Security: owner-only + approved, no staff policy.
+-- ----------------------------------------------------------------------------
+alter table public.shopping_lists enable row level security;
+alter table public.shopping_items enable row level security;
+
+drop policy if exists shopping_lists_owner_all on public.shopping_lists;
+create policy shopping_lists_owner_all on public.shopping_lists
+  for all to authenticated
+  using (auth.uid() = user_id and public.is_approved())
+  with check (auth.uid() = user_id and public.is_approved());
+
+drop policy if exists shopping_items_owner_all on public.shopping_items;
+create policy shopping_items_owner_all on public.shopping_items
+  for all to authenticated
+  using (auth.uid() = user_id and public.is_approved())
+  with check (auth.uid() = user_id and public.is_approved());
+
+revoke all on public.shopping_lists, public.shopping_items from public, anon;
+grant select, insert, update, delete
+  on public.shopping_lists, public.shopping_items to authenticated;
+grant all on public.shopping_lists, public.shopping_items to service_role;
+
+-- ----------------------------------------------------------------------------
+-- 3. Module flag: shopping defaults ON; backfill where absent, keep an
+--    explicit false. The owner row is included, so the update runs
+--    inside one DO block with the owner-protection bypass flag set
+--    transaction-locally (the same flag transfer_ownership() uses);
+--    only the missing `shopping` key is added, nothing is restricted.
+-- ----------------------------------------------------------------------------
+alter table public.profiles
+  alter column modules set default
+    '{"finance": true, "trading": true, "ai": true, "reports": true, "budget": true, "budgets": true, "planning": true, "work": true, "shopping": true}'::jsonb;
+
+do $$
+begin
+  perform set_config('app.transfer_ownership', '1', true);
+  update public.profiles
+     set modules = coalesce(modules, '{}'::jsonb)
+                   || jsonb_build_object(
+                        'shopping',
+                        coalesce((modules ->> 'shopping')::boolean, true))
+   where modules is null or not (modules ? 'shopping');
+  perform set_config('app.transfer_ownership', '', true);
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- 4. Staff statistics count the new tables (counts only, no contents).
+--    project_stats body = v12.4.0 (0007) + shopping_lists/items.
+-- ----------------------------------------------------------------------------
+create or replace function public.project_stats()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if not public.is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'generated_at', now(),
+    'schema_version', (select value from public.app_meta where key = 'schema_version'),
+    'database_size_bytes', pg_database_size(current_database()),
+    'users', jsonb_build_object(
+      'total', (select count(*) from public.profiles),
+      'by_status', coalesce((
+        select jsonb_object_agg(status, cnt)
+        from (select status, count(*) as cnt
+              from public.profiles group by status) s
+      ), '{}'::jsonb),
+      'by_role', coalesce((
+        select jsonb_object_agg(role, cnt)
+        from (select role, count(*) as cnt
+              from public.profiles group by role) s
+      ), '{}'::jsonb)
+    ),
+    'tables', jsonb_build_object(
+      'profiles', (select count(*) from public.profiles),
+      'accounts', (select count(*) from public.accounts),
+      'transaction_types', (select count(*) from public.transaction_types),
+      'subtypes', (select count(*) from public.subtypes),
+      'categories', (select count(*) from public.categories),
+      'goals', (select count(*) from public.goals),
+      'debts', (select count(*) from public.debts),
+      'transactions', (select count(*) from public.transactions),
+      'transfers', (select count(*) from public.transfers),
+      'budgets', (select count(*) from public.budgets),
+      'plans', (select count(*) from public.plans),
+      'plan_links', (select count(*) from public.plan_links),
+      'work_settings', (select count(*) from public.work_settings),
+      'work_entries', (select count(*) from public.work_entries),
+      'shopping_lists', (select count(*) from public.shopping_lists),
+      'shopping_items', (select count(*) from public.shopping_items),
+      'trades', (select count(*) from public.trades),
+      'trade_attachments', (select count(*) from public.trade_attachments),
+      'exchange_rates', (select count(*) from public.exchange_rates),
+      'audit_log', (select count(*) from public.audit_log),
+      'personal_backups', (select count(*) from public.personal_backups),
+      'trading_accounts', (select count(*) from public.trading_accounts),
+      'trading_cash_movements', (select count(*) from public.trading_cash_movements),
+      'trading_symbols', (select count(*) from public.trading_symbols),
+      'user_settings', (select count(*) from public.user_settings)
+    ),
+    'storage', jsonb_build_object(
+      'total_objects', (
+        select count(*) from storage.objects
+        where bucket_id in ('trade-attachments', 'personal-backups')
+      ),
+      'total_bytes', coalesce((
+        select sum(case when metadata ->> 'size' ~ '^[0-9]+$'
+                        then (metadata ->> 'size')::bigint else 0 end)
+        from storage.objects
+        where bucket_id in ('trade-attachments', 'personal-backups')
+      ), 0),
+      'buckets', coalesce((
+        select jsonb_object_agg(bucket_id, jsonb_build_object(
+                 'objects', objects, 'bytes', bytes))
+        from (
+          select bucket_id, count(*) as objects,
+                 coalesce(sum(case when metadata ->> 'size' ~ '^[0-9]+$'
+                                   then (metadata ->> 'size')::bigint
+                                   else 0 end), 0) as bytes
+          from storage.objects
+          where bucket_id in ('trade-attachments', 'personal-backups')
+          group by bucket_id
+        ) s
+      ), '{}'::jsonb)
+    )
+  ) into result;
+
+  return result;
+end;
+$$;
+
+revoke all on function public.project_stats() from public, anon;
+grant execute on function public.project_stats() to authenticated, service_role;
+
+-- user_storage_stats body = v12.5.0 (0008) + shopping counts, which
+-- also join records_count. Dropped first: the return type changes.
+drop function if exists public.user_storage_stats();
+
+create function public.user_storage_stats()
+returns table (
+  user_id uuid,
+  email text,
+  name text,
+  attachment_count bigint,
+  attachment_bytes bigint,
+  backup_count bigint,
+  backup_bytes bigint,
+  total_bytes bigint,
+  records_count bigint,
+  trades_count bigint,
+  transactions_count bigint,
+  budgets_count bigint,
+  plans_count bigint,
+  work_entries_count bigint,
+  shopping_lists_count bigint,
+  shopping_items_count bigint,
+  last_backup_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_staff() then
+    raise exception 'Staff access required.' using errcode = '42501';
+  end if;
+
+  return query
+  with per_user as (
+    select
+      (storage.foldername(o.name))[1] as owner_folder,
+      count(*) filter (where o.bucket_id = 'trade-attachments') as att_count,
+      coalesce(sum(case when o.bucket_id = 'trade-attachments'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as att_bytes,
+      coalesce(sum(case when o.bucket_id = 'personal-backups'
+                         and o.metadata ->> 'size' ~ '^[0-9]+$'
+                        then (o.metadata ->> 'size')::bigint else 0 end), 0)::bigint as bak_bytes
+    from storage.objects o
+    where o.bucket_id in ('trade-attachments', 'personal-backups')
+    group by (storage.foldername(o.name))[1]
+  ),
+  trade_counts as (
+    select t.user_id, count(*) as c from public.trades t group by t.user_id
+  ),
+  transaction_counts as (
+    select t.user_id, count(*) as c from public.transactions t group by t.user_id
+  ),
+  budget_counts as (
+    select b.user_id, count(*) as c from public.budgets b group by b.user_id
+  ),
+  plan_counts as (
+    select p.user_id, count(*) as c from public.plans p group by p.user_id
+  ),
+  work_counts as (
+    select w.user_id, count(*) as c from public.work_entries w group by w.user_id
+  ),
+  shopping_list_counts as (
+    select s.user_id, count(*) as c from public.shopping_lists s group by s.user_id
+  ),
+  shopping_item_counts as (
+    select s.user_id, count(*) as c from public.shopping_items s group by s.user_id
+  ),
+  backup_meta as (
+    select b.user_id, count(*) as c, max(b.created_at) as last_at
+      from public.personal_backups b
+     group by b.user_id
+  )
+  select
+    p.id, p.email, p.name,
+    coalesce(u.att_count, 0)::bigint,
+    coalesce(u.att_bytes, 0)::bigint,
+    coalesce(bm.c, 0)::bigint,
+    coalesce(u.bak_bytes, 0)::bigint,
+    (coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0))::bigint,
+    (coalesce(tc.c, 0) + coalesce(xc.c, 0) + coalesce(bc.c, 0)
+      + coalesce(pc.c, 0) + coalesce(wc.c, 0)
+      + coalesce(slc.c, 0) + coalesce(sic.c, 0))::bigint,
+    coalesce(tc.c, 0)::bigint,
+    coalesce(xc.c, 0)::bigint,
+    coalesce(bc.c, 0)::bigint,
+    coalesce(pc.c, 0)::bigint,
+    coalesce(wc.c, 0)::bigint,
+    coalesce(slc.c, 0)::bigint,
+    coalesce(sic.c, 0)::bigint,
+    bm.last_at
+  from public.profiles p
+  left join per_user u on u.owner_folder = p.id::text
+  left join trade_counts tc on tc.user_id = p.id
+  left join transaction_counts xc on xc.user_id = p.id
+  left join budget_counts bc on bc.user_id = p.id
+  left join plan_counts pc on pc.user_id = p.id
+  left join work_counts wc on wc.user_id = p.id
+  left join shopping_list_counts slc on slc.user_id = p.id
+  left join shopping_item_counts sic on sic.user_id = p.id
+  left join backup_meta bm on bm.user_id = p.id
+  order by coalesce(u.att_bytes, 0) + coalesce(u.bak_bytes, 0) desc, p.email;
+end;
+$$;
+
+revoke all on function public.user_storage_stats() from public, anon;
+grant execute on function public.user_storage_stats() to authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- 5. Version marker
+-- ----------------------------------------------------------------------------
+insert into public.app_meta (key, value)
+values ('schema_version', '13.4.0'), ('app_version', '13.4.0')
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+-- Done. Verify with:
+--   select value from public.app_meta where key = 'schema_version';  -- 13.4.0
+--   select count(*) from public.shopping_lists;  -- your lists only (RLS)
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v13.5.0 delta (0010): Shopping
+-- types/subtypes and reusable templates
+-- ============================================================================
+-- Run AFTER the v13.4.0 schema (setup.sql / upgrade.sql already contain
+-- this delta at the end; this file is the delta on its own for the live
+-- project, also shipped as upgrade-v13.5.sql):
+--   1. Back up first (Settings -> My backup -> create/download, keep
+--      the file off the site).
+--   2. Dashboard -> SQL Editor -> New query, paste, Run.
+--      Expect "Success. No rows returned". Safe to run twice.
+--   3. Verify:  select value from public.app_meta
+--                where key = 'schema_version';          -- 13.5.0
+--   4. Upload the changed GitHub files and hard-refresh
+--      (version 13.5.0). No Edge Function change is needed.
+--
+-- What changes (additive only -- every existing list and item is kept
+-- exactly as it is):
+--   * shopping_items.type and shopping_items.subtype (free text,
+--     default ''): each item can carry an editable Type (Food, Drink,
+--     Household, Personal care, ...), Subtype and the existing
+--     Category. The app offers sensible defaults and remembers any
+--     custom value the user types. Existing items keep their category
+--     and simply start with empty type/subtype until edited.
+--   * shopping_lists.is_template (boolean, default false): a reusable
+--     template is an ordinary list with this flag set. Existing lists
+--     stay regular lists (false). Save a list as a template, create a
+--     fresh unchecked list from a template, duplicate any list, or
+--     reset (uncheck) a list for the next shop -- all in the app.
+--   * Still a checklist only: no price columns, no money totals.
+--   * Row Level Security is unchanged: owner-only + approved on both
+--     tables, no staff/admin policy, so staff stay blind to other
+--     users' shopping lists and templates. The policies are restated
+--     below verbatim so a partially-created table converges.
+--   * app_meta schema_version / app_version set to 13.5.0.
+-- Idempotent and additive: no tables/columns dropped, no data deleted.
+-- ============================================================================
+
+-- ----------------------------------------------------------------------------
+-- 1. New columns (existing rows keep their data; defaults apply)
+-- ----------------------------------------------------------------------------
+alter table public.shopping_lists
+  add column if not exists is_template boolean not null default false;
+alter table public.shopping_items
+  add column if not exists type text not null default '',
+  add column if not exists subtype text not null default '';
+
+comment on column public.shopping_lists.is_template is
+  'Reusable shopping template when true; a regular list when false.';
+comment on column public.shopping_items.type is
+  'Editable item type, free text (Food, Drink, Household, ...). No prices.';
+comment on column public.shopping_items.subtype is
+  'Editable item subtype, free text. No prices.';
+
+create index if not exists shopping_lists_user_template_idx
+  on public.shopping_lists (user_id, is_template, list_date desc, created_at desc);
+create index if not exists shopping_items_classification_idx
+  on public.shopping_items (user_id, type, subtype, category);
+
+-- ----------------------------------------------------------------------------
+-- 2. Row Level Security: unchanged (owner-only + approved, no staff
+--    policy), restated verbatim from v13.4.0 for convergence.
+-- ----------------------------------------------------------------------------
+alter table public.shopping_lists enable row level security;
+alter table public.shopping_items enable row level security;
+
+drop policy if exists shopping_lists_owner_all on public.shopping_lists;
+create policy shopping_lists_owner_all on public.shopping_lists
+  for all to authenticated
+  using (auth.uid() = user_id and public.is_approved())
+  with check (auth.uid() = user_id and public.is_approved());
+
+drop policy if exists shopping_items_owner_all on public.shopping_items;
+create policy shopping_items_owner_all on public.shopping_items
+  for all to authenticated
+  using (auth.uid() = user_id and public.is_approved())
+  with check (auth.uid() = user_id and public.is_approved());
+
+revoke all on public.shopping_lists, public.shopping_items from public, anon;
+grant select, insert, update, delete
+  on public.shopping_lists, public.shopping_items to authenticated;
+grant all on public.shopping_lists, public.shopping_items to service_role;
+
+-- ----------------------------------------------------------------------------
+-- 3. Version marker
+-- ----------------------------------------------------------------------------
+insert into public.app_meta (key, value)
+values ('schema_version', '13.5.0'), ('app_version', '13.5.0')
+on conflict (key) do update set value = excluded.value, updated_at = now();
+
+-- Done. Verify with:
+--   select value from public.app_meta where key = 'schema_version';  -- 13.5.0
+--   select count(*) from public.shopping_lists;  -- your lists only (RLS)
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v13.14.2 delta (0011): own Market candles
+-- ============================================================================
+-- Run AFTER v13.5.0 schema. Additive/idempotent. Creates shared (not
+-- per-user financial) market_candles built by market-prices from IG live
+-- snapshots only. Normal chart path never calls IG historical /prices,
+-- so IG weekly historical allowance is not consumed.
+-- Approved users may read; only service_role (Edge Function) may write.
+-- ============================================================================
+
+create table if not exists public.market_candles (
+  environment text not null default 'demo' check (environment in ('demo','live')),
+  symbol text not null check (symbol in ('XAUUSD','BTCUSD','EURUSD','GBPUSD','US30','NAS100')),
+  timeframe text not null check (timeframe in ('M1','M5','M15','H1','H4','D1')),
+  bucket_start timestamptz not null,
+  open numeric(20,8) not null check (open > 0),
+  high numeric(20,8) not null check (high > 0),
+  low numeric(20,8) not null check (low > 0),
+  close numeric(20,8) not null check (close > 0),
+  bid numeric(20,8),
+  ask numeric(20,8),
+  spread numeric(20,8),
+  ticks bigint not null default 1 check (ticks > 0),
+  source text not null default 'ig_snapshot',
+  first_seen_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (environment, symbol, timeframe, bucket_start),
+  check (high >= greatest(open, close) and low <= least(open, close) and high >= low)
+);
+create index if not exists market_candles_lookup_idx
+  on public.market_candles (environment, symbol, timeframe, bucket_start desc);
+comment on table public.market_candles is
+  'Shared read-only Market OHLC built from live IG snapshots (v13.14.2); no IG historical allowance used.';
+
+alter table public.market_candles enable row level security;
+drop policy if exists market_candles_approved_read on public.market_candles;
+-- No direct client policy/grant: approved-user Edge Function is sole reader.
+revoke all on public.market_candles from public, anon, authenticated;
+grant all on public.market_candles to service_role;
+
+-- Atomically merge one snapshot batch into every timeframe. Input:
+-- [{"symbol":"XAUUSD","mid":3679.72,"bid":3679.5,"ask":3679.94,
+--   "observed_at":"2026-12-21T01:00:07Z"}]
+-- Buckets are UTC epoch-aligned (D1 = UTC midnight). Open is preserved;
+-- high/low expand; close/bid/ask only move forward in time.
+create or replace function public.record_market_quotes(p_environment text, p_quotes jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  q jsonb;
+  tf record;
+  observed timestamptz;
+  bucket timestamptz;
+  price numeric;
+  changed integer := 0;
+begin
+  if p_environment not in ('demo','live') or jsonb_typeof(p_quotes) <> 'array' then return 0; end if;
+  for q in select value from jsonb_array_elements(p_quotes) loop
+    if coalesce(q->>'symbol','') not in ('XAUUSD','BTCUSD','EURUSD','GBPUSD','US30','NAS100') then
+      continue;
+    end if;
+    price := nullif(q->>'mid','')::numeric;
+    if price is null or price <= 0 then continue; end if;
+    observed := coalesce(nullif(q->>'observed_at','')::timestamptz, now());
+    for tf in select * from (values
+      ('M1',60),('M5',300),('M15',900),('H1',3600),('H4',14400),('D1',86400)
+    ) as t(timeframe, seconds) loop
+      bucket := to_timestamp(floor(extract(epoch from observed) / tf.seconds) * tf.seconds);
+      insert into public.market_candles as c
+        (environment,symbol,timeframe,bucket_start,open,high,low,close,bid,ask,spread,ticks,source,first_seen_at,updated_at)
+      values (
+        p_environment, q->>'symbol', tf.timeframe, bucket, price, price, price, price,
+        nullif(q->>'bid','')::numeric, nullif(q->>'ask','')::numeric,
+        case when nullif(q->>'bid','') is not null and nullif(q->>'ask','') is not null
+          then (q->>'ask')::numeric - (q->>'bid')::numeric end,
+        1, 'ig_snapshot', observed, observed)
+      on conflict (environment,symbol,timeframe,bucket_start) do update set
+        high = greatest(c.high, excluded.high),
+        low = least(c.low, excluded.low),
+        close = case when excluded.updated_at >= c.updated_at then excluded.close else c.close end,
+        bid = case when excluded.updated_at >= c.updated_at then excluded.bid else c.bid end,
+        ask = case when excluded.updated_at >= c.updated_at then excluded.ask else c.ask end,
+        spread = case when excluded.updated_at >= c.updated_at then excluded.spread else c.spread end,
+        ticks = c.ticks + 1,
+        source = case when c.source = 'seed' then 'seed+ig_snapshot' else c.source end,
+        updated_at = greatest(c.updated_at, excluded.updated_at);
+      changed := changed + 1;
+    end loop;
+  end loop;
+  return changed;
+end;
+$$;
+revoke all on function public.record_market_quotes(text, jsonb) from public, anon, authenticated;
+grant execute on function public.record_market_quotes(text, jsonb) to service_role;
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.14.2'), ('app_version','13.14.2')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v13.14.2 delta (0012):
+-- Market candle price-sanity cleanup + versioned source
+-- ============================================================================
+-- Run AFTER v13.14.0 schema (upgrade-v13.14.sql). Idempotent.
+-- Fixes mis-scaled own candles (EURUSD/GBPUSD stored as 0.00011 when
+-- an already-real FX price was divided by the IG points scale):
+--   1. Deletes market_candles rows whose OHLC is outside the symbol's
+--      sanity range (shared market data only, never user finances).
+--   2. record_market_quotes rejects implausible prices, replaces a
+--      mis-scaled existing bucket wholesale instead of merging into
+--      its high/low, and stores the versioned source sent by the
+--      Edge Function (ig_snapshot:v13.14.2 / public_fallback:v13.14.2).
+-- ============================================================================
+
+delete from public.market_candles
+where not (
+  case symbol
+    when 'XAUUSD' then open between 100 and 20000 and high between 100 and 20000
+                   and low between 100 and 20000 and close between 100 and 20000
+    when 'BTCUSD' then open between 1000 and 1000000 and high between 1000 and 1000000
+                   and low between 1000 and 1000000 and close between 1000 and 1000000
+    when 'EURUSD' then open between 0.2 and 5 and high between 0.2 and 5
+                   and low between 0.2 and 5 and close between 0.2 and 5
+    when 'GBPUSD' then open between 0.2 and 5 and high between 0.2 and 5
+                   and low between 0.2 and 5 and close between 0.2 and 5
+    when 'US30'   then open between 1000 and 200000 and high between 1000 and 200000
+                   and low between 1000 and 200000 and close between 1000 and 200000
+    when 'NAS100' then open between 1000 and 200000 and high between 1000 and 200000
+                   and low between 1000 and 200000 and close between 1000 and 200000
+    else false
+  end
+);
+
+create or replace function public.record_market_quotes(p_environment text, p_quotes jsonb)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  q jsonb;
+  tf record;
+  observed timestamptz;
+  bucket timestamptz;
+  price numeric;
+  lo numeric;
+  hi numeric;
+  src text;
+  changed integer := 0;
+begin
+  if p_environment not in ('demo','live') or jsonb_typeof(p_quotes) <> 'array' then return 0; end if;
+  for q in select value from jsonb_array_elements(p_quotes) loop
+    select r.lo, r.hi into lo, hi from (values
+      ('XAUUSD',100,20000),('BTCUSD',1000,1000000),
+      ('EURUSD',0.2,5),('GBPUSD',0.2,5),
+      ('US30',1000,200000),('NAS100',1000,200000)
+    ) as r(symbol, lo, hi) where r.symbol = coalesce(q->>'symbol','');
+    if lo is null then continue; end if;
+    price := nullif(q->>'mid','')::numeric;
+    -- Reject mis-scaled / zero prices: never store 0.00011 EURUSD.
+    if price is null or price < lo or price > hi then continue; end if;
+    src := coalesce(nullif(q->>'source',''), 'ig_snapshot:v13.14.2');
+    if src !~ '^(ig_snapshot|public_fallback)(:v[0-9.]+)?$' then
+      src := 'ig_snapshot:v13.14.2';
+    end if;
+    observed := coalesce(nullif(q->>'observed_at','')::timestamptz, now());
+    for tf in select * from (values
+      ('M1',60),('M5',300),('M15',900),('H1',3600),('H4',14400),('D1',86400)
+    ) as t(timeframe, seconds) loop
+      bucket := to_timestamp(floor(extract(epoch from observed) / tf.seconds) * tf.seconds);
+      insert into public.market_candles as c
+        (environment,symbol,timeframe,bucket_start,open,high,low,close,bid,ask,spread,ticks,source,first_seen_at,updated_at)
+      values (
+        p_environment, q->>'symbol', tf.timeframe, bucket, price, price, price, price,
+        case when nullif(q->>'bid','')::numeric between lo and hi
+             then (q->>'bid')::numeric end,
+        case when nullif(q->>'ask','')::numeric between lo and hi
+             then (q->>'ask')::numeric end,
+        case when nullif(q->>'bid','')::numeric between lo and hi
+              and nullif(q->>'ask','')::numeric between lo and hi
+          then (q->>'ask')::numeric - (q->>'bid')::numeric end,
+        1, src, observed, observed)
+      on conflict (environment,symbol,timeframe,bucket_start) do update set
+        -- A mis-scaled legacy bucket is replaced wholesale; a sane
+        -- bucket merges normally (open preserved, high/low expand).
+        open  = case when c.open between lo and hi and c.high between lo and hi
+                      and c.low between lo and hi and c.close between lo and hi
+                     then c.open else excluded.open end,
+        high  = case when c.open between lo and hi and c.high between lo and hi
+                      and c.low between lo and hi and c.close between lo and hi
+                     then greatest(c.high, excluded.high) else excluded.high end,
+        low   = case when c.open between lo and hi and c.high between lo and hi
+                      and c.low between lo and hi and c.close between lo and hi
+                     then least(c.low, excluded.low) else excluded.low end,
+        close = case when not (c.open between lo and hi and c.high between lo and hi
+                      and c.low between lo and hi and c.close between lo and hi)
+                     then excluded.close
+                     when excluded.updated_at >= c.updated_at then excluded.close
+                     else c.close end,
+        bid   = case when excluded.updated_at >= c.updated_at then excluded.bid else c.bid end,
+        ask   = case when excluded.updated_at >= c.updated_at then excluded.ask else c.ask end,
+        spread = case when excluded.updated_at >= c.updated_at then excluded.spread else c.spread end,
+        ticks = case when c.open between lo and hi and c.high between lo and hi
+                      and c.low between lo and hi and c.close between lo and hi
+                     then c.ticks + 1 else 1 end,
+        source = case when c.source like 'seed%' then 'seed+' || src else src end,
+        updated_at = greatest(c.updated_at, excluded.updated_at);
+      changed := changed + 1;
+    end loop;
+  end loop;
+  return changed;
+end;
+$$;
+revoke all on function public.record_market_quotes(text, jsonb) from public, anon, authenticated;
+grant execute on function public.record_market_quotes(text, jsonb) to service_role;
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.14.2'), ('app_version','13.14.2')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- v13.14.3 delta (0013):
+-- MetaTrader history import into shared Market candles
+-- ============================================================================
+-- Run AFTER v13.14.2 schema (upgrade-v13.14.2.sql). Idempotent.
+-- Adds market_candles.volume and the service-role-only
+-- import_market_candles RPC used by the market-prices Edge Function
+-- action import_history (authenticated, approved users only; the
+-- function re-validates every candle before calling this).
+-- Imported rows carry source 'metatrader_import'. They are shared
+-- market data, never per-user financial records, and importing can
+-- never place, change or close a trade.
+-- Merge rule: an imported candle replaces an older seed/imported
+-- bucket (a corrected re-export wins, re-import is idempotent) and
+-- replaces a snapshot-built historical bucket (imported OHLC is the
+-- complete history); it never overwrites the current live bucket
+-- while that bucket holds a live IG/public snapshot candle.
+-- ============================================================================
+
+alter table public.market_candles
+  add column if not exists volume numeric(20,8)
+  check (volume is null or volume >= 0);
+comment on table public.market_candles is
+  'Shared read-only Market OHLC: live IG snapshots + user-imported MetaTrader history (source metatrader_import, v13.14.3); no IG historical allowance used.';
+
+-- Upsert one validated import batch. Input candles:
+-- [{"time":"2026-12-18T08:00:00.000Z","open":3650.1,"high":3652,
+--   "low":3649.5,"close":3651.25,"volume":1234}]
+-- Returns {"inserted":n,"updated":n,"skipped":n,"candles":n} where
+-- skipped counts buckets protected by the live-bucket rule above.
+-- Any invalid candle raises, so a bad batch writes nothing.
+create or replace function public.import_market_candles(
+  p_environment text, p_symbol text, p_timeframe text, p_candles jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  lo numeric;
+  hi numeric;
+  seconds integer;
+  total integer;
+  inserted integer := 0;
+  updated integer := 0;
+  invalid integer := 0;
+begin
+  if p_environment not in ('demo','live') then
+    raise exception 'invalid environment';
+  end if;
+  select r.lo, r.hi into lo, hi from (values
+    ('XAUUSD',100,20000),('BTCUSD',1000,1000000),
+    ('EURUSD',0.2,5),('GBPUSD',0.2,5),
+    ('US30',1000,200000),('NAS100',1000,200000)
+  ) as r(symbol, lo, hi) where r.symbol = p_symbol;
+  if lo is null then raise exception 'invalid symbol'; end if;
+  select t.seconds into seconds from (values
+    ('M1',60),('M5',300),('M15',900),('H1',3600),('H4',14400),('D1',86400)
+  ) as t(timeframe, seconds) where t.timeframe = p_timeframe;
+  if seconds is null then raise exception 'invalid timeframe'; end if;
+  if jsonb_typeof(p_candles) <> 'array'
+     or jsonb_array_length(p_candles) = 0
+     or jsonb_array_length(p_candles) > 10000 then
+    raise exception 'invalid candle batch size';
+  end if;
+
+  -- Reject the whole batch if any candle is invalid (nothing is
+  -- silently dropped or guessed). Bad casts raise here too.
+  select count(*) into invalid
+  from jsonb_array_elements(p_candles) as e(c)
+  where coalesce(nullif(c->>'time',''), nullif(c->>'bucket_start','')) is null
+     or coalesce(nullif(c->>'time',''), nullif(c->>'bucket_start',''))::timestamptz
+          < timestamptz '2000-01-01 00:00:00+00'
+     or coalesce(nullif(c->>'time',''), nullif(c->>'bucket_start',''))::timestamptz
+          > now() + interval '1 day'
+     or extract(epoch from
+          coalesce(nullif(c->>'time',''), nullif(c->>'bucket_start',''))::timestamptz
+        )::bigint % seconds <> 0
+     or nullif(c->>'open','')::numeric is null
+     or nullif(c->>'high','')::numeric is null
+     or nullif(c->>'low','')::numeric is null
+     or nullif(c->>'close','')::numeric is null
+     or nullif(c->>'open','')::numeric not between lo and hi
+     or nullif(c->>'high','')::numeric not between lo and hi
+     or nullif(c->>'low','')::numeric not between lo and hi
+     or nullif(c->>'close','')::numeric not between lo and hi
+     or nullif(c->>'high','')::numeric
+          < greatest(nullif(c->>'open','')::numeric,
+                     nullif(c->>'close','')::numeric)
+     or nullif(c->>'low','')::numeric
+          > least(nullif(c->>'open','')::numeric,
+                  nullif(c->>'close','')::numeric)
+     or (nullif(c->>'volume','')::numeric is not null
+         and (nullif(c->>'volume','')::numeric < 0
+              or nullif(c->>'volume','')::numeric > 1e15));
+  if invalid > 0 then
+    raise exception 'invalid candle in import batch';
+  end if;
+
+  with raw as (
+    select ord, value as c
+    from jsonb_array_elements(p_candles) with ordinality as e(value, ord)
+  ),
+  parsed as (
+    select
+      ord,
+      coalesce(nullif(c->>'time',''), nullif(c->>'bucket_start',''))::timestamptz
+        as bucket_start,
+      nullif(c->>'open','')::numeric as open,
+      nullif(c->>'high','')::numeric as high,
+      nullif(c->>'low','')::numeric as low,
+      nullif(c->>'close','')::numeric as close,
+      nullif(c->>'volume','')::numeric as volume
+    from raw
+  ),
+  checked as (
+    select * from parsed
+    where bucket_start is not null
+      and bucket_start >= timestamptz '2000-01-01 00:00:00+00'
+      and bucket_start <= now() + interval '1 day'
+      and extract(epoch from bucket_start)::bigint % seconds = 0
+      and open between lo and hi and high between lo and hi
+      and low between lo and hi and close between lo and hi
+      and high >= greatest(open, close)
+      and low <= least(open, close)
+      and (volume is null or (volume >= 0 and volume <= 1e15))
+  ),
+  deduped as (
+    -- Last row for a bucket wins, matching the client/Edge parse.
+    select distinct on (bucket_start) *
+    from checked
+    order by bucket_start, ord desc
+  ),
+  upserted as (
+    insert into public.market_candles as c
+      (environment,symbol,timeframe,bucket_start,open,high,low,close,
+       bid,ask,spread,ticks,volume,source,first_seen_at,updated_at)
+    select p_environment, p_symbol, p_timeframe, bucket_start,
+           open, high, low, close,
+           null, null, null, 1, volume, 'metatrader_import',
+           bucket_start, now()
+    from deduped
+    on conflict (environment,symbol,timeframe,bucket_start) do update set
+      open = excluded.open,
+      high = excluded.high,
+      low = excluded.low,
+      close = excluded.close,
+      bid = null,
+      ask = null,
+      spread = null,
+      ticks = 1,
+      volume = excluded.volume,
+      source = 'metatrader_import',
+      first_seen_at = least(c.first_seen_at, excluded.first_seen_at),
+      updated_at = now()
+    where not (
+      -- Protect the current live bucket: a stale import must not
+      -- overwrite the candle live snapshots are still building.
+      c.bucket_start >= to_timestamp(
+        floor(extract(epoch from now()) / seconds) * seconds)
+      and (c.source like 'ig_snapshot%' or c.source like 'public_fallback%'
+           or c.source like 'seed+%')
+    )
+    returning (xmax = 0) as was_insert
+  )
+  select
+    (select count(*) from deduped),
+    (select count(*) from upserted where was_insert),
+    (select count(*) from upserted where not was_insert)
+  into total, inserted, updated;
+
+  return jsonb_build_object(
+    'inserted', inserted,
+    'updated', updated,
+    'skipped', total - inserted - updated,
+    'candles', total);
+end;
+$$;
+revoke all on function public.import_market_candles(text, text, text, jsonb)
+  from public, anon, authenticated;
+grant execute on function public.import_market_candles(text, text, text, jsonb)
+  to service_role;
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.14.3'), ('app_version','13.14.3')
+on conflict (key) do update set value=excluded.value, updated_at=now();

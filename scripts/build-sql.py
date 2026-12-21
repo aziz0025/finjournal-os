@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Assemble setup.sql / upgrade.sql / upgrade-v12.4.sql / upgrade-v12.5.sql
+/ upgrade-v13.4.sql / upgrade-v13.5.sql / upgrade-v13.14.sql
+/ upgrade-v13.14.2.sql / upgrade-v13.14.3.sql.
+
+setup.sql and upgrade.sql share one body: the v11.1 SQL
+(supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
+(0006_v11_2.sql), then the v12.4.0 roles delta (0007_v12_4.sql), then
+the v12.5.0 delta (0008_v12_5.sql: user_storage_stats record counts +
+widened trading_accounts.account_type check), then the v13.4.0
+shopping delta (0009_v13_4.sql), then the v13.14.0 shopping
+types/subtypes + templates delta (0010_v13_5.sql). All parts are
+fully idempotent and additive, so the same text is correct for a
+fresh project and for upgrading any earlier project; only the header
+instructions differ. (0005 carries a drop-function guard before its
+user_storage_stats and the widened account_type check inline, so
+re-running the whole body after the 0008 definition exists still
+works; 0008 also replaces the constraint for existing projects.)
+upgrade-v13.5.sql is the 0010 delta verbatim, for the live project
+that is already on the v13.4.0 schema; upgrade-v13.4.sql is the 0009
+delta verbatim; upgrade-v12.5.sql is the 0008 delta verbatim;
+upgrade-v12.4.sql is the 0007 delta verbatim. upgrade-v11.2.sql is
+historical (v11.2 body) and is NOT regenerated here.
+Run after editing a migration:  python3 scripts/build-sql.py
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MIGRATIONS = ROOT / "supabase/migrations"
+V124 = (MIGRATIONS / "0007_v12_4.sql").read_text()
+V125 = (MIGRATIONS / "0008_v12_5.sql").read_text()
+V134 = (MIGRATIONS / "0009_v13_4.sql").read_text()
+V135 = (MIGRATIONS / "0010_v13_5.sql").read_text()
+V1314 = (MIGRATIONS / "0011_v13_14_market_candles.sql").read_text()
+V13142 = (MIGRATIONS / "0012_v13_14_2_market_candle_cleanup.sql").read_text()
+V13143 = (MIGRATIONS / "0013_v13_14_3_market_history_import.sql").read_text()
+BODY = (
+    (MIGRATIONS / "0005_v11_1.sql").read_text()
+    + "\n"
+    + (MIGRATIONS / "0006_v11_2.sql").read_text()
+    + "\n"
+    + V124
+    + "\n"
+    + V125
+    + "\n"
+    + V134
+    + "\n"
+    + V135
+    + "\n"
+    + V1314
+    + "\n"
+    + V13142
+    + "\n"
+    + V13143
+)
+
+SETUP_HEADER = """-- ============================================================================
+-- FinJournal OS (Supabase Edition) v13.14.3 -- complete database setup
+-- ============================================================================
+-- FRESH INSTALL (new/empty Supabase project):
+--   1. Supabase Dashboard -> SQL Editor -> New query.
+--   2. Paste this whole file, click Run. Expect "Success. No rows returned".
+--   3. Register in the app, verify the 6-digit email code, then make
+--      yourself the Owner (exactly one owner; the creator account):
+--        update public.profiles
+--           set role = 'owner', status = 'approved', email_verified = true
+--         where email = 'your email';
+--      (If you promoted yourself to 'admin' first and re-run this file,
+--      the earliest approved admin becomes Owner automatically.)
+-- Safe to run again: idempotent, never deletes data, and re-running
+-- can never change or duplicate the existing Owner.
+-- EXISTING project already on v13.14.2? Use upgrade-v13.14.3.sql
+-- instead (the v13.14.3 delta only: MetaTrader history import RPC).
+-- On v13.4.0? Use upgrade-v13.14.sql, then upgrade-v13.14.2.sql,
+-- then upgrade-v13.14.3.sql. On
+-- v12.5.0? Run upgrade-v13.4.sql then upgrade-v13.5.sql, or just
+-- upgrade.sql.
+-- Older project? Use upgrade.sql (same body as this file, upgrade
+-- instructions).
+-- CLI users: supabase db push applies supabase/migrations/.
+-- ============================================================================
+
+"""
+
+UPGRADE_HEADER = """-- ============================================================================
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.14.3
+-- ============================================================================
+-- For an EXISTING project on any earlier version (this file contains
+-- the full v11.1 body + v11.2 delta + v12.4.0 roles delta + v12.5.0
+-- delta + v13.4.0 shopping delta + v13.14.0 shopping types/templates
+-- delta, all idempotent). Already on v13.14.2?
+-- upgrade-v13.14.3.sql (delta only) is enough; running this full
+-- file is also safe.
+--   1. Back up first: in the app, Settings -> Personal backup ->
+--      export/download, and keep the file off the site.
+--   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
+--      Expect "Success. No rows returned". Safe to run twice.
+--   3. Verify:  select value from public.app_meta where key='schema_version';
+--      -> 13.14.3
+--      The earliest approved admin has become the Owner:
+--        select email, role from public.profiles where role='owner';
+--   4. Redeploy the admin-actions Edge Function from the
+--      edge-functions/ single file (Verify JWT ON) so the Admin
+--      module toggle knows the `shopping` flag. (Coming from before
+--      v12.4.0, also redeploy delete-account and send-email.)
+--   5. Upload the changed GitHub files, wait for the Pages deploy to go
+--      green, then hard-refresh the app and check version 13.14.0.
+-- v13.14.0: Shopping items gain editable type/subtype (with the
+--      existing category; sensible defaults, custom values kept),
+--      and lists can be reusable templates (is_template): save a
+--      list as a template, create a fresh unchecked list from a
+--      template, duplicate any list, reset (uncheck all) a list.
+--      Existing lists/items are preserved; still no prices.
+-- v13.4.0: Shopping list / checklist module -- per-user
+-- shopping_lists (name/date/store) + shopping_items (name, quantity,
+-- unit, category, note, checked; no prices), owner-only RLS, the
+-- `shopping` module flag defaulting on and switchable per user in
+-- Admin, included in reports and personal backup/restore.
+-- v12.5.0: user_storage_stats() also returns per-user record counts
+-- and backup count/last-backup (counts only, staff stay blind to row
+-- contents), and trading_accounts.account_type accepts real, demo,
+-- cent, standard, ecn, prop, other.
+-- v12.4.0 adds five roles -- owner (exactly one, cannot be blocked,
+-- demoted, restricted or deleted by admins; ownership moves only via
+-- the password-confirmed Transfer ownership action), admin, manager,
+-- support (Support / Moderator, read-only staff) and user. Staff see
+-- profiles/status and aggregate counts only; RLS stays on every table
+-- and no staff role can read other users' financial data.
+-- ============================================================================
+
+"""
+
+(ROOT / "setup.sql").write_text(SETUP_HEADER + BODY)
+(ROOT / "upgrade.sql").write_text(UPGRADE_HEADER + BODY)
+(ROOT / "upgrade-v12.4.sql").write_text(V124)
+(ROOT / "upgrade-v12.5.sql").write_text(V125)
+(ROOT / "upgrade-v13.4.sql").write_text(V134)
+(ROOT / "upgrade-v13.5.sql").write_text(V135)
+(ROOT / "upgrade-v13.14.sql").write_text(V1314)
+(ROOT / "upgrade-v13.14.2.sql").write_text(V13142)
+(ROOT / "upgrade-v13.14.3.sql").write_text(V13143)
+print("wrote setup.sql, upgrade.sql from", len(BODY),
+      "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
+      "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",
+      "upgrade-v13.4.sql =", len(V134), "byte 0009 delta;",
+      "upgrade-v13.5.sql =", len(V135), "byte 0010 delta")
