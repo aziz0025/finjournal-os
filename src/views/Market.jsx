@@ -14,15 +14,31 @@ import {
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 
-/* Market (v13.13.2) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.13.3) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
    candles. Nothing here can place, change or close a trade. */
 
-const SNAPSHOT_REFRESH_MS = 15_000;
-const CANDLE_REFRESH_MS = 60_000;
+// IG historical allowance (~10k points/week) is precious: snapshot
+// 30s (not historical), candles 5min, HTF 1h, last data persisted.
+const SNAPSHOT_REFRESH_MS = 30_000;
+const CANDLE_REFRESH_MS = 300_000;
+const HTF_TTL_MS = 3_600_000;
 const PREFS_KEY = 'fj-market-prefs';
+const CACHE_KEY = 'fj-market-cache-v1';
+function loadMarketCache() {
+  try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
+}
+function saveMarketCache(patch) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...loadMarketCache(), ...patch }));
+  } catch { /* storage full/blocked: cache is best-effort */ }
+}
+export function candleBackoffMs(failures, message = '') {
+  if (/allowance/i.test(message)) return 3_600_000;
+  return Math.min(1_800_000, 60_000 * 2 ** Math.max(0, failures - 1));
+}
 
 function loadPrefs() {
   try {
@@ -533,14 +549,16 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
 export default function Market() {
   const [prefs, setPrefs] = useState(loadPrefs);
   const { symbol, timeframe, chartType, smc: smcOn } = prefs;
-  const [snapshot, setSnapshot] = useState(null);
-  const [candles, setCandles] = useState(null);
-  const [htfCandles, setHtfCandles] = useState(null);
+  const [snapshot, setSnapshot] = useState(() => loadMarketCache().snapshot || null);
+  const [candles, setCandles] = useState(() => loadMarketCache().candles || null);
+  const [htfCandles, setHtfCandles] = useState(() => loadMarketCache().htf?.candles || null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
   const inFlight = useRef({ snapshot: false, candles: false });
+  const candleRetry = useRef({ failures: 0, blockedUntil: 0 });
+  const htfCache = useRef(loadMarketCache().htf || {});
   const requestSeq = useRef(0);
 
   const updatePrefs = useCallback((patch) => {
@@ -556,7 +574,7 @@ export default function Market() {
     inFlight.current.snapshot = true;
     try {
       const result = await fetchMarketPrices({ action: 'snapshot' });
-      setSnapshot(result);
+      setSnapshot(result); saveMarketCache({ snapshot: result });
       setError('');
     } catch (err) {
       setError(describeError(err));
@@ -566,21 +584,27 @@ export default function Market() {
     }
   }, []);
 
-  const loadCandles = useCallback(async (forSymbol, forTimeframe) => {
+  const loadCandles = useCallback(async (forSymbol, forTimeframe, force = false) => {
     const seq = ++requestSeq.current;
+    if (!force && Date.now() < candleRetry.current.blockedUntil) return;
     if (inFlight.current.candles) return;
     inFlight.current.candles = true;
     try {
       const result = await fetchMarketPrices({
         action: 'candles', symbol: forSymbol, timeframe: forTimeframe,
       });
+      candleRetry.current = { failures: 0, blockedUntil: 0 };
       if (requestSeq.current === seq) {
-        setCandles(result);
+        setCandles(result); saveMarketCache({ candles: result });
         if (result?.configured === false) setSnapshot((prev) => prev || result);
         setError('');
       }
     } catch (err) {
-      if (requestSeq.current === seq) setError(describeError(err));
+      const message = describeError(err);
+      candleRetry.current.failures += 1;
+      candleRetry.current.blockedUntil = Date.now()
+        + candleBackoffMs(candleRetry.current.failures, message);
+      if (requestSeq.current === seq) setError(message);
     } finally {
       inFlight.current.candles = false;
       setLoading(false);
@@ -590,7 +614,7 @@ export default function Market() {
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([loadSnapshot(), loadCandles(symbol, timeframe)]);
+      await Promise.all([loadSnapshot(), loadCandles(symbol, timeframe, true)]);
     } finally {
       setRefreshing(false);
     }
@@ -601,9 +625,20 @@ export default function Market() {
   useEffect(() => {
     let cancelled = false;
     const htf = timeframe === 'D1' || timeframe === 'H4' ? 'D1' : 'H4';
+    const key = `${symbol}:${htf}`;
+    const hit = htfCache.current;
+    if (hit.key === key && Date.now() - (hit.at || 0) < HTF_TTL_MS) {
+      setHtfCandles(hit.candles || null); return undefined;
+    }
+    if (Date.now() < candleRetry.current.blockedUntil) return undefined;
     fetchMarketPrices({ action: 'candles', symbol, timeframe: htf })
-      .then((result) => { if (!cancelled) setHtfCandles(result?.candles || null); })
-      .catch(() => { if (!cancelled) setHtfCandles(null); });
+      .then((result) => {
+        if (cancelled) return;
+        const entry = { key, at: Date.now(), candles: result?.candles || null };
+        htfCache.current = entry; saveMarketCache({ htf: entry });
+        setHtfCandles(entry.candles);
+      })
+      .catch(() => { /* keep last HTF candles; never burn allowance retrying */ });
     return () => { cancelled = true; };
   }, [symbol, timeframe]);
 
@@ -691,7 +726,9 @@ export default function Market() {
       )}
       {stale && !error && (
         <div className="alert alert-warn" role="status">
-          IG is briefly unreachable — showing the last cached prices.
+          {candles?.allowance_blocked || snapshot?.allowance_blocked
+            ? 'IG weekly historical-data allowance is used up — showing last saved candles; live prices still update and candles resume automatically after IG resets it.'
+            : 'IG is briefly unreachable — showing the last cached prices.'}
         </div>
       )}
 
@@ -818,7 +855,7 @@ export default function Market() {
             <p className="muted small market-foot">
               Source: IG{environment ? ` (${environment})` : ''} · Updated{' '}
               {formatMarketDateTime(fetchedAt)}
-              {autoRefresh ? ' · Prices refresh every 15 seconds, candles every minute.' : ' · Live refresh is off.'}
+              {autoRefresh ? ' · Prices refresh every 30 seconds, candles every 5 minutes (IG historical allowance).' : ' · Live refresh is off.'}
               {' '}Prices are indicative and may be delayed; check IG before trading.
             </p>
           </div>

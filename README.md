@@ -1338,3 +1338,14 @@ only in version header, redeploy optional.
    green, hard-refresh, and confirm version **13.13.2**. Then open
    Market and try wheel zoom, drag pan, pinch and Reset on phone,
    tablet and computer.
+
+## Upgrade to v13.13.3 (IG historical allowance fix)
+
+Market candles now use far fewer IG historical points: 60-80
+points with long shared cache, snapshot fallback shares the D1
+cache, HTF cached 1h, client refresh 30s/5min, last data
+persisted in the browser, and an allowance circuit-breaker
+serves stale candles with a clear message instead of retrying.
+Redeploy the `market-prices` Edge Function (paste bundle,
+Verify JWT ON) — required for the server cache/breaker.
+No SQL, no secret changes, no trading.
