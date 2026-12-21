@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.0 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.1 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -162,11 +162,12 @@ export function formatMarketDateTime(value) {
 /** True when the price came from the latest candle, not a live quote
  *  (closed/weekend market or an IG zeroed snapshot). */
 export function isFallbackQuote(quote) {
-  return Boolean(quote?.is_fallback || quote?.price_source === 'last_candle');
+  return Boolean(quote?.is_fallback || quote?.price_source === 'last_candle' || quote?.price_source === 'public_fallback');
 }
 
 /** Card status text: never claim "Tradeable" for a last-close price. */
 export function quoteStatusLabel(quote) {
+  if (quote?.price_source === 'public_fallback') return 'Public quote';
   if (isFallbackQuote(quote)) return 'Last close';
   const status = String(quote?.status || '').toUpperCase();
   if (status === 'TRADEABLE') return 'Tradeable';
@@ -175,7 +176,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.14.0): UTC epoch-aligned buckets. */
+/** Own-candle aggregation (v13.14.1): UTC epoch-aligned buckets. */
 export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
 export function marketBucketStart(observedAt, timeframe) {
   const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];

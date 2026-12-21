@@ -14,7 +14,7 @@ import {
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 
-/* Market (v13.14.0) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.1) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and

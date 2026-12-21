@@ -1339,7 +1339,7 @@ only in version header, redeploy optional.
    Market and try wheel zoom, drag pan, pinch and Reset on phone,
    tablet and computer.
 
-## Upgrade to v13.14.0 (own Market candles, no IG historical quota)
+## Upgrade to v13.14.1 (own Market candles, no IG historical quota)
 
 Market no longer calls IG historical prices in the normal path.
 The Edge Function polls IG live snapshots (5s shared cache) and
@@ -1352,5 +1352,8 @@ approved `collect` action is scheduled); gaps remain gaps.
 
 Upgrade order: back up, run `upgrade-v13.14.sql` in Supabase SQL
 Editor (verify schema_version 13.14.0), redeploy `market-prices`
-paste bundle with Verify JWT ON, upload `UPLOAD-LIST-v13.14.0.txt`,
-hard-refresh and confirm 13.14.0. No secret changes, no trading.
+paste bundle with Verify JWT ON, upload `UPLOAD-LIST-v13.14.1.txt`,
+hard-refresh and confirm 13.14.1. No secret changes, no trading.
+v13.14.1: zero IG snapshots probe alternative epics + IG market
+search, sanitized diagnostic log, labelled public-quote fallback
+(Stooq/Binance, MARKET_PUBLIC_FALLBACK=false disables). No SQL.
