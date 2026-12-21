@@ -447,8 +447,11 @@ async function invokeEdge(name, body) {
   }
   return data;
 }
-/** Read-only IG market data via the market-prices Edge Function.
- *  Body: {action:'snapshot'} or {action:'candles',symbol,timeframe}.
+/** Market data via the market-prices Edge Function (read-only IG
+ *  prices; import_history stores user-confirmed MetaTrader history
+ *  into shared candles and cannot trade).
+ *  Body: {action:'snapshot'}, {action:'candles',symbol,timeframe} or
+ *  {action:'import_history',symbol,timeframe,environment,candles}.
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
  *  set yet, so the Market page can show setup instructions. */
 export async function fetchMarketPrices(body) {

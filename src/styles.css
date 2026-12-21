@@ -3644,7 +3644,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.14.1 — Market page (IG read-only, screen only).
+   v13.14.2 — Market page (IG read-only, screen only).
    Same exact scheme: page #000000, boxes #0A0A0A, thin
    0.5px #35A2F5 borders. No inner divider lines, no
    coloured side lines; up/down colours are text/candles only.
@@ -3758,7 +3758,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.14.1 — SMC Analysis Robot (screen only, same scheme) */
+/* v13.14.2 — SMC Analysis Robot (screen only, same scheme) */
 @media screen{
   .smc-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
@@ -3795,7 +3795,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.14.1 — TradingView-like chart navigation (screen only) */
+/* v13.14.2 — TradingView-like chart navigation (screen only) */
 @media screen{
   .market-chart{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
   .market-chart.is-dragging{cursor:grabbing}
@@ -3811,5 +3811,31 @@ tbody tr:hover{background:var(--surface-2)}
   @media(max-width:640px){
     .market-chart-tools{margin-left:0}
     .market-chart-tools button{min-width:44px;min-height:44px}
+  }
+}
+
+/* v13.14.3 — Market Import history (screen only, same scheme) */
+@media screen{
+  .market-import{background:#0A0A0A;margin-top:18px;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  .market-import-grid{display:grid;gap:16px;margin:16px 0;
+    grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+  .market-import-grid .field{min-width:0;margin:0}
+  .market-import-aggregate{display:flex;align-items:center;gap:10px;
+    margin:14px 0;color:var(--muted);cursor:pointer;min-height:44px}
+  .market-import-aggregate input{width:20px;height:20px;flex:0 0 auto}
+  .market-import-preview{margin-top:14px;min-width:0}
+  .market-import-range{font-variant-numeric:tabular-nums;line-height:1.7;
+    overflow-wrap:anywhere}
+  .market-import-errors{margin:10px 0;padding-left:20px;color:var(--red);
+    line-height:1.65;overflow-wrap:anywhere}
+  .market-import-actions{margin-top:16px}
+  .market-import-actions .btn{min-height:44px}
+  @media(max-width:640px){
+    .market-import-grid{grid-template-columns:minmax(0,1fr)}
+    .market-import-actions .btn{flex:1 1 100%;justify-content:center}
+  }
+  @media(forced-colors:active){
+    .market-import{border:1px solid ButtonText}
   }
 }

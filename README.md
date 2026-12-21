@@ -14,7 +14,9 @@ from any phone, tablet, or computer — **with no home server to run**.
 - Market clock for Sydney / Tokyo / London / New York sessions.
 - Market page: read-only IG prices and charts for XAUUSD, BTCUSD,
   EURUSD, GBPUSD, US30 and NAS100 (optional; needs IG secrets in
-  Supabase, see the v13.13.0 upgrade notes). It cannot trade.
+  Supabase, see the v13.13.0 upgrade notes), plus Import history:
+  MetaTrader 4/5 CSV/TSV/TXT exports into the shared Market candles
+  after a preview and explicit confirm. It cannot trade.
 - Registration with email verification, then **admin approval** —
   nobody gets in unless you approve them.
 - Strict privacy: every user sees **only their own data**. Even the
@@ -1339,7 +1341,7 @@ only in version header, redeploy optional.
    Market and try wheel zoom, drag pan, pinch and Reset on phone,
    tablet and computer.
 
-## Upgrade to v13.14.1 (own Market candles, no IG historical quota)
+## Upgrade to v13.14.2 (own Market candles, no IG historical quota)
 
 Market no longer calls IG historical prices in the normal path.
 The Edge Function polls IG live snapshots (5s shared cache) and
@@ -1352,8 +1354,45 @@ approved `collect` action is scheduled); gaps remain gaps.
 
 Upgrade order: back up, run `upgrade-v13.14.sql` in Supabase SQL
 Editor (verify schema_version 13.14.0), redeploy `market-prices`
-paste bundle with Verify JWT ON, upload `UPLOAD-LIST-v13.14.1.txt`,
-hard-refresh and confirm 13.14.1. No secret changes, no trading.
+paste bundle with Verify JWT ON, upload `UPLOAD-LIST-v13.14.2.txt`,
+hard-refresh and confirm 13.14.2. No secret changes, no trading.
 v13.14.1: zero IG snapshots probe alternative epics + IG market
 search, sanitized diagnostic log, labelled public-quote fallback
 (Stooq/Binance, MARKET_PUBLIC_FALLBACK=false disables). No SQL.
+v13.14.2: FX public/search prices are already real (EURUSD 1.068xx)
+and are never divided by the IG points scale again; mis-scaled own
+candles (0.00011) are ignored and deleted by upgrade-v13.14.2.sql,
+which also version-stamps candle source. BTC fallback uses
+Binance's public market-data host (data-api.binance.vision, no 451
+geo-block), then Kraken, then Coinbase. Upgrade order: back up, run
+upgrade-v13.14.2.sql (verify schema_version 13.14.2), redeploy
+market-prices paste bundle Verify JWT ON, upload
+UPLOAD-LIST-v13.14.2.txt, hard-refresh, confirm 13.14.2.
+
+## Upgrade to v13.14.3 (Market Import history — MetaTrader)
+
+Market gains **Import history**: upload a MetaTrader 4 or 5 history
+export (CSV/TSV/TXT, with or without a header — `<DATE> <TIME>
+<OPEN> <HIGH> <LOW> <CLOSE> <TICKVOL>` and the MT4
+`2026.12.18,10:00,open,high,low,close,volume` shape both work,
+comma/semicolon/tab). Symbol and timeframe are auto-detected from
+the filename (for example `XAUUSD_M15_....csv` or `EURUSD60.csv`)
+and can be changed in the selects. Choose your MetaTrader server
+time offset (many servers are UTC+2 or UTC+3); candles are stored
+in UTC. The preview shows the valid candle count, UTC range,
+first/last candle, duplicate times and row errors — nothing is
+imported until you press Confirm. An M1 file can also build
+M5/M15/H1/H4/D1 candles in the same import. Imported candles are
+shared Market data (source `metatrader_import`), replace older
+imported/snapshot-built history for the same time, never overwrite
+the current live candle, and re-importing the same file updates
+instead of duplicating. Only signed-in approved users can import;
+the Edge Function re-validates every candle and writes through a
+service-role-only RPC. No IG call is made and nothing can trade.
+
+Upgrade order: back up, run `upgrade-v13.14.3.sql` in the Supabase
+SQL Editor (verify schema_version 13.14.3), redeploy the
+`market-prices` Edge Function from the paste bundle
+(`edge-functions/market-prices.ts`, Verify JWT ON), upload the
+files in `UPLOAD-LIST-v13.14.3.txt`, hard-refresh and confirm
+13.14.3. No secret changes.

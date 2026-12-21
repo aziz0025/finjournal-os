@@ -13,8 +13,13 @@ import {
   chartBounds, clampChartView, isDefaultChartView, panChartView,
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
+import {
+  MT_IMPORT_MAX_FILE_BYTES, MT_SERVER_OFFSETS, aggregateMtCandles,
+  detectMtFilename, formatServerOffset, parseMetaTraderHistory,
+  planMtImportBatches,
+} from '../lib/mtImport.js';
 
-/* Market (v13.14.1) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.3) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -111,7 +116,7 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const lastTap = useRef(0);
   const prevCount = useRef(0);
   const clipId = React.useId().replace(/[^a-zA-Z0-9]/g, '');
-  const rows = useMemo(() => normalizeCandles(candles), [candles]);
+  const rows = useMemo(() => normalizeCandles(candles, symbol), [candles, symbol]);
   const range = useMemo(() => {
     const base = candleRange(rows);
     if (!base || !smc?.signal) return base;
@@ -545,6 +550,285 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
   );
 }
 
+
+/* Import history (v13.14.3): MetaTrader MT4/MT5 export -> preview
+   -> explicit confirm -> shared market_candles via the
+   market-prices import_history action. Selecting a file only
+   parses it in the browser; nothing is sent until Confirm. */
+function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onImported }) {
+  const [symbol, setSymbol] = useState(defaultSymbol);
+  const [timeframe, setTimeframe] = useState(defaultTimeframe);
+  const [offsetMinutes, setOffsetMinutes] = useState(120);
+  const [aggregate, setAggregate] = useState(true);
+  const [fileName, setFileName] = useState('');
+  const [detected, setDetected] = useState(null);
+  const [parsed, setParsed] = useState(null);
+  const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [result, setResult] = useState(null);
+  const textRef = useRef('');
+
+  // Follow the chart selection until a file is chosen (after that,
+  // the filename detection / user's own selects win).
+  useEffect(() => {
+    if (!fileName) { setSymbol(defaultSymbol); setTimeframe(defaultTimeframe); }
+  }, [defaultSymbol, defaultTimeframe, fileName]);
+
+  const reparse = useCallback((text, sym, tf, offset) => {
+    if (!text) { setParsed(null); return; }
+    try {
+      setParsed(parseMetaTraderHistory(text, {
+        symbol: sym, timeframe: tf, offsetMinutes: offset,
+      }));
+      setError('');
+    } catch (err) {
+      setParsed(null);
+      setError(describeError(err));
+    }
+  }, []);
+
+  const onFile = async (file) => {
+    setResult(null);
+    setProgress('');
+    if (!file) return;
+    if (file.size > MT_IMPORT_MAX_FILE_BYTES) {
+      setError(`File is too large (maximum ${Math.round(MT_IMPORT_MAX_FILE_BYTES / 1024 / 1024)} MB). Split the export and import it in parts.`);
+      return;
+    }
+    const guess = detectMtFilename(file.name);
+    const sym = guess.symbol || symbol;
+    const tf = guess.timeframe || timeframe;
+    setDetected(guess.symbol || guess.timeframe ? guess : null);
+    setSymbol(sym);
+    setTimeframe(tf);
+    setFileName(file.name);
+    try {
+      const text = await file.text();
+      textRef.current = text;
+      reparse(text, sym, tf, offsetMinutes);
+    } catch {
+      setError('The file could not be read. Export it again as CSV, TSV or TXT.');
+    }
+  };
+
+  const changeSymbol = (value) => {
+    setSymbol(value); setResult(null);
+    reparse(textRef.current, value, timeframe, offsetMinutes);
+  };
+  const changeTimeframe = (value) => {
+    setTimeframe(value); setResult(null);
+    reparse(textRef.current, symbol, value, offsetMinutes);
+  };
+  const changeOffset = (value) => {
+    const offset = Number(value);
+    setOffsetMinutes(offset); setResult(null);
+    reparse(textRef.current, symbol, timeframe, offset);
+  };
+
+  const aggregateCounts = useMemo(() => {
+    if (!parsed?.candles.length || !aggregate || timeframe !== 'M1') return [];
+    return ['M5', 'M15', 'H1', 'H4', 'D1'].map((target) => ({
+      timeframe: target,
+      count: aggregateMtCandles(parsed.candles, 'M1', target).length,
+    }));
+  }, [parsed, aggregate, timeframe]);
+
+  const confirmImport = async () => {
+    if (!parsed?.candles.length || importing) return;
+    const batches = planMtImportBatches(parsed.candles, timeframe, { aggregate });
+    setImporting(true);
+    setError('');
+    setResult(null);
+    const totals = { inserted: 0, updated: 0, skipped: 0 };
+    try {
+      for (let i = 0; i < batches.length; i += 1) {
+        setProgress(`Importing batch ${i + 1} of ${batches.length} (${batches[i].timeframe}, ${batches[i].candles.length.toLocaleString('en-GB')} candles)…`);
+        const response = await fetchMarketPrices({
+          action: 'import_history',
+          symbol,
+          timeframe: batches[i].timeframe,
+          environment: environment || 'demo',
+          candles: batches[i].candles,
+        });
+        totals.inserted += Number(response?.inserted || 0);
+        totals.updated += Number(response?.updated || 0);
+        totals.skipped += Number(response?.skipped || 0);
+      }
+      setResult({ ...totals, symbol, timeframe });
+      setProgress('');
+      onImported?.();
+    } catch (err) {
+      setProgress('');
+      setError(`${describeError(err)} Batches already imported stay imported; importing the same file again is safe (same candles are updated, never duplicated).`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const delimiterLabel = parsed
+    ? { '\t': 'tab', ';': 'semicolon', ',': 'comma' }[parsed.delimiter]
+    : '';
+  const candleLine = (label, candle) => candle && (
+    <span>
+      {label} {formatMarketDateTime(candle.time)} UTC · O{' '}
+      {formatMarketPrice(candle.open, symbol)} · H{' '}
+      {formatMarketPrice(candle.high, symbol)} · L{' '}
+      {formatMarketPrice(candle.low, symbol)} · C{' '}
+      {formatMarketPrice(candle.close, symbol)}
+      {candle.volume !== null && candle.volume !== undefined
+        ? ` · Vol ${Number(candle.volume).toLocaleString('en-GB')}` : ''}
+    </span>
+  );
+
+  return (
+    <div className="card market-import">
+      <h3>Import history</h3>
+      <p className="muted small">
+        Import a MetaTrader 4 / 5 history export (CSV, TSV or TXT) into the
+        shared Market candles for the {environment === 'live' ? 'Live' : 'Demo'}{' '}
+        environment, so charts and SMC have real history. Selecting a file
+        only shows a preview — nothing is imported until you confirm.
+        Imported candles replace older imported or snapshot-built history
+        for the same time; the current live candle is never overwritten.
+        This cannot place or change trades.
+      </p>
+      <div className="market-import-grid">
+        <label className="field">
+          <span>Symbol</span>
+          <select value={symbol} onChange={(e) => changeSymbol(e.target.value)}
+            aria-label="Import symbol" disabled={importing}>
+            {MARKET_SYMBOLS.map((def) => (
+              <option key={def.symbol} value={def.symbol}>
+                {def.symbol} — {def.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Timeframe</span>
+          <select value={timeframe} onChange={(e) => changeTimeframe(e.target.value)}
+            aria-label="Import timeframe" disabled={importing}>
+            {MARKET_TIMEFRAMES.map((tf) => (
+              <option key={tf.id} value={tf.id}>{tf.id} ({tf.label})</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>MetaTrader server time</span>
+          <select value={offsetMinutes} onChange={(e) => changeOffset(e.target.value)}
+            aria-label="MetaTrader server time offset" disabled={importing}>
+            {MT_SERVER_OFFSETS.map((offset) => (
+              <option key={offset} value={offset}>
+                Server is {formatServerOffset(offset)} → store in UTC
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>History file (CSV, TSV or TXT)</span>
+          <input type="file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+            aria-label="MetaTrader history file" disabled={importing}
+            onChange={(e) => onFile(e.target.files?.[0])} />
+        </label>
+      </div>
+      <p className="muted small">
+        In MetaTrader: open the chart, press Home to load history, then
+        right-click the chart → Save As (MT5) or History Center → Export
+        (MT4). Many broker servers run {formatServerOffset(120)} or{' '}
+        {formatServerOffset(180)} — check the preview times below against
+        your chart before confirming.
+      </p>
+      {detected && (
+        <p className="muted small" role="status">
+          Detected from the filename:{' '}
+          {[detected.symbol, detected.timeframe].filter(Boolean).join(' ') || '—'}
+          {' '}— the selects above were set to match; change them if they are wrong.
+        </p>
+      )}
+      {timeframe === 'M1' && (
+        <label className="market-import-aggregate">
+          <input type="checkbox" checked={aggregate} disabled={importing}
+            onChange={(e) => setAggregate(e.target.checked)} />
+          <span>
+            Also build M5, M15, H1, H4 and D1 candles from this M1 history
+          </span>
+        </label>
+      )}
+      {error && <ErrorBox message={error} />}
+      {parsed && (
+        <div className="market-import-preview" aria-live="polite">
+          <p className="muted small">
+            <strong>{fileName}</strong> · {delimiterLabel}-separated
+            {parsed.hasHeader ? ' with header' : ' without header'} ·{' '}
+            {parsed.totalRows.toLocaleString('en-GB')} rows read ·{' '}
+            <strong>{parsed.candles.length.toLocaleString('en-GB')} valid {symbol} {timeframe} candles</strong>
+            {parsed.duplicates
+              ? ` · ${parsed.duplicates.toLocaleString('en-GB')} duplicate time${parsed.duplicates === 1 ? '' : 's'} (last row kept)` : ''}
+            {parsed.errorCount
+              ? ` · ${parsed.errorCount.toLocaleString('en-GB')} row error${parsed.errorCount === 1 ? '' : 's'} (not imported)` : ' · no row errors'}
+          </p>
+          {parsed.first && (
+            <p className="muted small market-import-range">
+              Range (UTC): {formatMarketDateTime(parsed.first.time)} →{' '}
+              {formatMarketDateTime(parsed.last.time)}
+              <br />{candleLine('First:', parsed.first)}
+              <br />{candleLine('Last:', parsed.last)}
+            </p>
+          )}
+          {aggregateCounts.length > 0 && (
+            <p className="muted small">
+              Aggregated from M1:{' '}
+              {aggregateCounts.map((row) => `${row.timeframe} ${row.count.toLocaleString('en-GB')}`).join(' · ')}
+              {' '}(buckets at the very start/end of the file may be partial)
+            </p>
+          )}
+          {parsed.errors.length > 0 && (
+            <ul className="market-import-errors">
+              {parsed.errors.slice(0, 8).map((rowError) => (
+                <li key={rowError.line}>
+                  Line {rowError.line}: {rowError.reason}
+                </li>
+              ))}
+              {parsed.errorCount > 8 && (
+                <li>…and {(parsed.errorCount - 8).toLocaleString('en-GB')} more row errors</li>
+              )}
+            </ul>
+          )}
+          {!parsed.candles.length && (
+            <p className="alert alert-warn" role="alert">
+              No valid candles for {symbol} {timeframe} in this file. Check the
+              symbol, timeframe and server offset, then choose the file again.
+            </p>
+          )}
+        </div>
+      )}
+      {progress && <p className="muted" role="status">{progress}</p>}
+      {result && (
+        <p className="alert alert-ok" role="status">
+          Imported {result.symbol} {result.timeframe} history:{' '}
+          {result.inserted.toLocaleString('en-GB')} new,{' '}
+          {result.updated.toLocaleString('en-GB')} updated
+          {result.skipped
+            ? `, ${result.skipped.toLocaleString('en-GB')} skipped (current live candle protected)` : ''}.
+          Charts and SMC now use this history.
+        </p>
+      )}
+      <div className="row market-import-actions">
+        <button type="button" className="btn btn-primary"
+          disabled={!parsed?.candles.length || importing}
+          onClick={confirmImport}>
+          {importing
+            ? 'Importing…'
+            : parsed?.candles.length
+              ? `Confirm import of ${parsed.candles.length.toLocaleString('en-GB')} ${symbol} ${timeframe} candles`
+              : 'Confirm import'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function Market() {
   const [prefs, setPrefs] = useState(loadPrefs);
   const { symbol, timeframe, chartType, smc: smcOn } = prefs;
@@ -859,6 +1143,13 @@ export default function Market() {
           {smcOn && <SmcPanel smc={smc} backtest={smcBacktest} symbol={symbol} timeframe={timeframe} />}
         </>
       )}
+
+      <ImportHistoryPanel
+        environment={environment || 'demo'}
+        defaultSymbol={symbol}
+        defaultTimeframe={timeframe}
+        onImported={refreshAll}
+      />
 
       {configured && !loading && quotes.length === 0 && !error && (
         <div className="card">

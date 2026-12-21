@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.1 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.3 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -93,7 +93,17 @@ export function changeDirection(quote) {
  * oldest → newest, de-duplicated by time. The Edge Function already
  * normalises IG prices; this guards the chart against partial data.
  */
-export function normalizeCandles(candles) {
+export const MARKET_PRICE_RANGES = {
+  XAUUSD: [100, 20000], BTCUSD: [1000, 1000000],
+  EURUSD: [0.2, 5], GBPUSD: [0.2, 5],
+  US30: [1000, 200000], NAS100: [1000, 200000],
+};
+export function isPlausibleMarketPrice(symbol, value) {
+  const range = MARKET_PRICE_RANGES[symbol];
+  const n = Number(value);
+  return Boolean(range) && Number.isFinite(n) && n >= range[0] && n <= range[1];
+}
+export function normalizeCandles(candles, symbol) {
   if (!Array.isArray(candles)) return [];
   const byTime = new Map();
   for (const candle of candles) {
@@ -104,6 +114,8 @@ export function normalizeCandles(candles) {
     const low = Number(candle.low);
     const close = Number(candle.close);
     if (!time || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0)) continue;
+    // Drop mis-scaled legacy rows (EURUSD 0.00011) when symbol known.
+    if (symbol && ![open, high, low, close].every((v) => isPlausibleMarketPrice(symbol, v))) continue;
     byTime.set(time, {
       time,
       open,
@@ -176,7 +188,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.14.1): UTC epoch-aligned buckets. */
+/** Own-candle aggregation (v13.14.3): UTC epoch-aligned buckets. */
 export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
 export function marketBucketStart(observedAt, timeframe) {
   const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];
