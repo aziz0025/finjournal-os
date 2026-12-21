@@ -1318,3 +1318,23 @@ redeploy optional.
    green, hard-refresh, and confirm version **13.13.1**. Then open
    Market and check the SMC reasons, invalidation line and
    Entry/SL/TP labels.
+
+## Upgrade to v13.13.2 (TradingView-like chart navigation)
+
+The Market chart now navigates like TradingView: mouse-wheel zoom
+anchored at the cursor, drag to pan left/right/up/down, touch pinch
+zoom with one-finger pan, double-click / double-tap to reset, plus
+Zoom in / Zoom out / Reset buttons and keyboard arrows/+/-/0 when
+the chart is focused. Price and time axes follow the viewport and
+SMC overlays/labels stay aligned with the candles. The page does not
+scroll while interacting with the chart. Read-only as before — no
+SQL, no secret changes, no trading endpoints; Edge Functions changed
+only in version header, redeploy optional.
+
+1. **Back up first.** Settings -> My backup -> create/download;
+   keep the file off the site.
+2. **GitHub code:** upload the files in
+   `UPLOAD-LIST-v13.13.2.txt`, wait for the Pages deploy to go
+   green, hard-refresh, and confirm version **13.13.2**. Then open
+   Market and try wheel zoom, drag pan, pinch and Reset on phone,
+   tablet and computer.

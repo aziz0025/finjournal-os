@@ -3644,7 +3644,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.13.1 — Market page (IG read-only, screen only).
+   v13.13.2 — Market page (IG read-only, screen only).
    Same exact scheme: page #000000, boxes #0A0A0A, thin
    0.5px #35A2F5 borders. No inner divider lines, no
    coloured side lines; up/down colours are text/candles only.
@@ -3758,7 +3758,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.13.1 — SMC Analysis Robot (screen only, same scheme) */
+/* v13.13.2 — SMC Analysis Robot (screen only, same scheme) */
 @media screen{
   .smc-panel{background:#0A0A0A;margin-top:18px;
     border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
@@ -3792,5 +3792,24 @@ tbody tr:hover{background:var(--surface-2)}
   .smc-label{fill:var(--muted);font-size:11px;font-weight:600}
   @media(max-width:640px){
     .smc-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  }
+}
+
+/* v13.13.2 — TradingView-like chart navigation (screen only) */
+@media screen{
+  .market-chart{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+  .market-chart.is-dragging{cursor:grabbing}
+  .market-chart:focus-visible{outline:1px solid #35A2F5;outline-offset:2px}
+  .market-chart-tools{display:inline-flex;gap:8px;margin-left:auto;align-items:center}
+  .market-chart-tools button{background:#000000;color:var(--text);
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent);
+    border-radius:8px;min-width:38px;min-height:36px;padding:4px 12px;
+    font:inherit;font-weight:600;cursor:pointer}
+  .market-chart-tools button:hover:not(:disabled){border-color:#35A2F5}
+  .market-chart-tools button:disabled{opacity:.45;cursor:default}
+  .market-chart-hint{margin:8px 0 0}
+  @media(max-width:640px){
+    .market-chart-tools{margin-left:0}
+    .market-chart-tools button{min-width:44px;min-height:44px}
   }
 }

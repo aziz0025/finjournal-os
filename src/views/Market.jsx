@@ -9,8 +9,12 @@ import {
   normalizeCandles, quoteStatusLabel,
 } from '../lib/market.js';
 import { analyzeSmc, backtestSmc, smcLabelLayout } from '../lib/smc.js';
+import {
+  chartBounds, clampChartView, isDefaultChartView, panChartView,
+  visibleCandleRange, zoomChartView,
+} from '../lib/chartViewport.js';
 
-/* Market (v13.13.1) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.13.2) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -84,6 +88,14 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
 
 function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const [hover, setHover] = useState(null);
+  const [view, setView] = useState(null); // null = fit all candles
+  const [dragging, setDragging] = useState(false);
+  const svgRef = useRef(null);
+  const pointers = useRef(new Map());
+  const gesture = useRef(null);
+  const lastTap = useRef(0);
+  const prevCount = useRef(0);
+  const clipId = React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const rows = useMemo(() => normalizeCandles(candles), [candles]);
   const range = useMemo(() => {
     const base = candleRange(rows);
@@ -93,14 +105,6 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
     return { min: Math.min(base.min, ...levels), max: Math.max(base.max, ...levels) };
   }, [rows, smc]);
 
-  if (!rows.length || !range) {
-    return (
-      <div className="market-chart-empty">
-        <p className="muted">No candles returned for {symbol} yet. The market may be closed — try Refresh or another timeframe.</p>
-      </div>
-    );
-  }
-
   const W = 960;
   const H = 420;
   const padL = 8;
@@ -109,22 +113,213 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const x = (i) => padL + (rows.length === 1 ? plotW / 2 : (i / (rows.length - 1)) * plotW);
-  const y = (v) => padT + (1 - (v - range.min) / (range.max - range.min)) * plotH;
-  const step = rows.length > 1 ? plotW / (rows.length - 1) : plotW;
-  const bodyW = Math.max(2, Math.min(14, step * 0.62));
-  const ticks = Array.from({ length: 5 }, (_, i) => range.min + ((range.max - range.min) * i) / 4);
-  const timeTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (rows.length - 1)));
+  const bounds = useMemo(
+    () => (range ? chartBounds(rows.length, range.min, range.max) : null),
+    [rows.length, range],
+  );
+  const effective = view && bounds ? clampChartView(view, bounds) : bounds;
+
+  // Live refresh appending a candle: a zoomed view parked at the right
+  // edge follows the new candle; a view looking at history stays put.
+  useEffect(() => {
+    const prev = prevCount.current;
+    prevCount.current = rows.length;
+    if (!prev || rows.length <= prev) return;
+    setView((current) => {
+      if (!current || current.end < prev - 1.01) return current;
+      const delta = rows.length - prev;
+      return { ...current, start: current.start + delta, end: current.end + delta };
+    });
+  }, [rows.length]);
+
+  const toData = useCallback((clientX, clientY) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect?.width || !rect?.height || !effective) return null;
+    const px = ((clientX - rect.left) / rect.width) * W;
+    const py = ((clientY - rect.top) / rect.height) * H;
+    return {
+      px, py,
+      index: effective.start + ((px - padL) / plotW) * (effective.end - effective.start),
+      price: effective.max - ((py - padT) / plotH) * (effective.max - effective.min),
+    };
+  }, [effective, plotW, plotH]);
+
+  const zoomAt = useCallback((factor, clientX, clientY) => {
+    if (!bounds) return;
+    const anchor = clientX === undefined
+      ? {
+        index: (effective.start + effective.end) / 2,
+        price: (effective.min + effective.max) / 2,
+      }
+      : toData(clientX, clientY);
+    if (!anchor) return;
+    setView(zoomChartView(effective, factor, anchor.index, anchor.price, bounds));
+  }, [bounds, effective, toData]);
+
+  // Wheel zoom must not scroll the page: React attaches wheel as
+  // passive, so bind a non-passive listener directly.
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return undefined;
+    const onWheel = (event) => {
+      event.preventDefault();
+      const strength = event.ctrlKey ? 0.01 : 0.0016;
+      const factor = Math.exp(-event.deltaY * strength);
+      zoomAt(Math.min(1.6, Math.max(0.625, factor)), event.clientX, event.clientY);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [zoomAt]);
+
+  if (!rows.length || !range || !effective) {
+    return (
+      <div className="market-chart-empty">
+        <p className="muted">No candles returned for {symbol} yet. The market may be closed — try Refresh or another timeframe.</p>
+      </div>
+    );
+  }
+
+  const x = (i) => padL + ((i - effective.start) / (effective.end - effective.start)) * plotW;
+  const y = (v) => padT + (1 - (v - effective.min) / (effective.max - effective.min)) * plotH;
+  const step = plotW / Math.max(1, effective.end - effective.start);
+  const bodyW = Math.max(2, Math.min(22, step * 0.62));
+  const ticks = Array.from({ length: 5 }, (_, i) => effective.min + ((effective.max - effective.min) * i) / 4);
+  const timeTicks = [0, 0.25, 0.5, 0.75, 1].map(
+    (f) => effective.start + f * (effective.end - effective.start),
+  );
   const last = rows[rows.length - 1];
   const active = hover !== null && rows[hover] ? rows[hover] : last;
-  const linePoints = rows.map((row, i) => `${x(i).toFixed(1)},${y(row.close).toFixed(1)}`).join(' ');
+  const visible = visibleCandleRange(effective, rows.length);
+  const visibleRows = rows.slice(visible.from, visible.to + 1);
+  const linePoints = visibleRows
+    .map((row, k) => `${x(visible.from + k).toFixed(1)},${y(row.close).toFixed(1)}`).join(' ');
+  const clampLabelX = (px) => Math.max(padL + 4, Math.min(padL + plotW - 76, px));
+  const clampLabelY = (py) => Math.max(padT + 10, Math.min(padT + plotH - 4, py));
 
-  const onPointer = (event) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (!rect.width) return;
-    const px = ((event.clientX - rect.left) / rect.width) * W;
-    const i = Math.round(((px - padL) / plotW) * (rows.length - 1));
-    setHover(Math.max(0, Math.min(rows.length - 1, i)));
+  const setHoverAt = (clientX, clientY) => {
+    const data = toData(clientX, clientY);
+    if (!data) return;
+    setHover(Math.max(0, Math.min(rows.length - 1, Math.round(data.index))));
+  };
+
+  const onPointerDown = (event) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      gesture.current = {
+        mode: 'pinch',
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2,
+        moved: 99,
+      };
+      setDragging(true);
+      return;
+    }
+    gesture.current = {
+      mode: 'pan', lastX: event.clientX, lastY: event.clientY,
+      startX: event.clientX, startY: event.clientY,
+      startedAt: Date.now(), moved: 0, pointerType: event.pointerType,
+    };
+    setHoverAt(event.clientX, event.clientY);
+  };
+
+  const onPointerMove = (event) => {
+    const tracked = pointers.current.get(event.pointerId);
+    if (!tracked) {
+      // Plain mouse hover (no button held): crosshair only.
+      if (event.pointerType === 'mouse' && !event.buttons) {
+        setHoverAt(event.clientX, event.clientY);
+      }
+      return;
+    }
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const g = gesture.current;
+    if (!g || !bounds) return;
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect?.width) return;
+    const scaleX = W / rect.width;
+    const scaleY = H / rect.height;
+
+    if (g.mode === 'pinch' && pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      const spanX = effective.end - effective.start;
+      const spanY = effective.max - effective.min;
+      const panned = panChartView(
+        effective,
+        -((midX - g.midX) * scaleX / plotW) * spanX,
+        ((midY - g.midY) * scaleY / plotH) * spanY,
+        bounds,
+      );
+      const anchor = toData(midX, midY);
+      setView(anchor && g.dist > 0
+        ? zoomChartView(panned, dist / g.dist, anchor.index, anchor.price, bounds)
+        : panned);
+      gesture.current = { ...g, dist, midX, midY };
+      return;
+    }
+
+    const dx = event.clientX - g.lastX;
+    const dy = event.clientY - g.lastY;
+    g.moved = Math.max(g.moved, Math.hypot(event.clientX - g.startX, event.clientY - g.startY));
+    if (g.moved > 4) setDragging(true);
+    if (dx || dy) {
+      const spanX = effective.end - effective.start;
+      const spanY = effective.max - effective.min;
+      setView(panChartView(
+        effective,
+        -((dx * scaleX) / plotW) * spanX,
+        ((dy * scaleY) / plotH) * spanY,
+        bounds,
+      ));
+    }
+    gesture.current = { ...g, lastX: event.clientX, lastY: event.clientY };
+    setHoverAt(event.clientX, event.clientY);
+  };
+
+  const endPointer = (event) => {
+    const g = gesture.current;
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size === 1) {
+      // Pinch -> one finger left: restart pan from that finger.
+      const [only] = [...pointers.current.values()];
+      gesture.current = {
+        mode: 'pan', lastX: only.x, lastY: only.y, startX: only.x, startY: only.y,
+        startedAt: Date.now(), moved: 99, pointerType: event.pointerType,
+      };
+      return;
+    }
+    if (pointers.current.size > 0) return;
+    setDragging(false);
+    if (g && g.mode === 'pan' && g.moved <= 6 && Date.now() - g.startedAt < 400) {
+      setHoverAt(event.clientX, event.clientY);
+      if (g.pointerType === 'touch') {
+        const now = Date.now();
+        if (now - lastTap.current < 350) { setView(null); lastTap.current = 0; }
+        else lastTap.current = now;
+      }
+    }
+    gesture.current = null;
+  };
+
+  const onKeyDown = (event) => {
+    if (!bounds) return;
+    const spanX = effective.end - effective.start;
+    const spanY = effective.max - effective.min;
+    const pan = (di, dp) => setView(panChartView(effective, di, dp, bounds));
+    if (event.key === 'ArrowLeft') pan(-spanX * 0.1, 0);
+    else if (event.key === 'ArrowRight') pan(spanX * 0.1, 0);
+    else if (event.key === 'ArrowUp') pan(0, spanY * 0.1);
+    else if (event.key === 'ArrowDown') pan(0, -spanY * 0.1);
+    else if (event.key === '+' || event.key === '=') zoomAt(1.4);
+    else if (event.key === '-' || event.key === '_') zoomAt(1 / 1.4);
+    else if (event.key === '0') setView(null);
+    else return;
+    event.preventDefault();
   };
 
   return (
@@ -135,16 +330,38 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
         <span>H <strong>{formatMarketPrice(active.high, symbol)}</strong></span>
         <span>L <strong>{formatMarketPrice(active.low, symbol)}</strong></span>
         <span>C <strong>{formatMarketPrice(active.close, symbol)}</strong></span>
+        <span className="market-chart-tools" role="group" aria-label="Chart zoom">
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoomAt(1.4)}>+</button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoomAt(1 / 1.4)}>−</button>
+          <button
+            type="button" aria-label="Reset chart view" title="Reset view (double-click chart)"
+            onClick={() => setView(null)}
+            disabled={!view || isDefaultChartView(effective, bounds)}
+          >
+            Reset
+          </button>
+        </span>
       </div>
       <svg
-        className="market-chart"
+        ref={svgRef}
+        className={`market-chart${dragging ? ' is-dragging' : ''}`}
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`${symbol} ${timeframe} ${chartType === 'line' ? 'line' : 'candlestick'} chart, ${rows.length} candles, last close ${formatMarketPrice(last.close, symbol)}`}
-        onPointerMove={onPointer}
-        onPointerDown={onPointer}
-        onPointerLeave={() => setHover(null)}
+        tabIndex={0}
+        aria-label={`${symbol} ${timeframe} ${chartType === 'line' ? 'line' : 'candlestick'} chart, ${rows.length} candles, last close ${formatMarketPrice(last.close, symbol)}. Drag to pan, scroll or pinch to zoom, double-click to reset.`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onPointerLeave={() => { if (!pointers.current.size) setHover(null); }}
+        onDoubleClick={() => setView(null)}
+        onKeyDown={onKeyDown}
       >
+        <defs>
+          <clipPath id={`market-plot-${clipId}`}>
+            <rect x={padL} y={padT} width={plotW} height={plotH} />
+          </clipPath>
+        </defs>
         {ticks.map((tick) => (
           <g key={tick}>
             <line x1={padL} x2={padL + plotW} y1={y(tick)} y2={y(tick)} className="market-gridline" />
@@ -153,93 +370,102 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
             </text>
           </g>
         ))}
-        <line
-          x1={padL} x2={padL + plotW} y1={y(last.close)} y2={y(last.close)}
-          className="market-last-line"
-        />
-        {chartType === 'line' ? (
-          <polyline points={linePoints} className="market-line" fill="none" />
-        ) : rows.map((row, i) => {
-          const up = row.close >= row.open;
-          const top = y(Math.max(row.open, row.close));
-          const height = Math.max(1, Math.abs(y(row.open) - y(row.close)));
-          return (
-            <g key={row.time} className={up ? 'market-candle-up' : 'market-candle-down'}>
-              <line x1={x(i)} x2={x(i)} y1={y(row.high)} y2={y(row.low)} className="market-wick" />
-              <rect x={x(i) - bodyW / 2} y={top} width={bodyW} height={height} className="market-body" />
+        <g clipPath={`url(#market-plot-${clipId})`}>
+          <line
+            x1={padL} x2={padL + plotW} y1={y(last.close)} y2={y(last.close)}
+            className="market-last-line"
+          />
+          {chartType === 'line' ? (
+            <polyline points={linePoints} className="market-line" fill="none" />
+          ) : visibleRows.map((row, k) => {
+            const i = visible.from + k;
+            const up = row.close >= row.open;
+            const top = y(Math.max(row.open, row.close));
+            const height = Math.max(1, Math.abs(y(row.open) - y(row.close)));
+            return (
+              <g key={row.time} className={up ? 'market-candle-up' : 'market-candle-down'}>
+                <line x1={x(i)} x2={x(i)} y1={y(row.high)} y2={y(row.low)} className="market-wick" />
+                <rect x={x(i) - bodyW / 2} y={top} width={bodyW} height={height} className="market-body" />
+              </g>
+            );
+          })}
+          {smc && smc.ready && (
+            <g className="smc-overlays" aria-hidden="true">
+              {smc.range && (
+                <>
+                  <rect x={padL} width={plotW} y={y(smc.range.high)} height={Math.max(1, y(smc.range.eq) - y(smc.range.high))} className="smc-premium" />
+                  <rect x={padL} width={plotW} y={y(smc.range.eq)} height={Math.max(1, y(smc.range.low) - y(smc.range.eq))} className="smc-discount" />
+                  <line x1={padL} x2={padL + plotW} y1={y(smc.range.eq)} y2={y(smc.range.eq)} className="smc-eq-line" />
+                  <text x={padL + 4} y={clampLabelY(y(smc.range.eq) - 4)} className="smc-label">EQ · {smc.range.zone}</text>
+                </>
+              )}
+              {smc.fvgs.filter((f) => !f.mitigated && !f.inverted).slice(-4).map((f, i) => (
+                <g key={`fvg-${i}`}>
+                  <rect x={x(Math.min(f.index, rows.length - 1))} width={Math.max(0, padL + plotW - x(Math.min(f.index, rows.length - 1)))} y={y(f.top)} height={Math.max(1, y(f.bottom) - y(f.top))} className={f.direction === 'up' ? 'smc-fvg-up' : 'smc-fvg-down'} />
+                  <text x={clampLabelX(x(Math.min(f.index, rows.length - 1)) + 3)} y={clampLabelY(y(f.top) - 3)} className="smc-label">{f.kind}</text>
+                </g>
+              ))}
+              {smc.blocks.filter((b) => !b.violated).slice(-3).map((b, i) => (
+                <g key={`ob-${i}`}>
+                  <rect x={x(Math.min(b.fromIndex, rows.length - 1))} width={Math.max(0, padL + plotW - x(Math.min(b.fromIndex, rows.length - 1)))} y={y(b.top)} height={Math.max(1, y(b.bottom) - y(b.top))} className={b.direction === 'up' ? 'smc-ob-up' : 'smc-ob-down'} />
+                  <text x={clampLabelX(x(Math.min(b.fromIndex, rows.length - 1)) + 3)} y={clampLabelY(y(b.bottom) + 12)} className="smc-label">{b.kind}</text>
+                </g>
+              ))}
+              {smc.events.slice(-4).map((e, i) => (
+                <g key={`ev-${i}`}>
+                  <line x1={x(Math.min(e.swingIndex, rows.length - 1))} x2={x(Math.min(e.index, rows.length - 1))} y1={y(e.level)} y2={y(e.level)} className={e.direction === 'up' ? 'smc-event-up' : 'smc-event-down'} />
+                  <text x={clampLabelX(x(Math.min(e.index, rows.length - 1)))} y={clampLabelY(y(e.level) + (e.direction === 'up' ? -5 : 13))} textAnchor="middle" className="smc-label">{e.kind}</text>
+                </g>
+              ))}
+              {smc.sweeps.slice(-3).map((sw, i) => (
+                <text key={`sw-${i}`} x={clampLabelX(x(Math.min(sw.index, rows.length - 1)))} y={clampLabelY(y(sw.extreme) + (sw.direction === 'up' ? 14 : -6))} textAnchor="middle" className="smc-label">{sw.side} sweep</text>
+              ))}
+              {smc.signal?.entry && (
+                <>
+                  <line x1={padL} x2={padL + plotW} y1={y(smc.signal.entry)} y2={y(smc.signal.entry)} className="smc-entry-line" />
+                  <line x1={padL} x2={padL + plotW} y1={y(smc.signal.stop)} y2={y(smc.signal.stop)} className="smc-stop-line" />
+                  <line x1={padL} x2={padL + plotW} y1={y(smc.signal.target)} y2={y(smc.signal.target)} className="smc-target-line" />
+                  {(() => {
+                    const labelY = smcLabelLayout([
+                      { key: 'entry', y: y(smc.signal.entry) - 4 },
+                      { key: 'stop', y: y(smc.signal.stop) + 12 },
+                      { key: 'target', y: y(smc.signal.target) - 4 },
+                    ], { minGap: 14, minY: padT + 10, maxY: padT + plotH - 2 });
+                    return (<>
+                      <text x={padL + 4} y={labelY.entry} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
+                      <text x={padL + 4} y={labelY.stop} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
+                      <text x={padL + 4} y={labelY.target} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
+                    </>);
+                  })()}
+                </>
+              )}
             </g>
+          )}
+          {hover !== null && rows[hover] && (
+            <g>
+              <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + plotH} className="market-crosshair" />
+              <circle cx={x(hover)} cy={y(rows[hover].close)} r="4" className="market-crosshair-dot" />
+            </g>
+          )}
+        </g>
+        {timeTicks.map((indexValue, k) => {
+          const i = Math.max(0, Math.min(rows.length - 1, Math.round(indexValue)));
+          return (
+            <text
+              key={k}
+              x={Math.max(padL + 24, Math.min(padL + plotW - 24, x(indexValue)))}
+              y={H - 8}
+              textAnchor="middle"
+              className="market-axis"
+            >
+              {formatCandleTime(rows[i].time, timeframe)}
+            </text>
           );
         })}
-        {smc && smc.ready && (
-          <g className="smc-overlays" aria-hidden="true">
-            {smc.range && (
-              <>
-                <rect x={padL} width={plotW} y={y(smc.range.high)} height={Math.max(1, y(smc.range.eq) - y(smc.range.high))} className="smc-premium" />
-                <rect x={padL} width={plotW} y={y(smc.range.eq)} height={Math.max(1, y(smc.range.low) - y(smc.range.eq))} className="smc-discount" />
-                <line x1={padL} x2={padL + plotW} y1={y(smc.range.eq)} y2={y(smc.range.eq)} className="smc-eq-line" />
-                <text x={padL + 4} y={y(smc.range.eq) - 4} className="smc-label">EQ · {smc.range.zone}</text>
-              </>
-            )}
-            {smc.fvgs.filter((f) => !f.mitigated && !f.inverted).slice(-4).map((f, i) => (
-              <g key={`fvg-${i}`}>
-                <rect x={x(Math.min(f.index, rows.length - 1))} width={Math.max(8, padL + plotW - x(Math.min(f.index, rows.length - 1)))} y={y(f.top)} height={Math.max(1, y(f.bottom) - y(f.top))} className={f.direction === 'up' ? 'smc-fvg-up' : 'smc-fvg-down'} />
-                <text x={x(Math.min(f.index, rows.length - 1)) + 3} y={y(f.top) - 3} className="smc-label">{f.kind}</text>
-              </g>
-            ))}
-            {smc.blocks.filter((b) => !b.violated).slice(-3).map((b, i) => (
-              <g key={`ob-${i}`}>
-                <rect x={x(Math.min(b.fromIndex, rows.length - 1))} width={Math.max(8, padL + plotW - x(Math.min(b.fromIndex, rows.length - 1)))} y={y(b.top)} height={Math.max(1, y(b.bottom) - y(b.top))} className={b.direction === 'up' ? 'smc-ob-up' : 'smc-ob-down'} />
-                <text x={x(Math.min(b.fromIndex, rows.length - 1)) + 3} y={y(b.bottom) + 12} className="smc-label">{b.kind}</text>
-              </g>
-            ))}
-            {smc.events.slice(-4).map((e, i) => (
-              <g key={`ev-${i}`}>
-                <line x1={x(Math.min(e.swingIndex, rows.length - 1))} x2={x(Math.min(e.index, rows.length - 1))} y1={y(e.level)} y2={y(e.level)} className={e.direction === 'up' ? 'smc-event-up' : 'smc-event-down'} />
-                <text x={x(Math.min(e.index, rows.length - 1))} y={y(e.level) + (e.direction === 'up' ? -5 : 13)} textAnchor="middle" className="smc-label">{e.kind}</text>
-              </g>
-            ))}
-            {smc.sweeps.slice(-3).map((sw, i) => (
-              <text key={`sw-${i}`} x={x(Math.min(sw.index, rows.length - 1))} y={y(sw.extreme) + (sw.direction === 'up' ? 14 : -6)} textAnchor="middle" className="smc-label">{sw.side} sweep</text>
-            ))}
-            {smc.signal?.entry && (
-              <>
-                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.entry)} y2={y(smc.signal.entry)} className="smc-entry-line" />
-                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.stop)} y2={y(smc.signal.stop)} className="smc-stop-line" />
-                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.target)} y2={y(smc.signal.target)} className="smc-target-line" />
-                {(() => {
-                  const labelY = smcLabelLayout([
-                    { key: 'entry', y: y(smc.signal.entry) - 4 },
-                    { key: 'stop', y: y(smc.signal.stop) + 12 },
-                    { key: 'target', y: y(smc.signal.target) - 4 },
-                  ], { minGap: 14, minY: padT + 10, maxY: padT + plotH - 2 });
-                  return (<>
-                    <text x={padL + 4} y={labelY.entry} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
-                    <text x={padL + 4} y={labelY.stop} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
-                    <text x={padL + 4} y={labelY.target} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
-                  </>);
-                })()}
-              </>
-            )}
-          </g>
-        )}
-        {hover !== null && rows[hover] && (
-          <g>
-            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + plotH} className="market-crosshair" />
-            <circle cx={x(hover)} cy={y(rows[hover].close)} r="4" className="market-crosshair-dot" />
-          </g>
-        )}
-        {timeTicks.map((i) => (
-          <text
-            key={i}
-            x={Math.max(padL + 24, Math.min(padL + plotW - 24, x(i)))}
-            y={H - 8}
-            textAnchor="middle"
-            className="market-axis"
-          >
-            {formatCandleTime(rows[i].time, timeframe)}
-          </text>
-        ))}
       </svg>
+      <p className="muted small market-chart-hint">
+        Drag to pan · Scroll or pinch to zoom · Double-click / double-tap to reset
+      </p>
     </div>
   );
 }
@@ -582,6 +808,7 @@ export default function Market() {
               </div>
             </div>
             <MarketChart
+              key={`${symbol}-${timeframe}`}
               candles={candleRows}
               symbol={symbol}
               timeframe={timeframe}
