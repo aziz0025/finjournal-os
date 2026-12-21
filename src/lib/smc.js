@@ -1,0 +1,448 @@
+/* FinJournal OS v13.13.0 — SMC Analysis Robot (read-only).
+   Causal Smart Money Concepts engine over closed candles only.
+   Clean-room implementation from published definitions (see
+   research report 2026-12-21): swings are known only at their
+   confirmation bar (index + R), BOS/CHoCH need a close beyond a
+   confirmed swing, MSS = CHoCH + displacement, sweeps must close
+   back inside, FVG/OB zones exist only from confirmation time.
+   Analysis only: no orders, no trading, no profit claim. */
+
+export const SMC_DEFAULTS = {
+  internalSwing: 2, externalSwing: 5, atrPeriod: 14,
+  displacementBodyMultiple: 1.5, displacementRangeAtr: 1.2,
+  minFvgAtr: 0.05, sweepAtr: 0.05, eqToleranceAtr: 0.15,
+  minRr: 1.5, targetR: 2,
+};
+
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+
+export function normalizeSmcCandles(candles) {
+  if (!Array.isArray(candles)) return [];
+  const byTime = new Map();
+  for (const c of candles) {
+    if (!c) continue;
+    const time = String(c.time || '');
+    const open = num(c.open); const high = num(c.high);
+    const low = num(c.low); const close = num(c.close);
+    if (!time || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0)) continue;
+    byTime.set(time, { time, open, high: Math.max(high, open, close), low: Math.min(low, open, close), close });
+  }
+  return [...byTime.values()].sort((a, b) => (a.time < b.time ? -1 : 1));
+}
+
+/** ATR (Wilder-style simple mean of true range), causal. */
+export function atrSeries(rows, period = 14) {
+  const out = new Array(rows.length).fill(null);
+  let sum = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const prevClose = i > 0 ? rows[i - 1].close : rows[i].open;
+    const tr = Math.max(rows[i].high - rows[i].low,
+      Math.abs(rows[i].high - prevClose), Math.abs(rows[i].low - prevClose));
+    sum += tr;
+    if (i >= period) {
+      const j = i - period;
+      const pc = j > 0 ? rows[j - 1].close : rows[j].open;
+      sum -= Math.max(rows[j].high - rows[j].low,
+        Math.abs(rows[j].high - pc), Math.abs(rows[j].low - pc));
+    }
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+/** Fractal swings; known only at confirmIndex = index + R. */
+export function findSwings(rows, length = 2) {
+  const swings = [];
+  for (let i = length; i + length < rows.length; i += 1) {
+    let isHigh = true; let isLow = true;
+    for (let k = 1; k <= length; k += 1) {
+      if (!(rows[i].high > rows[i - k].high && rows[i].high >= rows[i + k].high)) isHigh = false;
+      if (!(rows[i].low < rows[i - k].low && rows[i].low <= rows[i + k].low)) isLow = false;
+    }
+    if (isHigh) swings.push({ type: 'high', index: i, confirmIndex: i + length, price: rows[i].high, time: rows[i].time });
+    if (isLow) swings.push({ type: 'low', index: i, confirmIndex: i + length, price: rows[i].low, time: rows[i].time });
+  }
+  return swings;
+}
+
+export function isDisplacement(rows, i, atr) {
+  if (i < 1 || !atr) return false;
+  const c = rows[i];
+  const body = Math.abs(c.close - c.open);
+  const range = c.high - c.low;
+  if (range <= 0 || body / range < 0.65) return false;
+  const bodies = rows.slice(Math.max(0, i - 20), i).map((r) => Math.abs(r.close - r.open)).sort((a, b) => a - b);
+  const median = bodies.length ? bodies[Math.floor(bodies.length / 2)] : 0;
+  const big = (median > 0 && body >= SMC_DEFAULTS.displacementBodyMultiple * median)
+    || range >= SMC_DEFAULTS.displacementRangeAtr * atr;
+  if (!big) return false;
+  const pos = (c.close - c.low) / range;
+  return c.close > c.open ? pos >= 0.75 : pos <= 0.25;
+}
+
+/** Structure state machine over confirmed external swings. */
+export function marketStructure(rows, swings, atrs) {
+  const events = [];
+  let trend = 'none';
+  let lastHigh = null; let lastLow = null;
+  const confirmed = [...swings].sort((a, b) => a.confirmIndex - b.confirmIndex);
+  let ptr = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    while (ptr < confirmed.length && confirmed[ptr].confirmIndex <= i) {
+      const s = confirmed[ptr]; ptr += 1;
+      if (s.type === 'high') lastHigh = s; else lastLow = s;
+    }
+    const atr = atrs[i] || 0;
+    const buffer = Math.max(0.05 * atr, 1e-9);
+    const close = rows[i].close;
+    if (lastHigh && close > lastHigh.price + buffer && lastHigh.brokenAt === undefined) {
+      const kind = trend === 'down' ? 'CHoCH' : 'BOS';
+      const disp = isDisplacement(rows, i, atr) || isDisplacement(rows, i - 1, atrs[i - 1]);
+      events.push({ kind: kind === 'CHoCH' && disp ? 'MSS' : kind, direction: 'up', index: i, time: rows[i].time, level: lastHigh.price, swingIndex: lastHigh.index, displacement: disp });
+      lastHigh = { ...lastHigh, brokenAt: i };
+      trend = 'up';
+    } else if (lastLow && close < lastLow.price - buffer && lastLow.brokenAt === undefined) {
+      const kind = trend === 'up' ? 'CHoCH' : 'BOS';
+      const disp = isDisplacement(rows, i, atr) || isDisplacement(rows, i - 1, atrs[i - 1]);
+      events.push({ kind: kind === 'CHoCH' && disp ? 'MSS' : kind, direction: 'down', index: i, time: rows[i].time, level: lastLow.price, swingIndex: lastLow.index, displacement: disp });
+      lastLow = { ...lastLow, brokenAt: i };
+      trend = 'down';
+    }
+    // Infer initial trend from swing sequence once both exist.
+    if (trend === 'none' && lastHigh && lastLow) {
+      trend = lastHigh.index > lastLow.index ? 'up' : 'down';
+    }
+  }
+  return { trend, events, lastHigh, lastLow };
+}
+
+/** Equal highs/lows liquidity pools from confirmed swings. */
+export function liquidityPools(swings, atr) {
+  const pools = [];
+  const tol = Math.max(SMC_DEFAULTS.eqToleranceAtr * (atr || 0), 1e-9);
+  for (const type of ['high', 'low']) {
+    const list = swings.filter((s) => s.type === type);
+    for (let a = 0; a < list.length; a += 1) {
+      for (let b = a + 1; b < list.length; b += 1) {
+        if (list[b].index - list[a].index < 5) continue;
+        if (Math.abs(list[a].price - list[b].price) <= tol) {
+          pools.push({
+            side: type === 'high' ? 'BSL' : 'SSL', type: type === 'high' ? 'EQH' : 'EQL',
+            price: (list[a].price + list[b].price) / 2,
+            fromIndex: list[a].index, toIndex: list[b].index,
+            confirmIndex: list[b].confirmIndex,
+          });
+        }
+      }
+    }
+  }
+  // Every confirmed swing is also a (single) liquidity pool.
+  for (const s of swings) {
+    pools.push({
+      side: s.type === 'high' ? 'BSL' : 'SSL', type: s.type === 'high' ? 'SwingHigh' : 'SwingLow',
+      price: s.price, fromIndex: s.index, toIndex: s.index, confirmIndex: s.confirmIndex,
+    });
+  }
+  return pools.sort((a, b) => a.confirmIndex - b.confirmIndex);
+}
+
+/** Sweep: trades beyond pool, closes back inside, rejection wick. */
+export function findSweeps(rows, pools, atrs) {
+  const sweeps = [];
+  for (const pool of pools) {
+    for (let i = pool.confirmIndex + 1; i < rows.length; i += 1) {
+      const atr = atrs[i] || 0;
+      const min = SMC_DEFAULTS.sweepAtr * atr;
+      const c = rows[i]; const range = c.high - c.low;
+      if (range <= 0) continue;
+      if (pool.side === 'SSL' && c.low < pool.price - min && c.close > pool.price) {
+        const wick = (Math.min(c.open, c.close) - c.low) / range;
+        if (wick >= 0.4) { sweeps.push({ side: 'SSL', direction: 'up', index: i, time: c.time, poolPrice: pool.price, extreme: c.low, poolType: pool.type }); break; }
+      }
+      if (pool.side === 'BSL' && c.high > pool.price + min && c.close < pool.price) {
+        const wick = (c.high - Math.max(c.open, c.close)) / range;
+        if (wick >= 0.4) { sweeps.push({ side: 'BSL', direction: 'down', index: i, time: c.time, poolPrice: pool.price, extreme: c.high, poolType: pool.type }); break; }
+      }
+      // Acceptance: close beyond pool = breakout, pool consumed.
+      if ((pool.side === 'SSL' && c.close < pool.price) || (pool.side === 'BSL' && c.close > pool.price)) break;
+    }
+  }
+  return sweeps.sort((a, b) => a.index - b.index);
+}
+
+/** Fair value gaps + inversion FVGs, known at close of bar t. */
+export function findFvgs(rows, atrs) {
+  const fvgs = [];
+  for (let i = 2; i < rows.length; i += 1) {
+    const atr = atrs[i] || 0;
+    const minSize = SMC_DEFAULTS.minFvgAtr * atr;
+    if (rows[i].low > rows[i - 2].high && rows[i].low - rows[i - 2].high >= minSize) {
+      fvgs.push({ direction: 'up', kind: 'FVG', fromIndex: i - 2, index: i, time: rows[i].time, bottom: rows[i - 2].high, top: rows[i].low, ce: (rows[i - 2].high + rows[i].low) / 2 });
+    }
+    if (rows[i].high < rows[i - 2].low && rows[i - 2].low - rows[i].high >= minSize) {
+      fvgs.push({ direction: 'down', kind: 'FVG', fromIndex: i - 2, index: i, time: rows[i].time, bottom: rows[i].high, top: rows[i - 2].low, ce: (rows[i].high + rows[i - 2].low) / 2 });
+    }
+  }
+  for (const f of fvgs) {
+    f.mitigated = false; f.inverted = false;
+    for (let i = f.index + 1; i < rows.length; i += 1) {
+      const c = rows[i];
+      if (f.direction === 'up') {
+        if (c.low <= f.ce) f.mitigated = true;
+        if (c.close < f.bottom) { f.inverted = true; f.invertIndex = i; break; }
+      } else {
+        if (c.high >= f.ce) f.mitigated = true;
+        if (c.close > f.top) { f.inverted = true; f.invertIndex = i; break; }
+      }
+    }
+    if (f.inverted) f.kind = 'IFVG';
+  }
+  return fvgs;
+}
+
+/** Order blocks from displacement legs causing BOS/MSS; breaker /
+    mitigation when violated after / without a prior sweep. */
+export function findBlocks(rows, events, sweeps) {
+  const blocks = [];
+  for (const ev of events) {
+    const dir = ev.direction;
+    // Last opposite-close candle before the break bar.
+    let origin = -1;
+    for (let i = ev.index; i >= Math.max(0, ev.index - 6); i -= 1) {
+      const c = rows[i];
+      if (dir === 'up' ? c.close < c.open : c.close > c.open) { origin = i; break; }
+    }
+    if (origin < 0) continue;
+    const c = rows[origin];
+    const sweptBefore = sweeps.some((s) => s.direction === dir && s.index <= ev.index && s.index >= ev.index - 15);
+    const block = {
+      kind: 'OB', direction: dir, fromIndex: origin, index: ev.index, time: ev.time,
+      bottom: c.low, top: c.high, mean: (c.low + c.high) / 2,
+      sweptBefore, mitigated: false, violated: false,
+    };
+    for (let i = ev.index + 1; i < rows.length; i += 1) {
+      const bar = rows[i];
+      if (dir === 'up') {
+        if (bar.low <= block.top && bar.low >= block.bottom) block.mitigated = true;
+        if (bar.close < block.bottom) { block.violated = true; block.violateIndex = i; break; }
+      } else {
+        if (bar.high >= block.bottom && bar.high <= block.top) block.mitigated = true;
+        if (bar.close > block.top) { block.violated = true; block.violateIndex = i; break; }
+      }
+    }
+    if (block.violated) block.kind = block.sweptBefore ? 'Breaker' : 'Mitigation';
+    blocks.push(block);
+  }
+  return blocks;
+}
+
+/** Dealing range, premium/discount, OTE from last external swings. */
+export function dealingRange(rows, externalSwings) {
+  const highs = externalSwings.filter((s) => s.type === 'high');
+  const lows = externalSwings.filter((s) => s.type === 'low');
+  if (!highs.length || !lows.length || !rows.length) return null;
+  const high = highs[highs.length - 1].price;
+  const low = lows[lows.length - 1].price;
+  if (!(high > low)) return null;
+  const eq = (high + low) / 2;
+  const price = rows[rows.length - 1].close;
+  const pct = (price - low) / (high - low);
+  return {
+    high, low, eq, price, positionPct: pct,
+    zone: price > eq ? 'premium' : price < eq ? 'discount' : 'equilibrium',
+    oteLong: { top: high - 0.62 * (high - low), bottom: high - 0.79 * (high - low) },
+    oteShort: { bottom: low + 0.62 * (high - low), top: low + 0.79 * (high - low) },
+  };
+}
+
+const KILL_ZONES = [
+  ['Asian', 20, 24], ['London', 2, 5], ['London Silver Bullet', 3, 4],
+  ['New York AM', 7, 10], ['NY Silver Bullet', 10, 11],
+  ['London Close', 10, 12], ['New York PM', 13.5, 16],
+];
+
+/** Kill-zone membership in America/New_York time (DST-aware). */
+export function killZoneAt(time) {
+  const date = new Date(time);
+  if (Number.isNaN(date.getTime())) return { active: [], label: 'Unknown' };
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hour12: false,
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value || 0) % 24;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+  const t = hour + minute / 60;
+  const active = KILL_ZONES.filter(([, a, b]) => t >= a && t < b).map(([n]) => n);
+  return { active, label: active.length ? active.join(' + ') : 'Outside kill zones', nyTime: t };
+}
+
+function biasFrom(rows) {
+  if (rows.length < 30) return { trend: 'none', label: 'Not enough HTF candles' };
+  const atrs = atrSeries(rows);
+  const swings = findSwings(rows, SMC_DEFAULTS.externalSwing);
+  const { trend, events } = marketStructure(rows, swings, atrs);
+  const last = events[events.length - 1];
+  return {
+    trend,
+    label: trend === 'up' ? 'Bullish' : trend === 'down' ? 'Bearish' : 'Neutral',
+    lastEvent: last ? `${last.kind} ${last.direction}` : null,
+  };
+}
+
+/**
+ * Full causal analysis of the fetched candles. `htfCandles` (higher
+ * timeframe, already closed bars as returned) drives HTF bias;
+ * without it the external structure of this timeframe is used and
+ * labelled as such. Signal = ICT-2022-style state machine:
+ * sweep -> MSS+displacement -> retrace into FVG/OB in
+ * discount (long) / premium (short). Read-only analysis.
+ */
+export function analyzeSmc(candles, { htfCandles = null, spread = 0 } = {}) {
+  const rows = normalizeSmcCandles(candles);
+  const empty = {
+    rows, ready: false, trend: 'none', bias: { trend: 'none', label: 'No data' },
+    events: [], sweeps: [], fvgs: [], blocks: [], pools: [], range: null,
+    killZone: { active: [], label: 'Unknown' }, signal: null, atr: null,
+  };
+  if (rows.length < 40) return { ...empty, reason: 'Not enough candles for SMC analysis yet.' };
+  const atrs = atrSeries(rows);
+  const atr = atrs[atrs.length - 1] || 0;
+  const internal = findSwings(rows, SMC_DEFAULTS.internalSwing);
+  const external = findSwings(rows, SMC_DEFAULTS.externalSwing);
+  const structure = marketStructure(rows, external, atrs);
+  const pools = liquidityPools(internal, atr);
+  const sweeps = findSweeps(rows, pools, atrs);
+  const fvgs = findFvgs(rows, atrs);
+  const blocks = findBlocks(rows, structure.events, sweeps);
+  const range = dealingRange(rows, external);
+  const killZone = killZoneAt(rows[rows.length - 1].time);
+  const htfRows = normalizeSmcCandles(htfCandles || []);
+  const bias = htfRows.length >= 30
+    ? { ...biasFrom(htfRows), source: 'HTF candles' }
+    : { trend: structure.trend, label: structure.trend === 'up' ? 'Bullish' : structure.trend === 'down' ? 'Bearish' : 'Neutral', source: 'This timeframe (external structure)' };
+
+  const signal = buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread });
+  return {
+    rows, ready: true, trend: structure.trend, bias,
+    events: structure.events, sweeps, fvgs, blocks, pools, range,
+    killZone, signal, atr,
+    lastEvent: structure.events[structure.events.length - 1] || null,
+    lastSweep: sweeps[sweeps.length - 1] || null,
+  };
+}
+
+function buildSignal({ rows, atr, structure, sweeps, fvgs, blocks, range, killZone, bias, spread }) {
+  const lastIndex = rows.length - 1;
+  const price = rows[lastIndex].close;
+  const recentEvent = [...structure.events].reverse()
+    .find((e) => lastIndex - e.index <= 30 && (e.kind === 'MSS' || e.kind === 'CHoCH' || e.kind === 'BOS'));
+  if (!recentEvent) {
+    return { state: 'waiting', direction: null, reasons: ['No recent BOS/CHoCH/MSS on confirmed swings.'], invalidation: 'A confirmed structure break starts a new setup.', confidence: 0 };
+  }
+  const dir = recentEvent.direction;
+  const long = dir === 'up';
+  const reasons = [`${recentEvent.kind} ${dir} at ${recentEvent.level}`];
+  let confidence = recentEvent.kind === 'MSS' ? 35 : recentEvent.kind === 'CHoCH' ? 25 : 20;
+  if (recentEvent.displacement) { confidence += 15; reasons.push('Displacement on the break leg.'); }
+  const sweep = [...sweeps].reverse().find((s) => s.direction === dir && s.index <= recentEvent.index && recentEvent.index - s.index <= 15);
+  if (sweep) { confidence += 20; reasons.push(`${sweep.side} liquidity swept (${sweep.poolType}) before the shift.`); }
+  else reasons.push('No liquidity sweep before the shift (weaker setup).');
+  if (bias.trend === dir) { confidence += 15; reasons.push(`HTF bias agrees (${bias.label}, ${bias.source}).`); }
+  else if (bias.trend !== 'none') { confidence -= 15; reasons.push(`Against HTF bias (${bias.label}) — counter-trend bucket.`); }
+  if (killZone.active.length) { confidence += 5; reasons.push(`Inside kill zone: ${killZone.label} (New York time).`); }
+  else reasons.push('Outside kill zones.');
+
+  // Entry zone: freshest unmitigated FVG or OB in direction, else OTE.
+  const zoneFvg = [...fvgs].reverse().find((f) => f.direction === dir && !f.inverted && !f.mitigated && f.index <= recentEvent.index + 3 && lastIndex - f.index <= 30);
+  const zoneBlock = [...blocks].reverse().find((b) => b.direction === dir && !b.violated && lastIndex - b.index <= 30);
+  let entryZone = null; let zoneLabel = null;
+  if (zoneFvg) { entryZone = { top: zoneFvg.top, bottom: zoneFvg.bottom }; zoneLabel = `${zoneFvg.kind} ${zoneFvg.bottom}–${zoneFvg.top}`; confidence += 10; }
+  else if (zoneBlock) { entryZone = { top: zoneBlock.top, bottom: zoneBlock.bottom }; zoneLabel = `${zoneBlock.kind} block`; confidence += 5; }
+  else if (range) { entryZone = long ? range.oteLong : range.oteShort; zoneLabel = 'OTE 62–79% retracement'; }
+  if (zoneLabel) reasons.push(`Entry zone: ${zoneLabel}.`);
+
+  if (range) {
+    const inDiscount = range.zone === 'discount';
+    if ((long && inDiscount) || (!long && range.zone === 'premium')) {
+      confidence += 5; reasons.push(`Price in ${range.zone} of the dealing range.`);
+    } else reasons.push(`Price in ${range.zone} — longs prefer discount, shorts premium.`);
+  }
+
+  if (!entryZone) {
+    return { state: 'watching', direction: dir, reasons, confidence: Math.max(0, Math.min(100, confidence)), invalidation: 'Close through the protected swing cancels this idea.' };
+  }
+  const entry = long ? entryZone.top : entryZone.bottom;
+  const buffer = Math.max(spread || 0, 0.05 * atr);
+  const sweepExtreme = sweep ? sweep.extreme : (long ? Math.min(...rows.slice(recentEvent.index).map((r) => r.low)) : Math.max(...rows.slice(recentEvent.index).map((r) => r.high)));
+  const stop = long ? Math.min(sweepExtreme, entryZone.bottom) - buffer : Math.max(sweepExtreme, entryZone.top) + buffer;
+  const risk = Math.abs(entry - stop);
+  if (!(risk > 0)) return { state: 'no-trade', direction: dir, reasons: [...reasons, 'Invalid stop distance.'], confidence: 0, invalidation: '—' };
+  const targetR = entry + (long ? 1 : -1) * SMC_DEFAULTS.targetR * risk;
+  const inZone = price >= Math.min(entryZone.bottom, entryZone.top) && price <= Math.max(entryZone.bottom, entryZone.top);
+  const passedEntry = long ? price < entryZone.bottom : price > entryZone.top;
+  const invalidated = long ? price < stop : price > stop;
+  const state = invalidated ? 'invalidated' : inZone ? 'ready' : passedEntry ? 'watching' : 'waiting-retrace';
+  return {
+    state, direction: dir, entry, entryZone, stop, target: targetR,
+    rr: SMC_DEFAULTS.targetR, risk, confidence: Math.max(0, Math.min(100, confidence)),
+    reasons,
+    invalidation: `Close ${long ? 'below' : 'above'} ${stop} (beyond ${sweep ? 'sweep extreme' : 'zone edge'} + buffer) cancels the setup.`,
+    event: recentEvent, sweep: sweep || null,
+  };
+}
+
+/**
+ * Walk-forward backtest on the fetched candles only: at each bar,
+ * analyse the prefix (causal), take a 'ready' signal, fill at the
+ * entry-zone edge on a later touch, SL before TP inside one bar
+ * (pessimistic), subtract spread cost per trade. Small sample —
+ * indicative only, never a profit claim.
+ */
+export function backtestSmc(candles, { spread = 0, maxBars = 400 } = {}) {
+  const rows = normalizeSmcCandles(candles).slice(-maxBars);
+  const trades = [];
+  let open = null;
+  let pending = null;
+  for (let i = 60; i < rows.length; i += 1) {
+    const bar = rows[i];
+    if (open) {
+      const long = open.direction === 'up';
+      const hitStop = long ? bar.low <= open.stop : bar.high >= open.stop;
+      const hitTarget = long ? bar.high >= open.target : bar.low <= open.target;
+      if (hitStop || hitTarget) {
+        const exit = hitStop ? open.stop : open.target; // SL first
+        const grossR = (long ? exit - open.entry : open.entry - exit) / open.risk;
+        const costR = open.risk > 0 ? (spread || 0) / open.risk : 0;
+        trades.push({ ...open, exitIndex: i, exit, r: grossR - costR, result: hitStop ? 'SL' : 'TP' });
+        open = null;
+      }
+      continue;
+    }
+    if (pending) {
+      const long = pending.direction === 'up';
+      const touched = long ? bar.low <= pending.entry : bar.high >= pending.entry;
+      const expired = i - pending.signalIndex > 20 || (long ? bar.close < pending.stop : bar.close > pending.stop);
+      if (touched && !expired) { open = { ...pending, fillIndex: i }; pending = null; continue; }
+      if (expired) pending = null;
+      else continue;
+    }
+    const analysis = analyzeSmc(rows.slice(0, i + 1), { spread });
+    const s = analysis.signal;
+    if (s && (s.state === 'ready' || s.state === 'waiting-retrace') && s.entry && s.stop && s.target) {
+      pending = { direction: s.direction, entry: s.entry, stop: s.stop, target: s.target, risk: s.risk, signalIndex: i, confidence: s.confidence };
+    }
+  }
+  const wins = trades.filter((t) => t.r > 0).length;
+  const totalR = trades.reduce((sum, t) => sum + t.r, 0);
+  const grossWin = trades.filter((t) => t.r > 0).reduce((s, t) => s + t.r, 0);
+  const grossLoss = Math.abs(trades.filter((t) => t.r < 0).reduce((s, t) => s + t.r, 0));
+  let equity = 0; let peak = 0; let maxDd = 0;
+  for (const t of trades) { equity += t.r; peak = Math.max(peak, equity); maxDd = Math.max(maxDd, peak - equity); }
+  return {
+    trades: trades.length, wins, losses: trades.length - wins,
+    winRate: trades.length ? wins / trades.length : null,
+    totalR, expectancyR: trades.length ? totalR / trades.length : null,
+    profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
+    maxDrawdownR: maxDd, bars: rows.length,
+    caveat: 'Fetched candles only, spread cost subtracted, SL assumed first inside a bar. Small sample — not proof of edge or profit.',
+  };
+}

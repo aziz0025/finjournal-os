@@ -8,8 +8,9 @@ import {
   isFallbackQuote, isMarketSymbol, isMarketTimeframe, marketSymbol,
   normalizeCandles, quoteStatusLabel,
 } from '../lib/market.js';
+import { analyzeSmc, backtestSmc } from '../lib/smc.js';
 
-/* Market (v13.12.3) — read-only IG prices.
+/* Market (v13.13.0) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -26,9 +27,10 @@ function loadPrefs() {
       symbol: isMarketSymbol(saved.symbol) ? saved.symbol : 'XAUUSD',
       timeframe: isMarketTimeframe(saved.timeframe) ? saved.timeframe : 'M15',
       chartType: saved.chartType === 'line' ? 'line' : 'candles',
+      smc: saved.smc !== false,
     };
   } catch {
-    return { symbol: 'XAUUSD', timeframe: 'M15', chartType: 'candles' };
+    return { symbol: 'XAUUSD', timeframe: 'M15', chartType: 'candles', smc: true };
   }
 }
 
@@ -80,10 +82,16 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
   );
 }
 
-function MarketChart({ candles, symbol, timeframe, chartType }) {
+function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const [hover, setHover] = useState(null);
   const rows = useMemo(() => normalizeCandles(candles), [candles]);
-  const range = useMemo(() => candleRange(rows), [rows]);
+  const range = useMemo(() => {
+    const base = candleRange(rows);
+    if (!base || !smc?.signal) return base;
+    const levels = [smc.signal.entry, smc.signal.stop, smc.signal.target].filter(Number.isFinite);
+    if (!levels.length) return base;
+    return { min: Math.min(base.min, ...levels), max: Math.max(base.max, ...levels) };
+  }, [rows, smc]);
 
   if (!rows.length || !range) {
     return (
@@ -162,6 +170,49 @@ function MarketChart({ candles, symbol, timeframe, chartType }) {
             </g>
           );
         })}
+        {smc && smc.ready && (
+          <g className="smc-overlays" aria-hidden="true">
+            {smc.range && (
+              <>
+                <rect x={padL} width={plotW} y={y(smc.range.high)} height={Math.max(1, y(smc.range.eq) - y(smc.range.high))} className="smc-premium" />
+                <rect x={padL} width={plotW} y={y(smc.range.eq)} height={Math.max(1, y(smc.range.low) - y(smc.range.eq))} className="smc-discount" />
+                <line x1={padL} x2={padL + plotW} y1={y(smc.range.eq)} y2={y(smc.range.eq)} className="smc-eq-line" />
+                <text x={padL + 4} y={y(smc.range.eq) - 4} className="smc-label">EQ · {smc.range.zone}</text>
+              </>
+            )}
+            {smc.fvgs.filter((f) => !f.mitigated && !f.inverted).slice(-4).map((f, i) => (
+              <g key={`fvg-${i}`}>
+                <rect x={x(Math.min(f.index, rows.length - 1))} width={Math.max(8, padL + plotW - x(Math.min(f.index, rows.length - 1)))} y={y(f.top)} height={Math.max(1, y(f.bottom) - y(f.top))} className={f.direction === 'up' ? 'smc-fvg-up' : 'smc-fvg-down'} />
+                <text x={x(Math.min(f.index, rows.length - 1)) + 3} y={y(f.top) - 3} className="smc-label">{f.kind}</text>
+              </g>
+            ))}
+            {smc.blocks.filter((b) => !b.violated).slice(-3).map((b, i) => (
+              <g key={`ob-${i}`}>
+                <rect x={x(Math.min(b.fromIndex, rows.length - 1))} width={Math.max(8, padL + plotW - x(Math.min(b.fromIndex, rows.length - 1)))} y={y(b.top)} height={Math.max(1, y(b.bottom) - y(b.top))} className={b.direction === 'up' ? 'smc-ob-up' : 'smc-ob-down'} />
+                <text x={x(Math.min(b.fromIndex, rows.length - 1)) + 3} y={y(b.bottom) + 12} className="smc-label">{b.kind}</text>
+              </g>
+            ))}
+            {smc.events.slice(-4).map((e, i) => (
+              <g key={`ev-${i}`}>
+                <line x1={x(Math.min(e.swingIndex, rows.length - 1))} x2={x(Math.min(e.index, rows.length - 1))} y1={y(e.level)} y2={y(e.level)} className={e.direction === 'up' ? 'smc-event-up' : 'smc-event-down'} />
+                <text x={x(Math.min(e.index, rows.length - 1))} y={y(e.level) + (e.direction === 'up' ? -5 : 13)} textAnchor="middle" className="smc-label">{e.kind}</text>
+              </g>
+            ))}
+            {smc.sweeps.slice(-3).map((sw, i) => (
+              <text key={`sw-${i}`} x={x(Math.min(sw.index, rows.length - 1))} y={y(sw.extreme) + (sw.direction === 'up' ? 14 : -6)} textAnchor="middle" className="smc-label">{sw.side} sweep</text>
+            ))}
+            {smc.signal?.entry && (
+              <>
+                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.entry)} y2={y(smc.signal.entry)} className="smc-entry-line" />
+                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.stop)} y2={y(smc.signal.stop)} className="smc-stop-line" />
+                <line x1={padL} x2={padL + plotW} y1={y(smc.signal.target)} y2={y(smc.signal.target)} className="smc-target-line" />
+                <text x={padL + 4} y={y(smc.signal.entry) - 4} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
+                <text x={padL + 4} y={y(smc.signal.stop) + 12} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
+                <text x={padL + 4} y={y(smc.signal.target) - 4} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
+              </>
+            )}
+          </g>
+        )}
         {hover !== null && rows[hover] && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + plotH} className="market-crosshair" />
@@ -184,11 +235,72 @@ function MarketChart({ candles, symbol, timeframe, chartType }) {
   );
 }
 
+function SmcPanel({ smc, backtest, symbol, timeframe }) {
+  if (!smc) return null;
+  if (!smc.ready) {
+    return (
+      <div className="card smc-panel">
+        <h3>SMC Analysis Robot</h3>
+        <p className="muted">{smc.reason || 'Waiting for enough candles…'}</p>
+      </div>
+    );
+  }
+  const sig = smc.signal || {};
+  const stateLabel = {
+    ready: 'Ready — price in entry zone', 'waiting-retrace': 'Waiting for retrace',
+    watching: 'Watching', waiting: 'Waiting for structure', invalidated: 'Invalidated',
+    'no-trade': 'No trade',
+  }[sig.state] || sig.state || '—';
+  return (
+    <div className="card smc-panel">
+      <div className="smc-panel-head">
+        <h3>SMC Analysis Robot · {symbol} {timeframe}</h3>
+        <span className={`badge smc-state is-${sig.state || 'waiting'}`}>{stateLabel}</span>
+      </div>
+      <p className="muted small">
+        Read-only analysis on the fetched IG candles — it cannot place,
+        change or close any trade, and it is not financial advice.
+      </p>
+      <div className="smc-grid">
+        <div><span>HTF bias</span><strong>{smc.bias.label}</strong><small>{smc.bias.source}</small></div>
+        <div><span>Structure</span><strong>{smc.trend}</strong><small>{smc.lastEvent ? `${smc.lastEvent.kind} ${smc.lastEvent.direction}` : 'No break yet'}</small></div>
+        <div><span>Dealing range</span><strong>{smc.range ? smc.range.zone : '—'}</strong><small>{smc.range ? `${Math.round(smc.range.positionPct * 100)}% of range` : ''}</small></div>
+        <div><span>Kill zone (NY)</span><strong>{smc.killZone.active.length ? 'Active' : 'Outside'}</strong><small>{smc.killZone.label}</small></div>
+        <div><span>Direction</span><strong>{sig.direction === 'up' ? 'Long idea' : sig.direction === 'down' ? 'Short idea' : '—'}</strong><small>Confidence {sig.confidence ?? 0}/100</small></div>
+        <div><span>Entry</span><strong>{formatMarketPrice(sig.entry, symbol)}</strong><small>{sig.entryZone ? `${formatMarketPrice(sig.entryZone.bottom, symbol)} – ${formatMarketPrice(sig.entryZone.top, symbol)}` : ''}</small></div>
+        <div><span>Stop loss</span><strong>{formatMarketPrice(sig.stop, symbol)}</strong><small>{sig.risk ? `Risk ${formatMarketPrice(sig.risk, symbol, { allowZero: true })}` : ''}</small></div>
+        <div><span>Take profit</span><strong>{formatMarketPrice(sig.target, symbol)}</strong><small>{sig.rr ? `${sig.rr}R target` : ''}</small></div>
+      </div>
+      {sig.reasons?.length > 0 && (
+        <ul className="smc-reasons">
+          {sig.reasons.map((r) => <li key={r}>{r}</li>)}
+        </ul>
+      )}
+      {sig.invalidation && <p className="muted small"><strong>Invalidation:</strong> {sig.invalidation}</p>}
+      {backtest && (
+        <div className="smc-backtest">
+          <h4>Backtest on these fetched candles ({backtest.bars} bars)</h4>
+          {backtest.trades ? (
+            <p className="muted small">
+              {backtest.trades} trades · Win rate {Math.round(backtest.winRate * 100)}% ·
+              Expectancy {backtest.expectancyR.toFixed(2)}R · Total {backtest.totalR.toFixed(2)}R ·
+              Profit factor {backtest.profitFactor === null ? '—' : backtest.profitFactor.toFixed(2)} ·
+              Max drawdown {backtest.maxDrawdownR.toFixed(2)}R
+            </p>
+          ) : <p className="muted small">No completed setup in this candle window yet.</p>}
+          <p className="muted small">{backtest.caveat}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Market() {
   const [prefs, setPrefs] = useState(loadPrefs);
-  const { symbol, timeframe, chartType } = prefs;
+  const { symbol, timeframe, chartType, smc: smcOn } = prefs;
   const [snapshot, setSnapshot] = useState(null);
   const [candles, setCandles] = useState(null);
+  const [htfCandles, setHtfCandles] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -251,6 +363,14 @@ export default function Market() {
 
   useEffect(() => { loadSnapshot(); }, [loadSnapshot]);
   useEffect(() => { loadCandles(symbol, timeframe); }, [loadCandles, symbol, timeframe]);
+  useEffect(() => {
+    let cancelled = false;
+    const htf = timeframe === 'D1' || timeframe === 'H4' ? 'D1' : 'H4';
+    fetchMarketPrices({ action: 'candles', symbol, timeframe: htf })
+      .then((result) => { if (!cancelled) setHtfCandles(result?.candles || null); })
+      .catch(() => { if (!cancelled) setHtfCandles(null); });
+    return () => { cancelled = true; };
+  }, [symbol, timeframe]);
 
   useEffect(() => {
     if (!autoRefresh) return undefined;
@@ -280,6 +400,15 @@ export default function Market() {
   const candleRows = candles?.symbol === symbol && candles?.timeframe === timeframe
     ? candles.candles : [];
   const functionMissing = Boolean(error) && !snapshot && !candles;
+  const smcSpread = Number(selected?.spread) || 0;
+  const smc = useMemo(
+    () => (smcOn && candleRows.length ? analyzeSmc(candleRows, { htfCandles, spread: smcSpread }) : null),
+    [smcOn, candleRows, htfCandles, smcSpread],
+  );
+  const smcBacktest = useMemo(
+    () => (smcOn && candleRows.length >= 80 ? backtestSmc(candleRows, { spread: smcSpread }) : null),
+    [smcOn, candleRows, smcSpread],
+  );
 
   return (
     <div className="market-page">
@@ -307,6 +436,13 @@ export default function Market() {
             <Icon name={autoRefresh ? 'pause' : 'play'} size={15} />
             {autoRefresh ? 'Live on' : 'Live off'}
           </button>
+          <button
+            type="button" className="btn" aria-pressed={smcOn}
+            onClick={() => updatePrefs({ smc: !smcOn })}
+            title="Toggle SMC analysis overlays and signal panel"
+          >
+            SMC {smcOn ? 'on' : 'off'}
+          </button>
           <button type="button" className="btn" onClick={refreshAll} disabled={refreshing}>
             <Icon name="refresh" size={15} />
             {refreshing ? 'Refreshing…' : 'Refresh'}
@@ -332,7 +468,14 @@ export default function Market() {
             functionMissing={functionMissing}
           />
           <div className="row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn" onClick={refreshAll} disabled={refreshing}>
+            <button
+            type="button" className="btn" aria-pressed={smcOn}
+            onClick={() => updatePrefs({ smc: !smcOn })}
+            title="Toggle SMC analysis overlays and signal panel"
+          >
+            SMC {smcOn ? 'on' : 'off'}
+          </button>
+          <button type="button" className="btn" onClick={refreshAll} disabled={refreshing}>
               <Icon name="refresh" size={15} />
               {refreshing ? 'Checking…' : 'Check again'}
             </button>
@@ -434,6 +577,7 @@ export default function Market() {
               symbol={symbol}
               timeframe={timeframe}
               chartType={chartType}
+              smc={smc}
             />
             <p className="muted small market-foot">
               Source: IG{environment ? ` (${environment})` : ''} · Updated{' '}
@@ -442,6 +586,7 @@ export default function Market() {
               {' '}Prices are indicative and may be delayed; check IG before trading.
             </p>
           </div>
+          {smcOn && <SmcPanel smc={smc} backtest={smcBacktest} symbol={symbol} timeframe={timeframe} />}
         </>
       )}
 
