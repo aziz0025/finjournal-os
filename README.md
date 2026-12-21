@@ -1438,3 +1438,13 @@ immediately, as it locks the table). Redeploy the `market-prices`
 Edge Function from the paste bundle (`edge-functions/market-prices.ts`,
 Verify JWT ON), upload the files in `UPLOAD-LIST-v13.14.5.txt`,
 hard-refresh and confirm 13.14.5. No secret changes.
+
+## Upgrade to v13.14.6 (Market chart gaps)
+
+Candles render by sequential index, so missing minutes/weekends are
+compressed like TradingView (subtle dashed gap marker only). Default
+view is the latest ~120 candles; each timeframe loads the latest 300.
+SMC labels are de-overlapped and clamped. Market stays XAUUSD +
+EURUSD only. No SQL and no secret changes: redeploy market-prices
+(Verify JWT ON), upload UPLOAD-LIST-v13.14.6.txt files, hard-refresh
+and confirm 13.14.6.

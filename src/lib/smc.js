@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.5 — SMC Analysis Robot (read-only).
+/* FinJournal OS v13.14.6 — SMC Analysis Robot (read-only).
    Causal Smart Money Concepts engine over closed candles only.
    Clean-room implementation from published definitions (see
    research report 2026-12-21): swings are known only at their

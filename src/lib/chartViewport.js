@@ -1,10 +1,11 @@
-/* FinJournal OS v13.14.5 — Market chart viewport (TradingView-like nav).
+/* FinJournal OS v13.14.6 — Market chart viewport (TradingView-like nav).
    Pure geometry, shared verbatim by both editions. A view is data
    coordinates: { start, end } candle indices (fractional) and
    { min, max } prices. Bounds describe the full data so zoom/pan can
    be clamped without ever losing the chart. No trading, read-only. */
 
 export const MIN_VISIBLE_BARS = 8;
+export const DEFAULT_VISIBLE_BARS = 120;
 
 function finite(value, fallback) {
   const n = Number(value);
@@ -16,12 +17,14 @@ export function defaultChartView(count, min, max) {
   let lo = finite(min, 0);
   let hi = finite(max, lo + 1);
   if (hi <= lo) { const mid = (lo + hi) / 2 || 1; lo = mid - 0.5; hi = mid + 0.5; }
-  return { start: 0, end: Math.max(1, n - 1), min: lo, max: hi };
+  const visible = Math.min(n, DEFAULT_VISIBLE_BARS);
+  return { start: Math.max(0, n - visible), end: Math.max(1, n - 1), min: lo, max: hi };
 }
 
 export function chartBounds(count, min, max) {
-  const base = defaultChartView(count, min, max);
-  return { count: Math.max(1, Math.round(finite(count, 1))), ...base };
+  const def = defaultChartView(count, min, max);
+  const n = Math.max(1, Math.round(finite(count, 1)));
+  return { count: n, start: 0, end: Math.max(1, n - 1), min: def.min, max: def.max, default: def };
 }
 
 export function clampChartView(view, bounds) {
@@ -95,10 +98,11 @@ export function isDefaultChartView(view, bounds) {
   if (!view || !bounds) return true;
   const epsX = Math.max(1e-9, (bounds.end - bounds.start) * 1e-9);
   const epsY = Math.max(1e-12, (bounds.max - bounds.min) * 1e-9);
-  return Math.abs(view.start - bounds.start) <= epsX
-    && Math.abs(view.end - bounds.end) <= epsX
-    && Math.abs(view.min - bounds.min) <= epsY
-    && Math.abs(view.max - bounds.max) <= epsY;
+  const d = bounds.default || bounds;
+  return Math.abs(view.start - d.start) <= epsX
+    && Math.abs(view.end - d.end) <= epsX
+    && Math.abs(view.min - d.min) <= epsY
+    && Math.abs(view.max - d.max) <= epsY;
 }
 
 /* Index range of candles worth rendering for a view (one spare each
@@ -110,4 +114,38 @@ export function visibleCandleRange(view, count) {
     from: Math.max(0, Math.floor(view.start) - 1),
     to: Math.min(n - 1, Math.ceil(view.end) + 1),
   };
+}
+
+/* Sequential-index rendering compresses missing wall-clock bars
+   (weekends, collection gaps) like TradingView: candle i is always
+   one step after i-1. This only reports where a time gap sits so the
+   chart can draw a subtle marker; it never shifts x positions. */
+export const TIMEFRAME_SECONDS = { M1: 60, M5: 300, M15: 900, H1: 3600, H4: 14400, D1: 86400,
+  MINUTE: 60, MINUTE_5: 300, MINUTE_15: 900, HOUR: 3600, HOUR_4: 14400, DAY: 86400 };
+export function candleGapIndices(rows, timeframe) {
+  const step = TIMEFRAME_SECONDS[timeframe];
+  if (!step || !Array.isArray(rows)) return [];
+  const gaps = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    const dt = (Date.parse(rows[i]?.time) - Date.parse(rows[i - 1]?.time)) / 1000;
+    if (Number.isFinite(dt) && dt > step * 1.5) gaps.push(i);
+  }
+  return gaps;
+}
+/* De-overlap chart labels: labels whose x extents overlap are pushed
+   apart vertically by minGap, then the whole set is clamped inside
+   [minY,maxY]. Input [{key,x,y,width?}] -> {key:{x,y}}. */
+export function layoutChartLabels(labels, { minGap = 14, minY = 0, maxY = Infinity } = {}) {
+  const items = (labels || []).map((l) => ({ ...l, x: finite(l.x, 0), y: finite(l.y, minY), width: finite(l.width, 72) }))
+    .sort((a, b) => a.y - b.y);
+  for (let i = 0; i < items.length; i += 1) {
+    items[i].y = Math.max(minY, items[i].y);
+    for (let j = 0; j < i; j += 1) {
+      const xOverlap = Math.abs(items[i].x - items[j].x) < (items[i].width + items[j].width) / 2;
+      if (xOverlap && items[i].y - items[j].y < minGap) items[i].y = items[j].y + minGap;
+    }
+  }
+  const overflow = items.length ? Math.max(...items.map((l) => l.y)) - maxY : 0;
+  if (overflow > 0) for (const l of items) l.y = Math.max(minY, l.y - overflow);
+  return Object.fromEntries(items.map((l) => [l.key, { x: l.x, y: Math.min(maxY, Math.max(minY, l.y)) }]));
 }

@@ -1,4 +1,4 @@
-/* FinJournal OS v13.14.5 — MetaTrader history import (pure helpers).
+/* FinJournal OS v13.14.6 — MetaTrader history import (pure helpers).
    Parses MT4/MT5 history exports (CSV/TSV/TXT, with or without a
    header) into UTC candles for the shared Market candle store.
    No React, no network: the Market page previews exactly what this
@@ -31,7 +31,7 @@ import {
   isPlausibleMarketPrice, marketBucketStart,
 } from './market.js';
 
-/* v13.14.5: bounded import (was 200k rows / 25 MB / 5k batches,
+/* v13.14.6: bounded import (was 200k rows / 25 MB / 5k batches,
    which let one heavy M1 export bloat market_candles past 100 MB).
    Retention is enforced again server-side per timeframe. */
 export const MT_IMPORT_MAX_ROWS = 50_000;
@@ -39,7 +39,7 @@ export const MT_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MT_IMPORT_BATCH_SIZE = 2_000;
 /** Days of history kept per timeframe; null = keep all. Older
  *  candles in an import are skipped server-side (counted as
- *  pruned), and upgrade-v13.14.5.sql prunes what is already stored. */
+ *  pruned), and upgrade-v13.14.6.sql prunes what is already stored. */
 export const MT_RETENTION_DAYS = {
   M1: 30, M5: 180, M15: 180, H1: null, H4: null, D1: null,
 };
@@ -64,7 +64,7 @@ export function formatServerOffset(offsetMinutes) {
   return `UTC${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`;
 }
 
-/* Market import is XAUUSD + EURUSD only (v13.14.5); a file for any
+/* Market import is XAUUSD + EURUSD only (v13.14.6); a file for any
    other symbol is not auto-detected and cannot be selected. */
 const SYMBOL_ALIASES = [
   ['XAUUSD', ['XAUUSD', 'GOLD', 'XAU']],

@@ -1,10 +1,10 @@
-/* FinJournal OS v13.14.5 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.14.6 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
    `market-prices` Edge Function, which holds the IG secrets. */
 
-/* v13.14.5: Market is XAUUSD + EURUSD only (heavy imported history
+/* v13.14.6: Market is XAUUSD + EURUSD only (heavy imported history
    for six symbols bloated the database and timed the Edge Function
    out). The trading journal keeps its own full symbol list; this
    allow-list is Market-only. */
@@ -15,7 +15,7 @@ export const MARKET_SYMBOLS = [
 
 /** Hard cap on candles per chart/SMC read: latest N only, never a
  *  full-history scan, however much history is stored. */
-export const MARKET_MAX_CANDLES = 500;
+export const MARKET_MAX_CANDLES = 300;
 
 export const MARKET_TIMEFRAMES = [
   { id: 'M1', label: '1m', resolution: 'MINUTE' },
@@ -212,7 +212,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.14.5): UTC epoch-aligned buckets. */
+/** Own-candle aggregation (v13.14.6): UTC epoch-aligned buckets. */
 export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
 export function marketBucketStart(observedAt, timeframe) {
   const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];

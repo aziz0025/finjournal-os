@@ -10,7 +10,8 @@ import {
 } from '../lib/market.js';
 import { analyzeSmc, backtestSmc, smcLabelLayout } from '../lib/smc.js';
 import {
-  chartBounds, clampChartView, isDefaultChartView, panChartView,
+  DEFAULT_VISIBLE_BARS, candleGapIndices, chartBounds, clampChartView,
+  isDefaultChartView, layoutChartLabels, panChartView,
   visibleCandleRange, zoomChartView,
 } from '../lib/chartViewport.js';
 import {
@@ -20,7 +21,7 @@ import {
   planMtImportBatches,
 } from '../lib/mtImport.js';
 
-/* Market (v13.14.5) — SMC Analysis Robot (read-only) + — read-only IG prices.
+/* Market (v13.14.6) — SMC Analysis Robot (read-only) + — read-only IG prices.
    The browser never sees IG credentials: it calls the
    `market-prices` Edge Function with the signed-in user's token,
    and the function (holding the IG secrets) returns snapshots and
@@ -32,7 +33,7 @@ const SNAPSHOT_REFRESH_MS = 5_000;
 const CANDLE_REFRESH_MS = 15_000;
 const HTF_TTL_MS = 60_000;
 const PREFS_KEY = 'fj-market-prefs';
-const CACHE_KEY = 'fj-market-cache-v3'; // v13.14.5: drop six-symbol cache
+const CACHE_KEY = 'fj-market-cache-v3'; // v13.14.6: drop six-symbol cache
 function loadMarketCache() {
   try { return JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch { return {}; }
 }
@@ -109,7 +110,7 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
 
 function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const [hover, setHover] = useState(null);
-  const [view, setView] = useState(null); // null = fit all candles
+  const [view, setView] = useState(null); // null = latest ~120 candles
   const [dragging, setDragging] = useState(false);
   const svgRef = useRef(null);
   const pointers = useRef(new Map());
@@ -134,11 +135,21 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
   const padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const bounds = useMemo(
-    () => (range ? chartBounds(rows.length, range.min, range.max) : null),
-    [rows.length, range],
-  );
-  const effective = view && bounds ? clampChartView(view, bounds) : bounds;
+  const bounds = useMemo(() => {
+    if (!range) return null;
+    const b = chartBounds(rows.length, range.min, range.max);
+    const tail = rows.slice(-DEFAULT_VISIBLE_BARS);
+    if (tail.length) {
+      let lo = Math.min(...tail.map((r) => r.low));
+      let hi = Math.max(...tail.map((r) => r.high));
+      const levels = [smc?.signal?.entry, smc?.signal?.stop, smc?.signal?.target].filter(Number.isFinite);
+      if (levels.length) { lo = Math.min(lo, ...levels); hi = Math.max(hi, ...levels); }
+      const pad = hi > lo ? (hi - lo) * 0.06 : Math.max(Math.abs(hi) * 0.001, 0.0001);
+      b.default = { ...b.default, min: lo - pad, max: hi + pad };
+    }
+    return b;
+  }, [rows, range, smc]);
+  const effective = view && bounds ? clampChartView(view, bounds) : bounds?.default;
 
   // Live refresh appending a candle: a zoomed view parked at the right
   // edge follows the new candle; a view looking at history stays put.
@@ -216,6 +227,25 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
     .map((row, k) => `${x(visible.from + k).toFixed(1)},${y(row.close).toFixed(1)}`).join(' ');
   const clampLabelX = (px) => Math.max(padL + 4, Math.min(padL + plotW - 76, px));
   const clampLabelY = (py) => Math.max(padT + 10, Math.min(padT + plotH - 4, py));
+  const gapIndices = candleGapIndices(rows, timeframe);
+  const smcLabels = [];
+  if (smc?.ready) {
+    if (smc.range) smcLabels.push({ key: 'eq', x: padL + 4, y: y(smc.range.eq) - 4, width: 90 });
+    smc.fvgs.filter((f) => !f.mitigated && !f.inverted).slice(-4).forEach((f, i) =>
+      smcLabels.push({ key: `fvg-${i}`, x: clampLabelX(x(Math.min(f.index, rows.length - 1)) + 3), y: y(f.top) - 3 }));
+    smc.blocks.filter((b) => !b.violated).slice(-3).forEach((b, i) =>
+      smcLabels.push({ key: `ob-${i}`, x: clampLabelX(x(Math.min(b.fromIndex, rows.length - 1)) + 3), y: y(b.bottom) + 12 }));
+    smc.events.slice(-4).forEach((e, i) =>
+      smcLabels.push({ key: `ev-${i}`, x: clampLabelX(x(Math.min(e.index, rows.length - 1))), y: y(e.level) + (e.direction === 'up' ? -5 : 13) }));
+    smc.sweeps.slice(-3).forEach((sw, i) =>
+      smcLabels.push({ key: `sw-${i}`, x: clampLabelX(x(Math.min(sw.index, rows.length - 1))), y: y(sw.extreme) + (sw.direction === 'up' ? 14 : -6), width: 90 }));
+    if (smc.signal?.entry) {
+      smcLabels.push({ key: 'entry', x: padL + 4, y: y(smc.signal.entry) - 4, width: 130 });
+      smcLabels.push({ key: 'stop', x: padL + 4, y: y(smc.signal.stop) + 12, width: 130 });
+      smcLabels.push({ key: 'target', x: padL + 4, y: y(smc.signal.target) - 4, width: 130 });
+    }
+  }
+  const labelPos = layoutChartLabels(smcLabels, { minGap: 14, minY: padT + 10, maxY: padT + plotH - 4 });
 
   const setHoverAt = (clientX, clientY) => {
     const data = toData(clientX, clientY);
@@ -396,6 +426,9 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
             x1={padL} x2={padL + plotW} y1={y(last.close)} y2={y(last.close)}
             className="market-last-line"
           />
+          {gapIndices.filter((i) => i > visible.from && i <= visible.to).map((i) => (
+            <line key={`gap-${i}`} x1={x(i - 0.5)} x2={x(i - 0.5)} y1={padT} y2={padT + plotH} className="market-gap-line" />
+          ))}
           {chartType === 'line' ? (
             <polyline points={linePoints} className="market-line" fill="none" />
           ) : visibleRows.map((row, k) => {
@@ -417,29 +450,29 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
                   <rect x={padL} width={plotW} y={y(smc.range.high)} height={Math.max(1, y(smc.range.eq) - y(smc.range.high))} className="smc-premium" />
                   <rect x={padL} width={plotW} y={y(smc.range.eq)} height={Math.max(1, y(smc.range.low) - y(smc.range.eq))} className="smc-discount" />
                   <line x1={padL} x2={padL + plotW} y1={y(smc.range.eq)} y2={y(smc.range.eq)} className="smc-eq-line" />
-                  <text x={padL + 4} y={clampLabelY(y(smc.range.eq) - 4)} className="smc-label">EQ · {smc.range.zone}</text>
+                  <text x={labelPos.eq?.x ?? padL + 4} y={labelPos.eq?.y ?? clampLabelY(y(smc.range.eq) - 4)} className="smc-label">EQ · {smc.range.zone}</text>
                 </>
               )}
               {smc.fvgs.filter((f) => !f.mitigated && !f.inverted).slice(-4).map((f, i) => (
                 <g key={`fvg-${i}`}>
                   <rect x={x(Math.min(f.index, rows.length - 1))} width={Math.max(0, padL + plotW - x(Math.min(f.index, rows.length - 1)))} y={y(f.top)} height={Math.max(1, y(f.bottom) - y(f.top))} className={f.direction === 'up' ? 'smc-fvg-up' : 'smc-fvg-down'} />
-                  <text x={clampLabelX(x(Math.min(f.index, rows.length - 1)) + 3)} y={clampLabelY(y(f.top) - 3)} className="smc-label">{f.kind}</text>
+                  <text x={labelPos[`fvg-${i}`]?.x} y={labelPos[`fvg-${i}`]?.y} className="smc-label">{f.kind}</text>
                 </g>
               ))}
               {smc.blocks.filter((b) => !b.violated).slice(-3).map((b, i) => (
                 <g key={`ob-${i}`}>
                   <rect x={x(Math.min(b.fromIndex, rows.length - 1))} width={Math.max(0, padL + plotW - x(Math.min(b.fromIndex, rows.length - 1)))} y={y(b.top)} height={Math.max(1, y(b.bottom) - y(b.top))} className={b.direction === 'up' ? 'smc-ob-up' : 'smc-ob-down'} />
-                  <text x={clampLabelX(x(Math.min(b.fromIndex, rows.length - 1)) + 3)} y={clampLabelY(y(b.bottom) + 12)} className="smc-label">{b.kind}</text>
+                  <text x={labelPos[`ob-${i}`]?.x} y={labelPos[`ob-${i}`]?.y} className="smc-label">{b.kind}</text>
                 </g>
               ))}
               {smc.events.slice(-4).map((e, i) => (
                 <g key={`ev-${i}`}>
                   <line x1={x(Math.min(e.swingIndex, rows.length - 1))} x2={x(Math.min(e.index, rows.length - 1))} y1={y(e.level)} y2={y(e.level)} className={e.direction === 'up' ? 'smc-event-up' : 'smc-event-down'} />
-                  <text x={clampLabelX(x(Math.min(e.index, rows.length - 1)))} y={clampLabelY(y(e.level) + (e.direction === 'up' ? -5 : 13))} textAnchor="middle" className="smc-label">{e.kind}</text>
+                  <text x={labelPos[`ev-${i}`]?.x} y={labelPos[`ev-${i}`]?.y} textAnchor="middle" className="smc-label">{e.kind}</text>
                 </g>
               ))}
               {smc.sweeps.slice(-3).map((sw, i) => (
-                <text key={`sw-${i}`} x={clampLabelX(x(Math.min(sw.index, rows.length - 1)))} y={clampLabelY(y(sw.extreme) + (sw.direction === 'up' ? 14 : -6))} textAnchor="middle" className="smc-label">{sw.side} sweep</text>
+                <text key={`sw-${i}`} x={labelPos[`sw-${i}`]?.x} y={labelPos[`sw-${i}`]?.y} textAnchor="middle" className="smc-label">{sw.side} sweep</text>
               ))}
               {smc.signal?.entry && (
                 <>
@@ -453,9 +486,9 @@ function MarketChart({ candles, symbol, timeframe, chartType, smc }) {
                       { key: 'target', y: y(smc.signal.target) - 4 },
                     ], { minGap: 14, minY: padT + 10, maxY: padT + plotH - 2 });
                     return (<>
-                      <text x={padL + 4} y={labelY.entry} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
-                      <text x={padL + 4} y={labelY.stop} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
-                      <text x={padL + 4} y={labelY.target} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
+                      <text x={padL + 4} y={labelPos.entry?.y ?? labelY.entry} className="smc-label">Entry {formatMarketPrice(smc.signal.entry, symbol)}</text>
+                      <text x={padL + 4} y={labelPos.stop?.y ?? labelY.stop} className="smc-label">SL {formatMarketPrice(smc.signal.stop, symbol)}</text>
+                      <text x={padL + 4} y={labelPos.target?.y ?? labelY.target} className="smc-label">TP {formatMarketPrice(smc.signal.target, symbol)}</text>
                     </>);
                   })()}
                 </>
@@ -552,7 +585,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe }) {
 }
 
 
-/* Import history (v13.14.5): MetaTrader MT4/MT5 export -> preview
+/* Import history (v13.14.6): MetaTrader MT4/MT5 export -> preview
    -> explicit confirm -> shared market_candles via the
    market-prices import_history action. Selecting a file only
    parses it in the browser; nothing is sent until Confirm. */

@@ -1,0 +1,37 @@
+FinJournal OS SITE edition v13.14.6 — GitHub upload list
+Market chart gaps: candles render by sequential index, so missing
+minutes/weekends/collection gaps are compressed like TradingView
+(subtle dashed gap marker only, x positions never shift). Default
+view shows the latest ~120 candles with price range from those bars;
+each timeframe loads only the latest 300 candles (frontend + Edge
+cap). SMC labels (EQ/FVG/OB/BOS/CHoCH/sweep/Entry/SL/TP) are
+de-overlapped and clamped inside the plot. Market remains XAUUSD +
+EURUSD only. No SQL required, no secret changes. Edge Functions:
+redeploy market-prices REQUIRED (paste edge-functions/market-prices.ts,
+Verify JWT ON).
+
+Runtime files:
+package.json
+package-lock.json
+README.md
+UPLOAD-LIST-v13.14.6.txt
+scripts/build-edge-bundles.py
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/smc.js
+src/styles.css
+src/utils.js
+src/views/Market.jsx
+supabase/functions/market-prices/index.ts
+edge-functions/market-prices.ts
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/send-email.ts
+
+Test files:
+tests/v13146-chart-gaps.test.js
+tests/v13145-market-two-symbols.test.js

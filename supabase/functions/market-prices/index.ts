@@ -2,7 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient, writeAudit } from "../_shared/supabase.ts";
 
-// market-prices — read-only IG market data (v13.14.5).
+// market-prices — read-only IG market data (v13.14.6).
 //
 // Request body (JSON), signed-in approved users only:
 //   { "action": "snapshot" }
@@ -88,10 +88,10 @@ export const OWN_CANDLE_MESSAGE = "Candles are built and stored by FinJournal OS
 const IG_TIMEOUT_MS = 8_000;
 /** Hard cap on candles returned per read (latest N, indexed desc
  *  query). Stored history may be far larger; reads never scan it. */
-export const MAX_CANDLE_POINTS = 500;
+export const MAX_CANDLE_POINTS = 300;
 export function clampCandlePoints(points: unknown): number {
   const n = Math.floor(Number(points));
-  if (!Number.isFinite(n) || n < 1) return 180;
+  if (!Number.isFinite(n) || n < 1) return MAX_CANDLE_POINTS;
   return Math.min(n, MAX_CANDLE_POINTS);
 }
 /** Public-fallback / seed fetches must never hang the function:
@@ -711,7 +711,7 @@ async function recordQuotes(svc: SupabaseClient, environment: string, quotes: Qu
     symbol:q.symbol, mid:q.mid,
     bid:plausiblePrice(q.symbol,q.bid), ask:plausiblePrice(q.symbol,q.ask),
     observed_at:observedAt,
-    source:q.price_source==="public_fallback" ? "public_fallback:v13.14.5" : "ig_snapshot:v13.14.5",
+    source:q.price_source==="public_fallback" ? "public_fallback:v13.14.6" : "ig_snapshot:v13.14.6",
   }));
   if (!payload.length) return { stored:false, reason:"no_live_quotes" };
   const { data, error } = await svc.rpc("record_market_quotes", { p_environment: environment, p_quotes: payload }).abortSignal(dbAbortSignal());
@@ -771,7 +771,7 @@ async function seedCandles(svc:SupabaseClient, environment:string, def:SymbolDef
       const lines=(await r.text()).trim().split(/\r?\n/).slice(1).slice(-180);
       rows=lines.flatMap(line=>{const [d,o,h,l,c]=line.split(",");
         return d&&Number(c)>0?[{environment,symbol:def.symbol,timeframe,bucket_start:`${d}T00:00:00.000Z`,
-          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.14.5"}]:[];});
+          open:Number(o),high:Number(h),low:Number(l),close:Number(c),ticks:1,source:"seed:stooq-daily:v13.14.6"}]:[];});
     }
   } catch { return 0; }
   rows=rows.filter(r=>plausibleCandle(def.symbol,r));
