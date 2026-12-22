@@ -80,7 +80,7 @@ const CONTENT_W = PAGE_W - MARGIN * 2;
 const BOTTOM = PAGE_H - 48; // lowest content edge (footer sits below)
 const PAGE_TOP = 50; // first content line on pages 2+ (running head above)
 
-/* v13.17.5 report header logo: embedded JPEG (black ground, so the
+/* v13.17.6 report header logo: embedded JPEG (black ground, so the
  * white book stays visible on the light header band), decoded once.
  * Drawn inside the existing 34pt header band -- report layout,
  * colours and type sizes are otherwise unchanged. */
@@ -234,7 +234,7 @@ const statusLabel = (value) => ({
 // straight quotes), the middle dot and Latin-1 letters are kept and
 // encoded as single WinAnsi bytes below.
 export function sanitizePdfText(value) {
-  // v13.17.5: the formal PDF follows Deutsch; فارسی keeps the
+  // v13.17.6: the formal PDF follows Deutsch; فارسی keeps the
   // English PDF because built-in Helvetica/WinAnsi cannot draw
   // Persian script (it would become "?"). Print/CSV/email do
   // follow فارسی. User names that match no label stay unchanged.
@@ -987,7 +987,7 @@ function headerBlock(layout, report, scopeTitle, base) {
   const prepared = report.prepared_for || report.generated_for || {};
   const periodText = cleanPeriodLabel(report);
   // Compact main-colour header band, navy text, no accent rule.
-  // v13.17.5: chosen logo as a 28pt black badge at the left of the
+  // v13.17.6: chosen logo as a 28pt black badge at the left of the
   // band; band height and every type size stay exactly as before.
   layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, MAIN);
   const logoIndex = layout.page.images.length;
@@ -2178,7 +2178,7 @@ export function buildReportEmail(
       + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
       + `background:${bg}">${esc(v)}</td></tr>`;
   }).join('');
-  // v13.17.5: logo badge in the header band when the caller passes
+  // v13.17.6: logo badge in the header band when the caller passes
   // an absolute https/http URL (email clients block data: images);
   // without one the header is the exact previous text-only band.
   const rawLogoUrl = String(logoUrl || '');

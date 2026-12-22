@@ -42,7 +42,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
   }
 
   return (
-    <div>
+    <section className="section-box page-section-box" aria-label="Trading accounts">
       <div className="card tools-hero">
         <div>
           <h3>Trading accounts</h3>
@@ -237,7 +237,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
         <MovementsPanel account={movementsFor} baseCurrency={baseCurrency}
           onClose={() => setMovementsFor(null)} onChanged={onChanged} />
       )}
-    </div>
+    </section>
   );
 }
 

@@ -35,7 +35,7 @@ import {
 import { registerServiceWorker } from '../lib/serviceWorker.js';
 import { getNumberLocale, translateText } from '../lib/i18n.js';
 
-/* Market (v13.17.5) — SMC Analysis Robot + strict M5 signal
+/* Market (v13.17.6) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
@@ -84,7 +84,7 @@ function loadPrefs() {
 
 function SetupInstructions({ missing, invalidEnv, functionMissing }) {
   return (
-    <div className="card market-setup">
+    <div className="card section-box market-setup">
       <h3>Connect IG market data (read-only)</h3>
       <p className="muted">
         Market prices come from IG through a small server function, so your
@@ -655,7 +655,7 @@ function saveNotifications(rows) {
   } catch { /* storage full/blocked: notifications are best-effort */ }
 }
 
-/* v13.17.5: one shared registration for the whole app (safe cache +
+/* v13.17.6: one shared registration for the whole app (safe cache +
  * update in lib/serviceWorker.js); Market reuses it for push. */
 const registerMarketServiceWorker = registerServiceWorker;
 
@@ -708,7 +708,7 @@ function SignalHistoryPanel({
     onPrefsChange({ ...prefs, symbols });
   };
   return (
-    <div className="card signal-panel">
+    <div className="card section-box signal-panel">
       <div className="signal-panel-head">
         <h3>SMC Signal History</h3>
         <button
@@ -1150,7 +1150,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
   );
 
   return (
-    <div className="card market-import">
+    <div className="card section-box market-import">
       <h3>Import history</h3>
       <p className="muted small">
         Import a MetaTrader 4 / 5 history export (CSV, TSV or TXT) into the
@@ -1777,7 +1777,7 @@ export default function Market() {
       )}
 
       {configured && quotes.length > 0 && (
-        <>
+        <section className="section-box page-section-box market-section-box" aria-label="Market prices and analysis">
           <div className="market-quotes" role="group" aria-label="Symbols">
             {MARKET_SYMBOLS.map((def) => {
               const quote = quoteBySymbol.get(def.symbol);
@@ -1881,7 +1881,7 @@ export default function Market() {
             </p>
           </div>
           {smcOn && <SmcPanel smc={smc} backtest={smcBacktest} symbol={symbol} timeframe={timeframe} currentPrice={selected?.mid} spread={smcSpread} />}
-        </>
+        </section>
       )}
 
       <SignalHistoryPanel

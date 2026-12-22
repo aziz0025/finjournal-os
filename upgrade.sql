@@ -1,10 +1,10 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.5
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.6
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
--- the full v11.1 body + every delta through v13.17.5, all
--- idempotent). Already on v13.17.4?
--- upgrade-v13.17.5.sql (delta only: shared-section-box version stamp)
+-- the full v11.1 body + every delta through v13.17.6, all
+-- idempotent). Already on v13.17.5?
+-- upgrade-v13.17.6.sql (delta only: shared-section-box version stamp)
 -- is enough;
 -- running this full
 -- file is also safe. NOTE: the Market deltas delete candles for
@@ -19,7 +19,7 @@
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.17.5
+--      -> 13.17.6
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -28,17 +28,20 @@
 --      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
 --      green; the app updates itself, starts on Home, and shows
---      version 13.17.5 with one shared large box per major
---      section (Reports Finance/Trading/Budgets/Planning/Work
---      hours/Shopping, Finance Analytics, Trading Analytics,
---      Home Finance and Trading panels; borderless KPI/stat
---      figures inside, no separate KPI card borders) and the
+--      version 13.17.6 with the approved Reports design on
+--      every page: one shared large box per major section
+--      (Home, Finance all tabs, Budgets, Planning, Work
+--      Hours, Shopping, Trading all tabs, Market, Market
+--      Clock, AI, Guide, Settings, Admin, Reports and auth;
+--      borderless figures/charts/tables inside, no separate
+--      KPI boxes, no inner dividers or coloured side lines)
+--      and the
 --      chosen logo in the sidebar, sign-in/register,
 --      Home, favicon/PWA icons and report header. Language
 --      (English/Deutsch/فارسی) is chosen on the sign-in screen
 --      or in Settings -> Profile and saved per user in
 --      profiles.language. No Edge Function redeploy and no
---      secret changes are needed for v13.17.5 (the paste
+--      secret changes are needed for v13.17.6 (the paste
 --      bundles only carry the new version header; Verify JWT
 --      stays OFF for market-prices only, ON for the rest).
 --   6. Market signals + background evaluator (v13.15.3): strict
@@ -5588,4 +5591,29 @@ on conflict (key) do update set value=excluded.value, updated_at=now();
 
 insert into public.app_meta (key, value)
 values ('schema_version','13.17.5'), ('app_version','13.17.5')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- FinJournal OS (Supabase Edition) -- v13.17.6 delta (0028):
+-- Approved Reports design applied to every page: each major
+-- section is ONE shared large Jet Black #0A0A0A box with a
+-- thin #35A2F5 border containing heading, figures, charts
+-- and tables -- Home/Dashboard, Finance all tabs, Budgets,
+-- Planning, Work Hours, Shopping, Trading all tabs, Market,
+-- Market Clock, AI, Guide, Settings, Admin, Reports and the
+-- auth pages. Inside there are no separate KPI boxes, no
+-- inner divider lines and no coloured side lines; subtle
+-- borderless inner panels only. The stylesheet version
+-- stamp (--fj-css-version 13.17.6) and the JS/CSS mismatch
+-- self-recovery are preserved, so a device still holding
+-- older CSS updates itself once. Frontend-only release: NO
+-- table, column, policy, RPC, cron, signal, Telegram or
+-- data change; calculations, trilingual English/Deutsch/
+-- فارسی with RTL, the chosen logo, navigation and strict
+-- M5 XAUUSD/EURUSD RR>=1:3 background signals preserved.
+-- This delta only stamps the app/schema version markers.
+-- Run AFTER v13.17.5. Idempotent: safe to run again. Back up first
+-- (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.6'), ('app_version','13.17.6')
 on conflict (key) do update set value=excluded.value, updated_at=now();

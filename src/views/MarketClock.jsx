@@ -116,7 +116,7 @@ export default function MarketClock({ user }) {
       <ErrorBox message={error} onRetry={reload} />
       {!data && !error && <Loading label="Loading market sessions…" />}
       {data && (
-        <>
+        <section className="section-box page-section-box" aria-label="Market sessions">
           <div className="grid grid-4">
             {(data.sessions || []).map((s) => (
               <div className={`card session-card ${s.is_open ? 'is-open' : ''}`} key={s.name}>
@@ -153,7 +153,7 @@ export default function MarketClock({ user }) {
             ))}
             {!(data.overlaps || []).length && <div className="card"><p className="muted">No overlap data returned yet.</p></div>}
           </div>
-        </>
+        </section>
       )}
     </div>
   );

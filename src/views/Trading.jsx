@@ -22,7 +22,7 @@ import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, I
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
 // of them until the matching tab / dialog is actually used.
-/* v13.17.5: retryable loader (never caches a rejected chunk import,
+/* v13.17.6: retryable loader (never caches a rejected chunk import,
    unlike React.lazy) so a stale chunk after a deploy auto-recovers. */
 const TradingAccounts = createLazyView(
   () => import('../components/TradingAccounts.jsx')).Component;
@@ -327,7 +327,7 @@ export default function Trading({ user, sub, onSubChange }) {
         <TradingAccounts accounts={accounts} accountsError={accountsError}
           baseCurrency={base} onChanged={(deletedAccountId) => load(true, { deletedAccountId })} onNotice={setNotice} />
       ) : tab === 'analytics' ? (
-        <>
+        <section className="section-box page-section-box" aria-label="Trading analytics">
           <div className="card journal-filters analytics-filter">
             <Field label="Trading account">
               <select value={analyticsAccount} onChange={(e) => changeAnalyticsAccount(e.target.value)}>
@@ -346,9 +346,9 @@ export default function Trading({ user, sub, onSubChange }) {
             </p>
           </div>
           <TradingAnalytics analytics={analytics} trades={analyticsTrades} base={base} />
-        </>
+        </section>
       ) : (
-        <>
+        <section className="section-box page-section-box" aria-label="Trade journal">
           <SectionHead title="Trade journal" />
           <div className="card journal-filters">
             <Field label="Search">
@@ -530,7 +530,7 @@ export default function Trading({ user, sub, onSubChange }) {
             )}
             </>
           ) : <div className="card"><Empty title={trades.length ? 'No trades match your filters' : 'No trades logged yet'} hint="Log your first manual trade — account, order type, entry, exit, risk, strategy and how you felt." /></div>}
-        </>
+        </section>
       )}
 
       {editing && <TradeForm item={editing.item} accounts={accounts} symbols={symbols}

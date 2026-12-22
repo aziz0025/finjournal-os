@@ -222,7 +222,7 @@ export default function WorkHours({ user }) {
       </div>
 
       {loading ? <Loading label="Loading work hours…" /> : (
-        <>
+        <section className="section-box page-section-box" aria-label="Work hours">
           <div className="kpi-grid kpi-cards no-print">
             {contractCard('This week', week, contractWeek)}
             {contractCard(`Month · ${monthLabel(month)}`, monthTotals, settings?.contract_hours_per_month)}
@@ -416,7 +416,7 @@ export default function WorkHours({ user }) {
               </p>
             )}
           </div>
-        </>
+        </section>
       )}
 
       {dayChoice && (

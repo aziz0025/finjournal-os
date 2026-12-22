@@ -328,7 +328,7 @@ export default function Shopping() {
           />
         </div>
       ) : (
-        <>
+        <section className="section-box page-section-box" aria-label="Shopping">
           <div className="grid grid-4 shopping-stats kpi-cards">
             <Stat accent="finance" label="Shopping lists" value={regularLists.length}
               sub={templates.length
@@ -637,7 +637,7 @@ export default function Shopping() {
               </div>
             )}
           </div>
-        </>
+        </section>
       )}
 
       {listForm && (

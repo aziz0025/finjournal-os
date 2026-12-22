@@ -6,7 +6,7 @@
 / upgrade-v13.15.2.sql / upgrade-v13.15.3.sql / upgrade-v13.16.0.sql
 / upgrade-v13.16.1.sql / upgrade-v13.17.0.sql / upgrade-v13.17.1.sql
 / upgrade-v13.17.2.sql / upgrade-v13.17.3.sql / upgrade-v13.17.4.sql
-/ upgrade-v13.17.5.sql.
+/ upgrade-v13.17.5.sql / upgrade-v13.17.6.sql.
 
 setup.sql and upgrade.sql share one body: the v11.1 SQL
 (supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
@@ -53,6 +53,7 @@ V13172 = (MIGRATIONS / "0024_v13_17_2_inline_logo.sql").read_text()
 V13173 = (MIGRATIONS / "0025_v13_17_3_kpi_cards.sql").read_text()
 V13174 = (MIGRATIONS / "0026_v13_17_4_kpi_cards_cache.sql").read_text()
 V13175 = (MIGRATIONS / "0027_v13_17_5_shared_section_box.sql").read_text()
+V13176 = (MIGRATIONS / "0028_v13_17_6_shared_section_box_all_pages.sql").read_text()
 BODY = (
     (MIGRATIONS / "0005_v11_1.sql").read_text()
     + "\n"
@@ -99,10 +100,12 @@ BODY = (
     + V13174
     + "\n"
     + V13175
+    + "\n"
+    + V13176
 )
 
 SETUP_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) v13.17.5 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.17.6 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -120,29 +123,29 @@ SETUP_HEADER = """-- ===========================================================
 -- signals -- minimum 1:3 RR, confidence >= 70 -- so re-running
 -- deletes any non-M5 / RR-under-3 signal rows), and re-running
 -- can never change or duplicate the existing Owner.
--- EXISTING project already on v13.17.4? Use
--- upgrade-v13.17.5.sql instead (the v13.17.5 delta only: version
+-- EXISTING project already on v13.17.5? Use
+-- upgrade-v13.17.6.sql instead (the v13.17.6 delta only: version
 -- stamp for the one-shared-large-box-per-section release; no
 -- table, policy, cron, signal, Telegram or data change, strict
 -- M5 signals and the every-minute background evaluator
 -- preserved unchanged).
 -- On v13.17.3? Run upgrade-v13.17.4.sql, then
--- upgrade-v13.17.5.sql.
+-- upgrade-v13.17.6.sql.
 -- On v13.17.2? Run upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- then upgrade-v13.17.5.sql.
+-- then upgrade-v13.17.6.sql.
 -- On v13.17.0/v13.17.1? Run upgrade-v13.17.2.sql, then
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql and
--- upgrade-v13.17.5.sql.
+-- upgrade-v13.17.6.sql.
 -- On v13.16.1? Run upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql, then
--- upgrade-v13.17.5.sql.
+-- upgrade-v13.17.6.sql.
 -- On v13.16.0? Run upgrade-v13.16.1.sql, upgrade-v13.17.0.sql,
 -- upgrade-v13.17.2.sql, upgrade-v13.17.3.sql,
--- upgrade-v13.17.4.sql, then upgrade-v13.17.5.sql.
+-- upgrade-v13.17.4.sql, then upgrade-v13.17.6.sql.
 -- On v13.15.3? Run upgrade-v13.16.0.sql, upgrade-v13.16.1.sql,
 -- upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql, then
--- upgrade-v13.17.5.sql.
+-- upgrade-v13.17.6.sql.
 -- On v13.15.1? Run upgrade-v13.15.2.sql, then
 -- upgrade-v13.15.3.sql (and finish
 -- BACKGROUND-EVALUATOR-SETUP-v13.15.3.md: Edge secret
@@ -170,12 +173,12 @@ SETUP_HEADER = """-- ===========================================================
 """
 
 UPGRADE_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.5
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.6
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
--- the full v11.1 body + every delta through v13.17.5, all
--- idempotent). Already on v13.17.4?
--- upgrade-v13.17.5.sql (delta only: shared-section-box version stamp)
+-- the full v11.1 body + every delta through v13.17.6, all
+-- idempotent). Already on v13.17.5?
+-- upgrade-v13.17.6.sql (delta only: shared-section-box version stamp)
 -- is enough;
 -- running this full
 -- file is also safe. NOTE: the Market deltas delete candles for
@@ -190,7 +193,7 @@ UPGRADE_HEADER = """-- =========================================================
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.17.5
+--      -> 13.17.6
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -199,17 +202,20 @@ UPGRADE_HEADER = """-- =========================================================
 --      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
 --      green; the app updates itself, starts on Home, and shows
---      version 13.17.5 with one shared large box per major
---      section (Reports Finance/Trading/Budgets/Planning/Work
---      hours/Shopping, Finance Analytics, Trading Analytics,
---      Home Finance and Trading panels; borderless KPI/stat
---      figures inside, no separate KPI card borders) and the
+--      version 13.17.6 with the approved Reports design on
+--      every page: one shared large box per major section
+--      (Home, Finance all tabs, Budgets, Planning, Work
+--      Hours, Shopping, Trading all tabs, Market, Market
+--      Clock, AI, Guide, Settings, Admin, Reports and auth;
+--      borderless figures/charts/tables inside, no separate
+--      KPI boxes, no inner dividers or coloured side lines)
+--      and the
 --      chosen logo in the sidebar, sign-in/register,
 --      Home, favicon/PWA icons and report header. Language
 --      (English/Deutsch/فارسی) is chosen on the sign-in screen
 --      or in Settings -> Profile and saved per user in
 --      profiles.language. No Edge Function redeploy and no
---      secret changes are needed for v13.17.5 (the paste
+--      secret changes are needed for v13.17.6 (the paste
 --      bundles only carry the new version header; Verify JWT
 --      stays OFF for market-prices only, ON for the rest).
 --   6. Market signals + background evaluator (v13.15.3): strict
@@ -275,6 +281,7 @@ UPGRADE_HEADER = """-- =========================================================
 (ROOT / "upgrade-v13.17.3.sql").write_text(V13173)
 (ROOT / "upgrade-v13.17.4.sql").write_text(V13174)
 (ROOT / "upgrade-v13.17.5.sql").write_text(V13175)
+(ROOT / "upgrade-v13.17.6.sql").write_text(V13176)
 print("wrote setup.sql, upgrade.sql from", len(BODY),
       "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
       "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",

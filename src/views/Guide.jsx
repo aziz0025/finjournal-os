@@ -3,7 +3,7 @@ import { GUIDE_SECTIONS, searchGuide } from '../lib/guideContent.js';
 import { Empty, Icon, SectionHead } from '../components/ui.jsx';
 import { translateText } from '../lib/i18n.js';
 
-/* FinJournal OS v13.17.5 — Guide / How to use the app.
+/* FinJournal OS v13.17.6 — Guide / How to use the app.
  * Complete, precise instructions for every section, in the existing
  * formal design. Static content (guideContent.js): the chunk is
  * preloaded in the background after sign-in and cached by the
@@ -47,7 +47,7 @@ export default function Guide({ go }) {
         </label>
       </div>
 
-      <nav className="guide-toc card" aria-label="Guide contents">
+      <nav className="guide-toc card section-box guide-section-box" aria-label="Guide contents">
         <h3>Contents</h3>
         <div className="guide-toc-grid">
           {GUIDE_SECTIONS.map((s, i) => (
@@ -65,7 +65,7 @@ export default function Guide({ go }) {
             hint="Try a shorter word — for example “debt”, “backup”, “signal” or “exchange rate”." />
         </div>
       ) : sections.map((s) => (
-        <section key={s.id} id={`guide-${s.id}`} className="guide-section">
+        <section key={s.id} id={`guide-${s.id}`} className="guide-section section-box guide-section-box">
           <SectionHead
             title={s.title}
             sub={s.summary}

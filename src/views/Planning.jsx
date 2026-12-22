@@ -196,7 +196,7 @@ export default function Planning({ user }) {
       </div>
 
       {loading ? <Loading label="Loading plans…" /> : !overview ? null : (
-        <>
+        <section className="section-box page-section-box" aria-label="Planning">
           <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
               <div>
@@ -356,7 +356,7 @@ export default function Planning({ user }) {
               </div>
             </React.Fragment>
           ))}
-        </>
+        </section>
       )}
 
       {editing !== undefined && (

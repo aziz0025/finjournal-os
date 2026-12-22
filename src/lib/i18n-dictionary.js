@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.5 — trilingual dictionary.
+/* FinJournal OS v13.17.6 — trilingual dictionary.
  *
  * Each entry is [English source, Deutsch, فارسی]. The English
  * source is the exact string the app renders (dynamic parts are
@@ -347,6 +347,7 @@ export const I18N_ENTRIES = [
   ["Accounts, cash flow, debts and reports converted to your base currency.", "Konten, Cashflow, Schulden und Berichte, umgerechnet in Ihre Basiswährung.", "حساب‌ها، جریان نقدی، بدهی‌ها و گزارش‌ها تبدیل‌شده به ارز پایه شما."],
   ["Accounts, trades, analytics and risk tools — no broker connection, ever.", "Konten, Trades, Analysen und Risikowerkzeuge — niemals eine Broker-Verbindung.", "حساب‌ها، معاملات، تحلیل‌ها و ابزارهای ریسک — هرگز اتصال به بروکر نیست."],
   ["Accounts, transactions, transfers, types, budgets, goals, debts, calendar and analytics — with one shared filter for the whole section.", "Konten, Transaktionen, Überweisungen, Typen, Budgets, Ziele, Schulden, Kalender und Analysen — mit einem gemeinsamen Filter für den ganzen Bereich.", "حساب‌ها، تراکنش‌ها، انتقال‌ها، نوع‌ها، بودجه‌ها، هدف‌ها، بدهی‌ها، تقویم و تحلیل‌ها — با یک فیلتر مشترک برای کل بخش."],
+  ["Accounts, wallets and cash", "Konten, Wallets und Bargeld", "حساب‌ها، کیف‌پول‌ها و نقدی"],
   ["Accounts, wallets & cash", "Konten, Wallets & Bargeld", "حساب‌ها، کیف‌پول‌ها و نقدی"],
   ["Accounts: {0}. Budgets this month: {1}.", "Konten: {0}. Budgets in diesem Monat: {1}.", "حساب‌ها: {0}. بودجه‌های این ماه: {1}."],
   ["Accounts: add each bank account, wallet or cash balance with its currency and opening balance. Edit or archive accounts here.", "Konten: Fügen Sie jedes Bankkonto, Wallet oder Bargeldguthaben mit seiner Währung und dem Eröffnungsguthaben hinzu. Bearbeiten oder archivieren Sie Konten hier.", "حساب‌ها: هر حساب بانکی، کیف‌پول یا موجودی نقدی را با ارز و موجودی آغازینش اضافه کنید. حساب‌ها را اینجا ویرایش یا بایگانی کنید."],
@@ -1347,6 +1348,7 @@ export const I18N_ENTRIES = [
   ["Finance filters", "Finanzfilter", "فیلترهای مالی"],
   ["Finance in every currency", "Finanzen in jeder Währung", "امور مالی به هر ارز"],
   ["Finance sections", "Finanzbereiche", "بخش‌های مالی"],
+  ["Financial calendar and cash-flow analysis", "Finanzkalender und Cashflow-Analyse", "تقویم مالی و تحلیل جریان نقدی"],
   ["Financial calendar — {0}", "Finanzkalender — {0}", "تقویم مالی — {0}"],
   ["Financial report", "Finanzbericht", "گزارش مالی"],
   ["FinJournal Bank Tool (robot CSV)", "FinJournal Bank Tool (Roboter-CSV)", "ابزار بانکی FinJournal (CSV ربات)"],
@@ -1774,8 +1776,10 @@ export const I18N_ENTRIES = [
   ["Market Clock", "Marktuhr", "ساعت بازار"],
   ["Market is read-only. Broker/API credentials live only in server secrets — never type them into the app, chat or GitHub.", "Markt ist nur Lesen. Broker-/API-Zugangsdaten leben nur in Server-Secrets — tippen Sie sie niemals in die App, den Chat oder GitHub.", "بازار فقط خواندنی است. اطلاعات ورود بروکر/API فقط در secretهای سرور زندگی می‌کنند — هرگز آن‌ها را در برنامه، چت یا GitHub ننویسید."],
   ["Market keeps XAUUSD and EURUSD only. One file may hold at most", "Markt behält nur XAUUSD und EURUSD. Eine Datei darf höchstens enthalten", "بازار فقط XAUUSD و EURUSD را نگه می‌دارد. یک فایل حداکثر می‌تواند داشته باشد"],
+  ["Market prices and analysis", "Marktpreise und Analyse", "قیمت‌های بازار و تحلیل"],
   ["Market prices come from IG through a small server function, so your IG login never reaches the browser and nothing here can trade.", "Marktpreise kommen von IG durch eine kleine Serverfunktion, sodass Ihr IG-Login niemals den Browser erreicht und hier nichts handeln kann.", "قیمت‌های بازار از IG از طریق تابع کوچک سرور می‌آیند تا ورود IG شما هرگز به مرورگر نرسد و اینجا هیچ چیز نتواند معامله کند."],
   ["Market Sell", "Market Sell", "فروش بازار"],
+  ["Market sessions", "Markt-Sessions", "جلسه‌های بازار"],
   ["Market session status", "Status der Markt-Session", "وضعیت جلسه بازار"],
   ["MARKET_CRON_SECRET is not configured in Edge Function secrets yet.", "MARKET_CRON_SECRET ist in den Edge-Function-Secrets noch nicht eingerichtet.", "MARKET_CRON_SECRET هنوز در secretهای Edge Function تنظیم نشده است."],
   ["März", "März", "مارس"],
@@ -2727,6 +2731,7 @@ export const I18N_ENTRIES = [
   ["Saving pending order…", "Ausstehende Order wird gespeichert…", "سفارش در انتظار ذخیره می‌شود…"],
   ["Saving…", "Wird gespeichert…", "در حال ذخیره…"],
   ["Savings goal (optional)", "Sparziel (optional)", "هدف پس‌انداز (اختیاری)"],
+  ["Savings goals", "Sparziele", "هدف‌های پس‌انداز"],
   ["Savings goals — {0}{1}", "Sparziele — {0}{1}", "هدف‌های پس‌انداز — {0}{1}"],
   ["Savings rate", "Sparquote", "نرخ پس‌انداز"],
   ["Savings Transfer", "Sparüberweisung", "انتقال پس‌انداز"],
@@ -3296,6 +3301,7 @@ export const I18N_ENTRIES = [
   ["Total actual", "Gesamt tatsächlich", "مجموع واقعی"],
   ["Total balance", "Gesamtguthaben", "موجودی کل"],
   ["Total balance —", "Gesamtguthaben —", "موجودی کل —"],
+  ["Total balance and quick actions", "Gesamtguthaben und Schnellaktionen", "موجودی کل و اقدام‌های سریع"],
   ["Total balance ·", "Gesamtguthaben ·", "موجودی کل ·"],
   ["Total balance · {0}", "Gesamtguthaben · {0}", "موجودی کل · {0}"],
   ["Total balance (all accounts)", "Gesamtguthaben (alle Konten)", "موجودی کل (همه حساب‌ها)"],
@@ -3420,6 +3426,7 @@ export const I18N_ENTRIES = [
   ["Type the 6-digit code sent to your email to verify the account (check the spam folder if it does not arrive).", "Geben Sie den 6-stelligen Code ein, der an Ihre E-Mail gesendet wurde, um das Konto zu verifizieren (prüfen Sie den Spam-Ordner, wenn er nicht ankommt).", "کد ۶ رقمی ارسال‌شده به ایمیل خود را تایپ کنید تا حساب تأیید شود (اگر نمی‌رسد پوشه اسپم را بررسی کنید)."],
   ["Type, subtype and category are yours to edit: pick a suggestion or type your own — custom values are saved on the item and offered again next time.", "Typ, Untertyp und Kategorie können Sie bearbeiten: Wählen Sie einen Vorschlag oder geben Sie Ihren eigenen ein — eigene Werte werden am Artikel gespeichert und nächstes Mal wieder angeboten.", "نوع، زیرنوع و دسته را می‌توانید ویرایش کنید: پیشنهاد انتخاب کنید یا خودتان تایپ کنید — مقادیر سفارشی روی قلم ذخیره و دفعه بعد دوباره پیشنهاد می‌شوند."],
   ["Types", "Typen", "نوع‌ها"],
+  ["Types and subtypes", "Typen und Untertypen", "نوع‌ها و زیرنوع‌ها"],
   ["Types & Subtypes", "Typen & Untertypen", "نوع‌ها و زیرنوع‌ها"],
   ["Types: rename or extend Types, Subtypes and Categories. The structure is fixed: Income (Fixed, Variable), Expenses (Needed, Wanted), Saving (Fixed, Variable), Debt (Debt I Owe, Debt Owed To Me), Transfer (Internal Transfer).", "Typen: Benennen Sie Typen, Untertypen und Kategorien um oder erweitern Sie sie. Die Struktur ist fest: Einkommen (Fest, Variabel), Ausgaben (Notwendig, Gewünscht), Sparen (Fest, Variabel), Schulden (Schulden, die ich schulde, Schulden, die mir geschuldet werden), Überweisung (Interne Überweisung).", "نوع‌ها: نوع‌ها، زیرنوع‌ها و دسته‌ها را تغییر نام دهید یا گسترش دهید. ساختار ثابت است: درآمد (ثابت، متغیر)، هزینه‌ها (لازم، خواسته)، پس‌انداز (ثابت، متغیر)، بدهی (بدهی من، بدهی به من)، انتقال (انتقال داخلی)."],
   ["Types: the same Type/Subtype/Category manager as Finance. Symbols: edit the trading symbol dropdown.", "Typen: derselbe Typ-/Untertyp-/Kategorie-Manager wie Finanzen. Symbole: Bearbeiten Sie das Trading-Symbol-Dropdown.", "نوع‌ها: همان مدیر نوع/زیرنوع/دسته مالی. نمادها: فهرست کشویی نماد معاملاتی را ویرایش کنید."],

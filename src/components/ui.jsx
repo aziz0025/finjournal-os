@@ -363,7 +363,7 @@ export function Empty({ title, hint, action, icon }) {
     </div>
   );
 }
-/* v13.17.5: skeletons appear only on a genuine first load. Data
+/* v13.17.6: skeletons appear only on a genuine first load. Data
  * served from the shared cache (or a preloaded page chunk) resolves
  * in well under this delay, so instant navigation never flashes a
  * skeleton; a real network load still shows one promptly. */
@@ -917,7 +917,7 @@ export function SectionNav({ sections, activeId, onSelect, search, onSearch, sea
 export function CollapsibleSection({ id, title, sub, open, onToggle, hidden, children, action }) {
   if (hidden) return null;
   return (
-    <section className={`page-section ${open ? 'is-open' : 'is-closed'}`} id={`section-${id}`}
+    <section className={`page-section section-box page-section-box ${open ? 'is-open' : 'is-closed'}`} id={`section-${id}`}
       aria-labelledby={`section-${id}-title`}>
       <div className="page-section-head">
         <button type="button" className="page-section-toggle" aria-expanded={open}

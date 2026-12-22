@@ -209,7 +209,7 @@ export default function Budgets({ user }) {
       </div>
 
       {loading ? <Loading label="Loading budgets…" /> : !overview ? null : (
-        <>
+        <section className="section-box page-section-box" aria-label="Budgets">
           <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
               <div>
@@ -354,7 +354,7 @@ export default function Budgets({ user }) {
               </div>
             </React.Fragment>
           ))}
-        </>
+        </section>
       )}
 
       {editing !== undefined && (

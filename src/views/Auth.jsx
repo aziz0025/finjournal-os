@@ -186,7 +186,7 @@ export default function Auth({ onLogin }) {
 
   return (
     <div className="auth-wrap">
-      <div className="auth-shell">
+      <div className="auth-shell section-box auth-section-box">
         <aside className="auth-side" aria-hidden="true">
           <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
           <h2>Your money and trading, precisely organised.</h2>

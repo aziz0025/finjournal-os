@@ -1855,6 +1855,57 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.17.6 (one shared large box per section)
+
+The approved Reports design from v13.17.5, now applied to
+**every page**: each major section is **one shared large
+box containing everything** — heading, figures, charts and
+tables — in Jet Black `#0A0A0A` with a thin `#35A2F5`
+border on the black `#000000` page. Inside there are no
+separate KPI boxes, no inner divider lines and no coloured
+side lines; charts, tables, lists and figures sit as subtle
+borderless inner panels separated by clean spacing. This
+covers Home/Dashboard (hero and quick actions, Balances,
+Cash flow, Finance, budgets/planning/work/shopping and
+Trading panels), Finance in every tab (Accounts,
+Transactions, Transfers, Types, Budgets, Goals, Debts,
+Calendar and Analytics), Budgets, Planning, Work Hours,
+Shopping, Trading in every tab (Accounts, Analytics, Trade
+journal and Tools), Market (quotes, chart, SMC, signals,
+history import and setup), Market Clock, AI Assistant,
+Guide, Settings and Admin (each collapsible section is one
+box), Reports (unchanged, already approved) and the
+sign-in/register/verify/recovery pages. It works on phone,
+tablet/iPad and computer, in English, Deutsch and فارسی
+(RTL), without overflowing; print/PDF is unchanged. The
+stylesheet version stamp (`--fj-css-version` 13.17.6) and
+the JS/CSS mismatch self-recovery are preserved, so a
+device still holding older CSS updates itself once, with
+sign-in and data untouched.
+
+Everything else is preserved exactly: all features and
+calculations, trilingual English/Deutsch/فارسی with Persian
+right-to-left, the chosen logo, desktop sidebar + phone
+bottom navigation, strict per-user isolation, and strict
+**M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with the
+every-minute background evaluator. **No Telegram change** and
+no secret changes.
+
+Upgrade order: back up first (Settings → My backup, keep off
+the site), run `upgrade-v13.17.6.sql` in the Supabase SQL
+Editor (idempotent version stamp only — no table, policy,
+cron, signal, Telegram or data change; verify
+schema_version 13.17.6). Then upload the files in
+`UPLOAD-LIST-v13.17.6.txt` and wait for Pages. **No Edge
+Function redeploy is needed** (the paste bundles only carry
+the new version header; Verify JWT stays OFF for
+`market-prices` only and ON for every other function,
+exactly as before). Open the app: it updates itself, starts
+on Home, shows 13.17.6, and every major section on every
+page is one shared large box with borderless figures,
+charts and tables inside — on phone, iPad/tablet and
+computer, with no manual cache clearing.
+
 ## Upgrade to v13.17.5 (one shared large box per section)
 
 Correct interpretation of the section design, replacing the

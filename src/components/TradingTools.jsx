@@ -438,7 +438,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
 
   return (
     <div className="tools">
-      <div className="card tools-hero">
+      <div className="card section-box tools-hero">
         <div>
           <h3>Trading tools</h3>
           <p className="card-sub" style={{ marginBottom: 0 }}>
@@ -452,7 +452,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
 
       {/* ---------- instrument + position size ---------- */}
       <div className="grid grid-2">
-        <section className="card tool-card">
+        <section className="card tool-card section-box tool-section-box">
           <SectionHead title="Position size calculator"
             sub="Size from account risk. Lots round down so risk never exceeds your target." />
           <div className="tool-chips" role="group" aria-label="Instrument preset">
@@ -535,7 +535,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           ))}
         </section>
 
-        <section className="card tool-card" aria-live="polite">
+        <section className="card tool-card section-box tool-section-box" aria-live="polite">
           <SectionHead title="Your position"
             sub={`${preset.symbol} · ${sizing.direction === 'sell' ? 'Short' : sizing.direction === 'buy' ? 'Long' : 'Direction from stop'} · amounts in ${quote}`} />
           <div className="tool-results kpi-cards">
@@ -562,7 +562,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
 
       {/* ---------- RR + pip/margin ---------- */}
       <div className="grid grid-2" style={{ marginTop: 16 }}>
-        <section className="card tool-card">
+        <section className="card tool-card section-box tool-section-box">
           <SectionHead title="Risk : reward & partial closes"
             sub="Up to three targets. Close % plans scale-outs; the rest can run." />
           <div className="form-grid">
@@ -607,7 +607,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           )}
         </section>
 
-        <section className="card tool-card">
+        <section className="card tool-card section-box tool-section-box">
           <SectionHead title="Pip value & margin"
             sub={`Quick check for ${preset.symbol} at your entry price.`} />
           <div className="form-grid">
@@ -631,7 +631,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
 
       {/* ---------- drawdown + expectancy ---------- */}
       <div className="grid grid-2" style={{ marginTop: 16 }}>
-        <section className="card tool-card">
+        <section className="card tool-card section-box tool-section-box">
           <SectionHead title="Drawdown recovery"
             sub="Losses are asymmetric: the deeper the hole, the bigger the climb." />
           <div className="form-grid">
@@ -663,7 +663,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           </p>
         </section>
 
-        <section className="card tool-card">
+        <section className="card tool-card section-box tool-section-box">
           <SectionHead title="Expectancy & Kelly"
             sub="Does your edge survive its win rate? Kelly is capped at 25%." />
           {journalStats && (
@@ -701,7 +701,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </div>
 
       {/* ---------- compound growth ---------- */}
-      <section className="card tool-card" style={{ marginTop: 16 }}>
+      <section className="card tool-card section-box tool-section-box" style={{ marginTop: 16 }}>
         <SectionHead title="Compound growth projector"
           sub="Hypothetical monthly compounding with deposits — a planning sketch, not a promise." />
         <div className="grid grid-2">
@@ -729,7 +729,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </section>
 
       {/* ---------- trade planner ---------- */}
-      <section className="card tool-card tools-planner" style={{ marginTop: 16 }}>
+      <section className="card tool-card section-box tool-section-box tools-planner" style={{ marginTop: 16 }}>
         <SectionHead title="Trade planner"
           sub="Plan before you click: bias, levels, size and an SMC confluence check. Save it as a pending order in your journal." />
         <ErrorBox message={planError} />

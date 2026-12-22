@@ -455,7 +455,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             )}
 
             {tab === 'accounts' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Accounts, wallets and cash">
                 <SectionHead title="Accounts, wallets & cash"
                   sub={filterActive
                     ? `Showing ${countLabel(visibleAccounts.length, accountIds.length ? 'selected account' : 'account')}. Each main amount is the filtered net movement from the filtered transactions + transfers only — opening and overall balances are excluded while filters are active.`
@@ -531,11 +531,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     })}
                   </div>
                 )}
-              </>
+              </section>
             )}
 
             {tab === 'transactions' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Transactions">
                 <SectionHead title={`Transactions — ${periodLabel}`}
                   sub={`${countLabel(transactionRows.length, 'entry', 'entries')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}${summary ? ` · Received ${fmtMoney(summary.received || 0, base)} · Paid ${fmtMoney(summary.paid || 0, base)} · Net movement ${fmtMoney(summary.net_movement || 0, base)}${activeFilterCount ? ' (filtered only, opening excluded)' : ' (opening excluded)'}` : ''}. Saving and Debt movements are listed here but reported separately from income and expenses.`}
                   action={(
@@ -620,11 +620,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   )}
                   </>
                 ) : <div className="card"><Empty title={activeFilterCount ? "No transactions match these filters" : "No transactions yet"} hint={activeFilterCount ? "Try removing a filter, or clear all filters to see everything." : "Record income, an expense, saving or a debt movement to get started."} /></div>}
-              </>
+              </section>
             )}
 
             {tab === 'transfers' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Transfers">
                 <SectionHead title={`Transfers — ${periodLabel}`}
                   sub={`${countLabel(filteredTransfers.length, 'transfer')}${activeFilterCount ? ' matching your filters' : ' in total — no filters selected'}${summary ? ` · Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)}${accountIds.length ? ' (selected account sides only)' : ''}` : ''}. Move money between your own accounts (Transfer → Internal Transfer); with an Account filter, a transfer shows when either side is selected. Transfers are never counted as income or expenses.`}
                   action={addBtn('transfers', 'New transfer')} />
@@ -643,11 +643,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         <td className="actions-cell" data-label="">{rowActions('transfers', t)}</td></tr>))}
                     </tbody></table></Scrollable>
                 ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to Transfer → Internal Transfer — include them in the Type/Subtype filter, or check the period, category and account filters." : "Transfers between your accounts will appear here."} /></div>}
-              </>
+              </section>
             )}
 
             {tab === 'budgets' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Budgets">
                 <SectionHead title={`Budgets — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
                   sub={filterActive
                     ? `Budgets whose period/scope matches your filters (unscoped budgets always show). Filtered actual, filtered progress and filtered remaining come from the filtered transactions only; planned is the budget setting. Trading PnL is excluded while filters are active.`
@@ -711,11 +711,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     <button type="button" className="link-btn" onClick={() => go('budgets')}>Budgets view</button>.
                   </p>
                 )}
-              </>
+              </section>
             )}
 
             {tab === 'goals' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Savings goals">
                 <SectionHead title={`Savings goals — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
                   sub={filterActive
                     ? 'Each main amount is the filtered contribution from linked Saving transactions matching the top filter only, with filtered progress/remaining against the target. Overall saved-so-far is not shown while filters are active.'
@@ -762,11 +762,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   hint={data.goals.length
                     ? 'Goals belong to the Saving type — include Saving in the Type filter (or a Saving subtype) to see them.'
                     : 'Set a target and track your progress toward it. Link Saving transactions to a goal when you record them.'} /></div>}
-              </>
+              </section>
             )}
 
             {tab === 'debts' && (
-              <>
+              <section className="section-box page-section-box" aria-label="Debts">
                 <SectionHead title={`Debts — ${periodLabel}${filterActive ? ' · Filtered' : ''}`}
                   sub={filterActive
                     ? 'Only filtered received / paid / net from linked Debt transactions matching the top filter are shown. Overall amount, paid and remaining are excluded while filters are active.'
@@ -1070,7 +1070,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     : data.debts.length
                       ? 'Debts belong to the Debt type and their account — check the Type, Subtype and Account filters.'
                       : 'Use “Add debt I owe” when you receive money you must repay, or “Add debt owed to me” when you lend money. The remaining amount is tracked here until it is settled.'} /></div>}
-              </>
+              </section>
             )}
 
             {tab === 'calendar' && (
@@ -1421,7 +1421,7 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
     </div>
   );
   return (
-    <>
+    <section className="section-box page-section-box" aria-label="Types and subtypes">
       <SectionHead title={`Types & Subtypes — ${periodLabel}`}
         sub={activeFilterCount
           ? 'Filtered counts and totals from the filtered transactions only, plus filtered transfers under Transfer → Internal Transfer. Amounts in '
@@ -1437,7 +1437,7 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
       <SectionHead title="Manage types & subtypes"
         sub="The same manager as in Settings — changes here apply everywhere. It always shows the full structure, filtered or not." />
       <TypesManager onChanged={onChanged} />
-    </>
+    </section>
   );
 }
 
@@ -1452,7 +1452,7 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
   const breakdown = normalizeBreakdown(calendar?.by_category);
 
   return (
-    <>
+    <section className="section-box page-section-box" aria-label="Financial calendar and cash-flow analysis">
       <SectionHead title={`Financial calendar — ${monthLabel(month)}`}
         sub={periodMonth
           ? `Only transactions and transfers matching your filters in ${periodLabel}; every amount is filtered-only and opening/overall balances are excluded. Day net movement includes transfer sides; transfers never count as income or expenses.`
@@ -1521,7 +1521,7 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
           })}
         </div>
       )}
-    </>
+    </section>
   );
 }
 

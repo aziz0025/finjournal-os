@@ -4136,7 +4136,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched: the section box resets to a plain block in
    print and every rule below is screen-only.
    ============================================================ */
-:root{--fj-css-version:13.17.5}
+:root{--fj-css-version:13.17.6}
 @media screen{
   /* The one shared section box. */
   .section-box{background:#0A0A0A!important;
@@ -4348,6 +4348,250 @@ tbody tr:hover{background:var(--surface-2)}
 }
 /* Print/PDF unchanged: the shared box is screen-only and
    resets to the plain flowing block the report already had. */
+@media print{
+  .section-box{background:transparent!important;
+    border:0!important;border-radius:0!important;
+    box-shadow:none!important;padding:0!important;
+    margin:0!important}
+}
+
+/* ============================================================
+   v13.17.6 — approved Reports design on EVERY page
+   (screen only). The user approved the v13.17.5 Reports
+   look — each major section ONE shared large Jet Black
+   #0A0A0A box, thin #35A2F5 border, containing heading,
+   figures, charts and tables; no separate KPI boxes, no
+   inner divider lines, no coloured side lines, subtle
+   borderless inner panels only — and asked for it on all
+   other pages. This layer completes that exhaustively:
+   Home/Dashboard (hero + quick actions, Balances, Cash
+   flow, Finance, widgets, Trading), Finance every tab
+   (Accounts, Transactions, Transfers, Types, Budgets,
+   Goals, Debts, Calendar, Analytics), Budgets, Planning,
+   Work Hours, Shopping, Trading every tab (Accounts,
+   Analytics, Journal, Tools), Market (quotes, chart, SMC,
+   signals, import, setup), Market Clock, AI, Guide,
+   Settings and Admin (each collapsible section), Reports
+   (unchanged, already approved) and the auth pages
+   (sign-in/register/verify/recovery shell). Major
+   sections carry .section-box in the markup; this layer
+   also makes every standalone card / card grid / table /
+   panel the same one shared box and strips every inner
+   card, table, list, row and panel of its own border,
+   divider and side line, so no page can fall back to
+   separate boxes. Interactive inner items (list choices,
+   quotes, sessions, quick actions, calendar days) keep a
+   subtle borderless panel tint so they still read as
+   tappable; active/open state is a tint, never a border.
+   Controls (buttons, inputs, tabs, chips, badges) keep
+   their affordance borders — they are controls, not
+   section boxes. Calculations, features, trilingual
+   EN/DE/FA RTL, logo, navigation and strict M5
+   XAUUSD/EURUSD RR>=1:3 signals/background/Telegram are
+   untouched. Print/PDF unchanged: every rule is screen
+   only and the shared box resets in print below.
+   ============================================================ */
+:root{--fj-css-version:13.17.6}
+@media screen{
+  /* The one shared box, everywhere a major section sits. */
+  .section-box,.card,.hero,.auth-card,.modal,.guide-card,
+  .market-chart-card,.smc-panel,.signal-panel,.market-setup,
+  .market-import,.table-wrap,.filter-bar,.journal-filters,
+  .debt-group,.debt-toolbar,.attach-panel,.statement-bank-group,
+  .statement-confirm,.help-card,.alert,.msg-ai,.empty{
+    background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.6)!important;
+    border-radius:var(--radius);box-shadow:none!important}
+  .section-box{padding:20px;margin-top:28px;min-width:0}
+  .section-box>.section-head:first-child,
+  .section-box>.page-section-head:first-child{margin-top:0}
+  .page-section-box{margin-top:20px}
+  .home-hero-box,.ai-section-box{margin-top:0}
+  .tool-section-box{margin-top:16px}
+  .guide-section-box{margin-top:20px}
+  .analytics-section-box{margin-top:0}
+  /* Auth: the whole shell is the one box; side and form are
+     borderless inner panels inside it. */
+  .auth-section-box{padding:0!important;margin-top:0;
+    overflow:hidden}
+  .auth-section-box .auth-side,.auth-section-box .auth-card{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important}
+  .auth-point{border:0!important}
+  /* A card grid is itself the one shared box (budget/plan/
+     account/session/system/tool/chart grids, Home widgets,
+     Market quotes, journal cards, guide columns, type tree,
+     signal list, attachment grid). */
+  .grid:not(.kpi-cards),.chart-pair,.dash-widgets,.dash-main-grid,
+  .guide-cols,.market-quotes,.journal-cards,.system-grid,
+  .type-tree,.signal-list,.attach-grid,.shopping-layout,
+  .guide-toc-grid,.quick-actions,.module-toggle-grid{
+    background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.6)!important;
+    border-radius:var(--radius);box-shadow:none!important;
+    padding:20px!important;gap:20px 24px!important;min-width:0}
+  .quick-actions{margin-top:16px}
+  .guide-toc-grid,.module-toggle-grid{padding:0!important;
+    background:transparent!important;border:0!important}
+  /* Inside a shared box (or a card, or a card grid) nothing
+     draws a second box: cards, charts, tables, lists, KPI
+     grids, panels and nested section boxes are quiet
+     borderless inner panels separated by spacing only. */
+  .section-box .section-box,.section-box .card,
+  .section-box .chart-card,.section-box .hero,
+  .section-box .grid,.section-box .chart-pair,
+  .section-box .dash-widgets,.section-box .dash-main-grid,
+  .section-box .guide-cols,.section-box .market-quotes,
+  .section-box .journal-cards,.section-box .system-grid,
+  .section-box .type-tree,.section-box .signal-list,
+  .section-box .attach-grid,.section-box .shopping-layout,
+  .section-box .quick-actions,.section-box .table-wrap,
+  .section-box .filter-bar,.section-box .journal-filters,
+  .section-box .debt-group,.section-box .debt-toolbar,
+  .section-box .attach-panel,.section-box .help-card,
+  .section-box .smc-panel,.section-box .signal-panel,
+  .section-box .market-chart-card,.section-box .guide-card,
+  .section-box .statement-bank-group,
+  .section-box .statement-confirm,
+  .card .card,.card .chart-card,.card .grid,.card .chart-pair,
+  .card .table-wrap,.card .attach-panel,.card .help-card,
+  .grid>.card,.grid>.chart-card,.chart-pair>.card,
+  .chart-pair>.chart-card,.dash-widgets>.card,
+  .dash-main-grid>.card,.dash-main-grid>.chart-card,
+  .guide-cols>div,.journal-cards>.card,.system-grid>.card,
+  .shopping-layout>.card,.modal .card,.modal .table-wrap,
+  .modal .grid,.modal .chart-pair,.modal .attach-grid,
+  .card .attach-grid,.attach-panel .attach-grid,
+  .card .type-tree,.card .signal-list,.card .journal-cards{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important;margin-top:0}
+  .section-box .grid,.section-box .chart-pair,
+  .section-box .dash-widgets,.section-box .dash-main-grid,
+  .section-box .journal-cards,.section-box .system-grid,
+  .section-box .shopping-layout{gap:20px 24px!important}
+  .section-box .card[style],.section-box .grid[style]{
+    margin-top:16px}
+  /* Collapsible Settings/Admin sections: heading toggle is
+     part of the box, not a separate bordered bar. */
+  .home-hero-box .quick-actions{margin-top:16px}
+  .page-section-box .page-section-toggle{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important}
+  .page-section-box .page-section-body{margin-top:16px;
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important}
+  .nav button.active::before{content:none!important;
+    display:none!important}
+  .tool-spark svg{border:0!important;background:transparent!important}
+  .symbol-row,.backup-preview-meta>div,.statement-preview,
+  .signal-notifications,.debt-merge-panel,.filter-group-block,
+  .chat-log,.heatmap,.mini-bars,.tool-bars{
+    border:0!important;box-shadow:none!important}
+  .page-section-box.is-closed .page-section-body{margin-top:0}
+  /* No inner divider lines anywhere on screen: table rows,
+     list rows, category/debt/signal/shopping/audit rows,
+     calendar cells, chart footers, hero chips, plan
+     actions, sidebar foot and page head included. */
+  th,td,.list-item,.cat-row,.shopping-item,.debt-history-row,
+  .signal-row,.audit-group-row,.link-row,.adherence-row,
+  .acct-recon-row,.system-row,.chart-legend-row,.cal-day,
+  .work-day,.hero-chips,.chart-foot-stats,.plan-card-actions,
+  .page-head,.sidebar-foot,.modal-head,.chart-tooltip-foot,
+  .attach-panel-head,.debt-group-head,.signal-panel-head,
+  .smc-panel-head,.market-chart-head,.page-section-head{
+    border-top:0!important;border-bottom:0!important;
+    border-left:0!important;border-right:0!important}
+  .section-box .list-item,.card .list-item{
+    padding-left:0;padding-right:0}
+  /* No coloured side lines: stat/hero accents and alert
+     left edges stay removed on every page. */
+  .stat::before,.hero::before,.kpi-card::before,
+  [class*="stat-accent-"]::before{
+    content:none!important;display:none!important}
+  .alert{border-left:1px solid rgba(53,162,245,.6)!important}
+  .danger-card{border-color:rgba(53,162,245,.6)!important}
+  /* Subtle borderless inner panels for tappable items:
+     tint only, active/open is a stronger tint, no border. */
+  .market-quote,.shopping-list-card,.quick-action,
+  .guide-toc-item,.session-card,.debt-merge-option,
+  .type-tab,.tool-chip,.sheet-action,.more-item,
+  .day-choice-row,.attach-tile,.cal-day,.subtype-block,
+  .debt-card,.signal-row,.shopping-item,.cat-row{
+    background:rgba(53,162,245,.05)!important;
+    border:0!important;border-radius:var(--radius-sm);
+    box-shadow:none!important}
+  .market-quote.active,.shopping-list-card.active,
+  .type-tab.active,.tool-chip.active,.more-item.active,
+  .debt-merge-option.active,.session-card.is-open,
+  .cal-day.today,.work-day.today{
+    background:rgba(53,162,245,.16)!important;border:0!important}
+  .cal-day.blank{background:transparent!important}
+  .section-box .budget-card,.section-box .plan-card,
+  .section-box .acct-card,.section-box .trade-card,
+  .section-box .debt-card,.grid>.budget-card,
+  .grid>.plan-card,.grid>.acct-card,.journal-cards>.trade-card{
+    background:rgba(53,162,245,.04)!important;
+    border-radius:var(--radius-sm);padding:16px!important}
+  /* KPI/stat figures never draw their own box, even when the
+     stat element also carries .card (Finance overview, ring
+     stats): the grid is the one shared box. */
+  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
+  .report-kpis-trading>*,.dash-trading-stats>*,.shopping-stats>*,
+  .mini-stat-row>*,.grouped-stats>*,.debt-summary>*,.smc-grid>*,
+  .signal-grid>*,.tool-results>*,.plan-figures>*,.debt-figures>*,
+  .risk-grid>*,.acct-minis>*,.strip>*{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important}
+  .dash-widgets>.card{
+    background:rgba(53,162,245,.04)!important;
+    border-radius:var(--radius-sm);padding:16px!important}
+  .chart-legend,.chart-foot,.legend{border:0!important}
+  /* Tabs / segmented / section nav are controls inside the
+     page, not separate boxes. */
+  .tabs,.segmented,.section-nav,.type-tabs{
+    background:transparent!important;border:0!important;
+    box-shadow:none!important}
+  /* Empty states inside a box add no second box. */
+  .section-box .empty,.card .empty{
+    background:transparent!important;border:0!important;
+    padding:24px 0!important}
+  .empty{padding:36px 24px}
+}
+@media screen and (max-width:640px){
+  .section-box{padding:16px;margin-top:20px}
+  .home-hero-box,.ai-section-box,.analytics-section-box{
+    margin-top:0}
+  .grid:not(.kpi-cards),.chart-pair,.dash-widgets,
+  .dash-main-grid,.guide-cols,.market-quotes,.journal-cards,
+  .system-grid,.type-tree,.signal-list,.attach-grid,
+  .shopping-layout,.quick-actions{
+    padding:16px!important;gap:16px 14px!important}
+  .section-box .grid,.section-box .chart-pair,
+  .section-box .dash-widgets,.section-box .dash-main-grid,
+  .section-box .journal-cards,.section-box .system-grid,
+  .section-box .shopping-layout,.section-box .market-quotes,
+  .section-box .quick-actions,.section-box .guide-cols,
+  .section-box .type-tree,.section-box .signal-list,
+  .section-box .attach-grid{
+    padding:0!important;gap:16px 14px!important}
+  .auth-section-box{padding:0!important}
+}
+@media screen and (max-width:380px){
+  .section-box{padding:14px}
+  .auth-section-box{padding:0!important}
+}
+@media screen and (forced-colors:active){
+  .section-box,.card,.hero,.auth-card,.grid:not(.kpi-cards),
+  .chart-pair,.dash-widgets,.market-quotes,.table-wrap{
+    border:1px solid ButtonText!important}
+  .section-box .card,.section-box .grid,.grid>.card,
+  .market-quote,.shopping-list-card,.quick-action{
+    border:0!important}
+}
+/* Print/PDF unchanged: shared boxes are screen-only. */
 @media print{
   .section-box{background:transparent!important;
     border:0!important;border-radius:0!important;

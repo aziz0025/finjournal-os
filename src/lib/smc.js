@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.5 — SMC Analysis Robot (read-only).
+/* FinJournal OS v13.17.6 — SMC Analysis Robot (read-only).
    v13.15.3 strict signals: M5 XAUUSD/EURUSD only, minimum 1:3 RR
    to the nearest realistic opposing liquidity/structure level,
    confidence >= 70, and kill zone + HTF alignment + liquidity

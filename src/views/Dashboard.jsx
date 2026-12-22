@@ -24,7 +24,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.17.5 Home-first: paint instantly from the shared cache when
+  // v13.17.6 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(
@@ -180,6 +180,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
 
       {modules.finance && summary && (
         <>
+          <section className="section-box home-section-box home-hero-box" aria-label="Total balance and quick actions">
           <div className="hero">
             <div className="hero-grid">
               <div>
@@ -237,6 +238,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             <button className="quick-action" onClick={() => go('guide')}>
               <span className="qa-icon"><Icon name="guide" size={18} /></span>Guide</button>
           </div>
+          </section>
           <section className="section-box home-section-box" aria-label="Balances">
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />

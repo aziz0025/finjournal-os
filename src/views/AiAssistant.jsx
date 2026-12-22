@@ -55,7 +55,7 @@ export default function AiAssistant() {
         <p>Ask about your finances and trading. Answers are worked out from your own FinJournal OS data only — an offline summary of your figures, or your configured AI provider if one is set up.</p>
       </div>
       <ErrorBox message={error} />
-      <div className="card">
+      <div className="card section-box ai-section-box">
         <div className="chat-log" ref={logRef}>
           {!messages.length && (
             <div className="ai-empty">
