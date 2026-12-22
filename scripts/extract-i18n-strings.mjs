@@ -47,6 +47,9 @@ const EXCLUDE_KEYS = new Set([
   'href', 'src', 'className', 'color', 'fill', 'stroke', 'dataKey',
   'action', 'method', 'mode', 'format', 'system_key', 'default_direction',
   'storage_path', 'bucket', 'table', 'column', 'code', 'error_code',
+  // Translation payloads themselves (preset de/fa labels in
+  // shopping.js) and preset identity keys are not source UI text.
+  'de', 'fa', 'preset_key', 'slug',
   'status_code', 'type_key', 'kind_key', 'font', 'fontFamily', 'ease',
   'transition', 'transform', 'gridTemplateColumns', 'gridTemplateRows',
   'justifyContent', 'alignItems', 'textAlign', 'position', 'display',
@@ -305,6 +308,7 @@ export function invariantReason(s) {
     && /[äöüÄÖÜß]/.test(s)) return 'already German';
 
   if (/^[a-z][a-z0-9-]*([ ][a-z][a-z0-9-]*)*-\{\d+\}$/.test(s)) return 'CSS class template';
+  if (/^\{\d+\}\.[a-z-]+$/.test(s)) return 'preset-key template';
   if (/^[A-Z][a-z]+([A-Z][a-z]+)+$/.test(s)) return 'component / error name';
   if (/^[a-z]+\/$/.test(s)) return 'storage path prefix';
   if (/^[a-z-]+(, [a-z-]+)+$/.test(s)) return 'header list';

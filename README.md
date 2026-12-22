@@ -6,8 +6,9 @@ from any phone, tablet, or computer — **with no home server to run**.
 
 - Personal accounting: accounts, income, expenses, saving, debt,
   transfers, budgets, planning, goals, work hours, shopping lists
-  and reusable templates (checklists with quantity, unit, type,
-  subtype and category — no prices), multi-currency.
+  and reusable templates (checklists with quantity, unit and an
+  editable Shopping Type -> Category hierarchy — no prices),
+  multi-currency.
 - Forex journal: manual trade records with screenshots, strategy,
   session, risk, emotions, and analytics (win rate, profit factor,
   drawdown, performance by strategy / instrument / session).
@@ -1854,6 +1855,67 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.17.7 (Shopping Types -> Categories)
+
+Shopping now has an editable two-level hierarchy, like Finance:
+every item is filed as a **Shopping Type**, then a **Category
+inside that type** — for example **Fruits**, then **Apple**.
+Each user is seeded once with sensible presets: Fruits (Apple,
+Orange, Pomegranate, Banana and more), Vegetables, Liquids /
+Drinks, Meat & Fish, Dairy & Eggs, Bakery, Pantry, Frozen,
+Snacks & Sweets, Household, Cleaning, Personal Care, Health &
+Pharmacy, Baby & Children, Pet and Other, each with its own
+categories. In **Shopping -> Shopping types & categories** (one
+shared large box at the bottom of Shopping) you can add, rename,
+reorder and delete types and the categories inside them, and
+move a category to another type. The category picker in the
+item and template forms only shows the categories inside the
+chosen type. Preset names are translated in English, Deutsch
+and فارسی while they keep their preset name; anything you type
+or rename is shown exactly as entered. **There is still no
+price anywhere in Shopping.**
+
+Existing lists, templates and items are preserved: the upgrade
+files each item into the hierarchy from its old Type / Subtype /
+Category (for example Food / Fruit & vegetables / Apple becomes
+Fruits / Apple, and Drink / Water becomes Liquids / Drinks /
+Water; your own custom types and categories are kept as your
+own types and categories, and unclassified items stay
+unclassified). Deleting a type or category never deletes items
+— they keep their type and category names. The hierarchy is
+strictly per-user (owner-only Row Level Security, like every
+other table) and travels in your personal backup/restore.
+Reports and the PDF now show Shopping Type and Category (the
+old free-text Subtype column is gone from Shopping only;
+Finance is unchanged).
+
+Everything else is preserved exactly: all features and
+calculations, the one-shared-large-box-per-section design in
+Jet Black `#0A0A0A` with thin `#35A2F5` borders, trilingual
+English/Deutsch/فارسی with Persian right-to-left, the chosen
+logo, desktop sidebar + phone bottom navigation, strict
+per-user isolation, and strict **M5 XAUUSD/EURUSD signals at
+minimum 1:3 RR** with the every-minute background evaluator.
+**No Telegram change** and no secret changes. The stylesheet
+version stamp (`--fj-css-version` 13.17.7) and the JS/CSS
+mismatch self-recovery are preserved, so a device still holding
+older CSS updates itself once, with sign-in and data untouched.
+
+Upgrade order: back up first (Settings -> My backup, keep off
+the site), then run `upgrade-v13.17.7.sql` in the Supabase SQL
+Editor **before uploading the new files** (idempotent; it adds
+the hierarchy tables, seeds the presets for every existing
+user and files existing items once — running it again never
+brings back a preset you deleted; verify schema_version
+13.17.7). Then upload the files in `UPLOAD-LIST-v13.17.7.txt`
+and wait for Pages. **No Edge Function redeploy is needed**
+(the paste bundles only carry the new version header; Verify
+JWT stays OFF for `market-prices` only and ON for every other
+function, exactly as before). Open the app: it updates itself,
+starts on Home, shows 13.17.7, and Shopping has the Types ->
+Categories hierarchy with the category picker filtered by the
+chosen type, on phone, iPad/tablet and computer.
 
 ## Upgrade to v13.17.6 (one shared large box per section)
 

@@ -59,9 +59,10 @@ import {
   sanitizedDbDetail,
 } from './lib/restore-sanitize.js';
 import {
-  duplicateListName, groupShoppingItemsBy, isTemplateList,
-  listNameFromTemplate, shoppingTotals, sortShoppingItems,
-  templateListName,
+  SHOPPING_PRESET_TYPES, duplicateListName, groupShoppingItemsBy,
+  isTemplateList, listNameFromTemplate, mapLegacyShoppingClassification,
+  nestShoppingHierarchy, shoppingTotals, sortShoppingHierarchyRows,
+  sortShoppingItems, templateListName,
 } from './lib/shopping.js';
 import {
   bulkDeleteCountsMatch, bulkDeletePreview, normalizeBulkDeleteScope,
@@ -98,7 +99,7 @@ import {
 } from './lib/queryCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.17.6 shared query cache: instant page navigation from one
+/* v13.17.7 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -350,7 +351,7 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
     return new ApiError(503, 'This part of FinJournal OS needs the latest '
-      + 'database upgrade. The administrator needs to run upgrade-v13.4.sql '
+      + 'database upgrade. The administrator needs to run upgrade-v13.17.7.sql '
       + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
   }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -745,7 +746,7 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
-    // v13.17.6 per-user UI language; null before the SQL upgrade
+    // v13.17.7 per-user UI language; null before the SQL upgrade
     // (device language then applies, English by default).
     language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
@@ -934,8 +935,21 @@ const mapShoppingItem = (row) => ({
   quantity: num(row.quantity, 1), qty: num(row.quantity, 1),
   unit: row.unit || '', type: row.type || '', item_type: row.type || '',
   subtype: row.subtype || '', category: row.category || '',
+  shopping_type_id: row.shopping_type_id || null,
+  shopping_category_id: row.shopping_category_id || null,
   note: row.note || '', checked: row.checked === true,
   checked_at: row.checked_at || null,
+  sort_order: num(row.sort_order), created_at: row.created_at,
+  updated_at: row.updated_at || null,
+});
+const mapShoppingType = (row) => ({
+  id: row.id, name: row.name || '', preset_key: row.preset_key || null,
+  sort_order: num(row.sort_order), created_at: row.created_at,
+  updated_at: row.updated_at || null,
+});
+const mapShoppingCategory = (row) => ({
+  id: row.id, shopping_type_id: row.shopping_type_id,
+  name: row.name || '', preset_key: row.preset_key || null,
   sort_order: num(row.sort_order), created_at: row.created_at,
   updated_at: row.updated_at || null,
 });
@@ -4524,9 +4538,27 @@ function serializeShoppingList(list, items) {
     ...shoppingTotals(sorted),
   };
 }
+async function loadShoppingHierarchy(ctx) {
+  const [typeRows, categoryRows] = await Promise.all([
+    ownRows(ctx, 'shopping_types'), ownRows(ctx, 'shopping_categories'),
+  ]);
+  const types = sortShoppingHierarchyRows(typeRows.map(mapShoppingType));
+  const categories = sortShoppingHierarchyRows(
+    categoryRows.map(mapShoppingCategory));
+  return {
+    types, categories,
+    nested: nestShoppingHierarchy(types, categories),
+  };
+}
+const shoppingHierarchyPayload = (hierarchy) => ({
+  shopping_types: hierarchy.nested,
+  shopping_categories: hierarchy.categories,
+  hierarchy: hierarchy.nested,
+});
 async function loadShopping(ctx) {
-  const [listRows, itemRows] = await Promise.all([
+  const [listRows, itemRows, hierarchy] = await Promise.all([
     ownRows(ctx, 'shopping_lists'), ownRows(ctx, 'shopping_items'),
+    loadShoppingHierarchy(ctx),
   ]);
   const lists = listRows.map(mapShoppingList);
   const items = itemRows.map(mapShoppingItem);
@@ -4534,7 +4566,7 @@ async function loadShopping(ctx) {
   for (const item of items) {
     if (byList.has(String(item.list_id))) byList.get(String(item.list_id)).push(item);
   }
-  return { lists, items, byList };
+  return { lists, items, byList, hierarchy };
 }
 const sortShoppingLists = (lists) => [...lists].sort((a, b) =>
   String(b.date || '').localeCompare(String(a.date || ''))
@@ -4542,7 +4574,7 @@ const sortShoppingLists = (lists) => [...lists].sort((a, b) =>
   || String(a.name).localeCompare(String(b.name)));
 
 async function shoppingListsList(ctx, query) {
-  const { lists, byList } = await loadShopping(ctx);
+  const { lists, byList, hierarchy } = await loadShopping(ctx);
   let rows = sortShoppingLists(lists);
   const search = String(query.get('search') || '').trim().toLowerCase();
   if (search) {
@@ -4574,6 +4606,7 @@ async function shoppingListsList(ctx, query) {
     lists: payloads, shopping_lists: payloads, items: payloads,
     templates: payloads.filter(isTemplateList),
     regular_lists: payloads.filter((list) => !isTemplateList(list)),
+    ...shoppingHierarchyPayload(hierarchy),
   };
 }
 async function shoppingListGet(ctx, id) {
@@ -4653,6 +4686,8 @@ async function shoppingListDuplicate(ctx, id, body) {
       user_id: ctx.user.id, list_id: row.id, name: item.name,
       quantity: item.quantity, unit: item.unit, type: item.type || '',
       subtype: item.subtype || '', category: item.category,
+      shopping_type_id: item.shopping_type_id || null,
+      shopping_category_id: item.shopping_category_id || null,
       note: item.note,
       checked: resetChecked ? false : item.checked,
       checked_at: resetChecked ? null : item.checked_at,
@@ -4729,7 +4764,377 @@ async function shoppingClearChecked(ctx, id) {
   };
 }
 
-function shoppingItemValues(body, existing = null) {
+/* ---------------- shopping types & categories (v13.17.7) ----------------
+ * Editable per-user hierarchy, like Finance: Shopping Types, each
+ * containing Categories inside it. Presets are seeded by SQL; from
+ * then on every row is the user's own (add / rename / delete /
+ * reorder, move a category to another type). Deleting a type
+ * cascades to its categories and unlinks its items, which keep
+ * their text type/category snapshot — nothing is lost. Renaming or
+ * moving updates the linked items' snapshot text so lists, search
+ * and reports always show the current names. Owner-only throughout
+ * (RLS + user_id filters here + database guard triggers).
+ */
+
+const shoppingNameKey = (name) => String(name || '').trim().toLowerCase();
+
+async function shoppingHierarchyGet(ctx) {
+  return shoppingHierarchyPayload(await loadShoppingHierarchy(ctx));
+}
+
+function assertShoppingNameAvailable(rows, name, excludeId, label) {
+  const wanted = shoppingNameKey(name);
+  if (rows.some((row) => shoppingNameKey(row.name) === wanted
+    && String(row.id) !== String(excludeId))) {
+    validationError(`A ${label} with this name already exists.`);
+  }
+}
+
+const nextShoppingSortOrder = (rows) => rows.reduce(
+  (max, row) => Math.max(max, num(row.sort_order) + 10), 10);
+
+async function shoppingTypeCreate(ctx, body) {
+  const name = cleanText(body?.name, {
+    max: 100, label: 'Shopping type name', required: true,
+  });
+  const hierarchy = await loadShoppingHierarchy(ctx);
+  assertShoppingNameAvailable(hierarchy.types, name, null, 'shopping type');
+  const row = await insertRow('shopping_types', {
+    user_id: ctx.user.id, name,
+    sort_order: has(body, 'sort_order')
+      ? Math.trunc(cleanNumber(body.sort_order, { label: 'Sort order' }) ?? 0)
+      : nextShoppingSortOrder(hierarchy.types),
+  });
+  return { ...mapShoppingType(row), categories: [] };
+}
+
+async function shoppingTypeUpdate(ctx, id, body) {
+  const existing = mapShoppingType(await getOwned(ctx, 'shopping_types', id,
+    'Shopping type not found.'));
+  const name = has(body, 'name')
+    ? cleanText(body.name, {
+      max: 100, label: 'Shopping type name', required: true,
+    })
+    : existing.name;
+  if (shoppingNameKey(name) !== shoppingNameKey(existing.name)) {
+    const hierarchy = await loadShoppingHierarchy(ctx);
+    assertShoppingNameAvailable(hierarchy.types, name, id, 'shopping type');
+  }
+  const row = await updateRow('shopping_types', id, {
+    name,
+    sort_order: has(body, 'sort_order')
+      ? Math.trunc(cleanNumber(body.sort_order, { label: 'Sort order' })
+        ?? existing.sort_order)
+      : existing.sort_order,
+  });
+  if (name !== existing.name) {
+    // Keep linked items' snapshot text current (lists/search/reports).
+    await unwrap(supabase.from('shopping_items').update({ type: name })
+      .eq('user_id', ctx.user.id).eq('shopping_type_id', id));
+  }
+  const hierarchy = await loadShoppingHierarchy(ctx);
+  return hierarchy.nested.find((type) => String(type.id) === String(row.id))
+    || { ...mapShoppingType(row), categories: [] };
+}
+
+async function shoppingTypeDelete(ctx, id) {
+  const existing = mapShoppingType(await getOwned(ctx, 'shopping_types', id,
+    'Shopping type not found.'));
+  // Categories cascade; items unlink and keep their name snapshot.
+  await deleteRows('shopping_types',
+    (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return {
+    message: 'Shopping type deleted. Its categories were deleted and '
+      + 'its items keep their type and category names.',
+    id, name: existing.name,
+  };
+}
+
+async function shoppingCategoryCreate(ctx, body) {
+  const typeId = cleanId(body?.shopping_type_id ?? body?.type_id);
+  if (!typeId) validationError('Choose a shopping type for this category.');
+  await getOwned(ctx, 'shopping_types', typeId, 'Shopping type not found.');
+  const name = cleanText(body?.name, {
+    max: 100, label: 'Shopping category name', required: true,
+  });
+  const hierarchy = await loadShoppingHierarchy(ctx);
+  const siblings = hierarchy.categories
+    .filter((category) => String(category.shopping_type_id) === String(typeId));
+  assertShoppingNameAvailable(siblings, name, null, 'shopping category');
+  const row = await insertRow('shopping_categories', {
+    user_id: ctx.user.id, shopping_type_id: typeId, name,
+    sort_order: has(body, 'sort_order')
+      ? Math.trunc(cleanNumber(body.sort_order, { label: 'Sort order' }) ?? 0)
+      : nextShoppingSortOrder(siblings),
+  });
+  return mapShoppingCategory(row);
+}
+
+async function shoppingCategoryUpdate(ctx, id, body) {
+  const existing = mapShoppingCategory(await getOwned(
+    ctx, 'shopping_categories', id, 'Shopping category not found.'));
+  const name = has(body, 'name')
+    ? cleanText(body.name, {
+      max: 100, label: 'Shopping category name', required: true,
+    })
+    : existing.name;
+  const typeId = has(body, 'shopping_type_id') || has(body, 'type_id')
+    ? cleanId(body.shopping_type_id ?? body.type_id)
+    : existing.shopping_type_id;
+  if (!typeId) validationError('Choose a shopping type for this category.');
+  const type = mapShoppingType(await getOwned(ctx, 'shopping_types', typeId,
+    'Shopping type not found.'));
+  const hierarchy = await loadShoppingHierarchy(ctx);
+  const siblings = hierarchy.categories
+    .filter((category) => String(category.shopping_type_id) === String(typeId));
+  assertShoppingNameAvailable(siblings, name, id, 'shopping category');
+  const row = await updateRow('shopping_categories', id, {
+    name, shopping_type_id: typeId,
+    sort_order: has(body, 'sort_order')
+      ? Math.trunc(cleanNumber(body.sort_order, { label: 'Sort order' })
+        ?? existing.sort_order)
+      : existing.sort_order,
+  });
+  if (name !== existing.name
+    || String(typeId) !== String(existing.shopping_type_id)) {
+    await unwrap(supabase.from('shopping_items')
+      .update({
+        category: name, shopping_type_id: typeId, type: type.name,
+      })
+      .eq('user_id', ctx.user.id).eq('shopping_category_id', id));
+  }
+  return mapShoppingCategory(row);
+}
+
+async function shoppingCategoryDelete(ctx, id) {
+  const existing = mapShoppingCategory(await getOwned(
+    ctx, 'shopping_categories', id, 'Shopping category not found.'));
+  await deleteRows('shopping_categories',
+    (q) => q.eq('id', id).eq('user_id', ctx.user.id));
+  return {
+    message: 'Shopping category deleted. Its items keep their '
+      + 'type and category names.',
+    id, name: existing.name,
+  };
+}
+
+/** Reorder types (or one type's categories) to the given id order. */
+async function shoppingHierarchyReorder(ctx, body, kind) {
+  const ids = Array.isArray(body?.ids) ? body.ids.map(String) : null;
+  if (!ids || !ids.length || new Set(ids).size !== ids.length) {
+    validationError('Send the full new order as a list of ids.');
+  }
+  const hierarchy = await loadShoppingHierarchy(ctx);
+  let rows;
+  let table;
+  if (kind === 'types') {
+    rows = hierarchy.types;
+    table = 'shopping_types';
+  } else {
+    const typeId = cleanId(body?.shopping_type_id ?? body?.type_id);
+    if (!typeId) validationError('Choose a shopping type to reorder.');
+    await getOwned(ctx, 'shopping_types', typeId, 'Shopping type not found.');
+    rows = hierarchy.categories
+      .filter((category) => String(category.shopping_type_id) === String(typeId));
+    table = 'shopping_categories';
+  }
+  const known = new Set(rows.map((row) => String(row.id)));
+  if (ids.length !== rows.length || ids.some((id) => !known.has(id))) {
+    validationError('The new order must list every '
+      + `${kind === 'types' ? 'shopping type' : 'category of this type'} exactly once.`);
+  }
+  for (const [index, id] of ids.entries()) {
+    await updateRow(table, id, { sort_order: (index + 1) * 10 });
+  }
+  return shoppingHierarchyGet(ctx);
+}
+
+/**
+ * Find or create the hierarchy rows one legacy mapping points at
+ * (restore of a pre-v13.17.7 backup, or a legacy item create).
+ * Preset rows are recreated with their preset_key only when the
+ * mapping needs them and they are absent.
+ */
+async function resolveLegacyShoppingRows(ctx, hierarchy, mapping) {
+  let type = null;
+  if (mapping.typeKey) {
+    type = hierarchy.types.find((row) => row.preset_key === mapping.typeKey)
+      || null;
+    if (!type) {
+      const preset = SHOPPING_PRESET_TYPES
+        .find((row) => row.key === mapping.typeKey);
+      type = mapShoppingType(await insertRow('shopping_types', {
+        user_id: ctx.user.id, name: preset?.name || mapping.typeKey,
+        preset_key: mapping.typeKey,
+        sort_order: nextShoppingSortOrder(hierarchy.types),
+      }));
+      hierarchy.types.push(type);
+    }
+  } else {
+    type = hierarchy.types.find(
+      (row) => shoppingNameKey(row.name) === shoppingNameKey(mapping.typeName))
+      || null;
+    if (!type) {
+      type = mapShoppingType(await insertRow('shopping_types', {
+        user_id: ctx.user.id, name: mapping.typeName,
+        sort_order: nextShoppingSortOrder(hierarchy.types),
+      }));
+      hierarchy.types.push(type);
+    }
+  }
+  let category = null;
+  if (mapping.categoryKey) {
+    category = hierarchy.categories
+      .find((row) => row.preset_key === mapping.categoryKey) || null;
+    if (!category) {
+      const presetType = SHOPPING_PRESET_TYPES
+        .find((row) => row.key === mapping.typeKey);
+      const preset = presetType?.categories
+        .find((row) => row.key === mapping.categoryKey);
+      category = mapShoppingCategory(await insertRow('shopping_categories', {
+        user_id: ctx.user.id, shopping_type_id: type.id,
+        name: preset?.name || mapping.categoryKey,
+        preset_key: mapping.categoryKey,
+        sort_order: nextShoppingSortOrder(hierarchy.categories
+          .filter((row) => String(row.shopping_type_id) === String(type.id))),
+      }));
+      hierarchy.categories.push(category);
+    }
+  } else {
+    category = hierarchy.categories.find((row) => String(row.shopping_type_id)
+      === String(type.id)
+      && shoppingNameKey(row.name) === shoppingNameKey(mapping.categoryName))
+      || null;
+    if (!category) {
+      category = mapShoppingCategory(await insertRow('shopping_categories', {
+        user_id: ctx.user.id, shopping_type_id: type.id,
+        name: mapping.categoryName,
+        sort_order: nextShoppingSortOrder(hierarchy.categories
+          .filter((row) => String(row.shopping_type_id) === String(type.id))),
+      }));
+      hierarchy.categories.push(category);
+    }
+  }
+  return { type, category };
+}
+
+/**
+ * After restoring a backup: seed the presets when the backup carried
+ * no hierarchy at all (pre-v13.17.7 backup), then file every
+ * unlinked item that still carries legacy type/subtype/category
+ * text. Items already linked (current backups) are untouched, and
+ * an unclassified item stays unclassified.
+ */
+async function linkLegacyShoppingItems(ctx) {
+  let hierarchy = await loadShoppingHierarchy(ctx);
+  if (!hierarchy.types.length) {
+    const { error } = await supabase.rpc('seed_shopping_hierarchy',
+      { p_user_id: ctx.user.id });
+    if (error) throw mapDbError(error);
+    hierarchy = await loadShoppingHierarchy(ctx);
+  }
+  const items = (await ownRows(ctx, 'shopping_items')).map(mapShoppingItem)
+    .filter((item) => !item.shopping_type_id && !item.shopping_category_id
+      && (item.type || item.subtype || item.category));
+  let linked = 0;
+  for (const item of items) {
+    const mapping = mapLegacyShoppingClassification(item);
+    if (!mapping) continue;
+    const { type, category } = await resolveLegacyShoppingRows(
+      ctx, hierarchy, mapping);
+    await updateRow('shopping_items', item.id, {
+      shopping_type_id: type.id, shopping_category_id: category.id,
+      type: type.name, category: category.name,
+    });
+    linked += 1;
+  }
+  return linked;
+}
+
+/**
+ * Resolve an item body's classification to linked hierarchy rows +
+ * snapshot text. Explicit shopping_type_id / shopping_category_id
+ * win (category must be inside the type; category alone implies its
+ * type; type alone leaves the category empty). Without ids, an
+ * existing item keeps its links, and a new item's legacy free text
+ * is mapped into the hierarchy exactly like the SQL migration.
+ */
+async function resolveShoppingClassification(ctx, body, existing = null) {
+  const hasTypeId = has(body, 'shopping_type_id');
+  const hasCategoryId = has(body, 'shopping_category_id');
+  if (!hasTypeId && !hasCategoryId) {
+    if (existing) {
+      return {
+        shopping_type_id: existing.shopping_type_id || null,
+        shopping_category_id: existing.shopping_category_id || null,
+        type: has(body, 'type') || has(body, 'item_type')
+          ? cleanText(body.type ?? body.item_type, { max: 100, label: 'Type' })
+          : existing.type || '',
+        subtype: has(body, 'subtype')
+          ? cleanText(body.subtype, { max: 100, label: 'Subtype' })
+          : existing.subtype || '',
+        category: has(body, 'category')
+          ? cleanText(body.category, { max: 100, label: 'Category' })
+          : existing.category || '',
+      };
+    }
+    const legacy = {
+      name: body?.name,
+      type: cleanText(body?.type ?? body?.item_type, { max: 100, label: 'Type' }),
+      subtype: cleanText(body?.subtype, { max: 100, label: 'Subtype' }),
+      category: cleanText(body?.category, { max: 100, label: 'Category' }),
+    };
+    const mapping = mapLegacyShoppingClassification(legacy);
+    if (!mapping) {
+      const { name: _legacyName, ...legacyText } = legacy;
+      return {
+        shopping_type_id: null, shopping_category_id: null, ...legacyText,
+      };
+    }
+    const hierarchy = await loadShoppingHierarchy(ctx);
+    const { type, category } = await resolveLegacyShoppingRows(
+      ctx, hierarchy, mapping);
+    return {
+      shopping_type_id: type.id, shopping_category_id: category.id,
+      type: type.name, subtype: legacy.subtype, category: category.name,
+    };
+  }
+  const typeId = hasTypeId ? cleanId(body.shopping_type_id)
+    : existing?.shopping_type_id || null;
+  const categoryId = hasCategoryId ? cleanId(body.shopping_category_id)
+    : existing?.shopping_category_id || null;
+  let type = null;
+  let category = null;
+  if (categoryId) {
+    category = mapShoppingCategory(await getOwned(
+      ctx, 'shopping_categories', categoryId, 'Shopping category not found.'));
+  }
+  if (typeId) {
+    type = mapShoppingType(await getOwned(ctx, 'shopping_types', typeId,
+      'Shopping type not found.'));
+  }
+  if (category && type
+    && String(category.shopping_type_id) !== String(type.id)) {
+    validationError('That category is not inside the chosen shopping type.');
+  }
+  if (category && !type) {
+    type = mapShoppingType(await getOwned(ctx, 'shopping_types',
+      category.shopping_type_id, 'Shopping type not found.'));
+  }
+  return {
+    shopping_type_id: type?.id || null,
+    shopping_category_id: category?.id || null,
+    type: type?.name || '',
+    // Filing into the hierarchy retires the legacy subtype snapshot
+    // for this item; clearing the type keeps whatever text was sent.
+    subtype: type ? '' : cleanText(body?.subtype ?? existing?.subtype, {
+      max: 100, label: 'Subtype',
+    }),
+    category: category?.name || '',
+  };
+}
+
+function shoppingItemValues(body, existing = null, classification = null) {
   const quantityGiven = has(body, 'quantity') || has(body, 'qty');
   const quantity = quantityGiven || !existing
     ? cleanNumber(body?.quantity ?? body?.qty,
@@ -4749,15 +5154,25 @@ function shoppingItemValues(body, existing = null) {
     unit: has(body, 'unit')
       ? cleanText(body.unit, { max: 50, label: 'Unit' })
       : existing?.unit || '',
-    type: has(body, 'type') || has(body, 'item_type')
-      ? cleanText(body.type ?? body.item_type, { max: 100, label: 'Type' })
-      : existing?.type || '',
-    subtype: has(body, 'subtype')
-      ? cleanText(body.subtype, { max: 100, label: 'Subtype' })
-      : existing?.subtype || '',
-    category: has(body, 'category')
-      ? cleanText(body.category, { max: 100, label: 'Category' })
-      : existing?.category || '',
+    // Classification (linked type/category + snapshot text) is
+    // resolved by resolveShoppingClassification; the fallbacks keep
+    // the legacy free-text behaviour for any direct caller.
+    shopping_type_id: classification?.shopping_type_id
+      ?? existing?.shopping_type_id ?? null,
+    shopping_category_id: classification?.shopping_category_id
+      ?? existing?.shopping_category_id ?? null,
+    type: classification ? classification.type
+      : has(body, 'type') || has(body, 'item_type')
+        ? cleanText(body.type ?? body.item_type, { max: 100, label: 'Type' })
+        : existing?.type || '',
+    subtype: classification ? classification.subtype
+      : has(body, 'subtype')
+        ? cleanText(body.subtype, { max: 100, label: 'Subtype' })
+        : existing?.subtype || '',
+    category: classification ? classification.category
+      : has(body, 'category')
+        ? cleanText(body.category, { max: 100, label: 'Category' })
+        : existing?.category || '',
     note: has(body, 'note') || has(body, 'notes')
       ? cleanText(body.note ?? body.notes, { max: 2000, label: 'Note' })
       : existing?.note || '',
@@ -4783,7 +5198,8 @@ async function shoppingItemCreate(ctx, listId, body) {
   // Quick add is the same route with only a name: quantity defaults
   // to 1 and unit/category/note stay empty until edited.
   await getOwned(ctx, 'shopping_lists', listId, 'Shopping list not found.');
-  const values = shoppingItemValues(body);
+  const classification = await resolveShoppingClassification(ctx, body);
+  const values = shoppingItemValues(body, null, classification);
   if (!has(body, 'sort_order')) {
     const siblings = await ownRows(ctx, 'shopping_items',
       (q) => q.eq('list_id', listId));
@@ -4809,8 +5225,11 @@ async function shoppingItemUpdate(ctx, itemId, body, listId = null) {
       'Shopping list not found.');
     targetListId = String(body.list_id);
   }
+  const classification = await resolveShoppingClassification(
+    ctx, body, existing);
   const row = await updateRow('shopping_items', itemId, {
-    ...shoppingItemValues(body, existing), list_id: targetListId,
+    ...shoppingItemValues(body, existing, classification),
+    list_id: targetListId,
   });
   return serializeShoppingItem(mapShoppingItem(row));
 }
@@ -4831,7 +5250,7 @@ async function shoppingItemDelete(ctx, itemId, listId = null) {
   return { message: 'Shopping item deleted.', id: itemId, list_id: existing.list_id };
 }
 async function shoppingOverview(ctx) {
-  const { lists, byList } = await loadShopping(ctx);
+  const { lists, byList, hierarchy } = await loadShopping(ctx);
   const payloads = sortShoppingLists(lists).map((list) =>
     serializeShoppingList(list, byList.get(String(list.id))));
   // Templates are reusable starting points, not shopping in
@@ -4850,12 +5269,13 @@ async function shoppingOverview(ctx) {
     completed_lists_count: regular.filter((list) => list.complete).length,
     ...totals,
     totals: { lists: regular.length, templates: templates.length, ...totals },
+    ...shoppingHierarchyPayload(hierarchy),
   };
 }
 /** Report section: lists dated in the period (undated lists count by
  *  creation date), item-count progress only — no prices, no money. */
 async function shoppingReportSection(ctx, period) {
-  const { lists, byList } = await loadShopping(ctx);
+  const { lists, byList, hierarchy } = await loadShopping(ctx);
   // Templates are not shopping done in the period, so they stay out
   // of the report totals (counted separately as templates_count).
   const templates = lists.filter(isTemplateList);
@@ -4881,6 +5301,8 @@ async function shoppingReportSection(ctx, period) {
     by_type: breakdown('type'),
     by_subtype: breakdown('subtype'),
     by_category: breakdown('category'),
+    shopping_types_count: hierarchy.types.length,
+    shopping_categories_count: hierarchy.categories.length,
   };
 }
 
@@ -6160,7 +6582,7 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
-  // Inline logo data URI (v13.17.6): report email header needs no
+  // Inline logo data URI (v13.17.7): report email header needs no
   // binary logo file on the host; clients that block data: images
   // simply show the wordmark beside it.
   const logoUrl = LOGO_REPORT_DATA_URI;
@@ -6791,11 +7213,17 @@ const BACKUP_COLLECTIONS = [
   { key: 'plan_transaction_links', table: 'plan_links',
     fk: { plan_id: 'plans', transaction_id: 'transactions' }, renames: {},
     columns: ['plan_id', 'transaction_id'] },
+  { key: 'shopping_types', table: 'shopping_types', fk: {}, renames: {},
+    columns: ['name', 'preset_key', 'sort_order'] },
+  { key: 'shopping_categories', table: 'shopping_categories',
+    fk: { shopping_type_id: 'shopping_types' }, renames: {},
+    columns: ['shopping_type_id', 'name', 'preset_key', 'sort_order'] },
   { key: 'shopping_lists', table: 'shopping_lists', fk: {}, renames: {},
     columns: ['name', 'list_date', 'store', 'notes', 'is_template'] },
   { key: 'shopping_items', table: 'shopping_items',
-    fk: { list_id: 'shopping_lists' }, renames: {},
-    columns: ['list_id', 'name', 'quantity', 'unit', 'type', 'subtype', 'category', 'note', 'checked', 'checked_at', 'sort_order'] },
+    fk: { list_id: 'shopping_lists', shopping_type_id: 'shopping_types',
+      shopping_category_id: 'shopping_categories' }, renames: {},
+    columns: ['list_id', 'name', 'quantity', 'unit', 'type', 'subtype', 'category', 'shopping_type_id', 'shopping_category_id', 'note', 'checked', 'checked_at', 'sort_order'] },
   { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
     columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived'] },
   { key: 'trading_cash_movements', table: 'trading_cash_movements',
@@ -7487,6 +7915,12 @@ async function replaceUserData(ctx, parsed) {
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
+    // Shopping hierarchy (v13.17.7): a pre-hierarchy backup carries
+    // no shopping_types, so seed the presets and file its items
+    // from their legacy type/subtype/category text; a current
+    // backup restores its hierarchy above and this only links any
+    // item that arrived unlinked with legacy text.
+    restoredCounts.shopping_items_linked = await linkLegacyShoppingItems(ctx);
     // Rebuild debt opening links from debt_event='opening'. The
     // pointer is the INITIAL opening only — applied "Add more"
     // increases are history entries, never the opening (v13.11.1).
@@ -7773,6 +8207,31 @@ async function route(method, pathname, query, body, formData, onProgress) {
     }
     if (is('shopping', 'lists') && method === 'POST') return shoppingListCreate(ctx, body);
     if (is('shopping', 'overview') && method === 'GET') return shoppingOverview(ctx);
+    if ((is('shopping', 'types') || is('shopping', 'hierarchy')) && method === 'GET') {
+      return shoppingHierarchyGet(ctx);
+    }
+    if (is('shopping', 'types') && method === 'POST') return shoppingTypeCreate(ctx, body);
+    if (is('shopping', 'types', 'reorder') && method === 'POST') {
+      return shoppingHierarchyReorder(ctx, body, 'types');
+    }
+    if (is('shopping', 'types', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return shoppingTypeUpdate(ctx, id(2), body);
+    }
+    if (is('shopping', 'types', '*') && method === 'DELETE') {
+      return shoppingTypeDelete(ctx, id(2));
+    }
+    if (is('shopping', 'categories') && method === 'POST') {
+      return shoppingCategoryCreate(ctx, body);
+    }
+    if (is('shopping', 'categories', 'reorder') && method === 'POST') {
+      return shoppingHierarchyReorder(ctx, body, 'categories');
+    }
+    if (is('shopping', 'categories', '*') && ['PUT', 'PATCH'].includes(method)) {
+      return shoppingCategoryUpdate(ctx, id(2), body);
+    }
+    if (is('shopping', 'categories', '*') && method === 'DELETE') {
+      return shoppingCategoryDelete(ctx, id(2));
+    }
     if (is('shopping', 'lists', '*') && method === 'GET') return shoppingListGet(ctx, id(2));
     if (is('shopping', 'lists', '*') && ['PUT', 'PATCH'].includes(method)) {
       return shoppingListUpdate(ctx, id(2), body);
