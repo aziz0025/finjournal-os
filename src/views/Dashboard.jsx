@@ -1,3 +1,4 @@
+/* FinJournal OS v13.18.0. */
 import React, { useCallback, useEffect, useState } from 'react';
 import { CashFlowChart, CompositionChart, DonutChart, NetAreaChart, ProgressRing, TrendArea } from '../components/charts.jsx';
 import { directionLabel } from '../financeTypes.js';
@@ -24,7 +25,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.17.8 Home-first: paint instantly from the shared cache when
+  // v13.17.9 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(

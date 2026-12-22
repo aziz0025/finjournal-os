@@ -27,7 +27,7 @@ const noTranslateProps = (row) => (isUnrenamedShoppingPreset(row)
   ? {} : { 'data-no-translate': '' });
 
 /**
- * Touch-friendly - quantity + stepper (v13.17.8), shared by the
+ * Touch-friendly - quantity + stepper (v13.17.9), shared by the
  * add form, the item details form and every list/template item
  * row. Whole quantities step by 1 and never go below 1; fractional
  * quantities step by 0.5 and never go below 0.5 (see
@@ -76,7 +76,7 @@ function QuantityStepper({
  * Multiple lists (name, date, store), each a checklist of items
  * (quantity, unit, shopping type + category, note) that can be
  * checked off. Classification is the per-user hierarchy at the
- * bottom of this page (v13.17.8): editable Shopping Types, each
+ * bottom of this page (v13.17.9): editable Shopping Types, each
  * containing editable Categories inside it, seeded with presets
  * (Fruits with Apple/Orange/Pomegranate/Banana, Vegetables,
  * Liquids / Drinks, …) and then fully the user's own — add, rename,
@@ -84,7 +84,7 @@ function QuantityStepper({
  * template items alike; the category picker only ever shows the
  * categories inside the chosen type.
  *
- * Since v13.17.8 the Type + Category define the item: the add form
+ * Since v13.17.9 the Type + Category define the item: the add form
  * is only Type, Category (filtered by Type), Quantity with a
  * -/+ stepper, Unit and Add / Add with details — there is no
  * free-text item name, and a new item shows its Category name.
@@ -118,7 +118,7 @@ export default function Shopping() {
   const [resetting, setResetting] = useState(false);
   // {mode: 'save-template'|'from-template', name, date, store}
   const [templateForm, setTemplateForm] = useState(null);
-  // Add form (v13.17.8): Type + Category define the item — no
+  // Add form (v13.17.9): Type + Category define the item — no
   // free-text name. `fractional` keeps 0.5 steps once a fractional
   // quantity has been typed or stepped to.
   const [quick, setQuick] = useState({

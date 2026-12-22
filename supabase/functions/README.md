@@ -11,9 +11,9 @@ secret ever reaches the browser.
 | `delete-account` | Delete your own account completely; requires `{password, confirm:"DELETE"}` (password re-verified; blocked for the sole admin) | Any signed-in user, for themselves only |
 | `send-email` | New-request alert to admins, account-notice resends, admin test email, report email with PDF attachment to your own address (SMTP or Resend) | Signed-in users; notices + test admins only |
 | `ai-assistant` | AI analysis of a summary of your own data; offline summary fallback with no key, optional per-request user key | Approved users |
-| `market-prices` | Read-only IG market data for XAUUSD + EURUSD (own rolling latest-300 candles), strict M5 SMC signal history (minimum 1:3 RR, confidence >= 70, 2-hour cooldown) + Telegram alerts, and the every-minute background evaluator (`background_evaluate`, pg_cron/pg_net). No order/position endpoints exist in it | Approved users; background action also via internal `MARKET_CRON_SECRET` header (pg_cron) or owner/admin manual run |
+| `market-prices` | Read-only IG market DETAILS only (v13.18.0) for exactly 10 symbols (XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL): price/bid/ask/spread/daily change %/high/low/status/updated, shared 1.5s cache, labelled public fallback with no fabricated bid/ask. No chart, signals, candle storage, background evaluator, Telegram, or order/position endpoints | Approved users (`{action:"snapshot"}` only) |
 
-Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`, and `market-smc.ts` — the SMC/signal logic generated verbatim from `src/lib/smc.js` + `src/lib/signals.js` by `scripts/build-market-shared.py` so browser and background evaluator share one implementation).
+Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`).
 
 ## Secrets
 
@@ -32,8 +32,7 @@ not set them, and you must never copy the service-role key anywhere else.
 | `AI_MODEL` | Optional | `gpt-4o-mini` (default) |
 | `IG_USERNAME` / `IG_PASSWORD` / `IG_API_KEY` | For Market page | Your IG login + API key (My IG → Settings → API keys) |
 | `IG_ENV` | For Market page | `demo` or `live` — must match the IG account above |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Optional (Market alerts) | Telegram Bot API token + target chat id; values only here |
-| `MARKET_CRON_SECRET` | For background evaluator (v13.15.3) | Long random internal secret; matching Vault secret `market_cron_secret` (see `BACKGROUND-EVALUATOR-SETUP-v13.15.3.md`) |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `MARKET_CRON_SECRET` | No longer used (v13.18.0) | Market alerts/background evaluator were removed; these may be deleted |
 
 Without SMTP/Resend secrets, `send-email` replies
 `{ ok: false, error: "email_not_configured", message: "..." }` naming the
@@ -43,7 +42,7 @@ provided numbers: `{ ok: true, mode: "offline", answer: "..." }`.
 Without the IG secrets, `market-prices` replies HTTP 200
 `{ ok: true, configured: false, missing: [...] }` (secret names only)
 and the Market page shows setup instructions. The IG login is only
-used to read prices (`POST /session`, `GET /markets`, `GET /prices`);
+used to read prices (`POST /session`, `GET /markets` snapshots/search only);
 the function contains no trading endpoints, and IG credentials must
 only ever be entered as Edge Function secrets — never in GitHub,
 the website settings or chat.
@@ -65,15 +64,11 @@ the website settings or chat.
 
 Keep **Verify JWT** switched **ON** for `admin-actions`,
 `delete-account`, `send-email` and `ai-assistant` (it is on by
-default). Turn **Verify JWT OFF for `market-prices` only**
-(v13.15.3): the project publishable key (`sb_publishable_...`)
-is not a JWT, so the platform check would reject the pg_cron /
-pg_net background call before the function runs. `market-prices`
-enforces its own gate itself — a verified signed-in approved
-user for every normal action, and the exact internal
-`MARKET_CRON_SECRET` header (or an owner/admin login) for
-`background_evaluate`; see
-`BACKGROUND-EVALUATOR-SETUP-v13.15.3.md`.
+default). Turn **Verify JWT OFF for `market-prices` only**:
+the project publishable key (`sb_publishable_...`) is not a
+JWT, and `market-prices` enforces its own gate itself — a
+verified signed-in approved user for its only action
+(`snapshot`).
 
 ## Deploy — Option B: Supabase CLI (recommended)
 

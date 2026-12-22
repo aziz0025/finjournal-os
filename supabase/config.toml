@@ -40,16 +40,12 @@ verify_jwt = true
 [functions.ai-assistant]
 verify_jwt = true
 
-# market-prices: Verify JWT OFF for this function ONLY
-# (v13.15.3). The project publishable key (sb_publishable_...)
-# is not a JWT, so the platform Verify JWT check rejects the
-# every-minute pg_cron/pg_net background call before the
-# function runs. The function enforces its own gate itself:
-# getCaller verifies the signed-in user's token + approved
-# status for every normal action, and background_evaluate
-# requires the exact x-market-cron-secret header
-# (constant-time compared with MARKET_CRON_SECRET) or an
-# owner/admin login. Every other function keeps Verify JWT ON.
-# See BACKGROUND-EVALUATOR-SETUP-v13.15.3.md.
+# market-prices: Verify JWT OFF for this function ONLY.
+# The project publishable key (sb_publishable_...) is not a
+# JWT; the function enforces its own gate itself: getCaller
+# verifies the signed-in user's token + approved status for
+# its only action (snapshot, read-only 10-symbol details since
+# v13.18.0 -- no chart, signals, background evaluator or
+# Telegram). Every other function keeps Verify JWT ON.
 [functions.market-prices]
 verify_jwt = false
