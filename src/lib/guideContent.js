@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.6 — in-app Guide content ("How to use").
+/* FinJournal OS v13.17.7 — in-app Guide content ("How to use").
  *
  * Precise, section-by-section instructions for the whole app. This is
  * static content: it ships inside the Guide page chunk, is preloaded
@@ -123,7 +123,8 @@ export const GUIDE_SECTIONS = [
     title: 'Shopping',
     summary: 'Home-grocery lists and checklists with reusable templates — quantity and unit, deliberately no prices.',
     steps: [
-      'Create a list, then add items with quantity, unit, and Type/Subtype/Category.',
+      'Create a list, then add items with quantity, unit, and a Shopping Type and Category (for example Fruits, then Apple).',
+      'Shopping types & categories at the bottom of Shopping is yours to edit: add, rename, reorder or delete types and the categories inside them — Fruits, Vegetables and Liquids / Drinks are only starting presets.',
       'Tick items as you shop; progress shows checked, remaining and percent.',
       'Save a list as a template to reuse it, create a list from a template, or Reset a list to untick everything.',
       'Duplicate a list for the next shop; clear checked items when you are done.',

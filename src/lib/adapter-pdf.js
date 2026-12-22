@@ -80,7 +80,7 @@ const CONTENT_W = PAGE_W - MARGIN * 2;
 const BOTTOM = PAGE_H - 48; // lowest content edge (footer sits below)
 const PAGE_TOP = 50; // first content line on pages 2+ (running head above)
 
-/* v13.17.6 report header logo: embedded JPEG (black ground, so the
+/* v13.17.7 report header logo: embedded JPEG (black ground, so the
  * white book stays visible on the light header band), decoded once.
  * Drawn inside the existing 34pt header band -- report layout,
  * colours and type sizes are otherwise unchanged. */
@@ -234,7 +234,7 @@ const statusLabel = (value) => ({
 // straight quotes), the middle dot and Latin-1 letters are kept and
 // encoded as single WinAnsi bytes below.
 export function sanitizePdfText(value) {
-  // v13.17.6: the formal PDF follows Deutsch; فارسی keeps the
+  // v13.17.7: the formal PDF follows Deutsch; فارسی keeps the
   // English PDF because built-in Helvetica/WinAnsi cannot draw
   // Persian script (it would become "?"). Print/CSV/email do
   // follow فارسی. User names that match no label stay unchanged.
@@ -987,7 +987,7 @@ function headerBlock(layout, report, scopeTitle, base) {
   const prepared = report.prepared_for || report.generated_for || {};
   const periodText = cleanPeriodLabel(report);
   // Compact main-colour header band, navy text, no accent rule.
-  // v13.17.6: chosen logo as a 28pt black badge at the left of the
+  // v13.17.7: chosen logo as a 28pt black badge at the left of the
   // band; band height and every type size stay exactly as before.
   layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, MAIN);
   const logoIndex = layout.page.images.length;
@@ -1762,9 +1762,9 @@ function workSection(layout, work, number) {
 }
 
 function shoppingSection(layout, shopping, number) {
-  // Checklist only (v13.5.0): item-count progress, quantity, unit,
-  // type, subtype and category per item (templates excluded by the
-  // report builder) -- no prices and no money totals anywhere.
+  // Checklist only: item-count progress, quantity, unit, shopping
+  // type and category per item (templates excluded by the report
+  // builder) -- no prices and no money totals anywhere.
   const lists = shopping.lists || shopping.shopping_lists || [];
   layout.defer((l) => l.heading(number, 'Shopping'));
   layout.block((l) => { const layout = l;
@@ -1799,7 +1799,7 @@ function shoppingSection(layout, shopping, number) {
       return;
     }
     layout.table(
-      ['Item', 'Qty', 'Unit', 'Type', 'Subtype', 'Category', 'Checked'],
+      ['Item', 'Qty', 'Unit', 'Type', 'Category', 'Checked'],
       items.map((item) => [
         {
           text: item.note ? `${item.name} (${item.note})` : (item.name || '-'),
@@ -1808,16 +1808,15 @@ function shoppingSection(layout, shopping, number) {
         fmtNum(item.quantity, Number.isInteger(Number(item.quantity)) ? 0 : 2),
         item.unit || '-',
         item.type || '-',
-        item.subtype || '-',
         item.category || '-',
         item.checked
           ? { text: 'Checked', color: POS, bold: true }
           : { text: 'Remaining', color: WARN, bold: true },
       ]),
-      [0.26, 0.08, 0.09, 0.14, 0.16, 0.14, 0.13],
+      [0.30, 0.08, 0.10, 0.18, 0.18, 0.16],
       {
-        align: ['left', 'right', 'left', 'left', 'left', 'left', 'left'],
-        totals: ['Total', String(items.length), '', '', '', '',
+        align: ['left', 'right', 'left', 'left', 'left', 'left'],
+        totals: ['Total', String(items.length), '', '', '',
           `${list.checked_items ?? 0} checked`],
       },
     );
@@ -1825,7 +1824,6 @@ function shoppingSection(layout, shopping, number) {
   }
   for (const [key, title, label] of [
     ['by_type', 'By type', 'Type'],
-    ['by_subtype', 'By subtype', 'Subtype'],
     ['by_category', 'By category', 'Category'],
   ]) {
     const rows = (shopping[key] || []).filter((row) => row.total_items);
@@ -2178,7 +2176,7 @@ export function buildReportEmail(
       + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
       + `background:${bg}">${esc(v)}</td></tr>`;
   }).join('');
-  // v13.17.6: logo badge in the header band when the caller passes
+  // v13.17.7: logo badge in the header band when the caller passes
   // an absolute https/http URL (email clients block data: images);
   // without one the header is the exact previous text-only band.
   const rawLogoUrl = String(logoUrl || '');

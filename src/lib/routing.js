@@ -1,5 +1,5 @@
 /**
- * Hash routing (v10.1; launch rule v13.17.6).
+ * Hash routing (v10.1; launch rule v13.17.7).
  *
  * Every fresh app launch, reopen or refresh starts on Home
  * (Dashboard), whatever hash the browser restored — including an
@@ -42,7 +42,7 @@ export function launchRoute() {
 }
 
 /**
- * Normalize a fresh launch to Home before first render (v13.17.6).
+ * Normalize a fresh launch to Home before first render (v13.17.7).
  * Rewrites any restored/deep-linked initial hash to #/dashboard via
  * history.replaceState — replace, not push, so the restored entry
  * does not linger in history — and returns the launch route. A

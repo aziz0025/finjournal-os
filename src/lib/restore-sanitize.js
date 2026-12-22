@@ -25,6 +25,8 @@ export const RESTORE_DEFAULTS = {
   trades: { status: 'closed', currency: 'USD', risk_auto: true, session_auto: true, emotions: '', source: 'manual' },
   exchange_rates: { note: '' },
   work_entries: { break_minutes: 0, kind: 'work', paid: true },
+  shopping_types: { name: '', sort_order: 0 },
+  shopping_categories: { name: '', sort_order: 0 },
   shopping_lists: { name: '', store: '', notes: '', is_template: false },
   shopping_items: { name: '', quantity: 1, unit: '', type: '', subtype: '', category: '', note: '', checked: false, sort_order: 0 },
   work_settings: { contract_hours_week: 40, contract_hours_month: 173.33, daily_overtime_threshold_hours: 8, currency: 'EUR' },
@@ -64,8 +66,10 @@ export const RESTORE_TABLE_COLUMNS = {
   trade_attachments: ['id','user_id','trade_id','file_name','storage_path','content_type','size_bytes','caption','label'],
   exchange_rates: ['id','user_id','quote_currency','base_currency','rate','rate_date','note'],
   work_entries: ['id','user_id','work_date','start_time','end_time','break_minutes','kind','absence_type','shift_name','workplace','note','paid'],
+  shopping_types: ['id','user_id','name','preset_key','sort_order'],
+  shopping_categories: ['id','user_id','shopping_type_id','name','preset_key','sort_order'],
   shopping_lists: ['id','user_id','name','list_date','store','notes','is_template'],
-  shopping_items: ['id','user_id','list_id','name','quantity','unit','type','subtype','category','note','checked','checked_at','sort_order'],
+  shopping_items: ['id','user_id','list_id','name','quantity','unit','type','subtype','category','shopping_type_id','shopping_category_id','note','checked','checked_at','sort_order'],
   work_settings: ['user_id','contract_hours_week','contract_hours_month','daily_overtime_threshold_hours','hourly_wage','currency'],
 };
 
@@ -241,6 +245,9 @@ export function restoreNaturalKey(collectionKey, values) {
     case 'exchange_rates':
       return values.base_currency && values.quote_currency && values.rate_date
         ? `fx:${values.base_currency}:${values.quote_currency}:${values.rate_date}` : null;
+    case 'shopping_types':
+    case 'shopping_categories':
+      return values.preset_key ? `preset:${values.preset_key}` : null;
     case 'plan_transaction_links':
       return values.plan_id && values.transaction_id
         ? `link:${values.plan_id}:${values.transaction_id}` : null;
@@ -579,6 +586,18 @@ export function sanitizeRestoreRow(collectionKey, values) {
       values.paid = values.kind === 'absence_unpaid' ? false : boolOr(values.paid, true);
       values.work_date = validDate(values.work_date)
         || new Date().toISOString().slice(0, 10);
+      break;
+    case 'shopping_types':
+      values.name = String(values.name || '').trim() || 'Shopping type';
+      values.preset_key = String(values.preset_key || '').trim() || null;
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
+      break;
+    case 'shopping_categories':
+      // A category whose type is not in the backup cannot be restored.
+      if (!values.shopping_type_id) return null;
+      values.name = String(values.name || '').trim() || 'Shopping category';
+      values.preset_key = String(values.preset_key || '').trim() || null;
+      values.sort_order = intIn(values.sort_order, -100000, 100000, 0);
       break;
     case 'shopping_lists':
       values.name = String(values.name || '').trim() || 'Shopping list';
