@@ -197,7 +197,7 @@ export default function Planning({ user }) {
 
       {loading ? <Loading label="Loading plans…" /> : !overview ? null : (
         <>
-          <div className="kpi-grid">
+          <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
               <div>
                 <p className="stat-label">Plan adherence · {monthLabel(month)}</p>
@@ -317,7 +317,7 @@ export default function Planning({ user }) {
                           : <span className="badge">Auto-matched actual</span>}
                         {p.archived && <span className="badge badge-archived">Archived</span>}
                       </div>
-                      <div className="plan-figures">
+                      <div className="plan-figures kpi-cards">
                         <div><span>Planned</span><strong>{fmtMoney(p.planned_amount, p.currency || base)}</strong>
                           {p.currency && p.currency !== base && (() => {
                             const conv = convertedToBase({

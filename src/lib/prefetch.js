@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.3 — background preload/prefetch.
+/* FinJournal OS v13.17.4 — background preload/prefetch.
  *
  * After sign-in, Home renders first and immediately. Only then, when
  * the browser is idle, the other main pages' code chunks and their

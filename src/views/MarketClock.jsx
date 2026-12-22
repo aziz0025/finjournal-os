@@ -74,7 +74,7 @@ export function SessionStrip({ timezone }) {
     // logic the trade form uses for auto-session detection.
     const local = sessionsAt(now);
     return (
-      <div className="strip" aria-label="Market session status">
+      <div className="strip kpi-cards" aria-label="Market session status">
         {SESSION_DEFS.map((def) => {
           const open = local.open.includes(def.name);
           return (
@@ -89,7 +89,7 @@ export function SessionStrip({ timezone }) {
     );
   }
   return (
-    <div className="strip" aria-label="Market session status">
+    <div className="strip kpi-cards" aria-label="Market session status">
       {data.sessions.map((s) => (
         <span className="strip-item" key={s.name}>
           <span className={`dot ${s.is_open ? 'dot-open' : 'dot-closed'}`} />

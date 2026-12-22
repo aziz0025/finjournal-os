@@ -1,0 +1,210 @@
+FinJournal OS SITE edition v13.17.4 — GitHub upload list
+Individual KPI/stat cards, enforced: fixes the iPad state where
+the footer showed 13.17.3 (fresh JS) but Finance/Trading
+Reports and Analytics still rendered as one consolidated panel
+(stale CSS). The stylesheet stamps --fj-css-version; the app
+compares it with the running build on launch/focus and
+self-recovers (cache clear + one guarded cache-busting reload,
+sign-in/data untouched) on any mismatch, and a new service
+worker taking control reloads once instead of leaving a
+mixed-version page. Every KPI/stat (Home, Finance overview/
+Analytics, Trading Journal analytics, Reports finance/trading,
+Shopping, Admin, WorkHours, Budgets/Planning, debt totals,
+Market SMC/signal figures, trading-tool results and the other
+KPI/stat grids) is its own equal Jet Black #0A0A0A box with a
+thin 1px #35A2F5 border on phone/tablet/desktop, EN/DE/FA RTL,
+no overflow. Text-only deploy: the in-app logo is a base64 data
+URI in UTF-8 JS and the favicon is a UTF-8 SVG, so no binary
+push is needed for this release. Binary PWA/apple/source icons
+are listed separately below and remain in the full package.
+Preserved: calculations/features, trilingual EN/DE/FA RTL,
+chosen logo, black #000000 / Jet Black #0A0A0A / thin #35A2F5
+design, navigation, strict M5 XAUUSD/EURUSD RR>=1:3 signals +
+background evaluator. No Telegram change. No secret changes.
+
+Deploy order:
+1. Back up (Settings -> My backup, keep off the site).
+2. Run upgrade-v13.17.4.sql; verify schema_version=13.17.4
+   (idempotent version stamp only).
+3. Upload the TEXT-ONLY runtime files below; wait for Pages.
+   IMPORTANT: src/styles.css must be in the upload — it carries
+   the individual-card layer and the --fj-css-version stamp.
+4. NO Edge Function redeploy needed (bundles only carry the
+   v13.17.4 header). Verify JWT OFF only market-prices, ON others.
+5. Open the app: shows 13.17.4, starts on Home, each KPI/stat
+   in its own equal box on phone, iPad/tablet and computer.
+   A device still holding stale CSS updates itself once —
+   no manual cache clearing, sign-in and data stay.
+6. Optional later: upload the separated binary icons so installed
+   PWA/home-screen icons also refresh (remove/re-add once if cached).
+
+Runtime files (text-only, UTF-8):
+.env.example
+README.md
+UPLOAD-LIST-v13.17.4.txt
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/market-prices.ts
+edge-functions/send-email.ts
+index.html
+package-lock.json
+package.json
+public/favicon.svg
+public/manifest.webmanifest
+public/sw.js
+public/version.json
+scripts/build-edge-bundles.py
+scripts/build-logo-assets.py
+scripts/build-market-shared.py
+scripts/build-sql.py
+scripts/extract-i18n-strings.mjs
+setup.sql
+src/App.jsx
+src/aiText.js
+src/api.js
+src/audit.js
+src/components/AdminTools.jsx
+src/components/Attachments.jsx
+src/components/BrandLogo.jsx
+src/components/DeleteAllTransactions.jsx
+src/components/LanguageSelector.jsx
+src/components/MyBackup.jsx
+src/components/StatementImport.jsx
+src/components/SystemPanel.jsx
+src/components/TradingAccounts.jsx
+src/components/TradingAnalytics.jsx
+src/components/TradingSymbols.jsx
+src/components/TradingTools.jsx
+src/components/TypesManager.jsx
+src/components/charts.jsx
+src/components/lazyView.jsx
+src/components/ui.jsx
+src/financeTypes.js
+src/lib/adapter-backup.js
+src/lib/adapter-pdf.js
+src/lib/aiText.js
+src/lib/bulk-delete.js
+src/lib/chartViewport.js
+src/lib/compute.js
+src/lib/convert-entry.js
+src/lib/db.js
+src/lib/debts.js
+src/lib/finance-filter.js
+src/lib/guideContent.js
+src/lib/homeAnalytics.js
+src/lib/i18n-dictionary.js
+src/lib/i18n.js
+src/lib/logo-data.js
+src/lib/market.js
+src/lib/money.js
+src/lib/mtImport.js
+src/lib/numeric.js
+src/lib/offlineAi.js
+src/lib/prefetch.js
+src/lib/queryCache.js
+src/lib/recovery.js
+src/lib/report-logo.js
+src/lib/restore-sanitize.js
+src/lib/routing.js
+src/lib/serviceWorker.js
+src/lib/sessions.js
+src/lib/shopping.js
+src/lib/signals.js
+src/lib/smc.js
+src/lib/statement-import.js
+src/lib/statement-pdf.js
+src/lib/supabase.js
+src/lib/symbols.js
+src/lib/tradingMeta.js
+src/lib/tradingTools.js
+src/main.jsx
+src/numeric.js
+src/roles.js
+src/routing.js
+src/sessions.js
+src/styles.css
+src/symbols.js
+src/tradingMeta.js
+src/tradingTools.js
+src/utils.js
+src/views/Admin.jsx
+src/views/AiAssistant.jsx
+src/views/Auth.jsx
+src/views/Budgets.jsx
+src/views/Dashboard.jsx
+src/views/Finance.jsx
+src/views/FinanceAnalytics.jsx
+src/views/Guide.jsx
+src/views/Market.jsx
+src/views/MarketClock.jsx
+src/views/Planning.jsx
+src/views/Reports.jsx
+src/views/Settings.jsx
+src/views/Shopping.jsx
+src/views/Trading.jsx
+src/views/WorkHours.jsx
+supabase/README-schema.md
+supabase/config.toml
+supabase/functions/README.md
+supabase/functions/_shared/cors.ts
+supabase/functions/_shared/email.ts
+supabase/functions/_shared/market-smc.ts
+supabase/functions/_shared/supabase.ts
+supabase/functions/admin-actions/index.ts
+supabase/functions/ai-assistant/index.ts
+supabase/functions/delete-account/index.ts
+supabase/functions/market-prices/index.ts
+supabase/functions/send-email/index.ts
+supabase/migrations/0001_schema.sql
+supabase/migrations/0002_rls.sql
+supabase/migrations/0003_storage_rpc.sql
+supabase/migrations/0004_status_flow_approved_rls.sql
+supabase/migrations/0005_v11_1.sql
+supabase/migrations/0006_v11_2.sql
+supabase/migrations/0007_v12_4.sql
+supabase/migrations/0008_v12_5.sql
+supabase/migrations/0009_v13_4.sql
+supabase/migrations/0010_v13_5.sql
+supabase/migrations/0011_v13_14_market_candles.sql
+supabase/migrations/0012_v13_14_2_market_candle_cleanup.sql
+supabase/migrations/0013_v13_14_3_market_history_import.sql
+supabase/migrations/0014_v13_14_4_btc_tiny_quote_cleanup.sql
+supabase/migrations/0015_v13_14_5_market_two_symbols_prune.sql
+supabase/migrations/0016_v13_15_0_rolling300_signals.sql
+supabase/migrations/0017_v13_15_1_m15_strict_signals_telegram.sql
+supabase/migrations/0018_v13_15_2_background_evaluator.sql
+supabase/migrations/0019_v13_15_3_m5_strict_signals.sql
+supabase/migrations/0020_v13_16_0_home_guide_recovery.sql
+supabase/migrations/0021_v13_16_1_launch_home.sql
+supabase/migrations/0022_v13_17_0_trilingual.sql
+supabase/migrations/0023_v13_17_1_logo.sql
+supabase/migrations/0024_v13_17_2_inline_logo.sql
+supabase/migrations/0025_v13_17_3_kpi_cards.sql
+supabase/migrations/0026_v13_17_4_kpi_cards_cache.sql
+upgrade-v13.17.2.sql
+upgrade-v13.17.3.sql
+upgrade-v13.17.4.sql
+upgrade.sql
+vite.config.js
+
+Binary files (separated, optional later upload):
+assets/finjournal-os-logo-transparent.png
+assets/finjournal-os-logo.jpg
+public/apple-touch-icon.png
+public/favicon-16.png
+public/favicon-32.png
+public/favicon-48.png
+public/favicon.ico
+public/icon-192.png
+public/icon-384.png
+public/icon-512.png
+public/icon-maskable-192.png
+public/icon-maskable-512.png
+public/logo-report.png
+public/logo.png
+
+Test files:
+tests/v13174-kpi-cards-cache.test.js
+tests/schema.test.mjs
+(plus version-string updates in the other tests/*.test.js)

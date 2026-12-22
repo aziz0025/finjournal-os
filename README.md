@@ -1855,6 +1855,51 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.17.4 (individual KPI/stat cards, enforced)
+
+Fixes the iPad report where the footer already showed 13.17.3
+but Finance/Trading Reports and Analytics still rendered as one
+consolidated panel: that was fresh JS running on stale
+consolidated-panel CSS. The stylesheet now stamps its version
+(`--fj-css-version`) and the app compares it with the running
+build on every launch/focus — on a mismatch it clears the app
+caches and reloads once with a cache-busting address (guarded,
+deferred while typing; sign-in and all data are untouched, they
+never live in the cache). A new service worker taking control
+likewise reloads once instead of leaving a mixed-version page.
+
+Every KPI/stat is its **own equal box** — Home, Finance
+overview and Analytics, Trading Journal analytics, Reports
+finance and trading, Shopping, Admin, WorkHours, Budgets/
+Planning, debt totals, Market SMC/signal figures, trading-tool
+results and the other KPI/stat grids. Each card is Jet Black
+`#0A0A0A` with its own thin 1px `#35A2F5` border on the black
+`#000000` page, equal widths and equal heights per row on
+phone (two columns), tablet/iPad (three columns) and computer,
+labels and subtext wrapping cleanly without overflowing in
+English, Deutsch and فارسی (RTL). Charts and tables keep their
+own boxes; print/PDF is unchanged. No coloured side lines.
+
+Everything else is preserved exactly: all features and
+calculations, trilingual English/Deutsch/فارسی with Persian
+right-to-left, the chosen logo, desktop sidebar + phone bottom
+navigation, strict per-user isolation, and strict
+**M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with the
+every-minute background evaluator. **No Telegram change** and no
+secret changes.
+
+Upgrade order: back up first (Settings → My backup, keep off the
+site), run `upgrade-v13.17.4.sql` in the Supabase SQL Editor
+(idempotent version stamp only — no table, policy, cron, signal
+or data change; verify schema_version 13.17.4). Then upload the
+files in `UPLOAD-LIST-v13.17.4.txt` and wait for Pages. **No Edge
+Function redeploy is needed** (the paste bundles only carry the
+new version header; Verify JWT stays OFF for `market-prices`
+only and ON for every other function, exactly as before). Open
+the app: it updates itself, starts on Home, shows 13.17.4, and
+each KPI/stat is in its own box — on the iPad too, with no
+manual cache clearing.
+
 ## Upgrade to v13.17.3 (individual KPI/stat cards)
 
 Every KPI/stat now sits in **its own equal box** instead of one

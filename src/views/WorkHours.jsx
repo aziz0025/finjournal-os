@@ -223,7 +223,7 @@ export default function WorkHours({ user }) {
 
       {loading ? <Loading label="Loading work hours…" /> : (
         <>
-          <div className="kpi-grid no-print">
+          <div className="kpi-grid kpi-cards no-print">
             {contractCard('This week', week, contractWeek)}
             {contractCard(`Month · ${monthLabel(month)}`, monthTotals, settings?.contract_hours_per_month)}
             <Stat label="Year to date" value={fmtHours(yearTotals.hours)}
@@ -237,7 +237,7 @@ export default function WorkHours({ user }) {
             )}
           </div>
 
-          <div className="mini-stat-row no-print">
+          <div className="mini-stat-row kpi-cards no-print">
             <div className="mini-stat"><p className="stat-label">Sick days</p><p className="mini-stat-value">{absence.sick_days ?? 0}</p></div>
             <div className="mini-stat"><p className="stat-label">Vacation days</p><p className="mini-stat-value">{absence.vacation_days ?? 0}</p></div>
             <div className="mini-stat"><p className="stat-label">Unpaid days</p><p className="mini-stat-value">{absence.unpaid_days ?? 0}</p></div>
@@ -380,7 +380,7 @@ export default function WorkHours({ user }) {
             {report ? (
               <div style={{ marginTop: 20 }}>
                 {reportTotalRows.length > 0 && (
-                  <div className="kpi-grid" style={{ marginBottom: 16 }}>
+                  <div className="kpi-grid kpi-cards" style={{ marginBottom: 16 }}>
                     {reportTotalRows.map(([k, v]) => (
                       <Stat key={k} label={prettyKey(k)}
                         value={/hour/i.test(k) && typeof v === 'number' ? fmtHours(v)

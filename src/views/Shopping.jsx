@@ -329,7 +329,7 @@ export default function Shopping() {
         </div>
       ) : (
         <>
-          <div className="grid grid-4 shopping-stats">
+          <div className="grid grid-4 shopping-stats kpi-cards">
             <Stat accent="finance" label="Shopping lists" value={regularLists.length}
               sub={templates.length
                 ? `plus ${countLabel(templates.length, 'template')}` : 'no templates yet'} />

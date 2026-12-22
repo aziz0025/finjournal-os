@@ -35,7 +35,7 @@ import {
 import { registerServiceWorker } from '../lib/serviceWorker.js';
 import { getNumberLocale, translateText } from '../lib/i18n.js';
 
-/* Market (v13.17.3) — SMC Analysis Robot + strict M5 signal
+/* Market (v13.17.4) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
@@ -596,7 +596,7 @@ function SmcPanel({ smc, backtest, symbol, timeframe, currentPrice, spread }) {
               ? ` Not recorded/notified: ${sig.qualityFailures.join(' ')}`
               : ''}
       </p>
-      <div className="smc-grid">
+      <div className="smc-grid kpi-cards">
         <div><span>HTF bias</span><strong>{smc.bias.label}</strong><small>{smc.bias.source}</small></div>
         <div><span>Structure</span><strong>{smc.trend}</strong><small>{smc.lastEvent ? `${smc.lastEvent.kind} ${smc.lastEvent.direction}` : 'No break yet'}</small></div>
         <div><span>Dealing range</span><strong>{smc.range ? smc.range.zone : '—'}</strong><small>{smc.range ? `${Math.round(smc.range.positionPct * 100)}% of range` : ''}</small></div>
@@ -655,7 +655,7 @@ function saveNotifications(rows) {
   } catch { /* storage full/blocked: notifications are best-effort */ }
 }
 
-/* v13.17.3: one shared registration for the whole app (safe cache +
+/* v13.17.4: one shared registration for the whole app (safe cache +
  * update in lib/serviceWorker.js); Market reuses it for push. */
 const registerMarketServiceWorker = registerServiceWorker;
 
@@ -975,7 +975,7 @@ function SignalHistoryPanel({
                   {s.confidence}/100
                 </span>
               </div>
-              <div className="signal-grid">
+              <div className="signal-grid kpi-cards">
                 <div><span>Entry</span><strong>{formatMarketPrice(s.entry, s.symbol)}</strong>
                   <small>{s.entry_zone_bottom != null && s.entry_zone_top != null
                     ? `${formatMarketPrice(s.entry_zone_bottom, s.symbol)} – ${formatMarketPrice(s.entry_zone_top, s.symbol)}`

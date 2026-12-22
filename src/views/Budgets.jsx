@@ -210,7 +210,7 @@ export default function Budgets({ user }) {
 
       {loading ? <Loading label="Loading budgets…" /> : !overview ? null : (
         <>
-          <div className="kpi-grid">
+          <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
               <div>
                 <p className="stat-label">Overall progress · {monthLabel(month)}</p>
@@ -311,7 +311,7 @@ export default function Budgets({ user }) {
                         <span className="badge">{kind.label}</span>
                         {b.archived && <span className="badge badge-archived">Archived</span>}
                       </div>
-                      <div className="plan-figures">
+                      <div className="plan-figures kpi-cards">
                         <div><span>Planned</span><strong>{fmtMoney(b.planned_amount, b.currency || base)}</strong>
                           {b.currency && b.currency !== base && (() => {
                             const conv = convertedToBase({
@@ -329,7 +329,7 @@ export default function Budgets({ user }) {
                       <Progress value={pct} max={100} />
                       {b.kind === 'trading' && (b.capital_amount != null || b.max_risk_percent != null
                         || b.daily_loss_limit != null || b.weekly_loss_limit != null) && (
-                        <div className="risk-grid">
+                        <div className="risk-grid kpi-cards">
                           {b.capital_amount != null && <span>Capital<strong>{fmtMoney(b.capital_amount, b.currency || base)}</strong></span>}
                           {b.max_risk_percent != null && <span>Max risk<strong>{Number(b.max_risk_percent)}%</strong></span>}
                           {b.daily_loss_limit != null && <span>Daily loss limit<strong>{fmtMoney(b.daily_loss_limit, b.currency || base)}</strong></span>}

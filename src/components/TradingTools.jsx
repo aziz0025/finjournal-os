@@ -538,7 +538,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         <section className="card tool-card" aria-live="polite">
           <SectionHead title="Your position"
             sub={`${preset.symbol} · ${sizing.direction === 'sell' ? 'Short' : sizing.direction === 'buy' ? 'Long' : 'Direction from stop'} · amounts in ${quote}`} />
-          <div className="tool-results">
+          <div className="tool-results kpi-cards">
             <Result hero label="Lot size" value={sizing.lots ? fmtNum(sizing.lots, 2) : '0.00'}
               sub={sizing.exactLots ? `exact ${fmtNum(sizing.exactLots, 4)} → rounded down` : 'enter entry & stop'} />
             <Result label="Risk if stopped" value={money(sizing.actualRisk, quote)}
@@ -614,7 +614,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label="Lots (blank = calculated)" value={form.pipLots} onChange={set('pipLots')} min="0" />
             <NumField label="Leverage (1 : x)" value={form.leverage} onChange={set('leverage')} min="1" integer />
           </div>
-          <div className="tool-results" style={{ marginTop: 16 }}>
+          <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
             <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${effPipSize}`} />
             <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={money(pip.total, quote)} tone="pos"
               sub={pipLotsIsFallback ? 'per 1 lot — enter lots or size a position above' : undefined} />
@@ -685,7 +685,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <Result label="Payoff ratio" value={exp.payoffRatio ? `${exp.payoffRatio.toFixed(2)} : 1` : '—'}
               sub={`break-even win rate ${pct(exp.breakEvenWinRate)}`} />
           </div>
-          <div className="tool-results" style={{ marginTop: 16 }}>
+          <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
             <Result hero label="Expectancy / trade" value={money(exp.expectancy, baseCurrency)}
               tone={exp.expectancy > 0 ? 'pos' : exp.expectancy < 0 ? 'neg' : ''}
               sub={`${exp.expectancyR.toFixed(3)}R per trade`} />
@@ -712,7 +712,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               <NumField label="Months" value={form.growthMonths} onChange={set('growthMonths')} min="0" integer />
               <NumField label={`Monthly deposit (${baseCurrency})`} value={form.growthDeposit} onChange={set('growthDeposit')} min="0" />
             </div>
-            <div className="tool-results" style={{ marginTop: 16 }}>
+            <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
               <Result hero label="Projected balance" value={money(growth.endBalance, baseCurrency)} tone="pos" />
               <Result label="You put in" value={money(growth.startBalance + growth.totalDeposits, baseCurrency)}
                 sub={`deposits ${money(growth.totalDeposits, baseCurrency)}`} />
@@ -840,7 +840,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   placeholder="Invalidation and skip reasons" />
               </Field>
             </div>
-            <div className="tool-results" style={{ marginTop: 16 }} aria-live="polite">
+            <div className="tool-results kpi-cards" style={{ marginTop: 16 }} aria-live="polite">
               <Result hero label="Planned lot size" value={planSizing.lots ? fmtNum(planSizing.lots, 2) : '0.00'}
                 sub={`risk ${money(planSizing.actualRisk, form.planCurrency)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
               <Result label="Risk : reward" value={planRr.rr ? `${planRr.rr.toFixed(2)}R` : '—'}

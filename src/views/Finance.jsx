@@ -792,7 +792,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                 {/* Totals summary, both directions. Overall remaining
                     when unfiltered; filtered movement only while a
                     Finance top filter is active. */}
-                <div className="card debt-summary" aria-label="Debt totals">
+                <div className="card debt-summary kpi-cards" aria-label="Debt totals">
                   {filterActive ? (<>
                     <div className="debt-summary-item">
                       <p className="stat-label">Debt I Owe · filtered net · {periodLabel}</p>
@@ -939,7 +939,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 </div>
                                 {filterActive ? (
                                   <>
-                                    <div className="debt-figures">
+                                    <div className="debt-figures kpi-cards">
                                       <div className="debt-figure"><div className="stat-label">Filtered received</div><strong>{fmtMoney(d.display_received ?? movement.received ?? 0, d.currency)}</strong></div>
                                       <div className="debt-figure"><div className="stat-label">Filtered paid</div><strong>{fmtMoney(d.display_paid ?? movement.paid ?? 0, d.currency)}</strong></div>
                                       <div className="debt-figure"><div className="stat-label">Filtered net</div><strong className={toneOf(d.display_net ?? movement.net)}>{fmtMoney(d.display_net ?? movement.net ?? 0, d.currency)}</strong></div>
@@ -951,7 +951,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                   </>
                                 ) : (
                                   <>
-                                    <div className="debt-figures">
+                                    <div className="debt-figures kpi-cards">
                                       <div className="debt-figure"><div className="stat-label">Amount — overall</div><strong>{fmtMoney(d.display_amount ?? d.amount, d.currency)}</strong></div>
                                       <div className="debt-figure"><div className="stat-label">{owedToMe ? 'Received — overall' : 'Paid — overall'}</div><strong>{fmtMoney(d.display_paid_amount ?? d.paid_amount ?? 0, d.currency)}</strong></div>
                                       <div className="debt-figure"><div className="stat-label">Remaining — overall</div><strong>{fmtMoney(d.display_remaining ?? remaining, d.currency)}</strong></div>

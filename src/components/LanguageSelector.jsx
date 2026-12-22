@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.3 — language selector (sign-in + Settings).
+/* FinJournal OS v13.17.4 — language selector (sign-in + Settings).
  * Options always show their native names (English / Deutsch /
  * فارسی) so the way back is recognisable in every language; the
  * surrounding label and hint translate through the DOM translator. */

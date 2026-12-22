@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.3 — service worker (safe cache + update).
+/* FinJournal OS v13.17.4 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -17,10 +17,15 @@
      skipWaiting + clients.claim make the update take over at once,
      and the page reloads itself once (deferred while typing) so
      code and worker are never mixed-version.
+   v13.17.4: cache writes are awaited (a worker terminated
+   mid-write could otherwise lose the fresh shell/asset), and
+   the page-side --fj-css-version check (src/lib/serviceWorker.js)
+   guarantees fresh JS never renders on stale CSS — the exact
+   mixed-version state behind the iPad consolidated-panel report.
    Push/notification handling is unchanged: closed-app push only
    arrives when VAPID server keys are configured. */
 
-const SW_VERSION = '13.17.3';
+const SW_VERSION = '13.17.4';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];
@@ -82,7 +87,7 @@ self.addEventListener('fetch', (event) => {
         const fresh = await fetch(request, { cache: 'no-store' });
         if (fresh && fresh.ok) {
           const cache = await caches.open(SHELL_CACHE);
-          cache.put('./index.html', fresh.clone());
+          await cache.put('./index.html', fresh.clone());
         }
         return fresh;
       } catch (err) {
@@ -101,7 +106,7 @@ self.addEventListener('fetch', (event) => {
       const cached = await cache.match(request);
       if (cached) return cached;
       const fresh = await fetch(request);
-      if (fresh && fresh.ok) cache.put(request, fresh.clone());
+      if (fresh && fresh.ok) await cache.put(request, fresh.clone());
       return fresh;
     })());
     return;
@@ -113,7 +118,7 @@ self.addEventListener('fetch', (event) => {
       const fresh = await fetch(request);
       if (fresh && fresh.ok) {
         const cache = await caches.open(SHELL_CACHE);
-        cache.put(request, fresh.clone());
+        await cache.put(request, fresh.clone());
       }
       return fresh;
     } catch (err) {

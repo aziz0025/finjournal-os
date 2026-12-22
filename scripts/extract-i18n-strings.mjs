@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.3 — visible-string extractor for i18n coverage.
+/* FinJournal OS v13.17.4 — visible-string extractor for i18n coverage.
  *
  * Walks every UI-facing source file (src/**, the Supabase Edge
  * Function sources whose messages/emails reach the user, and

@@ -4202,3 +4202,170 @@ tbody tr:hover{background:var(--surface-2)}
       border:1px solid ButtonText!important}
   }
 }
+
+/* ============================================================
+   v13.17.4 — individual KPI/stat cards, enforced (screen only).
+   Why this layer exists: on the user's iPad the footer already
+   showed 13.17.3 (fresh JS) while Finance/Trading Reports and
+   Analytics still rendered as ONE consolidated panel — the
+   pre-v13.17.3 grouped-panel CSS was still the CSS in effect.
+   Rendered-DOM checks of the v13.17.3 source (393x852,
+   1032x1376, 1440x900) prove its layer is correct when it is
+   the CSS that loads, so v13.17.4 hardens delivery AND makes
+   the separation unmistakable:
+   - the stylesheet stamps --fj-css-version; the app compares it
+     with its JS version on every launch/focus and self-recovers
+     (cache clear + one cache-busting reload, auth/data kept)
+     when they differ, so fresh JS can never sit on stale CSS;
+   - container/card rules carry !important and plain rgba()
+     borders (no color-mix / container-query dependency), and
+     breakpoints are flat top-level media queries, so no older
+     grouped-panel layer and no Safari parsing quirk can merge
+     the cards back into one panel;
+   - the border is a clearly visible thin 1px #35A2F5 line.
+   Coverage is exhaustive: Home/Dashboard, Finance overview and
+   Analytics, Trading Journal analytics, Reports finance and
+   trading, Shopping, Admin, WorkHours mini-stats, Budgets/
+   Planning ring cards, the debt totals summary, Market SMC and
+   signal figures, trading-tool results, plan/debt figures,
+   risk figures, account minis and the market-clock strip.
+   Every KPI/stat is its OWN equal Jet Black #0A0A0A box on the
+   black #000000 page; equal 1fr columns, equal heights per row,
+   clean label/value/subtext wrapping, EN/DE/FA RTL follows
+   direction. Charts and tables keep their own boxes; print/PDF
+   output is untouched (screen media only). No coloured side
+   lines, no gradients/glow/glass.
+   ============================================================ */
+:root{--fj-css-version:13.17.4}
+@media screen{
+  .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
+  .report-kpis-trading,.dash-trading-stats,.shopping-stats,
+  .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
+  .signal-grid,.tool-results,.plan-figures,.debt-figures,
+  .risk-grid,.acct-minis,.strip{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important;gap:12px!important;align-items:stretch;
+    overflow:visible}
+  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
+  .report-kpis-trading>*,.dash-trading-stats>*,
+  .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
+  .debt-summary>*,.smc-grid>*,.signal-grid>*,
+  .tool-results>*,.plan-figures>*,.debt-figures>*,
+  .risk-grid>*,.acct-minis>*,.strip>*{
+    background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.65)!important;
+    border-radius:var(--radius);box-shadow:none!important;
+    min-width:0;max-width:100%;height:100%}
+  .kpi-card{display:flex;flex-direction:column;height:100%;
+    padding:16px;text-align:start;overflow:hidden}
+  .kpi-card::before{content:none!important;display:none!important}
+  .kpi-card .stat-label{min-height:2.7em;line-height:1.35;
+    overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
+  .kpi-card .stat-value{line-height:1.2;overflow-wrap:break-word;
+    word-break:normal}
+  .kpi-card .stat-sub{margin-top:auto;padding-top:6px;
+    line-height:1.45;overflow-wrap:break-word;
+    -webkit-hyphens:auto;hyphens:auto;min-width:0;max-width:100%}
+  .mini-stat-row>.mini-stat,.debt-summary>.debt-summary-item,
+  .smc-grid>div,.signal-grid>div,.tool-results>.tool-result,
+  .plan-figures>div,.debt-figures>.debt-figure,
+  .risk-grid>span,.acct-minis>.acct-mini{
+    display:flex;flex-direction:column;padding:14px 16px;
+    text-align:start;overflow:hidden}
+  .mini-stat-row>.mini-stat .stat-label,
+  .debt-summary-item .stat-label{min-height:2.7em;
+    line-height:1.35;overflow-wrap:break-word;
+    -webkit-hyphens:auto;hyphens:auto}
+  .smc-grid span,.signal-grid span,.plan-figures span{
+    overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
+  .smc-grid strong,.signal-grid strong,.plan-figures strong,
+  .debt-figure strong,.tool-result strong,.acct-mini strong{
+    overflow-wrap:break-word;word-break:normal;min-width:0}
+  .smc-grid small,.signal-grid small,.tool-result-sub{
+    margin-top:auto;padding-top:4px;overflow-wrap:break-word}
+  .strip{display:flex;flex-wrap:wrap}
+  .strip>*{flex:1 1 0;height:auto;padding:10px 14px;
+    align-items:center}
+  .hero-chip{background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.5)!important}
+  /* Equal columns: fixed counts per breakpoint, so a short
+     last row keeps the same card width as the rows above. */
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .dash-trading-stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .mini-stat-row{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  .debt-summary{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .smc-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .signal-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+  .tool-results{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .plan-figures,.debt-figures{
+    grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .risk-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .acct-minis{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+}
+@media screen and (hover:hover){
+  .kpi-cards>*:hover,.kpi-grid>*:hover,.analytics-kpis>*:hover,
+  .report-kpis>*:hover,.report-kpis-trading>*:hover,
+  .dash-trading-stats>*:hover,.shopping-stats>*:hover,
+  .mini-stat-row>*:hover,.grouped-stats>*:hover,
+  .debt-summary>*:hover,.strip>*:hover{
+    background:rgba(53,162,245,.10)!important}
+}
+/* Tablet (incl. iPad portrait/landscape): three equal columns
+   for the wide KPI grids, never two stretched-wide cards. */
+@media screen and (max-width:1100px){
+  .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .analytics-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .report-kpis-trading{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .shopping-stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .mini-stat-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .smc-grid,.signal-grid{
+    grid-template-columns:repeat(3,minmax(0,1fr))!important}
+  .kpi-card{padding:14px}
+}
+@media screen and (max-width:860px){
+  .dash-trading-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .debt-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .acct-minis{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+/* Phone: two equal columns for every KPI/stat grid. */
+@media screen and (max-width:640px){
+  .kpi-grid,.analytics-kpis,.report-kpis,.report-kpis-trading,
+  .dash-trading-stats,.shopping-stats,.mini-stat-row,
+  .grouped-stats,.debt-summary,.smc-grid,.signal-grid,
+  .tool-results,.risk-grid,.acct-minis{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:10px!important}
+  .grouped-stats.grid-5>*:last-child{grid-column:auto}
+  .tool-results>.tool-result-hero{grid-column:span 2}
+  .strip{display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:10px!important}
+  .strip>*{height:100%}
+  .plan-figures,.debt-figures{gap:8px!important}
+  .plan-figures>div,.debt-figures>.debt-figure{padding:10px}
+  .kpi-card{padding:12px}
+  .kpi-card .stat-value{font-size:clamp(1rem,4.6vw,1.1875rem)}
+  .kpi-card .stat-sub{font-size:.75rem}
+  .mini-stat-row>.mini-stat,.debt-summary>.debt-summary-item,
+  .smc-grid>div,.signal-grid>div{padding:12px}
+}
+@media screen and (max-width:380px){
+  .kpi-card{padding:10px}
+  .kpi-card .stat-label{font-size:.6875rem}
+}
+@media screen and (forced-colors:active){
+  .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
+  .report-kpis-trading,.dash-trading-stats,.shopping-stats,
+  .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
+  .signal-grid,.tool-results,.plan-figures,.debt-figures,
+  .risk-grid,.acct-minis,.strip{border:0!important}
+  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
+  .report-kpis-trading>*,.dash-trading-stats>*,
+  .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
+  .debt-summary>*,.smc-grid>*,.signal-grid>*,
+  .tool-results>*,.plan-figures>*,.debt-figures>*,
+  .risk-grid>*,.acct-minis>*,.strip>*{
+    border:1px solid ButtonText!important}
+}
