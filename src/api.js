@@ -22,6 +22,7 @@
  * ===================================================================== */
 
 import { supabase, isConfigured } from './lib/supabase.js';
+import { LOGO_REPORT_DATA_URI } from './lib/logo-data.js';
 import {
   APP_VERSION, SUPPORTED_CURRENCIES, TYPE_STRUCTURE, LEGACY_TO_TYPE_KEY,
   TYPE_KEY_TO_LEGACY, DEFAULT_CATEGORIES, DEFAULT_SYMBOLS, BUDGET_KINDS,
@@ -97,7 +98,7 @@ import {
 } from './lib/queryCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.17.0 shared query cache: instant page navigation from one
+/* v13.17.2 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -744,7 +745,7 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
-    // v13.17.0 per-user UI language; null before the SQL upgrade
+    // v13.17.2 per-user UI language; null before the SQL upgrade
     // (device language then applies, English by default).
     language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
@@ -6159,8 +6160,12 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
+  // Inline logo data URI (v13.17.2): report email header needs no
+  // binary logo file on the host; clients that block data: images
+  // simply show the wordmark beside it.
+  const logoUrl = LOGO_REPORT_DATA_URI;
   const { subject, text, html } = buildReportEmail(
-    report, ctx.profile.name || '', filename, appendixNote);
+    report, ctx.profile.name || '', filename, appendixNote, logoUrl);
   let result;
   try {
     result = await invokeEdge('send-email', {

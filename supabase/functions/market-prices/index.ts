@@ -1293,7 +1293,7 @@ export function formatTelegramSignalMessage(
   return lines.join("\n");
 }
 
-/** Owner's saved UI language for Telegram alerts (v13.17.0).
+/** Owner's saved UI language for Telegram alerts (v13.17.2).
  *  English before the SQL upgrade or on any lookup failure;
  *  cached briefly so a retry batch does not query per signal. */
 let telegramLanguageCache: { at: number; language: TelegramLanguage } | null = null;

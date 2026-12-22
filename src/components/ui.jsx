@@ -363,7 +363,7 @@ export function Empty({ title, hint, action, icon }) {
     </div>
   );
 }
-/* v13.17.0: skeletons appear only on a genuine first load. Data
+/* v13.17.2: skeletons appear only on a genuine first load. Data
  * served from the shared cache (or a preloaded page chunk) resolves
  * in well under this delay, so instant navigation never flashes a
  * skeleton; a real network load still shows one promptly. */

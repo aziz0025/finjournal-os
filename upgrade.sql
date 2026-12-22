@@ -1,10 +1,10 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.0
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.17.2
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
--- the full v11.1 body + every delta through v13.17.0, all
--- idempotent). Already on v13.16.1?
--- upgrade-v13.17.0.sql (delta only: profiles.language) is enough;
+-- the full v11.1 body + every delta through v13.17.2, all
+-- idempotent). Already on v13.17.0?
+-- upgrade-v13.17.2.sql (delta only: logo version stamp) is enough;
 -- running this full
 -- file is also safe. NOTE: the Market deltas delete candles for
 -- symbols other than XAUUSD/EURUSD, prune to the rolling
@@ -18,7 +18,7 @@
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.17.0
+--      -> 13.17.2
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -27,13 +27,14 @@
 --      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
 --      green; the app updates itself, starts on Home, and shows
---      version 13.17.0. Language (English/Deutsch/فارسی) is chosen
+--      version 13.17.2 with the chosen logo in the sidebar,
+--      sign-in/register, Home, favicon/PWA icons and report
+--      header. Language (English/Deutsch/فارسی) is chosen
 --      on the sign-in screen or in Settings -> Profile and saved
---      per user in profiles.language; redeploy send-email,
---      admin-actions and market-prices from edge-functions/ so
---      account emails and Telegram alerts use the saved language
---      (Verify JWT OFF for market-prices only, ON for the rest;
---      no secret changes).
+--      per user in profiles.language. No Edge Function redeploy
+--      and no secret changes are needed for v13.17.2 (the paste
+--      bundles only carry the new version header; Verify JWT
+--      stays OFF for market-prices only, ON for the rest).
 --   6. Market signals + background evaluator (v13.15.3): strict
 --      signals are M5 XAUUSD/EURUSD only, minimum 1:3 RR,
 --      confidence >= 70, kill zone + HTF alignment + sweep +
@@ -5477,4 +5478,41 @@ $$;
 
 insert into public.app_meta (key, value)
 values ('schema_version','13.17.0'), ('app_version','13.17.0')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- FinJournal OS (Supabase Edition) -- v13.17.1 delta (0023):
+-- Chosen logo (blue F, teal candles, green J, white book) in the
+-- sidebar/header, sign-in/register, Home, favicon, PWA icons and
+-- manifest, and the formal report header (print, generated PDF and
+-- report email). Frontend/assets release: NO table, column, policy,
+-- RPC, cron or data change. Trilingual English/Deutsch/فارسی with
+-- RTL, the black/Jet Black/thin-blue design, navigation, features
+-- and calculations are preserved, and strict M5 XAUUSD/EURUSD
+-- signals (minimum 1:3 RR, confidence >= 70, kill zone + HTF +
+-- sweep + displacement + FVG/OB, 2-hour cooldown, background
+-- evaluator every minute, Telegram alerts) are preserved exactly
+-- as v13.17.0 left them: no signal, candle, cron, market table or
+-- Telegram change in this delta.
+-- This delta only stamps the app/schema version markers.
+-- Run AFTER v13.17.0. Idempotent: safe to run again. Back up first
+-- (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.1'), ('app_version','13.17.1')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- FinJournal OS (Supabase Edition) -- v13.17.2 delta (0024):
+-- Inline-logo deployment: in-app/header/login/Home/report logo is a
+-- base64 data URI in UTF-8 JS and the favicon is a UTF-8 SVG with an
+-- embedded PNG, so a text-only deploy needs no binary logo push.
+-- Binary PWA icons remain in the full package for later upload.
+-- NO table, column, policy, RPC, cron, signal, Telegram or data
+-- change; trilingual RTL, design, features/calculations and strict
+-- M5 XAUUSD/EURUSD RR>=1:3 background signals preserved.
+-- This delta only stamps the app/schema version markers.
+-- Run AFTER v13.17.1. Idempotent: safe to run again. Back up first
+-- (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.2'), ('app_version','13.17.2')
 on conflict (key) do update set value=excluded.value, updated_at=now();

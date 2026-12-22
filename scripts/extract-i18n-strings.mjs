@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.0 — visible-string extractor for i18n coverage.
+/* FinJournal OS v13.17.2 — visible-string extractor for i18n coverage.
  *
  * Walks every UI-facing source file (src/**, the Supabase Edge
  * Function sources whose messages/emails reach the user, and
@@ -318,6 +318,8 @@ export function invariantReason(s) {
   if (/^[a-z][a-z0-9-]*([ ][a-z][a-z0-9-]*)* (is-)?\{\d+\}$/.test(s)) return 'CSS class template';
   if (/^[\w./-]+\?url$/.test(s)) return 'bundler import path';
   if (/^rgba?\([\d., ]+\)$/.test(s)) return 'colour';
+  if (/^[\d.]+(px)?( [\d.]+(px)?){1,3}$/.test(s)) return 'CSS box value';
+  if (/^q [\d.]+ 0 0 [\d.]+ \{\d+\} \{\d+\} cm \/Im\{\d+\} Do Q$/.test(s)) return 'PDF image placement';
   if (/^[\w-]+@[\w.-]+$/.test(s)) return 'email-shaped example';
   if (/^(you@example\.com|000000|••••••••)$/.test(s)) return 'format example';
 

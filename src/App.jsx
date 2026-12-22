@@ -7,11 +7,12 @@ import { isStaff } from './roles.js';
 import { Icon, Loading, Modal } from './components/ui.jsx';
 import { createLazyView } from './components/lazyView.jsx';
 import Auth from './views/Auth.jsx';
+import BrandLogo from './components/BrandLogo.jsx';
 import { useLanguage } from './components/LanguageSelector.jsx';
 import {
   applyProfileLanguage, getStoredLanguage,
 } from './lib/i18n.js';
-/* v13.16.0 Home-first (preserved in v13.17.0): Dashboard is bundled eagerly so Home renders
+/* v13.16.0 Home-first (preserved in v13.17.2): Dashboard is bundled eagerly so Home renders
  * immediately with no lazy chunk to fetch (or to go stale after a
  * deploy — the Dashboard crash). Every other page loads through the
  * retryable loader and is preloaded in the background after idle. */
@@ -155,7 +156,7 @@ export default function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [checkError, setCheckError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
-  // Launch rule (v13.17.0): a fresh launch/reopen/refresh always
+  // Launch rule (v13.17.2): a fresh launch/reopen/refresh always
   // starts on Home — main.jsx already normalized the initial hash
   // to #/dashboard via replaceState before render, and this initial
   // state repeats that normalization so the restored/deep-linked
@@ -356,7 +357,7 @@ export default function App() {
     return (
       <div className="auth-wrap">
         <div className="auth-card">
-          <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
+          <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
           <h2>Cannot reach FinJournal OS</h2>
           <p className="muted" style={{ lineHeight: 1.6 }}>{checkError}</p>
           <p className="muted small" style={{ lineHeight: 1.6, marginTop: 12 }}>
@@ -381,7 +382,7 @@ export default function App() {
         Skip to main content
       </a>
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
+        <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
         <nav className="nav" aria-label="Main">
           {nav.map((n, i) => (
             <React.Fragment key={n.id}>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, apiBlob, asList, describeError, saveBlob } from '../api.js';
+import { LOGO_REPORT_DATA_URI } from '../lib/logo-data.js';
 import { directionLabel, normalizeDirection, typeKeyOf } from '../financeTypes.js';
 import {
   countLabel, currentMonth, debtMagnitude, debtMovement, debtSplitLabel, downloadCsv,
@@ -501,9 +502,13 @@ export default function Reports({ user, modules }) {
           <style>{FJ_REPORT_CSS}</style>
           <div className="fj-print-head" aria-hidden="true">
             <div className="fj-print-brand">
-              <div>
+              <div className="fj-print-brandleft">
+                <img className="fj-print-logo" src={LOGO_REPORT_DATA_URI} alt=""
+                  aria-hidden="true" width="256" height="256" />
+                <div>
                 <div className="fj-print-wordmark">FinJournal OS</div>
                 <div className="fj-print-brandsub">Personal finance &amp; trading journal</div>
+                </div>
               </div>
               <div className="fj-print-doclabel">
                 <div>Financial report</div>
@@ -905,6 +910,9 @@ const FJ_REPORT_CSS = `
   .fj-print-brand>div{min-width:0}
   .fj-print-wordmark{font-size:12pt;font-weight:700;color:#102B46;line-height:1.15}
   .fj-print-brandsub{font-size:7pt;color:#1E527C;margin-top:2px}
+  .fj-print-brandleft{display:flex;align-items:center;gap:8px;min-width:0}
+  .fj-print-logo{width:30px;height:30px;flex:0 0 30px;border-radius:6px;
+    print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .fj-print-doclabel{text-align:right;font-size:7pt;font-weight:700;letter-spacing:.06em;
     text-transform:uppercase;color:#015F5F;flex:0 1 auto;overflow-wrap:anywhere}
   .fj-print-docperiod{font-size:9pt;font-weight:600;letter-spacing:0;text-transform:none;color:#102B46;margin-top:3px}

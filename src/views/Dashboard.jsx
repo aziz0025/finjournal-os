@@ -13,6 +13,7 @@ import {
 } from '../utils.js';
 import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
 import { SessionStrip } from './MarketClock.jsx';
+import BrandLogo from '../components/BrandLogo.jsx';
 
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -23,7 +24,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.17.0 Home-first: paint instantly from the shared cache when
+  // v13.17.2 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(
@@ -151,6 +152,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
   return (
     <div>
       <div className="page-head row">
+        <BrandLogo className="home-logo" />
         <div><h2>Dashboard</h2><p>{`Your money and trading at a glance — totals in ${base}.`}</p></div>
         <span className="spacer" />
         {modules.finance && <MonthPicker value={month} onChange={(v) => v && setMonth(v)} style={{ width: 'min(210px, 100%)' }} ariaLabel="Dashboard month" />}

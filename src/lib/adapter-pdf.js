@@ -69,6 +69,9 @@ import {
   getDirection, getLanguage, getNumberLocale, translateText,
 } from './i18n.js';
 import { fmtDate as localeFmtDate } from './money.js';
+import {
+  REPORT_LOGO_HEIGHT, REPORT_LOGO_JPEG_BASE64, REPORT_LOGO_WIDTH,
+} from './report-logo.js';
 
 const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
@@ -76,6 +79,19 @@ const MARGIN = 38;
 const CONTENT_W = PAGE_W - MARGIN * 2;
 const BOTTOM = PAGE_H - 48; // lowest content edge (footer sits below)
 const PAGE_TOP = 50; // first content line on pages 2+ (running head above)
+
+/* v13.17.2 report header logo: embedded JPEG (black ground, so the
+ * white book stays visible on the light header band), decoded once.
+ * Drawn inside the existing 34pt header band -- report layout,
+ * colours and type sizes are otherwise unchanged. */
+let reportLogoBytes = null;
+function reportLogoJpegBytes() {
+  if (!reportLogoBytes) {
+    const binary = atob(REPORT_LOGO_JPEG_BASE64);
+    reportLogoBytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+  }
+  return reportLogoBytes;
+}
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAVY = hex('#102B46');
@@ -218,7 +234,7 @@ const statusLabel = (value) => ({
 // straight quotes), the middle dot and Latin-1 letters are kept and
 // encoded as single WinAnsi bytes below.
 export function sanitizePdfText(value) {
-  // v13.17.0: the formal PDF follows Deutsch; فارسی keeps the
+  // v13.17.2: the formal PDF follows Deutsch; فارسی keeps the
   // English PDF because built-in Helvetica/WinAnsi cannot draw
   // Persian script (it would become "?"). Print/CSV/email do
   // follow فارسی. User names that match no label stay unchanged.
@@ -971,10 +987,21 @@ function headerBlock(layout, report, scopeTitle, base) {
   const prepared = report.prepared_for || report.generated_for || {};
   const periodText = cleanPeriodLabel(report);
   // Compact main-colour header band, navy text, no accent rule.
+  // v13.17.2: chosen logo as a 28pt black badge at the left of the
+  // band; band height and every type size stay exactly as before.
   layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, MAIN);
-  layout.text('FinJournal OS', MARGIN + 13, layout.y + 6,
+  const logoIndex = layout.page.images.length;
+  layout.page.ops.push(
+    `q 28 0 0 28 ${MARGIN + 8} ${(PAGE_H - layout.y - 31).toFixed(1)} cm `
+    + `/Im${logoIndex} Do Q`,
+  );
+  layout.page.images.push({
+    jpegBytes: reportLogoJpegBytes(),
+    width: REPORT_LOGO_WIDTH, height: REPORT_LOGO_HEIGHT,
+  });
+  layout.text('FinJournal OS', MARGIN + 44, layout.y + 6,
     { size: 12.5, font: 'F2', color: NAVY });
-  layout.text('Personal finance and trading journal', MARGIN + 13, layout.y + 20,
+  layout.text('Personal finance and trading journal', MARGIN + 44, layout.y + 20,
     { size: 7.5, color: SECONDARY });
   layout.text('FINANCIAL REPORT', MARGIN, layout.y + 6, {
     size: 7.5, font: 'F2', color: MAIN_DARK, align: 'right',
@@ -2053,7 +2080,9 @@ export function buildReportPdfBlob(report, appendixImages = null) {
  * table (HTML + plain text), formal attachment name. The attachment
  * is the same generated PDF as the download (see reportPdf in
  * api.js, which both paths share). */
-export function buildReportEmail(report, name, filename, appendixNote = '') {
+export function buildReportEmail(
+  report, name, filename, appendixNote = '', logoUrl = '',
+) {
   const tr = translateText;
   const base = report.base_currency || '';
   const period = report.period || {};
@@ -2149,11 +2178,27 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
       + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
       + `background:${bg}">${esc(v)}</td></tr>`;
   }).join('');
+  // v13.17.2: logo badge in the header band when the caller passes
+  // an absolute https/http URL (email clients block data: images);
+  // without one the header is the exact previous text-only band.
+  const rawLogoUrl = String(logoUrl || '');
+  const safeLogoUrl = (/^https?:\/\//i.test(rawLogoUrl)
+    || /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(rawLogoUrl))
+    ? rawLogoUrl : '';
+  const logoCell = safeLogoUrl
+    ? `<td style="padding:${getDirection() === 'rtl' ? '0 0 0 10px' : '0 10px 0 0'};vertical-align:middle">`
+      + `<img src="${esc(safeLogoUrl)}" alt="" width="40" height="40" `
+      + 'style="display:block;width:40px;height:40px;border:0;border-radius:8px"></td>'
+    : '';
   const html = `<div dir="${getDirection()}" lang="${getLanguage()}" style="font-family:Arial,Helvetica,sans-serif;color:#202C39;`
     + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
     + '<div style="background:rgba(2,247,247,.4);color:#102B46;padding:8px 13px">'
+    + '<table role="presentation" cellpadding="0" cellspacing="0" '
+    + 'style="border-collapse:collapse"><tr>' + logoCell
+    + '<td style="vertical-align:middle">'
     + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
-    + `<div style="font-size:12px;color:#015F5F">${esc(tr(`${scope} Report - ${label}`))}</div></div>`
+    + `<div style="font-size:12px;color:#015F5F">${esc(tr(`${scope} Report - ${label}`))}</div>`
+    + '</td></tr></table></div>'
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
     + `<p>${esc(tr('Base currency:'))} <strong>${esc(base || '-')}</strong></p>`
     + (rows.length

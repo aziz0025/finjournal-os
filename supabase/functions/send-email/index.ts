@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
         return errorJson(req, 403, "forbidden",
           "Only a user awaiting approval can send this notice.");
       }
-      // Recipients grouped by their saved UI language (v13.17.0);
+      // Recipients grouped by their saved UI language (v13.17.2);
       // before the SQL upgrade there is no language column.
       let admins: { email: string; language?: string | null }[] | null = null;
       const withLanguage = await svc

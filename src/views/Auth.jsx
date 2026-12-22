@@ -3,6 +3,7 @@ import { api, describeError, setToken } from '../api.js';
 import { Field, ErrorBox, Icon } from '../components/ui.jsx';
 import { APP_VERSION } from '../utils.js';
 import LanguageSelector from '../components/LanguageSelector.jsx';
+import BrandLogo from '../components/BrandLogo.jsx';
 import { getLanguage } from '../lib/i18n.js';
 
 const RESEND_COOLDOWN = 60; // seconds between verification-code emails
@@ -187,7 +188,7 @@ export default function Auth({ onLogin }) {
     <div className="auth-wrap">
       <div className="auth-shell">
         <aside className="auth-side" aria-hidden="true">
-          <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
+          <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
           <h2>Your money and trading, precisely organised.</h2>
           <p>Personal finance, budgets, planning, work hours and a manual Forex journal — one private workspace for you, family and friends.</p>
           <div className="auth-points">
@@ -199,7 +200,7 @@ export default function Auth({ onLogin }) {
         </aside>
       <div className="auth-card">
         <div className="auth-language"><LanguageSelector compact /></div>
-        <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
+        <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
         <h2>{title}</h2>
         <p className="muted">{sub}</p>
         {(mode === 'register' || mode === 'verify') && (
