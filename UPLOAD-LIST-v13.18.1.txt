@@ -1,0 +1,300 @@
+FinJournal OS SITE edition v13.18.1 — GitHub upload list
+Market fix release on the v13.18.0 light Market (details
+only, exactly 10 symbols — XAUUSD, EURUSD, GBPUSD, USDJPY,
+USDCHF, XAGUSD, BTCUSD, US30, NAS100 and USOIL — in one
+shared large Jet Black #0A0A0A section box, thin #35A2F5
+border, borderless panels inside, no inner divider/coloured
+side lines, responsive phone/tablet/computer; no chart, no
+signals, nothing stored, nothing in the background).
+Fixes: (1) USOIL was blank despite Tradeable because IG
+quotes US crude in cents (8623.5 = $86.24/barrel) and
+v13.18.0 treated it as dollars, so the sanity range
+rejected every live oil quote. USOIL now uses scale 100
+with magnitude detection, epic candidates add
+EN.D.CL.Month1.IP beside CC.D.CL.USS.IP / CC.D.CL.BMU.IP /
+CC.D.CL.CFD.IP, IG search also tries "US Crude" / "Crude
+Oil" (Brent and Weekend Oil hard-rejected), and the
+labelled Public quote fallback adds Yahoo WTI CL=F after
+Stooq cl.f; fallback bid/ask/spread stay empty, never
+fabricated. (2) Card Updated times were 1 hour behind the
+header in Berlin: IG's naive local updateTime is now
+normalised to ISO UTC in the Edge Function (updateTimeUTC
+preferred, naive read as Europe/London), and header + cards
+are formatted in the user's Settings timezone. Preserved:
+2-second live ticks while Market is open/Live on/tab
+visible, one shared 1.5-second cache, failure/429 backoff,
+once-a-minute epic probing, all finance/trading-journal
+features and calculations, trilingual EN/DE/FA RTL, chosen
+logo, black #000000 / Jet Black #0A0A0A / thin #35A2F5
+design, navigation, cache self-update (--fj-css-version
+13.18.1). Text-only deploy: the in-app logo is a base64
+data URI in UTF-8 JS and the favicon is a UTF-8 SVG, so no
+binary push is needed. Binary PWA/apple/source icons are
+listed separately below and remain in the full package.
+No IG secret changes. Telegram notifications are removed
+(since v13.18.0); TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID /
+MARKET_CRON_SECRET are no longer read and may be deleted
+by the owner later.
+
+Deploy order (do all steps in one sitting):
+1. Back up (Settings -> My backup, keep off the site).
+2. Run upgrade-v13.18.1.sql (after v13.18.0; coming from
+   before v13.18.0, run upgrade-v13.18.0.sql first);
+   verify schema_version=13.18.1. It is idempotent and is
+   a version stamp only — no table, policy, function, cron
+   or user-data change.
+3. Then redeploy ONLY the market-prices Edge Function:
+   Supabase Dashboard -> Edge Functions -> market-prices ->
+   paste the whole edge-functions/market-prices.ts from
+   this release (also supplied as
+   market-prices-v13.18.1-paste-bundle.ts) -> Deploy, with
+   Verify JWT OFF for market-prices only and ON for every
+   other function, exactly as before. No secret changes:
+   IG secrets stay in Edge Function Secrets, never in
+   GitHub, the website or chat. The other Edge Function
+   bundles only carry the v13.18.1 header; redeploying
+   them is optional.
+4. Upload the TEXT-ONLY runtime files below; wait for
+   Pages. IMPORTANT: src/styles.css must be in the upload
+   — it carries the --fj-css-version 13.18.1 stamp. Also
+   DELETE the obsolete files listed under "Delete from
+   the GitHub repo" below if any are still present —
+   uploading alone does not remove them.
+5. Open the app: shows 13.18.1, starts on Home, Market is
+   the fast 10-symbol details list, USOIL shows live
+   price/bid/ask/spread (or a labelled Public quote with
+   empty bid/ask), and every card Updated time matches
+   the header time in your timezone. A device still
+   holding stale CSS updates itself once — no manual cache
+   clearing, sign-in and data stay.
+6. Optional later: upload the separated binary icons so
+   installed PWA/home-screen icons also refresh (remove/
+   re-add once if cached).
+
+Runtime files (text-only, UTF-8):
+.env.example
+README.md
+UPLOAD-LIST-v13.18.1.txt
+edge-functions/admin-actions.ts
+edge-functions/ai-assistant.ts
+edge-functions/delete-account.ts
+edge-functions/market-prices.ts
+edge-functions/send-email.ts
+index.html
+package-lock.json
+package.json
+public/favicon.svg
+public/manifest.webmanifest
+public/sw.js
+public/version.json
+scripts/build-edge-bundles.py
+scripts/build-logo-assets.py
+scripts/build-sql.py
+scripts/extract-i18n-strings.mjs
+setup.sql
+src/App.jsx
+src/aiText.js
+src/api.js
+src/audit.js
+src/components/AdminTools.jsx
+src/components/Attachments.jsx
+src/components/BrandLogo.jsx
+src/components/DeleteAllTransactions.jsx
+src/components/LanguageSelector.jsx
+src/components/MyBackup.jsx
+src/components/StatementImport.jsx
+src/components/SystemPanel.jsx
+src/components/TradingAccounts.jsx
+src/components/TradingAnalytics.jsx
+src/components/TradingSymbols.jsx
+src/components/TradingTools.jsx
+src/components/TypesManager.jsx
+src/components/charts.jsx
+src/components/lazyView.jsx
+src/components/ui.jsx
+src/financeTypes.js
+src/lib/adapter-backup.js
+src/lib/adapter-pdf.js
+src/lib/aiText.js
+src/lib/bulk-delete.js
+src/lib/compute.js
+src/lib/convert-entry.js
+src/lib/db.js
+src/lib/debts.js
+src/lib/finance-filter.js
+src/lib/guideContent.js
+src/lib/homeAnalytics.js
+src/lib/i18n-dictionary.js
+src/lib/i18n.js
+src/lib/logo-data.js
+src/lib/market.js
+src/lib/money.js
+src/lib/numeric.js
+src/lib/offlineAi.js
+src/lib/prefetch.js
+src/lib/queryCache.js
+src/lib/recovery.js
+src/lib/report-logo.js
+src/lib/restore-sanitize.js
+src/lib/routing.js
+src/lib/serviceWorker.js
+src/lib/sessions.js
+src/lib/shopping.js
+src/lib/statement-import.js
+src/lib/statement-pdf.js
+src/lib/supabase.js
+src/lib/symbols.js
+src/lib/tradingMeta.js
+src/lib/tradingTools.js
+src/main.jsx
+src/numeric.js
+src/roles.js
+src/routing.js
+src/sessions.js
+src/styles.css
+src/symbols.js
+src/tradingMeta.js
+src/tradingTools.js
+src/utils.js
+src/views/Admin.jsx
+src/views/AiAssistant.jsx
+src/views/Auth.jsx
+src/views/Budgets.jsx
+src/views/Dashboard.jsx
+src/views/Finance.jsx
+src/views/FinanceAnalytics.jsx
+src/views/Guide.jsx
+src/views/Market.jsx
+src/views/MarketClock.jsx
+src/views/Planning.jsx
+src/views/Reports.jsx
+src/views/Settings.jsx
+src/views/Shopping.jsx
+src/views/Trading.jsx
+src/views/WorkHours.jsx
+supabase/README-schema.md
+supabase/config.toml
+supabase/functions/README.md
+supabase/functions/_shared/cors.ts
+supabase/functions/_shared/email.ts
+supabase/functions/_shared/supabase.ts
+supabase/functions/admin-actions/index.ts
+supabase/functions/ai-assistant/index.ts
+supabase/functions/delete-account/index.ts
+supabase/functions/market-prices/index.ts
+supabase/functions/send-email/index.ts
+supabase/migrations/0001_schema.sql
+supabase/migrations/0002_rls.sql
+supabase/migrations/0003_storage_rpc.sql
+supabase/migrations/0004_status_flow_approved_rls.sql
+supabase/migrations/0005_v11_1.sql
+supabase/migrations/0006_v11_2.sql
+supabase/migrations/0007_v12_4.sql
+supabase/migrations/0008_v12_5.sql
+supabase/migrations/0009_v13_4.sql
+supabase/migrations/0010_v13_5.sql
+supabase/migrations/0011_v13_14_market_candles.sql
+supabase/migrations/0012_v13_14_2_market_candle_cleanup.sql
+supabase/migrations/0013_v13_14_3_market_history_import.sql
+supabase/migrations/0014_v13_14_4_btc_tiny_quote_cleanup.sql
+supabase/migrations/0015_v13_14_5_market_two_symbols_prune.sql
+supabase/migrations/0016_v13_15_0_rolling300_signals.sql
+supabase/migrations/0017_v13_15_1_m15_strict_signals_telegram.sql
+supabase/migrations/0018_v13_15_2_background_evaluator.sql
+supabase/migrations/0019_v13_15_3_m5_strict_signals.sql
+supabase/migrations/0020_v13_16_0_home_guide_recovery.sql
+supabase/migrations/0021_v13_16_1_launch_home.sql
+supabase/migrations/0022_v13_17_0_trilingual.sql
+supabase/migrations/0023_v13_17_1_logo.sql
+supabase/migrations/0024_v13_17_2_inline_logo.sql
+supabase/migrations/0025_v13_17_3_kpi_cards.sql
+supabase/migrations/0026_v13_17_4_kpi_cards_cache.sql
+supabase/migrations/0027_v13_17_5_shared_section_box.sql
+supabase/migrations/0028_v13_17_6_shared_section_box_all_pages.sql
+supabase/migrations/0029_v13_17_7_shopping_hierarchy.sql
+supabase/migrations/0030_v13_17_8_shopping_type_category_items.sql
+supabase/migrations/0031_v13_17_9_market_live_ticks.sql
+supabase/migrations/0032_v13_18_0_market_details_only.sql
+supabase/migrations/0033_v13_18_1_market_usoil_time.sql
+upgrade-v11.2.sql
+upgrade-v12.4.sql
+upgrade-v12.5.sql
+upgrade-v13.14.2.sql
+upgrade-v13.14.3.sql
+upgrade-v13.14.4.sql
+upgrade-v13.14.5.sql
+upgrade-v13.14.sql
+upgrade-v13.15.0.sql
+upgrade-v13.15.1.sql
+upgrade-v13.15.2.sql
+upgrade-v13.15.3.sql
+upgrade-v13.16.0.sql
+upgrade-v13.16.1.sql
+upgrade-v13.17.0.sql
+upgrade-v13.17.1.sql
+upgrade-v13.17.2.sql
+upgrade-v13.17.3.sql
+upgrade-v13.17.4.sql
+upgrade-v13.17.5.sql
+upgrade-v13.17.6.sql
+upgrade-v13.17.7.sql
+upgrade-v13.17.8.sql
+upgrade-v13.17.9.sql
+upgrade-v13.18.0.sql
+upgrade-v13.18.1.sql
+upgrade-v13.4.sql
+upgrade-v13.5.sql
+upgrade.sql
+vite.config.js
+
+Binary files (separated, optional later upload):
+assets/finjournal-os-logo-transparent.png
+assets/finjournal-os-logo.jpg
+public/apple-touch-icon.png
+public/favicon-16.png
+public/favicon-32.png
+public/favicon-48.png
+public/favicon.ico
+public/icon-192.png
+public/icon-384.png
+public/icon-512.png
+public/icon-maskable-192.png
+public/icon-maskable-512.png
+public/logo-report.png
+public/logo.png
+
+Delete from the GitHub repo (obsolete since v13.18.0; upload
+alone does not remove them):
+src/lib/smc.js
+src/lib/signals.js
+src/lib/chartViewport.js
+src/lib/mtImport.js
+supabase/functions/_shared/market-smc.ts
+scripts/build-market-shared.py
+BACKGROUND-EVALUATOR-SETUP-v13.15.2.md
+BACKGROUND-EVALUATOR-SETUP-v13.15.3.md
+tests/v13120-market.test.js
+tests/v13122-market-zero-snapshot.test.js
+tests/v13123-market-fx-scaling.test.js
+tests/v13130-smc.test.js
+tests/v13131-smc-display.test.js
+tests/v13132-chart-nav.test.js
+tests/v13133-market-allowance.test.js
+tests/v13142-market-fx-btc-fallback.test.js
+tests/v13143-mt-history-import.test.js
+tests/v13145-market-two-symbols.test.js
+tests/v13146-chart-gaps.test.js
+tests/v13150-signals-rolling300.test.js
+tests/v13151-m15-strict-signals-telegram.test.js
+tests/v13152-background-evaluator.test.js
+tests/v13153-m5-strict-signals.test.js
+
+Test files:
+tests/v13181-market-usoil-time.test.js
+tests/v13180-market-details-only.test.js
+tests/v13179-market-live-ticks.test.js
+tests/v13121-market-ig-error.test.js
+tests/v13141-zero-snapshot-recovery.test.js
+tests/v13144-btc-tiny-quote.test.js
+tests/schema.test.mjs
+(plus version-string updates in the other tests/*.test.js)

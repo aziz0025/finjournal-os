@@ -254,6 +254,8 @@ const APPROVED_INVARIANTS = new Set([
   'Helvetica-Bold', 'Inter', 'English', 'Deutsch', 'فارسی', 'DELETE',
   'RESTORE', 'UTC', 'CET', 'CEST', 'PDF', 'CSV', 'SMTP', 'Resend',
   'Gmail', 'GitHub', 'Supabase Edition', 'Europe/Berlin',
+  // IG market-search / name-matching strings (never UI text):
+  'EN.D.CL.Month1.IP', 'US Crude', 'Crude Oil', 'oil - us',
 ]);
 
 export function invariantReason(s) {

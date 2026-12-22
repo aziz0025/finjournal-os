@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — service worker (safe cache + update).
+/* FinJournal OS v13.18.1 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -17,16 +17,16 @@
      skipWaiting + clients.claim make the update take over at once,
      and the page reloads itself once (deferred while typing) so
      code and worker are never mixed-version.
-   v13.18.0: cache writes are awaited (a worker terminated
+   v13.18.1: cache writes are awaited (a worker terminated
    mid-write could otherwise lose the fresh shell/asset), and
    the page-side --fj-css-version check (src/lib/serviceWorker.js)
    guarantees fresh JS never renders on stale CSS — the exact
    mixed-version state behind the iPad consolidated-panel report.
-   v13.18.0: signal push/notification handling was removed with
+   v13.18.1: signal push/notification handling was removed with
    the Market chart/signals; this worker only does safe caching
    and update recovery. */
 
-const SW_VERSION = '13.18.0';
+const SW_VERSION = '13.18.1';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];

@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0. */
+/* FinJournal OS v13.18.1. */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   api, describeError, getToken, sendHeartbeat, setCacheUser, setToken,

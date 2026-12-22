@@ -27,7 +27,7 @@ def shared(extra: tuple[str, ...] = ()) -> tuple[str, str]:
     cors/supabase are always inlined; any other _shared module the
     function imports (email.ts for admin-actions/send-email) is
     inlined too, so unrelated bundles stay free of the SMTP
-    client. (v13.18.0: market-prices is details-only and imports
+    client. (v13.18.1: market-prices is details-only and imports
     no market logic module.)
     """
     imports, parts = [], []

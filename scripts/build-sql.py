@@ -8,7 +8,8 @@
 / upgrade-v13.17.2.sql / upgrade-v13.17.3.sql / upgrade-v13.17.4.sql
 / upgrade-v13.17.5.sql / upgrade-v13.17.6.sql
 / upgrade-v13.17.7.sql / upgrade-v13.17.8.sql
-/ upgrade-v13.17.9.sql / upgrade-v13.18.0.sql.
+/ upgrade-v13.17.9.sql / upgrade-v13.18.0.sql
+/ upgrade-v13.18.1.sql.
 
 setup.sql and upgrade.sql share one body: the v11.1 SQL
 (supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
@@ -17,10 +18,11 @@ the v12.5.0 delta (0008_v12_5.sql: user_storage_stats record counts +
 widened trading_accounts.account_type check), then the v13.4.0
 shopping delta (0009_v13_4.sql), then the v13.14.0 shopping
 types/subtypes + templates delta (0010_v13_5.sql), every later
-delta in order, and finally the v13.18.0 Market-details-only
+delta in order, the v13.18.0 Market-details-only
 delta (0032), which unschedules the background-evaluator cron
 job and drops the market-only candle/signal/notification/
-background tables and RPCs. All parts are fully idempotent, so
+background tables and RPCs, and finally the v13.18.1 Market
+USOIL/timezone fix delta (0033, version stamp only). All parts are fully idempotent, so
 the same text is correct for a fresh project (the historical
 Market objects are created by their deltas and removed again
 by 0032 in the same run) and for upgrading any earlier
@@ -66,6 +68,7 @@ V13177 = (MIGRATIONS / "0029_v13_17_7_shopping_hierarchy.sql").read_text()
 V13178 = (MIGRATIONS / "0030_v13_17_8_shopping_type_category_items.sql").read_text()
 V13179 = (MIGRATIONS / "0031_v13_17_9_market_live_ticks.sql").read_text()
 V13180 = (MIGRATIONS / "0032_v13_18_0_market_details_only.sql").read_text()
+V13181 = (MIGRATIONS / "0033_v13_18_1_market_usoil_time.sql").read_text()
 BODY = (
     (MIGRATIONS / "0005_v11_1.sql").read_text()
     + "\n"
@@ -122,10 +125,12 @@ BODY = (
     + V13179
     + "\n"
     + V13180
+    + "\n"
+    + V13181
 )
 
 SETUP_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) v13.18.0 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.18.1 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -144,8 +149,12 @@ SETUP_HEADER = """-- ===========================================================
 -- chart, SMC robot, signals, candle storage/import, background
 -- evaluator or Telegram): the final delta unschedules the old
 -- every-minute cron job and drops the market-only tables/RPCs.
--- EXISTING project already on v13.17.7, v13.17.8 or v13.17.9?
--- Use upgrade-v13.18.0.sql instead (the v13.18.0 delta only),
+-- EXISTING project already on v13.18.0?
+-- Use upgrade-v13.18.1.sql instead (the v13.18.1 delta only:
+-- version stamp; the USOIL/timezone fixes are in the
+-- market-prices Edge Function + frontend). On v13.17.7,
+-- v13.17.8 or v13.17.9? Run upgrade-v13.18.0.sql first, then
+-- upgrade-v13.18.1.sql,
 -- then redeploy ONLY the market-prices Edge Function (Verify
 -- JWT OFF for market-prices only), then upload the frontend.
 -- Older project? Use upgrade.sql (same body as this file,
@@ -159,12 +168,14 @@ SETUP_HEADER = """-- ===========================================================
 """
 
 UPGRADE_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.18.0
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.18.1
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
--- the full v11.1 body + every delta through v13.18.0, all
--- idempotent). Already on v13.17.7, v13.17.8 or v13.17.9?
--- upgrade-v13.18.0.sql (delta only: Market details only for
+-- the full v11.1 body + every delta through v13.18.1, all
+-- idempotent). Already on v13.18.0? upgrade-v13.18.1.sql
+-- (version stamp only) is enough. Already on v13.17.7,
+-- v13.17.8 or v13.17.9? upgrade-v13.18.0.sql then
+-- upgrade-v13.18.1.sql (delta only: Market details only for
 -- exactly 10 symbols; unschedules the background-evaluator
 -- cron job and drops the market-only candle/signal/
 -- notification/background tables and RPCs) is enough; running
@@ -177,7 +188,7 @@ UPGRADE_HEADER = """-- =========================================================
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.18.0
+--      -> 13.18.1
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -186,7 +197,7 @@ UPGRADE_HEADER = """-- =========================================================
 --      v12.4.0, also redeploy delete-account and send-email.)
 --   5. Upload the changed GitHub files, wait for the Pages deploy to go
 --      green; the app updates itself, starts on Home, and shows
---      version 13.18.0 with the approved Reports design on
+--      version 13.18.1 with the approved Reports design on
 --      every page: one shared large box per major section
 --      (Home, Finance all tabs, Budgets, Planning, Work
 --      Hours, Shopping, Trading all tabs, Market, Market
@@ -199,7 +210,8 @@ UPGRADE_HEADER = """-- =========================================================
 --      (English/Deutsch/فارسی) is chosen on the sign-in screen
 --      or in Settings -> Profile and saved per user in
 --      profiles.language.
---   6. Market details only (v13.18.0): redeploy ONLY the
+--   6. Market details only (v13.18.0, USOIL/timezone fixes
+--      in v13.18.1): redeploy ONLY the
 --      market-prices Edge Function from the paste bundle
 --      (exactly 10 symbols, read-only IG snapshot, 1.5s shared
 --      cache for 2s live ticks, labelled public fallback;
@@ -261,6 +273,7 @@ UPGRADE_HEADER = """-- =========================================================
 (ROOT / "upgrade-v13.17.8.sql").write_text(V13178)
 (ROOT / "upgrade-v13.17.9.sql").write_text(V13179)
 (ROOT / "upgrade-v13.18.0.sql").write_text(V13180)
+(ROOT / "upgrade-v13.18.1.sql").write_text(V13181)
 print("wrote setup.sql, upgrade.sql from", len(BODY),
       "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
       "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",

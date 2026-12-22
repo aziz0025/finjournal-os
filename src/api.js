@@ -352,7 +352,7 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
     return new ApiError(503, 'This part of FinJournal OS needs the latest '
-      + 'database upgrade. The administrator needs to run upgrade-v13.18.0.sql '
+      + 'database upgrade. The administrator needs to run upgrade-v13.18.1.sql '
       + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
   }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -500,7 +500,7 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
   }
   return data;
 }
-/** Market details via the market-prices Edge Function (v13.18.0,
+/** Market details via the market-prices Edge Function (v13.18.1,
  *  read-only IG snapshot for exactly 10 symbols; the chart, SMC
  *  robot, signals, candle collection/import, background
  *  evaluator and Telegram alerts were removed because the chart

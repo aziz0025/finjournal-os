@@ -11,15 +11,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="app-version" content="13.18.0" />
+    <meta name="app-version" content="13.18.1" />
     <meta name="description" content="FinJournal OS — personal finance and manual Forex trading journal (Supabase Edition)" />
     <title>FinJournal OS</title>
     <script>
-      /* v13.16.0 boot watchdog (preserved in v13.18.0): if this
+      /* v13.16.0 boot watchdog (preserved in v13.18.1): if this
          document is a stale cached copy whose hashed app chunk no
          longer exists after a deploy, no app code runs to recover —
          so this inline guard reloads ONCE with a cache-busting
-         query. That reload is a fresh launch, so v13.18.0 then
+         query. That reload is a fresh launch, so v13.18.1 then
          starts on Home (#/dashboard) like every launch/reopen/
          refresh. A session guard prevents any reload loop. */
       (function () {
@@ -37,7 +37,7 @@
           var target = event && event.target;
           if (target && target.tagName === 'SCRIPT'
               && /\/assets\//.test(target.src || '')) recover();
-          /* v13.18.0: a failed hashed stylesheet is the same
+          /* v13.18.1: a failed hashed stylesheet is the same
              stale-build state (fresh document, missing CSS). */
           if (target && target.tagName === 'LINK'
               && /\/assets\//.test(target.href || '')) recover();

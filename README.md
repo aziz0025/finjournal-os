@@ -14,7 +14,7 @@ from any phone, tablet, or computer — **with no home server to run**.
   session, risk, emotions, and analytics (win rate, profit factor,
   drawdown, performance by strategy / instrument / session).
 - Market clock for Sydney / Tokyo / London / New York sessions.
-- Market page (v13.18.0, details only): fast read-only live IG
+- Market page (v13.18.1, details only): fast read-only live IG
   details for exactly 10 symbols — XAUUSD, EURUSD, GBPUSD, USDJPY,
   USDCHF, XAGUSD, BTCUSD, US30, NAS100 and USOIL — price, bid, ask,
   spread, daily change %, high, low, updated time and status in one
@@ -1858,6 +1858,51 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.18.1 (Market USOIL + updated-time fix)
+
+Fix release for the v13.18.0 light Market (exactly 10 symbols,
+details only — no chart, no signals, nothing stored, nothing in
+the background, read-only IG, one shared section box, trilingual
+EN/DE/FA preserved):
+
+- **USOIL no longer blank.** IG quotes US crude in **cents**
+  (bid 8623.5 = $86.24/barrel, one pip = 1 cent/barrel), but
+  v13.18.0 treated it as dollars, so the sanity range rejected
+  every live IG oil quote and the card showed Tradeable with
+  blank prices. USOIL now uses scale 100 with magnitude
+  detection (a real-price row such as 86.24 is never divided
+  again), the epic candidates add `EN.D.CL.Month1.IP` beside
+  `CC.D.CL.USS.IP` / `CC.D.CL.BMU.IP` / `CC.D.CL.CFD.IP`, IG
+  market search also tries "US Crude" and "Crude Oil" (Brent
+  and Weekend Oil are hard-rejected — USOIL is WTI), and the
+  labelled public fallback adds Yahoo Finance WTI (`CL=F`)
+  after Stooq `cl.f`. Public-fallback bid/ask/spread stay
+  empty — never fabricated.
+- **Updated times agree.** IG's naive local `updateTime` was
+  parsed as the user's local time, so card times showed
+  exactly 1 hour behind the header in Berlin (CET). The Edge
+  Function now normalises every quote time to ISO-8601 UTC
+  (preferring `updateTimeUTC`; a naive time is read as
+  Europe/London wall time), and the frontend formats the
+  header and every card in the user's Settings timezone.
+
+Upgrade order: back up first (Settings → My backup, keep off
+the site), then run `upgrade-v13.18.1.sql` in the Supabase SQL
+Editor (idempotent version stamp only — no table, policy,
+function, cron or data change; verify schema_version 13.18.1;
+coming from before v13.18.0, run `upgrade-v13.18.0.sql`
+first). Then **redeploy only the `market-prices` Edge
+Function** from `edge-functions/market-prices.ts` (also
+supplied as `market-prices-v13.18.1-paste-bundle.ts`), with
+**Verify JWT OFF for `market-prices` only** and ON for every
+other function, exactly as before; no IG secret changes. Then
+upload the files in `UPLOAD-LIST-v13.18.1.txt` (including
+`src/styles.css`, which carries the `--fj-css-version`
+13.18.1 stamp) and wait for Pages. Open the app: it updates
+itself, starts on Home, shows 13.18.1, USOIL shows its live
+price/bid/ask/spread, and every card Updated time matches the
+header time in your timezone.
 
 ## Upgrade to v13.18.0 (Market details only — chart and signals removed)
 
