@@ -61,7 +61,8 @@ import {
 import {
   SHOPPING_PRESET_TYPES, duplicateListName, groupShoppingItemsBy,
   isTemplateList, listNameFromTemplate, mapLegacyShoppingClassification,
-  nestShoppingHierarchy, shoppingTotals, sortShoppingHierarchyRows,
+  isCustomShoppingItemName, nestShoppingHierarchy,
+  shoppingItemNameForSave, shoppingTotals, sortShoppingHierarchyRows,
   sortShoppingItems, templateListName,
 } from './lib/shopping.js';
 import {
@@ -99,7 +100,7 @@ import {
 } from './lib/queryCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.17.7 shared query cache: instant page navigation from one
+/* v13.17.8 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -351,7 +352,7 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
     return new ApiError(503, 'This part of FinJournal OS needs the latest '
-      + 'database upgrade. The administrator needs to run upgrade-v13.17.7.sql '
+      + 'database upgrade. The administrator needs to run upgrade-v13.17.8.sql '
       + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
   }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -746,7 +747,7 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
-    // v13.17.7 per-user UI language; null before the SQL upgrade
+    // v13.17.8 per-user UI language; null before the SQL upgrade
     // (device language then applies, English by default).
     language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
@@ -4764,7 +4765,7 @@ async function shoppingClearChecked(ctx, id) {
   };
 }
 
-/* ---------------- shopping types & categories (v13.17.7) ----------------
+/* ---------------- shopping types & categories (v13.17.8) ----------------
  * Editable per-user hierarchy, like Finance: Shopping Types, each
  * containing Categories inside it. Presets are seeded by SQL; from
  * then on every row is the user's own (add / rename / delete /
@@ -4902,6 +4903,15 @@ async function shoppingCategoryUpdate(ctx, id, body) {
         category: name, shopping_type_id: typeId, type: type.name,
       })
       .eq('user_id', ctx.user.id).eq('shopping_category_id', id));
+    if (name !== existing.name) {
+      // v13.17.8: an item defined by its category (stored name is
+      // the old category name) follows the rename; an older item
+      // with its own custom name is never renamed.
+      await unwrap(supabase.from('shopping_items')
+        .update({ name })
+        .eq('user_id', ctx.user.id).eq('shopping_category_id', id)
+        .eq('name', existing.name));
+    }
   }
   return mapShoppingCategory(row);
 }
@@ -4951,7 +4961,7 @@ async function shoppingHierarchyReorder(ctx, body, kind) {
 
 /**
  * Find or create the hierarchy rows one legacy mapping points at
- * (restore of a pre-v13.17.7 backup, or a legacy item create).
+ * (restore of a pre-v13.17.8 backup, or a legacy item create).
  * Preset rows are recreated with their preset_key only when the
  * mapping needs them and they are absent.
  */
@@ -5020,7 +5030,7 @@ async function resolveLegacyShoppingRows(ctx, hierarchy, mapping) {
 
 /**
  * After restoring a backup: seed the presets when the backup carried
- * no hierarchy at all (pre-v13.17.7 backup), then file every
+ * no hierarchy at all (pre-v13.17.8 backup), then file every
  * unlinked item that still carries legacy type/subtype/category
  * text. Items already linked (current backups) are untouched, and
  * an unclassified item stays unclassified.
@@ -5146,10 +5156,34 @@ function shoppingItemValues(body, existing = null, classification = null) {
   const checkedGiven = has(body, 'checked');
   const checked = checkedGiven ? truthy(body.checked)
     : existing ? existing.checked : false;
+  // v13.17.8: Type + Category define a new item, so its stored
+  // name is the Category name and no free-text name is needed.
+  // An explicit name still wins (legacy custom names, backups,
+  // older clients); on update without a name, a custom legacy
+  // name is preserved and a category-derived name follows the
+  // newly chosen category.
+  const explicitName = has(body, 'name') && !isBlank(body.name)
+    ? cleanText(body.name, { max: 255, label: 'Item name', required: true })
+    : '';
+  const derivedName = shoppingItemNameForSave({
+    existing, categoryName: classification?.category || '',
+  });
+  const name = explicitName || derivedName;
+  if (!name) {
+    validationError('Choose a type and a category for this item.');
+  }
+  if (existing && isCustomShoppingItemName(existing)
+    && explicitName && explicitName !== existing.name
+    && classification?.category
+    && explicitName === classification.category) {
+    // A category-derived rename must never overwrite a custom
+    // legacy name (the UI already sends the preserved name; this
+    // guards any other caller).
+    return shoppingItemValues(
+      { ...body, name: existing.name }, existing, classification);
+  }
   return {
-    name: has(body, 'name') || !existing
-      ? cleanText(body?.name, { max: 255, label: 'Item name', required: true })
-      : existing.name,
+    name,
     quantity,
     unit: has(body, 'unit')
       ? cleanText(body.unit, { max: 50, label: 'Unit' })
@@ -5195,8 +5229,8 @@ async function shoppingItemsList(ctx, listId) {
   return { items: sorted, shopping_items: sorted, ...shoppingTotals(items) };
 }
 async function shoppingItemCreate(ctx, listId, body) {
-  // Quick add is the same route with only a name: quantity defaults
-  // to 1 and unit/category/note stay empty until edited.
+  // Add is Type + Category (+ quantity/unit): the stored name is
+  // the Category name. A legacy explicit name still works.
   await getOwned(ctx, 'shopping_lists', listId, 'Shopping list not found.');
   const classification = await resolveShoppingClassification(ctx, body);
   const values = shoppingItemValues(body, null, classification);
@@ -6582,7 +6616,7 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
-  // Inline logo data URI (v13.17.7): report email header needs no
+  // Inline logo data URI (v13.17.8): report email header needs no
   // binary logo file on the host; clients that block data: images
   // simply show the wordmark beside it.
   const logoUrl = LOGO_REPORT_DATA_URI;
@@ -7915,7 +7949,7 @@ async function replaceUserData(ctx, parsed) {
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
-    // Shopping hierarchy (v13.17.7): a pre-hierarchy backup carries
+    // Shopping hierarchy (v13.17.8): a pre-hierarchy backup carries
     // no shopping_types, so seed the presets and file its items
     // from their legacy type/subtype/category text; a current
     // backup restores its hierarchy above and this only links any

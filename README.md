@@ -6,8 +6,9 @@ from any phone, tablet, or computer — **with no home server to run**.
 
 - Personal accounting: accounts, income, expenses, saving, debt,
   transfers, budgets, planning, goals, work hours, shopping lists
-  and reusable templates (checklists with quantity, unit and an
-  editable Shopping Type -> Category hierarchy — no prices),
+  and reusable templates (checklists where the editable
+  Shopping Type -> Category define each item, grouped by type
+  with -/+ quantity controls — no prices),
   multi-currency.
 - Forex journal: manual trade records with screenshots, strategy,
   session, risk, emotions, and analytics (win rate, profit factor,
@@ -1855,6 +1856,56 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.17.8 (Shopping: Type + Category define the item)
+
+Shopping items are now defined by their **Type + Category** —
+for example **Fruits**, then **Apple**. The add form is only
+Type, Category (filtered by the chosen Type), Quantity with a
+**−/+ stepper**, Unit and **Add / Add with details**; the
+free-text "Quick add item" name field is gone, and a new item
+is shown under its Category name. Items you created earlier
+with a name of their own keep that custom name exactly.
+
+Every list **and template** row has touch-friendly
+**− quantity +** controls to decrease/increase packs. They
+save immediately and silently — the row updates in place, no
+reload, no page jump, and the checked state is preserved.
+Whole quantities never go below 1; a fractional quantity
+(such as 0.5) steps by 0.5 and never goes below 0.5.
+
+Rows are **grouped under their Type heading** — Fruits, then
+Apple/Orange rows — in lists and templates alike, with the
+checked/remaining filter working as before. Unclassified
+items sit at the end under **Unclassified**. There is still
+**no price anywhere in Shopping**.
+
+Everything else is preserved exactly: all features and
+calculations, the one-shared-large-box-per-section design in
+Jet Black `#0A0A0A` with thin `#35A2F5` borders and no inner
+divider or coloured lines, trilingual English/Deutsch/فارسی
+with Persian right-to-left, the chosen logo, desktop sidebar
++ phone bottom navigation, strict per-user isolation, and
+strict **M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with
+the every-minute background evaluator. **No Telegram change**
+and no secret changes. The stylesheet version stamp
+(`--fj-css-version` 13.17.8) and the JS/CSS mismatch
+self-recovery are preserved, so a device still holding older
+CSS updates itself once, with sign-in and data untouched.
+
+Upgrade order: back up first (Settings -> My backup, keep
+the file off the site), then run `upgrade-v13.17.8.sql` in
+the Supabase SQL Editor (idempotent version stamp only — no
+table, column, policy, cron, signal, Telegram or data
+change; verify schema_version 13.17.8). Then upload the
+files in `UPLOAD-LIST-v13.17.8.txt` and wait for Pages.
+**No Edge Function redeploy is needed** (the paste bundles
+only carry the new version header; Verify JWT stays OFF for
+`market-prices` only, ON for every other function, exactly
+as before). Open the app: it updates itself, starts on
+Home, shows 13.17.8, and Shopping adds items by Type and
+Category, grouped under their type, with −/+ quantity
+controls on every row, on phone, iPad/tablet and computer.
 
 ## Upgrade to v13.17.7 (Shopping Types -> Categories)
 

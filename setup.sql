@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) v13.17.7 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.17.8 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -17,32 +17,38 @@
 -- signals -- minimum 1:3 RR, confidence >= 70 -- so re-running
 -- deletes any non-M5 / RR-under-3 signal rows), and re-running
 -- can never change or duplicate the existing Owner.
--- EXISTING project already on v13.17.6? Use
--- upgrade-v13.17.7.sql instead (the v13.17.7 delta only: Shopping
--- Types -> Categories hierarchy tables + presets seeded per user
--- + existing items filed into it, owner-only RLS; no cron,
--- signal, Telegram or calculation change, strict M5 signals and
--- the every-minute background evaluator preserved unchanged).
--- On v13.17.5? Run upgrade-v13.17.6.sql, then
--- upgrade-v13.17.7.sql.
+-- EXISTING project already on v13.17.7? Use
+-- upgrade-v13.17.8.sql instead (the v13.17.8 delta only: Shopping
+-- Type + Category define the item, grouped rows and -/+ quantity
+-- controls; frontend-only version stamp, no table, cron, signal,
+-- Telegram or calculation change, strict M5 signals and the
+-- every-minute background evaluator preserved unchanged).
+-- On v13.17.6? Run upgrade-v13.17.7.sql, then
+-- upgrade-v13.17.8.sql.
+-- On v13.17.5? Run upgrade-v13.17.6.sql, upgrade-v13.17.7.sql,
+-- then upgrade-v13.17.8.sql.
 -- On v13.17.3? Run upgrade-v13.17.4.sql, upgrade-v13.17.6.sql,
--- then upgrade-v13.17.7.sql.
+-- then upgrade-v13.17.7.sql, then upgrade-v13.17.8.sql.
 -- On v13.17.2? Run upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, then upgrade-v13.17.7.sql.
+-- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
+-- upgrade-v13.17.8.sql.
 -- On v13.17.0/v13.17.1? Run upgrade-v13.17.2.sql, then
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql and upgrade-v13.17.7.sql.
+-- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql and
+-- upgrade-v13.17.8.sql.
 -- On v13.16.1? Run upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, then upgrade-v13.17.7.sql.
+-- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
+-- upgrade-v13.17.8.sql.
 -- On v13.16.0? Run upgrade-v13.16.1.sql, upgrade-v13.17.0.sql,
 -- upgrade-v13.17.2.sql, upgrade-v13.17.3.sql,
--- upgrade-v13.17.4.sql, upgrade-v13.17.6.sql, then
--- upgrade-v13.17.7.sql.
+-- upgrade-v13.17.4.sql, upgrade-v13.17.6.sql,
+-- upgrade-v13.17.7.sql, then upgrade-v13.17.8.sql.
 -- On v13.15.3? Run upgrade-v13.16.0.sql, upgrade-v13.16.1.sql,
 -- upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
 -- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, then upgrade-v13.17.7.sql.
+-- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
+-- upgrade-v13.17.8.sql.
 -- On v13.15.1? Run upgrade-v13.15.2.sql, then
 -- upgrade-v13.15.3.sql (and finish
 -- BACKGROUND-EVALUATOR-SETUP-v13.15.3.md: Edge secret
@@ -6367,3 +6373,38 @@ on conflict (key) do update set value = excluded.value, updated_at = now();
 -- Done. Verify with:
 --   select value from public.app_meta where key = 'schema_version';  -- 13.17.7
 --   select count(*) from public.shopping_types;  -- your types only (RLS)
+
+-- FinJournal OS (Supabase Edition) -- v13.17.8 delta (0030):
+-- Shopping: the Type + Category define the item. The add form is
+-- only Type, Category (filtered by Type), Quantity with a -/+
+-- stepper, Unit and Add / Add with details -- the free-text
+-- "Quick add item" name field is gone, and a new item is stored
+-- and shown under its Category name (Fruits / Apple). Existing
+-- items with their own custom name keep that name exactly.
+-- Every list AND template item row has touch-friendly
+-- - quantity + controls that save immediately and silently
+-- (optimistic, no reload, checked state preserved; whole
+-- quantities never below 1, fractional quantities step by 0.5
+-- and never below 0.5). Item rows are grouped under their Type
+-- heading, unclassified items last under Unclassified. No price
+-- anywhere. Shared-section-box design preserved: one shared
+-- large Jet Black #0A0A0A box, thin #35A2F5 border, no inner
+-- divider/coloured lines; trilingual English/Deutsch/فارسی
+-- with RTL, the chosen logo, calculations, strict M5
+-- XAUUSD/EURUSD RR>=1:3 signals, the every-minute background
+-- evaluator and Telegram are preserved unchanged. The
+-- stylesheet version stamp (--fj-css-version 13.17.8) and the
+-- JS/CSS mismatch self-recovery are preserved, so a device
+-- still holding older CSS updates itself once.
+-- Frontend-only release: NO table, column, policy, RPC, cron,
+-- signal, Telegram or data change. This delta only stamps the
+-- app/schema version markers.
+-- Run AFTER v13.17.7. Idempotent: safe to run again. Back up
+-- first (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.8'), ('app_version','13.17.8')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- Verify:
+--   select value from public.app_meta where key = 'schema_version';  -- 13.17.8
