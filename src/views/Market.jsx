@@ -35,7 +35,7 @@ import {
 import { registerServiceWorker } from '../lib/serviceWorker.js';
 import { getNumberLocale, translateText } from '../lib/i18n.js';
 
-/* Market (v13.17.7) — SMC Analysis Robot + strict M5 signal
+/* Market (v13.17.8) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
@@ -655,7 +655,7 @@ function saveNotifications(rows) {
   } catch { /* storage full/blocked: notifications are best-effort */ }
 }
 
-/* v13.17.7: one shared registration for the whole app (safe cache +
+/* v13.17.8: one shared registration for the whole app (safe cache +
  * update in lib/serviceWorker.js); Market reuses it for push. */
 const registerMarketServiceWorker = registerServiceWorker;
 

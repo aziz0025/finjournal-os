@@ -6,10 +6,12 @@ import {
   Modal, NumericInput, Progress, Stat, useNotice, useQuickAdd,
 } from '../components/ui.jsx';
 import {
-  SHOPPING_UNITS, classificationLabel, formatQuantity,
+  SHOPPING_UNITS, canDecreaseShoppingQuantity, classificationLabel,
+  formatQuantity, groupShoppingItemsByType, isFractionalQuantity,
   isTemplateList, isUnrenamedShoppingPreset, listNameFromTemplate,
-  shoppingCategoriesForType, shoppingTotals, sortShoppingItems,
-  templateListName,
+  nextShoppingQuantity, shoppingCategoriesForType, shoppingItemDisplay,
+  shoppingItemNameForSave, shoppingQuantity, shoppingTotals,
+  sortShoppingItems, templateListName,
 } from '../lib/shopping.js';
 
 /**
@@ -25,21 +27,77 @@ const noTranslateProps = (row) => (isUnrenamedShoppingPreset(row)
   ? {} : { 'data-no-translate': '' });
 
 /**
+ * Touch-friendly - quantity + stepper (v13.17.8), shared by the
+ * add form, the item details form and every list/template item
+ * row. Whole quantities step by 1 and never go below 1; fractional
+ * quantities step by 0.5 and never go below 0.5 (see
+ * nextShoppingQuantity). In a form the middle stays an editable
+ * numeric field; on a row it shows the saved quantity and unit.
+ */
+function QuantityStepper({
+  value, unit = '', fractional, editable = false, ariaLabel,
+  onStep, onChange,
+}) {
+  const quantity = shoppingQuantity({ quantity: value });
+  const canDecrease = canDecreaseShoppingQuantity(quantity, { fractional });
+  return (
+    <span className="shopping-qty-stepper">
+      <button
+        type="button" className="shopping-qty-btn"
+        aria-label="Decrease quantity" title="Decrease quantity"
+        disabled={!canDecrease}
+        onClick={() => onStep(-1)}
+      >
+        −
+      </button>
+      {editable ? (
+        <NumericInput
+          value={value} min="0" aria-label={ariaLabel || 'Quantity'}
+          onChange={onChange}
+        />
+      ) : (
+        <span className="shopping-qty-value" aria-label={ariaLabel || 'Quantity'}>
+          {formatQuantity({ quantity, unit })}
+        </span>
+      )}
+      <button
+        type="button" className="shopping-qty-btn"
+        aria-label="Increase quantity" title="Increase quantity"
+        onClick={() => onStep(1)}
+      >
+        +
+      </button>
+    </span>
+  );
+}
+
+/**
  * Shopping lists / checklist / reusable templates.
  * Multiple lists (name, date, store), each a checklist of items
- * (name, quantity, unit, shopping type + category, note) that can
- * be checked off. Classification is the per-user hierarchy at the
- * bottom of this page (v13.17.7): editable Shopping Types, each
+ * (quantity, unit, shopping type + category, note) that can be
+ * checked off. Classification is the per-user hierarchy at the
+ * bottom of this page (v13.17.8): editable Shopping Types, each
  * containing editable Categories inside it, seeded with presets
  * (Fruits with Apple/Orange/Pomegranate/Banana, Vegetables,
  * Liquids / Drinks, …) and then fully the user's own — add, rename,
  * delete and reorder types and categories, in list items and
  * template items alike; the category picker only ever shows the
- * categories inside the chosen type. A list can be saved as a
+ * categories inside the chosen type.
+ *
+ * Since v13.17.8 the Type + Category define the item: the add form
+ * is only Type, Category (filtered by Type), Quantity with a
+ * -/+ stepper, Unit and Add / Add with details — there is no
+ * free-text item name, and a new item shows its Category name.
+ * An older item with a custom name of its own keeps that name.
+ * Rows are grouped under their Type heading (Fruits, then
+ * Apple/Orange rows; unclassified items last), in lists and
+ * templates alike, and every row has - quantity + controls that
+ * save immediately and silently (optimistic, no reload, no page
+ * jump, checked state preserved). A list can be saved as a
  * reusable template, a fresh unchecked list created from a
  * template, any list duplicated, or a list reset (all unchecked)
  * for the next shop. No prices and no money totals — progress is
- * counted in items, unchecked items always come first.
+ * counted in items, unchecked items come first in each group.
  */
 export default function Shopping() {
   const [lists, setLists] = useState([]);
@@ -60,8 +118,11 @@ export default function Shopping() {
   const [resetting, setResetting] = useState(false);
   // {mode: 'save-template'|'from-template', name, date, store}
   const [templateForm, setTemplateForm] = useState(null);
+  // Add form (v13.17.8): Type + Category define the item — no
+  // free-text name. `fractional` keeps 0.5 steps once a fractional
+  // quantity has been typed or stepped to.
   const [quick, setQuick] = useState({
-    name: '', quantity: '1', unit: 'pcs',
+    quantity: '1', unit: 'pcs', fractional: false,
     shopping_type_id: '', shopping_category_id: '',
   });
   const [typeForm, setTypeForm] = useState(null); // {id|null, name}
@@ -69,7 +130,13 @@ export default function Shopping() {
   // {id|null, name, shopping_type_id}
   const [deletingType, setDeletingType] = useState(null);
   const [deletingCategory, setDeletingCategory] = useState(null);
-  const quickNameRef = useRef(null);
+  const quickTypeRef = useRef(null);
+  // Row quantity steppers save silently: the latest optimistic
+  // quantity per item, a per-item request queue (rapid taps stay
+  // in order), and the items that started fractional (0.5 steps).
+  const quantityRef = useRef(new Map());
+  const quantityQueueRef = useRef(new Map());
+  const fractionalItemIdsRef = useRef(new Set());
 
   useQuickAdd('shopping', () => setListForm({
     id: null, name: '', date: today(), store: '', notes: '', is_template: false,
@@ -80,6 +147,14 @@ export default function Shopping() {
     try {
       const res = await api('/shopping/lists');
       const rows = asList(res?.lists ? res : res);
+      for (const list of rows) {
+        for (const item of list.items || []) {
+          quantityRef.current.set(String(item.id), shoppingQuantity(item));
+          if (isFractionalQuantity(item.quantity)) {
+            fractionalItemIdsRef.current.add(String(item.id));
+          }
+        }
+      }
       setLists(rows);
       setHierarchy({
         types: res?.shopping_types || [],
@@ -123,6 +198,14 @@ export default function Shopping() {
       item.note, item.unit]
       .some((value) => String(value || '').toLowerCase().includes(q));
   });
+  // Rows grouped under their Type heading (unclassified last);
+  // the checked/remaining, type and search filters above apply
+  // first, exactly as before. Lists and templates alike.
+  const visibleGroups = useMemo(
+    () => groupShoppingItemsByType(
+      visibleItems, hierarchy.types, hierarchy.categories),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visibleItems, hierarchy]);
 
   async function act(fn, okMessage) {
     setBusy(true); setError('');
@@ -156,20 +239,38 @@ export default function Shopping() {
       );
       setListForm(null);
       await load(saved?.id || listForm.id);
-      quickNameRef.current?.focus();
+      quickTypeRef.current?.focus();
     } catch { /* error already shown */ }
   }
 
   async function saveItem(event) {
     event.preventDefault();
     const quantity = parseNumber(itemForm.quantity);
-    if (!itemForm.name.trim()) { setError('Please give the item a name.'); return; }
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setError('Quantity must be greater than zero.');
       return;
     }
+    const categoryRow = hierarchy.categories.find(
+      (row) => String(row.id) === String(itemForm.shopping_category_id));
+    // A new item is defined by Type + Category; an older item with
+    // its own custom name may stay unclassified and keeps its name.
+    if (!itemForm.id && (!itemForm.shopping_type_id || !categoryRow)) {
+      setError('Choose a type and a category for this item.');
+      return;
+    }
+    if (itemForm.id && itemForm.shopping_type_id && !categoryRow
+      && !itemForm.legacyName) {
+      setError('Choose a category inside the chosen type.');
+      return;
+    }
     const body = {
-      name: itemForm.name.trim(),
+      name: shoppingItemNameForSave({
+        existing: itemForm.id
+          ? { name: itemForm.legacyName || itemForm.originalName,
+            category: itemForm.originalCategory }
+          : null,
+        categoryName: categoryRow?.name || '',
+      }),
       quantity,
       unit: itemForm.unit.trim(),
       shopping_type_id: itemForm.shopping_type_id || null,
@@ -177,6 +278,10 @@ export default function Shopping() {
       note: itemForm.note.trim(),
       checked: itemForm.checked,
     };
+    if (!body.name) {
+      setError('Choose a type and a category for this item.');
+      return;
+    }
     try {
       await act(
         () => (itemForm.id
@@ -191,7 +296,13 @@ export default function Shopping() {
 
   async function quickAdd(event) {
     event.preventDefault();
-    if (!selected || !quick.name.trim()) return;
+    if (!selected) return;
+    const categoryRow = hierarchy.categories.find(
+      (row) => String(row.id) === String(quick.shopping_category_id));
+    if (!quick.shopping_type_id || !categoryRow) {
+      setError('Choose a type and a category for this item.');
+      return;
+    }
     const quantity = parseNumber(quick.quantity);
     if (!Number.isFinite(quantity) || quantity <= 0) {
       setError('Quantity must be greater than zero.');
@@ -201,15 +312,60 @@ export default function Shopping() {
       await act(() => api(`/shopping/lists/${selected.id}/items`, {
         method: 'POST',
         body: {
-          name: quick.name.trim(), quantity, unit: quick.unit.trim(),
-          shopping_type_id: quick.shopping_type_id || null,
-          shopping_category_id: quick.shopping_category_id || null,
+          // Type + Category define the item: it is stored and
+          // shown under its Category name (e.g. Fruits / Apple).
+          name: categoryRow.name, quantity, unit: quick.unit.trim(),
+          shopping_type_id: quick.shopping_type_id,
+          shopping_category_id: quick.shopping_category_id,
         },
       }));
-      setQuick((prev) => ({ ...prev, name: '', quantity: '1' }));
+      // Keep Type/Category/Unit for the next item; quantity resets.
+      setQuick((prev) => ({ ...prev, quantity: '1', fractional: false }));
       await load(selected.id);
-      quickNameRef.current?.focus();
     } catch { /* error already shown */ }
+  }
+
+  /**
+   * Row -/+ quantity controls (lists and templates): optimistic
+   * and silent — the row updates in place, only the quantity is
+   * sent (checked state and everything else is preserved), there
+   * is no reload and no page jump. Rapid taps queue per item so
+   * the saved quantity always ends at the last tap; a failed save
+   * rolls back only if no later tap superseded it.
+   */
+  function changeItemQuantity(item, direction) {
+    const key = String(item.id);
+    const fractional = fractionalItemIdsRef.current.has(key)
+      || isFractionalQuantity(item.quantity);
+    if (fractional) fractionalItemIdsRef.current.add(key);
+    const current = quantityRef.current.get(key) ?? shoppingQuantity(item);
+    const next = nextShoppingQuantity(current, direction, { fractional });
+    if (next === current) return;
+    quantityRef.current.set(key, next);
+    setLists((rows) => rows.map((list) => ({
+      ...list,
+      items: (list.items || []).map((row) => (String(row.id) === key
+        ? { ...row, quantity: next } : row)),
+    })));
+    const previous = quantityQueueRef.current.get(key) || Promise.resolve();
+    const request = previous.catch(() => {}).then(async () => {
+      try {
+        await api(`/shopping/items/${item.id}`, {
+          method: 'PATCH', body: { quantity: next },
+        });
+      } catch (e) {
+        if (quantityRef.current.get(key) === next) {
+          quantityRef.current.set(key, current);
+          setLists((rows) => rows.map((list) => ({
+            ...list,
+            items: (list.items || []).map((row) => (String(row.id) === key
+              ? { ...row, quantity: current } : row)),
+          })));
+        }
+        setError(describeError(e));
+      }
+    });
+    quantityQueueRef.current.set(key, request);
   }
 
   async function toggleItem(item) {
@@ -348,22 +504,24 @@ export default function Shopping() {
    * ever the categories inside the chosen type, and changing the
    * type clears a category that no longer belongs to it.
    */
-  function classificationFields(form, setForm, idPrefix) {
+  function classificationFields(form, setForm, idPrefix, required = false) {
     const categories = shoppingCategoriesForType(
       hierarchy.categories, form.shopping_type_id);
     return (
       <>
-        <Field label="Shopping type">
+        <Field label="Type">
           <select
+            ref={idPrefix === 'quick' ? quickTypeRef : undefined}
             value={form.shopping_type_id || ''}
-            aria-label="Shopping type"
+            aria-label="Type"
+            required={required}
             onChange={(e) => setForm({
               ...form,
               shopping_type_id: e.target.value,
               shopping_category_id: '',
             })}
           >
-            <option value="">No type</option>
+            <option value="">{required ? 'Choose a type' : 'No type'}</option>
             {hierarchy.types.map((type) => (
               <option key={type.id} value={type.id} {...noTranslateProps(type)}>
                 {type.name}
@@ -375,13 +533,16 @@ export default function Shopping() {
           <select
             value={form.shopping_category_id || ''}
             aria-label="Category"
+            required={required}
             disabled={!form.shopping_type_id}
             onChange={(e) => setForm({
               ...form, shopping_category_id: e.target.value,
             })}
           >
             <option value="">
-              {form.shopping_type_id ? 'No category' : 'Choose a type first'}
+              {form.shopping_type_id
+                ? (required ? 'Choose a category' : 'No category')
+                : 'Choose a type first'}
             </option>
             {categories.map((category) => (
               <option
@@ -394,6 +555,24 @@ export default function Shopping() {
           </select>
         </Field>
       </>
+    );
+  }
+
+  /** Display name node: custom legacy name as typed, else Category. */
+  function itemDisplay(item) {
+    const categoryRow = hierarchy.categories.find(
+      (row) => String(row.id) === String(item.shopping_category_id));
+    return shoppingItemDisplay(item, categoryRow);
+  }
+  function itemNameNode(item) {
+    const display = itemDisplay(item);
+    if (display.custom) {
+      return <span data-no-translate="">{display.name}</span>;
+    }
+    return (
+      <ShoppingName
+        row={display.categoryRow || { name: display.name }}
+      />
     );
   }
 
@@ -464,7 +643,7 @@ export default function Shopping() {
       <div className="page-head row">
         <div>
           <h2>Shopping</h2>
-          <p>Shopping lists, checklists and reusable templates — quantity, unit, shopping type and category for every item, checked off as you shop.</p>
+          <p>Shopping lists, checklists and reusable templates — every item is its Type and Category (for example Fruits, then Apple), grouped under its type and checked off as you shop.</p>
         </div>
         <span className="spacer" />
         <button className="btn btn-gold" onClick={() => setListForm({
@@ -637,22 +816,24 @@ export default function Shopping() {
                 </div>
 
                 <form className="shopping-quick-add" onSubmit={quickAdd}>
-                  <Field label="Quick add item">
-                    <input
-                      ref={quickNameRef}
-                      value={quick.name}
-                      onChange={(e) => setQuick({ ...quick, name: e.target.value })}
-                      placeholder="e.g. Milk"
-                      autoComplete="off"
-                      aria-label="Quick add item name"
-                    />
-                  </Field>
+                  {classificationFields(quick, setQuick, 'quick', true)}
                   <Field label="Quantity">
-                    <NumericInput
+                    <QuantityStepper
+                      editable
                       value={quick.quantity}
-                      min="0"
-                      aria-label="Quick add quantity"
-                      onChange={(v) => setQuick({ ...quick, quantity: v })}
+                      fractional={quick.fractional}
+                      ariaLabel="Quantity"
+                      onStep={(direction) => setQuick((prev) => ({
+                        ...prev,
+                        quantity: String(nextShoppingQuantity(
+                          parseNumber(prev.quantity) || 1, direction,
+                          { fractional: prev.fractional })),
+                      }))}
+                      onChange={(v) => setQuick((prev) => ({
+                        ...prev, quantity: v,
+                        fractional: prev.fractional
+                          || isFractionalQuantity(parseNumber(v)),
+                      }))}
                     />
                   </Field>
                   <Field label="Unit">
@@ -661,12 +842,12 @@ export default function Shopping() {
                       onChange={(e) => setQuick({ ...quick, unit: e.target.value })}
                       list="shopping-units"
                       autoComplete="off"
-                      aria-label="Quick add unit"
+                      aria-label="Unit"
                     />
                   </Field>
-                  {classificationFields(quick, setQuick, 'quick')}
                   <button className="btn btn-gold" type="submit"
-                    disabled={busy || !quick.name.trim()}>
+                    disabled={busy || !quick.shopping_type_id
+                      || !quick.shopping_category_id}>
                     <Icon name="plus" size={16} />Add
                   </button>
                   <button
@@ -674,11 +855,13 @@ export default function Shopping() {
                     type="button"
                     disabled={busy}
                     onClick={() => setItemForm({
-                      id: null, name: quick.name, quantity: quick.quantity,
+                      id: null, quantity: quick.quantity,
+                      fractional: quick.fractional,
                       unit: quick.unit,
                       shopping_type_id: quick.shopping_type_id,
                       shopping_category_id: quick.shopping_category_id,
                       note: '', checked: false,
+                      legacyName: '', originalName: '', originalCategory: '',
                     })}
                   >
                     Add with details
@@ -724,7 +907,7 @@ export default function Shopping() {
                 {!items.length ? (
                   <Empty
                     title="This list is empty"
-                    hint="Use quick add above — type the item, its quantity and unit, then press Add or Enter."
+                    hint="Choose a Type and a Category above — for example Fruits, then Apple — set the quantity and unit, then press Add."
                   />
                 ) : !visibleItems.length ? (
                   <Empty
@@ -736,60 +919,107 @@ export default function Shopping() {
                         : 'No item matches your search.'}
                   />
                 ) : (
-                  <ul className="shopping-items">
-                    {visibleItems.map((item) => (
-                      <li key={item.id}
-                        className={`shopping-item${item.checked ? ' checked' : ''}`}>
-                        <label className="shopping-check">
-                          <input
-                            type="checkbox"
-                            checked={item.checked}
-                            onChange={() => toggleItem(item)}
-                            aria-label={`Mark ${item.name} as ${item.checked ? 'not bought' : 'bought'}`}
-                          />
-                          <span className="shopping-check-box" aria-hidden="true">
-                            {item.checked && <Icon name="check" size={16} />}
-                          </span>
-                        </label>
-                        <span className="shopping-item-main">
-                          <span className="shopping-item-name">{item.name}</span>
+                  <div className="shopping-groups">
+                    {visibleGroups.map((group) => (
+                      <section
+                        className="shopping-group" key={group.key}
+                        aria-label={group.name}
+                      >
+                        <h4 className="shopping-group-heading">
+                          {group.unclassified ? 'Unclassified'
+                            : group.typeRow
+                              ? <ShoppingName row={group.typeRow} />
+                              : <span data-no-translate="">{group.name}</span>}
                           <span className="muted small">
-                            {formatQuantity(item)}
-                            {classificationLabel(item) && (
-                              <>{' · '}{classificationNodes(item)}</>
-                            )}
-                            {item.note ? ` · ${item.note}` : ''}
+                            {' · '}
+                            {`${group.checked_items}/${group.total_items} checked`}
                           </span>
-                        </span>
-                        <span className="shopping-item-actions">
-                          <button
-                            className="icon-btn" type="button" disabled={busy}
-                            aria-label={`Edit ${item.name}`}
-                            onClick={() => setItemForm({
-                              id: item.id, name: item.name,
-                              quantity: String(item.quantity), unit: item.unit || '',
-                              shopping_type_id: item.shopping_type_id || '',
-                              shopping_category_id: item.shopping_category_id || '',
-                              note: item.note || '',
-                              checked: item.checked,
-                            })}
-                          >
-                            <Icon name="edit" size={15} />
-                          </button>
-                          <button
-                            className="icon-btn" type="button" disabled={busy}
-                            aria-label={`Delete ${item.name}`}
-                            onClick={() => setDeletingItem(item)}
-                          >
-                            <Icon name="trash" size={15} />
-                          </button>
-                        </span>
-                      </li>
+                        </h4>
+                        <ul className="shopping-items">
+                          {group.items.map((item) => {
+                            const display = itemDisplay(item);
+                            return (
+                              <li key={item.id}
+                                className={`shopping-item${item.checked ? ' checked' : ''}`}>
+                                <label className="shopping-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={item.checked}
+                                    onChange={() => toggleItem(item)}
+                                    aria-label={`Mark ${display.name} as ${item.checked ? 'not bought' : 'bought'}`}
+                                  />
+                                  <span className="shopping-check-box" aria-hidden="true">
+                                    {item.checked && <Icon name="check" size={16} />}
+                                  </span>
+                                </label>
+                                <span className="shopping-item-main">
+                                  <span className="shopping-item-name">
+                                    {itemNameNode(item)}
+                                  </span>
+                                  <span className="muted small">
+                                    {formatQuantity(item)}
+                                    {display.custom && classificationLabel(item) && (
+                                      <>{' · '}{classificationNodes(item)}</>
+                                    )}
+                                    {!display.custom && !item.shopping_category_id
+                                      && classificationLabel(item) && (
+                                      <>{' · '}{classificationNodes(item)}</>
+                                    )}
+                                    {item.note ? ` · ${item.note}` : ''}
+                                  </span>
+                                </span>
+                                <QuantityStepper
+                                  value={item.quantity}
+                                  unit={item.unit || ''}
+                                  fractional={fractionalItemIdsRef.current
+                                    .has(String(item.id))
+                                    || isFractionalQuantity(item.quantity)}
+                                  onStep={(direction) => changeItemQuantity(
+                                    item, direction)}
+                                />
+                                <span className="shopping-item-actions">
+                                  <button
+                                    className="icon-btn" type="button" disabled={busy}
+                                    aria-label={`Edit ${display.name}`}
+                                    onClick={() => setItemForm({
+                                      id: item.id,
+                                      legacyName: display.custom
+                                        ? item.name : '',
+                                      originalName: item.name,
+                                      originalCategory: item.category || '',
+                                      quantity: String(item.quantity),
+                                      fractional: fractionalItemIdsRef.current
+                                        .has(String(item.id))
+                                        || isFractionalQuantity(item.quantity),
+                                      unit: item.unit || '',
+                                      shopping_type_id: item.shopping_type_id || '',
+                                      shopping_category_id: item.shopping_category_id || '',
+                                      note: item.note || '',
+                                      checked: item.checked,
+                                    })}
+                                  >
+                                    <Icon name="edit" size={15} />
+                                  </button>
+                                  <button
+                                    className="icon-btn" type="button" disabled={busy}
+                                    aria-label={`Delete ${display.name}`}
+                                    onClick={() => setDeletingItem(item)}
+                                  >
+                                    <Icon name="trash" size={15} />
+                                  </button>
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
                     ))}
-                  </ul>
+                  </div>
                 )}
                 <p className="muted small" style={{ marginTop: 12, lineHeight: 1.55 }}>
-                  Unchecked items stay at the top. Save this list as a template
+                  Items are grouped under their Type, unchecked first in
+                  each group; use − and + on any row to change how many
+                  packs you need. Save this list as a template
                   to reuse it, create a fresh list from a template, duplicate
                   any list, or reset (uncheck all) for the next shop.
                 </p>
@@ -808,13 +1038,13 @@ export default function Shopping() {
             <div style={{ minWidth: 0 }}>
               <h3>Shopping types &amp; categories</h3>
               <p className="muted small" style={{ marginTop: 4, lineHeight: 1.55 }}>
-                Every item is filed as Shopping Type, then Category
-                inside it — like Fruits, then Apple. The presets
+                Every item is its Shopping Type, then Category
+                inside it — like Fruits, then Apple — and rows are
+                grouped under their type. The presets
                 (Fruits, Vegetables, Liquids / Drinks and the rest)
                 are only starting points: add, rename, reorder or
                 delete any type or category. Deleting one never
-                deletes items — they keep their type and category
-                names.
+                deletes items — they keep their names.
               </p>
             </div>
             <span className="spacer" />
@@ -1044,17 +1274,39 @@ export default function Shopping() {
         >
           <form onSubmit={saveItem}>
             <div className="form-grid">
-              <Field label="Item name" span>
-                <input
-                  value={itemForm.name} required autoFocus
-                  onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })}
-                  placeholder="e.g. Rice"
-                />
-              </Field>
+              {classificationFields(
+                itemForm, setItemForm, 'item', !itemForm.id)}
+              <p className="muted small" style={{ gridColumn: '1 / -1', lineHeight: 1.55 }}>
+                {itemForm.legacyName ? (
+                  <>
+                    This item keeps its own name:{' '}
+                    <strong data-no-translate="">{itemForm.legacyName}</strong>
+                    . Its type and category only file it in the list.
+                  </>
+                ) : (
+                  'The Type and Category are the item — for example '
+                  + 'Fruits, then Apple. Categories belong inside a '
+                  + 'type; add, rename, reorder or delete them in '
+                  + 'Shopping types & categories below.'
+                )}
+              </p>
               <Field label="Quantity">
-                <NumericInput
-                  value={itemForm.quantity} min="0" aria-label="Quantity"
-                  onChange={(v) => setItemForm({ ...itemForm, quantity: v })}
+                <QuantityStepper
+                  editable
+                  value={itemForm.quantity}
+                  fractional={itemForm.fractional}
+                  ariaLabel="Quantity"
+                  onStep={(direction) => setItemForm((prev) => ({
+                    ...prev,
+                    quantity: String(nextShoppingQuantity(
+                      parseNumber(prev.quantity) || 1, direction,
+                      { fractional: prev.fractional })),
+                  }))}
+                  onChange={(v) => setItemForm((prev) => ({
+                    ...prev, quantity: v,
+                    fractional: prev.fractional
+                      || isFractionalQuantity(parseNumber(v)),
+                  }))}
                 />
               </Field>
               <Field label="Unit">
@@ -1064,13 +1316,6 @@ export default function Shopping() {
                   placeholder="pcs, kg, l, pack…"
                 />
               </Field>
-              {classificationFields(itemForm, setItemForm, 'item')}
-              <p className="muted small" style={{ gridColumn: '1 / -1', lineHeight: 1.55 }}>
-                Categories belong inside a shopping type — for example
-                Apple, Orange, Pomegranate and Banana inside Fruits.
-                Add, rename, reorder or delete types and categories in
-                Shopping types &amp; categories below.
-              </p>
               <Field label="Checked">
                 <span className="switch-row" style={{ padding: 0 }}>
                   <span className="small">{itemForm.checked ? 'Bought' : 'Not bought yet'}</span>
@@ -1244,7 +1489,7 @@ export default function Shopping() {
       )}
       {deletingItem && selected && (
         <ConfirmDelete
-          name={deletingItem.name}
+          name={itemDisplay(deletingItem).name}
           onCancel={() => setDeletingItem(null)}
           onConfirm={async () => {
             await api(`/shopping/items/${deletingItem.id}`, { method: 'DELETE' });

@@ -22,7 +22,7 @@ import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, I
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
 // of them until the matching tab / dialog is actually used.
-/* v13.17.7: retryable loader (never caches a rejected chunk import,
+/* v13.17.8: retryable loader (never caches a rejected chunk import,
    unlike React.lazy) so a stale chunk after a deploy auto-recovers. */
 const TradingAccounts = createLazyView(
   () => import('../components/TradingAccounts.jsx')).Component;
