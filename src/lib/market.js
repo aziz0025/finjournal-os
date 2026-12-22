@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — Market details only (IG, read-only).
+/* FinJournal OS v13.18.1 — Market details only (IG, read-only).
    No chart, no SMC robot, no signals, no candle collection/import,
    no background evaluator and no Telegram alerts: Market is one
    fast shared-section box listing exactly 10 symbols with live
@@ -143,14 +143,92 @@ export function changeDirection(quote) {
   return value > 0 ? 'up' : 'down';
 }
 
-/** Full date-time for the updated/last-update line. */
-export function formatMarketDateTime(value) {
+/** Parse a Market timestamp to a real instant (v13.18.1).
+ *  The Edge Function now sends ISO-8601 UTC for every quote
+ *  (fetched_at, update_time, fallback_time). A naive date-time
+ *  can still arrive from an older deployed function: that is
+ *  IG-local (Europe/London) wall time with no offset, and must
+ *  NOT be parsed as the user's local time — doing so showed
+ *  card Updated times exactly 1 hour behind the header in
+ *  Berlin (CET). Epoch s/ms are also accepted. */
+function zonedWallToUtcMs(y, mo, d, h, mi, sec, ms, timeZone) {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, sec, ms);
+  const offsetAt = (instant) => {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date(instant));
+    const v = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') v[part.type] = Number(part.value);
+    }
+    return Date.UTC(v.year, v.month - 1, v.day, v.hour % 24,
+      v.minute, v.second) - instant;
+  };
+  let utc = guess - offsetAt(guess);
+  utc = guess - offsetAt(utc); // settle across a DST boundary
+  return utc;
+}
+
+export function parseMarketDateTime(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const numeric = typeof value === 'number' ? value
+    : /^\d{10,}$/.test(String(value).trim())
+      ? Number(String(value).trim()) : NaN;
+  if (Number.isFinite(numeric) && numeric > 0) {
+    const date = new Date(numeric > 1e11 ? numeric : numeric * 1000);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  const text = String(value).trim();
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(text)) {
+    const date = new Date(text);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  let m = text.match(
+    /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
+  if (m) {
+    return new Date(zonedWallToUtcMs(
+      Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4]),
+      Number(m[5]), Number(m[6] ?? 0),
+      Number((m[7] ?? '0').padEnd(3, '0')), 'Europe/London'));
+  }
+  m = text.match(
+    /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (m) {
+    const year = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
+    return new Date(zonedWallToUtcMs(
+      year, Number(m[2]), Number(m[1]), Number(m[4]),
+      Number(m[5]), Number(m[6] ?? 0), 0, 'Europe/London'));
+  }
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function validMarketTimeZone(timeZone) {
+  if (timeZone) {
+    try {
+      Intl.DateTimeFormat('en-GB', { timeZone });
+      return timeZone;
+    } catch { /* fall through to the browser zone */ }
+  }
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch { return 'UTC'; }
+}
+
+/** Full date-time for the updated/last-update line, always in
+ *  the user's Settings timezone (header and cards alike), so
+ *  both show the same wall clock for the same instant even
+ *  when the browser/device zone differs. */
+export function formatMarketDateTime(value, timeZone) {
   if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
+  const date = parseMarketDateTime(value);
+  if (!date) return String(value);
   return date.toLocaleString(getLocale(), {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+    timeZone: validMarketTimeZone(timeZone),
   });
 }
 
@@ -172,7 +250,7 @@ export function quoteStatusLabel(quote) {
   return 'Unknown';
 }
 
-/* ---- Live details ticks (v13.18.0) ----
+/* ---- Live details ticks (v13.18.1) ----
    While Market is open, Live is on and the tab is visible, the
    browser polls the shared snapshot every MARKET_LIVE_POLL_MS
    (2s) and each symbol's price/bid/ask flashes green up / red

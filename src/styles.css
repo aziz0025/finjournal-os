@@ -3664,7 +3664,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.18.0 — Market details only (IG read-only, screen only).
+   v13.18.1 — Market details only (IG read-only, screen only).
    Exactly 10 symbols in ONE shared large Jet Black #0A0A0A
    section box with a thin #35A2F5 border; each symbol is a
    borderless tinted panel inside it (no inner divider lines,
@@ -3965,7 +3965,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched: the section box resets to a plain block in
    print and every rule below is screen-only.
    ============================================================ */
-:root{--fj-css-version:13.18.0}
+:root{--fj-css-version:13.18.1}
 @media screen{
   /* The one shared section box. */
   .section-box{background:#0A0A0A!important;
@@ -4214,7 +4214,7 @@ tbody tr:hover{background:var(--surface-2)}
    Print/PDF unchanged: every rule is screen
    only and the shared box resets in print below.
    ============================================================ */
-:root{--fj-css-version:13.18.0}
+:root{--fj-css-version:13.18.1}
 @media screen{
   /* The one shared box, everywhere a major section sits. */
   .section-box,.card,.hero,.auth-card,.modal,.guide-card,
@@ -4432,7 +4432,7 @@ tbody tr:hover{background:var(--surface-2)}
    moves to 13.17.8 so a device holding older CSS self-updates
    once (cache self-recovery preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.0}
+:root{--fj-css-version:13.18.1}
 @media screen{
   .shopping-hierarchy-row{
     background:rgba(53,162,245,.05)!important;
@@ -4460,7 +4460,7 @@ tbody tr:hover{background:var(--surface-2)}
    holding older CSS self-updates once (cache self-recovery
    preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.0}
+:root{--fj-css-version:13.18.1}
 @media screen{
   .shopping-quick-add{
     grid-template-columns:minmax(140px,1fr) minmax(140px,1fr)
@@ -4506,17 +4506,17 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.18.0 — Market details live ticks.
+   v13.18.1 — Market details live ticks.
    Price/bid/ask tick every 2 seconds while Market is open and
    visible; up ticks flash green, down ticks red, and the last
    tick direction stays as the price colour until the next
    tick. Same exact scheme: page #000000, one shared Jet Black
    #0A0A0A section box, thin #35A2F5 border, no inner divider
    lines, no coloured side lines. The --fj-css-version stamp
-   moves to 13.18.0 so a device holding older CSS self-updates
+   moves to 13.18.1 so a device holding older CSS self-updates
    once (cache self-recovery preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.0}
+:root{--fj-css-version:13.18.1}
 @media screen{
   .market-quote-price{align-self:flex-start;border-radius:8px;
     padding:1px 8px;margin-inline-start:-8px;

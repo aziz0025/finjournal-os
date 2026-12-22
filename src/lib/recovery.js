@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — stale-build / chunk-load recovery.
+/* FinJournal OS v13.18.1 — stale-build / chunk-load recovery.
  *
  * Root cause this guards against (the Dashboard crash screenshot):
  * after a new version is deployed to GitHub Pages, a phone/tablet

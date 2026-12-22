@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — trilingual UI (English / Deutsch / فارسی).
+/* FinJournal OS v13.18.1 — trilingual UI (English / Deutsch / فارسی).
  *
  * English is the source language and the default. The German and
  * Persian dictionaries live in i18n-dictionary.js as exact-string

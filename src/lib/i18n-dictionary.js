@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — trilingual dictionary.
+/* FinJournal OS v13.18.1 — trilingual dictionary.
  *
  * Each entry is [English source, Deutsch, فارسی]. The English
  * source is the exact string the app renders (dynamic parts are
@@ -4477,7 +4477,7 @@ export const I18N_ENTRIES = [
   ["The category will be deleted. Items filed under it are kept and keep their type and category names.", "Die Kategorie wird gelöscht. Darin abgelegte Artikel bleiben erhalten und behalten ihre Art- und Kategorienamen.", "دسته حذف خواهد شد. اقلام ثبت‌شده زیر آن نگه داشته می‌شوند و نام نوع و دسته خود را نگه می‌دارند."],
   ["The new order must list every {0} exactly once.", "Die neue Reihenfolge muss jede {0} genau einmal auflisten.", "ترتیب جدید باید هر {0} را دقیقاً یک بار فهرست کند."],
   ["The shopping type and every category inside it will be deleted. Items filed under it are kept and keep their type and category names.", "Die Einkaufsart und jede Kategorie darin werden gelöscht. Darin abgelegte Artikel bleiben erhalten und behalten ihre Art- und Kategorienamen.", "نوع خرید و هر دسته در داخل آن حذف خواهد شد. اقلام ثبت‌شده زیر آن نگه داشته می‌شوند و نام نوع و دسته خود را نگه می‌دارند."],
-  ["This part of FinJournal OS needs the latest database upgrade. The administrator needs to run upgrade-v13.18.0.sql in the Supabase SQL Editor, then reload the app.", "Dieser Teil von FinJournal OS braucht das neueste Datenbank-Upgrade. Der Administrator muss upgrade-v13.18.0.sql im Supabase SQL Editor ausführen und dann die App neu laden.", "این بخش FinJournal OS به جدیدترین ارتقای پایگاه داده نیاز دارد. مدیر باید upgrade-v13.18.0.sql را در ویرایشگر SQL در Supabase اجرا کند، سپس برنامه را دوباره بارگذاری کند."],
+  ["This part of FinJournal OS needs the latest database upgrade. The administrator needs to run upgrade-v13.18.1.sql in the Supabase SQL Editor, then reload the app.", "Dieser Teil von FinJournal OS braucht das neueste Datenbank-Upgrade. Der Administrator muss upgrade-v13.18.1.sql im Supabase SQL Editor ausführen und dann die App neu laden.", "این بخش FinJournal OS به جدیدترین ارتقای پایگاه داده نیاز دارد. مدیر باید upgrade-v13.18.1.sql را در ویرایشگر SQL در Supabase اجرا کند، سپس برنامه را دوباره بارگذاری کند."],
   ["Tomato", "Tomate", "بادنجان رومی"],
   ["Vegetables", "Gemüse", "سبزیجات"],
   ["with every item unchecked, including quantity, unit, shopping type and category. This list stays unchanged.", "mit jedem Artikel nicht angekreuzt, einschließlich Menge, Einheit, Einkaufsart und Kategorie. Diese Liste bleibt unverändert.", "با هر قلم تیک‌نخورده، شامل مقدار، واحد، نوع و دسته خرید. این لیست بدون تغییر می‌ماند."],
@@ -4500,11 +4500,11 @@ export const I18N_ENTRIES = [
   ["Its type and category only file it in the list.", "Seine Art und Kategorie ordnen ihn nur in der Liste ein.", "نوع و دسته آن فقط آن را در لیست دسته‌بندی می‌کنند."],
   ["Unclassified", "Nicht zugeordnet", "بدون دسته‌بندی"],
   ["Use the − and + controls on any list or template row to change how many packs you need; it saves at once. Tick items as you shop; progress shows checked, remaining and percent.", "Verwenden Sie die − und + Bedienelemente in jeder Listen- oder Vorlagenzeile, um zu ändern, wie viele Packungen Sie brauchen; es wird sofort gespeichert. Haken Sie Artikel beim Einkaufen ab; der Fortschritt zeigt angekreuzt, übrig und Prozent.", "از کنترل‌های − و + در هر ردیف لیست یا قالب استفاده کنید تا تعداد بسته‌های مورد نیاز را تغییر دهید؛ فوراً ذخیره می‌شود. هنگام خرید اقلام را تیک بزنید؛ پیشرفت، تیک‌خورده، باقی‌مانده و درصد را نشان می‌دهد."],
-  // v13.18.0 Market details live ticks (2s).
+  // v13.18.1 Market details live ticks (2s).
   ["Live prices tick every 2 seconds while Market is open", "Live-Preise ticken alle 2 Sekunden, solange Market geöffnet ist", "قیمت‌های زنده هر ۲ ثانیه، تا وقتی Market باز است، حرکت می‌کنند"],
   ["Stale", "Veraltet", "قدیمی (Stale)"],
   ["Stale price — last update", "Veralteter Preis — letzte Aktualisierung", "قیمت قدیمی — آخرین به‌روزرسانی"],
-  // v13.18.0 Market details only (10 symbols, no chart/signals).
+  // v13.18.1 Market details only (10 symbols, no chart/signals).
   ["· Stale price — last update", "· Veralteter Preis — letzte Aktualisierung", "· قیمت قدیمی — آخرین به‌روزرسانی"],
   ["^dji", "^dji", "^dji"],
   ["^ndx", "^ndx", "^ndx"],

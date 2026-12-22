@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0 — in-app Guide content ("How to use").
+/* FinJournal OS v13.18.1 — in-app Guide content ("How to use").
  *
  * Precise, section-by-section instructions for the whole app. This is
  * static content: it ships inside the Guide page chunk, is preloaded
