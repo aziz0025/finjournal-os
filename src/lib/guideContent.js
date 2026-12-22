@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.8 — in-app Guide content ("How to use").
+/* FinJournal OS v13.18.0 — in-app Guide content ("How to use").
  *
  * Precise, section-by-section instructions for the whole app. This is
  * static content: it ships inside the Guide page chunk, is preloaded
@@ -157,21 +157,17 @@ export const GUIDE_SECTIONS = [
   },
   {
     id: 'market',
-    title: 'Market & SMC signals',
-    summary: 'Read-only XAUUSD and EURUSD charts with an SMC/ICT analysis robot and strict, tracked M5 signals. Analysis only — it cannot place, change or close a trade.',
+    title: 'Market details',
+    summary: 'Fast read-only live details for exactly 10 symbols: XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100 and USOIL. There is no chart and there are no signals — Market only shows prices, and it cannot place, change or close a trade.',
     steps: [
-      'Choose XAUUSD or EURUSD and a timeframe (M1, M5, M15, H1, H4, D1). Zoom and pan the chart with wheel, pinch, drag, buttons or keyboard; SMC overlays move with the chart.',
-      'Read the analysis: market structure (BOS/CHoCH/MSS), liquidity sweeps and pools, displacement, fair value gaps, order/breaker/mitigation blocks, premium/discount and OTE, kill zones and higher-timeframe bias.',
-      'Signals are recorded only on M5 and only when every strict rule passes: confidence at least 70, inside a kill zone, higher-timeframe alignment, liquidity sweep, displacement, a fresh FVG/order-block entry zone, and a realistic opposing target at least 1:3 risk-to-reward away. Other timeframes are analysis only and are never recorded or notified.',
-      'Each signal shows its exact order type, entry zone, stop loss, take profit, confidence and reasons, and is tracked through received, triggered and TP/SL result times.',
-      'Turn on Telegram or browser notifications in the signal panel to be alerted when a strict M5 signal is created, triggered, or hits TP/SL — even with the app closed.',
-      'Optionally import MetaTrader-exported history (a file you export yourself): choose the file, check the preview, and confirm. Exactly the latest 300 candles per symbol/timeframe are kept.',
+      'Open Market to see all 10 symbols in one list. Each symbol shows its live price, bid, ask, spread, daily change and change %, high, low, status and updated time.',
+      'While Market is open and Live is on, prices tick every 2 seconds: a price that moves up flashes green and a price that moves down flashes red. Polling pauses while the tab is hidden and resumes when you return; if no fresh price arrives for over 10 seconds it is labelled Stale instead of live. Turn Live off to stop ticking, or press Refresh for one update.',
+      'Closing Market stops all price polling — nothing runs in the background and no alerts are sent.',
     ],
     rules: [
-      'Confidence is a quality score, not a win probability. SMC is a discretionary vocabulary with no proven edge — review signals on demo/paper first and never risk money you cannot afford to lose.',
-      'No target is ever projected or fabricated: without a realistic opposing level at least 1:3 away, there is no signal.',
-      'One open signal per symbol/direction, with a 2-hour cooldown and dedupe. The background evaluator checks every minute, app open or closed.',
-      'Market is read-only. Broker/API credentials live only in server secrets — never type them into the app, chat or GitHub.',
+      'Prices are indicative and may be delayed; check IG before trading. Market is read-only and never places orders.',
+      'If IG is not quoting a symbol, a labelled Public quote may be shown instead. It has no IG bid/ask, so bid, ask and spread stay empty — they are never invented.',
+      'Market credentials live only in server secrets — never type them into the app, chat or GitHub.',
     ],
     link: { view: 'market', label: 'Open Market' },
   },
@@ -250,7 +246,7 @@ export const GUIDE_SECTIONS = [
     rules: [
       'Only the interface language changes: your records, names, notes, amounts, currencies and calculations are never translated or altered.',
       'Confirmation words you must type stay DELETE and RESTORE in every language.',
-      'The printed report and CSV follow your language. The generated PDF is German or English, because its built-in font cannot draw Persian script; account emails and Telegram alerts follow the saved account language.',
+      'The printed report and CSV follow your language. The generated PDF is German or English, because its built-in font cannot draw Persian script; account emails follow the saved account language.',
     ],
     link: { view: 'settings', sub: 'profile', label: 'Open Settings → Profile' },
   },
@@ -297,7 +293,7 @@ export const GUIDE_SECTIONS = [
     rules: [
       'Strict per-user isolation: your records are readable only by your account. Recovery codes, notifications and reports go to your own email.',
       'The app caches page data only in memory for the signed-in user, to make navigation instant. Signing out clears it; nothing financial is stored in the browser cache. The service worker caches only the app’s own code files, never your data.',
-      'Market and Telegram credentials live only in server secrets — never in the app, GitHub or chat. If a secret is ever exposed, rotate/revoke it immediately.',
+      'Market credentials live only in server secrets — never in the app, GitHub or chat. If a secret is ever exposed, rotate/revoke it immediately.',
     ],
     link: { view: 'settings', sub: 'my-backup', label: 'Open Settings → My backup' },
   },

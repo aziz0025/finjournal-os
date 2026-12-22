@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.8 — shared in-memory query cache.
+/* FinJournal OS v13.18.0 — shared in-memory query cache.
  *
  * One cache for the whole signed-in session so moving between pages
  * is instant: a page whose data was already loaded (or prefetched in
@@ -17,7 +17,7 @@
  *    figure the user just changed can never be shown stale.
  *  - Exactness-critical reads are never cached: statement-import
  *    duplicate checks, delete previews, backups, admin, auth, Market
- *    (live prices/signals) and AI are always fetched fresh.
+ *    (live prices) and AI are always fetched fresh.
  *  - Values are cloned in and out, so a view mutating its local copy
  *    can never corrupt the shared entry.
  */

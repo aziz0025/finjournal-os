@@ -3664,86 +3664,55 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.14.2 — Market page (IG read-only, screen only).
-   Same exact scheme: page #000000, boxes #0A0A0A, thin
-   0.5px #35A2F5 borders. No inner divider lines, no
-   coloured side lines; up/down colours are text/candles only.
+   v13.18.0 — Market details only (IG read-only, screen only).
+   Exactly 10 symbols in ONE shared large Jet Black #0A0A0A
+   section box with a thin #35A2F5 border; each symbol is a
+   borderless tinted panel inside it (no inner divider lines,
+   no coloured side lines, no separate boxes). The chart, SMC
+   robot, signals, candle import and background/Telegram CSS
+   were removed with those features. Up/down colours are text
+   only. Responsive: phone one column, tablet two/three,
+   desktop auto-fit rows of equal panels.
    ============================================================ */
 @media screen{
+  .market-section{margin-top:0}
   .market-head{display:flex;align-items:flex-start;gap:18px;flex-wrap:wrap}
   .market-head>div:first-child{flex:1 1 320px;min-width:0}
   .market-head-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .market-head-actions .btn{display:inline-flex;align-items:center;gap:7px;min-height:40px}
-  .market-env-badge{background:#0A0A0A;
+  .market-head-actions .btn{display:inline-flex;align-items:center;gap:7px;min-height:44px}
+  .market-env-badge{background:#000000;
     border:0.5px solid color-mix(in srgb,#35A2F5 60%,transparent);
     color:var(--text);padding:8px 12px;border-radius:999px;font-weight:600}
-  .market-quotes{display:grid;gap:12px;margin-bottom:12px;
-    grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}
-  .market-quote{background:#0A0A0A;text-align:left;cursor:pointer;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent);
-    border-radius:var(--radius);padding:18px;min-width:0;
+  .market-quotes{display:grid;gap:16px;margin-top:16px;
+    grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+  .market-quote{background:rgba(53,162,245,.05);text-align:left;
+    border:0;border-radius:var(--radius-sm);padding:16px;min-width:0;
     display:flex;flex-direction:column;gap:5px;color:var(--text)}
-  .market-quote.active{
-    background:color-mix(in srgb,#35A2F5 16%,#0A0A0A);
-    border:0.5px solid #35A2F5}
-  @media(hover:hover){
-    .market-quote:hover{background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)}
-  }
   .market-quote-top{display:flex;align-items:center;gap:8px;min-width:0}
   .market-quote-top strong{font-size:1rem;letter-spacing:.01em}
-  .market-status{margin-left:auto;color:var(--faint);font-size:.72rem;
-    font-weight:600;letter-spacing:.04em;
-    white-space:nowrap}
+  .market-status{margin-inline-start:auto;color:var(--faint);font-size:.72rem;
+    font-weight:600;letter-spacing:.04em;white-space:nowrap}
   .market-status.is-open{color:var(--green)}
   .market-quote-name{color:var(--muted);font-size:.8125rem;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    overflow-wrap:anywhere}
   .market-quote-price{font-size:1.45rem;font-weight:600;line-height:1.2;
     font-variant-numeric:tabular-nums;white-space:nowrap}
-  .market-quote-change,.market-change{font-variant-numeric:tabular-nums;
+  .market-quote-change{font-variant-numeric:tabular-nums;
     font-weight:600;font-size:.875rem}
   .is-up{color:var(--green)} .is-down{color:var(--red)} .is-flat{color:var(--muted)}
-  .market-quote-rows{display:flex;flex-wrap:wrap;gap:4px 12px;
+  .market-details{display:grid;grid-template-columns:minmax(0,1fr);
+    gap:4px;margin-top:8px;min-width:0}
+  .market-detail{display:flex;align-items:baseline;gap:10px;min-width:0;
     color:var(--muted);font-size:.8125rem;font-variant-numeric:tabular-nums}
-  .market-quote-rows strong{color:var(--text);font-weight:600}
-  .market-chart-card{background:#0A0A0A;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .market-chart-head{display:flex;align-items:flex-start;gap:18px;
-    flex-wrap:wrap;margin-bottom:12px}
-  .market-chart-head>div:first-child{flex:1 1 300px;min-width:0}
-  .market-chart-head h3{margin-bottom:4px}
-  .market-chart-controls{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
-  .market-chart-controls .segmented{background:#0A0A0A;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .market-chart-controls .segmented button{min-height:38px;padding:7px 12px}
-  .market-chart-wrap{min-width:0}
-  .market-ohlc{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--muted);
-    font-size:.8125rem;font-variant-numeric:tabular-nums;margin-bottom:8px}
-  .market-ohlc strong{color:var(--text);font-weight:600}
-  .market-chart{display:block;width:100%;height:auto;min-height:260px;
-    touch-action:pan-y}
-  .market-gridline{stroke:color-mix(in srgb,#35A2F5 20%,transparent);
-    stroke-width:0.5}
-  .market-axis{fill:var(--faint);font-size:12px;
-    font-variant-numeric:tabular-nums}
-  .market-last-line{stroke:#35A2F5;stroke-width:0.5;stroke-dasharray:5 5;
-    opacity:.75}
-  .market-line{stroke:#35A2F5;stroke-width:2;stroke-linejoin:round;
-    stroke-linecap:round}
-  .market-wick{stroke-width:1}
-  .market-candle-up .market-wick{stroke:var(--green)}
-  .market-candle-down .market-wick{stroke:var(--red)}
-  .market-candle-up .market-body{fill:var(--green)}
-  .market-candle-down .market-body{fill:var(--red)}
-  .market-crosshair{stroke:color-mix(in srgb,#35A2F5 60%,transparent);
-    stroke-width:0.5;stroke-dasharray:4 4}
-  .market-crosshair-dot{fill:#35A2F5;stroke:#000000;stroke-width:1}
-  .market-chart-empty{background:#0A0A0A;border-radius:var(--radius-sm);
-    border:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent);
-    padding:28px 18px;text-align:center}
-  .market-foot{margin-top:12px;line-height:1.6}
-  .market-setup{background:#0A0A0A;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .market-setup-steps{margin:18px 0;padding-left:22px;display:flex;
+  .market-detail span{flex:0 0 96px;min-width:0;overflow-wrap:anywhere}
+  .market-detail strong{flex:1 1 auto;min-width:0;color:var(--text);
+    font-weight:600;text-align:end;overflow-wrap:anywhere}
+  .market-detail strong.is-up{color:var(--green)}
+  .market-detail strong.is-down{color:var(--red)}
+  .market-fallback-note{margin:8px 0 0}
+  .market-foot{margin-top:16px;line-height:1.6}
+  .market-setup{background:transparent;border:0;padding:0;margin-top:16px}
+  .market-setup-steps{margin:18px 0;padding-inline-start:22px;display:flex;
     flex-direction:column;gap:12px;line-height:1.65;color:var(--muted)}
   .market-setup-steps strong{color:var(--text)}
   .market-setup code{background:#000000;color:var(--text);
@@ -3756,179 +3725,20 @@ tbody tr:hover{background:var(--surface-2)}
   @media(min-width:641px) and (max-width:1180px){
     .market-quotes{grid-template-columns:repeat(3,minmax(0,1fr))}
   }
+  @media(max-width:900px){
+    .market-quotes{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
   @media(max-width:640px){
     .market-head-actions{flex:1 1 100%}
     .market-head-actions .btn{flex:1 1 0;justify-content:center;min-height:44px}
-    .market-env-badge{flex:1 1 100%;text-align:center;justify-content:center}
-    .market-quotes{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-    .market-quote{padding:13px}
-    .market-quote-price{font-size:1.18rem}
-    .market-quote-rows{flex-direction:column;gap:2px}
-    .market-chart-controls{flex:1 1 100%}
-    .market-chart-controls .segmented{flex:1 1 100%;display:flex}
-    .market-chart-controls .segmented button{flex:1 1 0;padding:7px 4px}
-    .market-chart{min-height:220px}
-  }
-  @media(max-width:360px){
-    .market-quotes{grid-template-columns:minmax(0,1fr)}
+    .market-env-badge{flex:1 1 100%;text-align:center}
+    .market-quotes{grid-template-columns:minmax(0,1fr);gap:12px}
+    .market-quote{padding:14px}
+    .market-quote-price{font-size:1.3rem}
   }
   @media(forced-colors:active){
-    .market-quote,.market-chart-card,.market-setup,.market-chart-empty,
-    .market-env-badge,.market-setup code{border:1px solid ButtonText}
-  }
-}
-
-/* v13.14.2 — SMC Analysis Robot (screen only, same scheme) */
-@media screen{
-  .smc-panel{background:#0A0A0A;margin-top:18px;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .smc-panel-head{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
-  .smc-panel-head h3{flex:1 1 auto;min-width:0}
-  .smc-state{background:#000000;color:var(--text);
-    border:0.5px solid #35A2F5;padding:8px 18px;border-radius:999px;font-weight:600}
-  .smc-state.is-ready{color:var(--green)}
-  .smc-state.is-invalidated{color:var(--red)}
-  .smc-grid{display:grid;gap:18px;margin:18px 0;
-    grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-  .smc-grid>div{display:flex;flex-direction:column;gap:4px;min-width:0}
-  .smc-grid span{color:var(--muted);font-size:.78rem;letter-spacing:.02em}
-  .smc-grid strong{font-size:1.05rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .smc-grid small{color:var(--faint);overflow-wrap:anywhere}
-  .smc-reasons{margin:18px 0;padding-left:20px;color:var(--muted);line-height:1.65}
-  .smc-backtest{margin-top:18px}
-  .smc-backtest h4{margin-bottom:8px}
-  .smc-premium{fill:color-mix(in srgb,var(--red) 6%,transparent)}
-  .smc-discount{fill:color-mix(in srgb,var(--green) 6%,transparent)}
-  .smc-eq-line{stroke:color-mix(in srgb,#35A2F5 55%,transparent);stroke-width:0.5;stroke-dasharray:3 5}
-  .smc-fvg-up{fill:color-mix(in srgb,var(--green) 16%,transparent)}
-  .smc-fvg-down{fill:color-mix(in srgb,var(--red) 16%,transparent)}
-  .smc-ob-up{fill:color-mix(in srgb,#35A2F5 16%,transparent)}
-  .smc-ob-down{fill:color-mix(in srgb,#E8BA57 16%,transparent)}
-  .smc-event-up{stroke:var(--green);stroke-width:1}
-  .smc-event-down{stroke:var(--red);stroke-width:1}
-  .smc-entry-line{stroke:#35A2F5;stroke-width:1.2}
-  .smc-stop-line{stroke:var(--red);stroke-width:1.2;stroke-dasharray:6 4}
-  .smc-target-line{stroke:var(--green);stroke-width:1.2;stroke-dasharray:6 4}
-  .market-gap-line{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 5;opacity:.35}
-  .smc-label{fill:var(--muted);font-size:11px;font-weight:600}
-  @media(max-width:640px){
-    .smc-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-  }
-}
-
-/* v13.14.2 — TradingView-like chart navigation (screen only) */
-@media screen{
-  .market-chart{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
-  .market-chart.is-dragging{cursor:grabbing}
-  .market-chart:focus-visible{outline:1px solid #35A2F5;outline-offset:2px}
-  .market-chart-tools{display:inline-flex;gap:8px;margin-left:auto;align-items:center}
-  .market-chart-tools button{background:#000000;color:var(--text);
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent);
-    border-radius:8px;min-width:38px;min-height:36px;padding:4px 12px;
-    font:inherit;font-weight:600;cursor:pointer}
-  .market-chart-tools button:hover:not(:disabled){border-color:#35A2F5}
-  .market-chart-tools button:disabled{opacity:.45;cursor:default}
-  .market-chart-hint{margin:8px 0 0}
-  @media(max-width:640px){
-    .market-chart-tools{margin-left:0}
-    .market-chart-tools button{min-width:44px;min-height:44px}
-  }
-}
-
-/* v13.14.5 — Market Import history (screen only, same scheme) */
-@media screen{
-  .market-import{background:#0A0A0A;margin-top:18px;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .market-import-grid{display:grid;gap:16px;margin:16px 0;
-    grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
-  .market-import-grid .field{min-width:0;margin:0}
-  .market-import-aggregate{display:flex;align-items:center;gap:10px;
-    margin:14px 0;color:var(--muted);cursor:pointer;min-height:44px}
-  .market-import-aggregate input{width:20px;height:20px;flex:0 0 auto}
-  .market-import-preview{margin-top:14px;min-width:0}
-  .market-import-range{font-variant-numeric:tabular-nums;line-height:1.7;
-    overflow-wrap:anywhere}
-  .market-import-errors{margin:10px 0;padding-left:20px;color:var(--red);
-    line-height:1.65;overflow-wrap:anywhere}
-  .market-import-actions{margin-top:16px}
-  .market-import-actions .btn{min-height:44px}
-  @media(max-width:640px){
-    .market-import-grid{grid-template-columns:minmax(0,1fr)}
-    .market-import-actions .btn{flex:1 1 100%;justify-content:center}
-  }
-  @media(forced-colors:active){
-    .market-import{border:1px solid ButtonText}
-  }
-}
-
-/* v13.15.3 — strict M5 SMC signals + Telegram + background evaluator (screen) */
-@media screen{
-  .signal-panel{background:#0A0A0A;margin-top:18px;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
-  .signal-panel-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-  .signal-panel-head h3{flex:1 1 auto;min-width:0}
-  .signal-bell{display:inline-flex;align-items:center;gap:7px;min-height:44px}
-  .signal-order{background:#000000;color:#35A2F5;font-weight:600}
-  .signal-order.is-up{color:var(--green)}
-  .signal-order.is-down{color:var(--red)}
-  .signal-status{background:#000000;color:var(--text);font-weight:600}
-  .signal-status.is-tp{color:var(--green)}
-  .signal-status.is-sl,.signal-status.is-invalidated{color:var(--red)}
-  .signal-status.is-active{color:#35A2F5}
-  .signal-status.is-expired{color:var(--muted)}
-  .signal-filters{display:grid;gap:14px;margin:16px 0;
-    grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
-  .signal-filters .field{min-width:0;margin:0}
-  .signal-list{list-style:none;margin:0;padding:0;display:flex;
-    flex-direction:column;gap:14px}
-  .signal-row{background:#000000;border-radius:var(--radius-sm);
-    padding:14px;min-width:0}
-  .signal-row-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .signal-grid{display:grid;gap:14px;margin-top:14px;
-    grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-  .signal-grid>div{display:flex;flex-direction:column;gap:4px;min-width:0}
-  .signal-grid span{color:var(--muted);font-size:.78rem}
-  .signal-grid strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-  .signal-grid small{color:var(--faint);overflow-wrap:anywhere}
-  .signal-reasons{margin-top:12px;color:var(--muted)}
-  .signal-reasons summary{cursor:pointer;min-height:32px}
-  .signal-reasons ul{margin:8px 0;padding-left:20px;line-height:1.65}
-  .signal-notifications{background:#000000;border-radius:var(--radius-sm);
-    padding:14px;margin:14px 0}
-  .signal-notifications-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  .signal-notifications-head strong{flex:1 1 auto}
-  .signal-notification-list{list-style:none;margin:12px 0;padding:0;
-    display:flex;flex-direction:column;gap:10px;max-height:320px;overflow:auto}
-  .signal-notification-list li{display:flex;flex-direction:column;gap:2px;
-    padding:10px;border-radius:var(--radius-sm);min-width:0}
-  .signal-notification-list li.is-unread{
-    background:color-mix(in srgb,#35A2F5 12%,transparent)}
-  .signal-notification-list span{color:var(--muted);overflow-wrap:anywhere}
-  .signal-notification-list small{color:var(--faint)}
-  .signal-prefs{display:flex;flex-wrap:wrap;gap:10px 22px;margin:14px 0;
-    color:var(--muted)}
-  .signal-prefs label{display:inline-flex;align-items:center;gap:8px;
-    min-height:44px;cursor:pointer}
-  .signal-prefs input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto}
-  .signal-min-confidence input{width:76px;min-height:40px}
-  .signal-enable-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  .signal-telegram{display:flex;align-items:center;gap:10px 14px;
-    flex-wrap:wrap;background:#000000;border-radius:var(--radius-sm);
-    padding:14px;margin:14px 0;min-width:0}
-  .signal-telegram strong{flex:0 0 auto}
-  .signal-telegram span{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
-  .signal-telegram code{overflow-wrap:anywhere}
-  .signal-telegram .btn{min-height:44px}
-  .signal-background{margin-top:0}
-  .signal-background strong{flex:0 0 auto}
-  .signal-enable-row .btn{min-height:44px}
-  @media(max-width:640px){
-    .signal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .signal-filters{grid-template-columns:minmax(0,1fr)}
-    .signal-bell{flex:1 1 100%;justify-content:center}
-  }
-  @media(forced-colors:active){
-    .signal-panel,.signal-row,.signal-notifications{border:1px solid ButtonText}
+    .market-quote,.market-env-badge,.market-setup code{
+      border:1px solid ButtonText}
   }
 }
 
@@ -4038,8 +3848,7 @@ tbody tr:hover{background:var(--surface-2)}
   [dir="rtl"] .color-dot{margin-right:0;margin-left:8px}
   [dir="rtl"] .help-steps,[dir="rtl"] .audit-group-entries,
   [dir="rtl"] .ai-text ul,[dir="rtl"] .statement-errors,
-  [dir="rtl"] .market-setup-steps,[dir="rtl"] .smc-reasons,
-  [dir="rtl"] .market-import-errors,[dir="rtl"] .signal-reasons ul,
+  [dir="rtl"] .market-setup-steps,
   [dir="rtl"] .guide-steps,[dir="rtl"] .guide-rules{
     padding-left:0;padding-right:22px}
   [dir="rtl"] .switch-track::after{left:auto;right:3px}
@@ -4058,7 +3867,7 @@ tbody tr:hover{background:var(--surface-2)}
   [dir="rtl"] .trade-card-pnl{margin-left:0;margin-right:auto;
     text-align:left}
   [dir="rtl"] .trade-card-pnl .stat-label{margin-right:0;margin-left:6px}
-  [dir="rtl"] .market-status,[dir="rtl"] .market-chart-tools,
+  [dir="rtl"] .market-status,
   [dir="rtl"] .module-toggle-grid .switch{
     margin-left:0;margin-right:auto}
   [dir="rtl"] .audit-expand{margin-left:0;margin-right:8px}
@@ -4136,7 +3945,7 @@ tbody tr:hover{background:var(--surface-2)}
    section clearly reads as one box. A KPI/stat grid that
    stands alone (Finance overview, Budgets, Planning,
    WorkHours, Shopping, Admin, debt totals, Market SMC/
-   signal figures, trading-tool results, plan/debt/risk
+   trading-tool results, plan/debt/risk
    figures, account minis, market-clock strip) is itself
    that one shared box, its stats borderless inside; a
    grid already inside a card or a section box adds no
@@ -4156,7 +3965,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched: the section box resets to a plain block in
    print and every rule below is screen-only.
    ============================================================ */
-:root{--fj-css-version:13.17.8}
+:root{--fj-css-version:13.18.0}
 @media screen{
   /* The one shared section box. */
   .section-box{background:#0A0A0A!important;
@@ -4171,8 +3980,8 @@ tbody tr:hover{background:var(--surface-2)}
   /* A standalone KPI/stat grid IS the shared box. */
   .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
   .report-kpis-trading,.dash-trading-stats,.shopping-stats,
-  .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
-  .signal-grid,.tool-results,.plan-figures,.debt-figures,
+  .mini-stat-row,.grouped-stats,.debt-summary,
+  .tool-results,.plan-figures,.debt-figures,
   .risk-grid,.acct-minis,.strip{
     background:#0A0A0A!important;
     border:1px solid rgba(53,162,245,.6)!important;
@@ -4186,7 +3995,7 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box .dash-trading-stats,
   .section-box .shopping-stats,.section-box .mini-stat-row,
   .section-box .grouped-stats,.section-box .debt-summary,
-  .section-box .smc-grid,.section-box .signal-grid,
+  
   .section-box .tool-results,.section-box .plan-figures,
   .section-box .debt-figures,.section-box .risk-grid,
   .section-box .acct-minis,.section-box .strip,
@@ -4194,7 +4003,7 @@ tbody tr:hover{background:var(--surface-2)}
   .card .report-kpis,.card .report-kpis-trading,
   .card .dash-trading-stats,.card .shopping-stats,
   .card .mini-stat-row,.card .grouped-stats,
-  .card .smc-grid,.card .signal-grid,.card .tool-results,
+  .card .card .card .tool-results,
   .card .plan-figures,.card .debt-figures,.card .risk-grid,
   .card .acct-minis,.card .strip{
     background:transparent!important;border:0!important;
@@ -4206,7 +4015,7 @@ tbody tr:hover{background:var(--surface-2)}
   .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
   .report-kpis-trading>*,.dash-trading-stats>*,
   .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
-  .debt-summary>*,.smc-grid>*,.signal-grid>*,
+  .debt-summary>*,
   .tool-results>*,.plan-figures>*,.debt-figures>*,
   .risk-grid>*,.acct-minis>*,.strip>*{
     background:transparent!important;border:0!important;
@@ -4216,7 +4025,7 @@ tbody tr:hover{background:var(--surface-2)}
   .report-kpis>*:hover,.report-kpis-trading>*:hover,
   .dash-trading-stats>*:hover,.shopping-stats>*:hover,
   .mini-stat-row>*:hover,.grouped-stats>*:hover,
-  .debt-summary>*:hover,.smc-grid>*:hover,.signal-grid>*:hover,
+  .debt-summary>*:hover,
   .tool-results>*:hover,.plan-figures>*:hover,
   .debt-figures>*:hover,.risk-grid>*:hover,.acct-minis>*:hover,
   .strip>*:hover{background:transparent!important}
@@ -4232,7 +4041,7 @@ tbody tr:hover{background:var(--surface-2)}
     line-height:1.45;overflow-wrap:break-word;
     -webkit-hyphens:auto;hyphens:auto;min-width:0;max-width:100%}
   .mini-stat-row>.mini-stat,.debt-summary>.debt-summary-item,
-  .smc-grid>div,.signal-grid>div,.tool-results>.tool-result,
+  .tool-results>.tool-result,
   .plan-figures>div,.debt-figures>.debt-figure,
   .risk-grid>span,.acct-minis>.acct-mini{
     display:flex;flex-direction:column;text-align:start;
@@ -4241,12 +4050,12 @@ tbody tr:hover{background:var(--surface-2)}
   .debt-summary-item .stat-label{min-height:2.7em;
     line-height:1.35;overflow-wrap:break-word;
     -webkit-hyphens:auto;hyphens:auto}
-  .smc-grid span,.signal-grid span,.plan-figures span{
+  .plan-figures span{
     overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
-  .smc-grid strong,.signal-grid strong,.plan-figures strong,
+  .plan-figures strong,
   .debt-figure strong,.tool-result strong,.acct-mini strong{
     overflow-wrap:break-word;word-break:normal;min-width:0}
-  .smc-grid small,.signal-grid small,.tool-result-sub{
+  .tool-result-sub{
     margin-top:auto;padding-top:4px;overflow-wrap:break-word}
   .strip{display:flex;flex-wrap:wrap}
   .strip>*{flex:1 1 0;height:auto;align-items:center}
@@ -4275,8 +4084,6 @@ tbody tr:hover{background:var(--surface-2)}
   .dash-trading-stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}
   .mini-stat-row{grid-template-columns:repeat(6,minmax(0,1fr))!important}
   .debt-summary{grid-template-columns:repeat(3,minmax(0,1fr))!important}
-  .smc-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
-  .signal-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
   .tool-results{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .plan-figures,.debt-figures{
     grid-template-columns:repeat(3,minmax(0,1fr))!important}
@@ -4291,8 +4098,6 @@ tbody tr:hover{background:var(--surface-2)}
   .report-kpis-trading{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .shopping-stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .mini-stat-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
-  .smc-grid,.signal-grid{
-    grid-template-columns:repeat(3,minmax(0,1fr))!important}
 }
 @media screen and (max-width:860px){
   .dash-trading-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
@@ -4307,8 +4112,8 @@ tbody tr:hover{background:var(--surface-2)}
   .analytics-section-box{margin-top:0}
   .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
   .report-kpis-trading,.dash-trading-stats,.shopping-stats,
-  .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
-  .signal-grid,.tool-results,.plan-figures,.debt-figures,
+  .mini-stat-row,.grouped-stats,.debt-summary,
+  .tool-results,.plan-figures,.debt-figures,
   .risk-grid,.acct-minis{
     grid-template-columns:repeat(2,minmax(0,1fr))!important;
     gap:16px 14px!important;padding:16px!important}
@@ -4318,7 +4123,7 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box .dash-trading-stats,
   .section-box .shopping-stats,.section-box .mini-stat-row,
   .section-box .grouped-stats,.section-box .debt-summary,
-  .section-box .smc-grid,.section-box .signal-grid,
+  
   .section-box .tool-results,.section-box .plan-figures,
   .section-box .debt-figures,.section-box .risk-grid,
   .section-box .acct-minis,
@@ -4326,7 +4131,7 @@ tbody tr:hover{background:var(--surface-2)}
   .card .report-kpis,.card .report-kpis-trading,
   .card .dash-trading-stats,.card .shopping-stats,
   .card .mini-stat-row,.card .grouped-stats,
-  .card .smc-grid,.card .signal-grid,.card .tool-results,
+  .card .card .card .tool-results,
   .card .plan-figures,.card .debt-figures,.card .risk-grid,
   .card .acct-minis{padding:0!important}
   .grouped-stats.grid-5>*:last-child{grid-column:auto}
@@ -4346,7 +4151,7 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box,.kpi-cards,.kpi-grid,.analytics-kpis,
   .report-kpis,.report-kpis-trading,.dash-trading-stats,
   .shopping-stats,.mini-stat-row,.grouped-stats,
-  .debt-summary,.smc-grid,.signal-grid,.tool-results,
+  .debt-summary,.tool-results,
   .plan-figures,.debt-figures,.risk-grid,.acct-minis,.strip{
     border:1px solid ButtonText!important}
   .section-box .kpi-cards,.section-box .kpi-grid,
@@ -4355,14 +4160,14 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box .dash-trading-stats,
   .section-box .shopping-stats,.section-box .mini-stat-row,
   .section-box .grouped-stats,.section-box .debt-summary,
-  .section-box .smc-grid,.section-box .signal-grid,
+  
   .section-box .tool-results,.section-box .plan-figures,
   .section-box .debt-figures,.section-box .risk-grid,
   .section-box .acct-minis,.section-box .strip,
   .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
   .report-kpis-trading>*,.dash-trading-stats>*,
   .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
-  .debt-summary>*,.smc-grid>*,.signal-grid>*,
+  .debt-summary>*,
   .tool-results>*,.plan-figures>*,.debt-figures>*,
   .risk-grid>*,.acct-minis>*,.strip>*{border:0!important}
 }
@@ -4389,8 +4194,7 @@ tbody tr:hover{background:var(--surface-2)}
    (Accounts, Transactions, Transfers, Types, Budgets,
    Goals, Debts, Calendar, Analytics), Budgets, Planning,
    Work Hours, Shopping, Trading every tab (Accounts,
-   Analytics, Journal, Tools), Market (quotes, chart, SMC,
-   signals, import, setup), Market Clock, AI, Guide,
+   Analytics, Journal, Tools), Market (10-symbol details, setup), Market Clock, AI, Guide,
    Settings and Admin (each collapsible section), Reports
    (unchanged, already approved) and the auth pages
    (sign-in/register/verify/recovery shell). Major
@@ -4406,17 +4210,16 @@ tbody tr:hover{background:var(--surface-2)}
    Controls (buttons, inputs, tabs, chips, badges) keep
    their affordance borders — they are controls, not
    section boxes. Calculations, features, trilingual
-   EN/DE/FA RTL, logo, navigation and strict M5
-   XAUUSD/EURUSD RR>=1:3 signals/background/Telegram are
-   untouched. Print/PDF unchanged: every rule is screen
+   EN/DE/FA RTL, logo and navigation are untouched.
+   Print/PDF unchanged: every rule is screen
    only and the shared box resets in print below.
    ============================================================ */
-:root{--fj-css-version:13.17.8}
+:root{--fj-css-version:13.18.0}
 @media screen{
   /* The one shared box, everywhere a major section sits. */
   .section-box,.card,.hero,.auth-card,.modal,.guide-card,
-  .market-chart-card,.smc-panel,.signal-panel,.market-setup,
-  .market-import,.table-wrap,.filter-bar,.journal-filters,
+  .market-setup,
+  .table-wrap,.filter-bar,.journal-filters,
   .debt-group,.debt-toolbar,.attach-panel,.statement-bank-group,
   .statement-confirm,.help-card,.alert,.msg-ai,.empty{
     background:#0A0A0A!important;
@@ -4441,10 +4244,10 @@ tbody tr:hover{background:var(--surface-2)}
   /* A card grid is itself the one shared box (budget/plan/
      account/session/system/tool/chart grids, Home widgets,
      Market quotes, journal cards, guide columns, type tree,
-     signal list, attachment grid). */
+     attachment grid). */
   .grid:not(.kpi-cards),.chart-pair,.dash-widgets,.dash-main-grid,
   .guide-cols,.market-quotes,.journal-cards,.system-grid,
-  .type-tree,.signal-list,.attach-grid,.shopping-layout,
+  .type-tree,.attach-grid,.shopping-layout,
   .guide-toc-grid,.quick-actions,.module-toggle-grid{
     background:#0A0A0A!important;
     border:1px solid rgba(53,162,245,.6)!important;
@@ -4463,14 +4266,14 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box .dash-widgets,.section-box .dash-main-grid,
   .section-box .guide-cols,.section-box .market-quotes,
   .section-box .journal-cards,.section-box .system-grid,
-  .section-box .type-tree,.section-box .signal-list,
+  .section-box .type-tree,.section-box 
   .section-box .attach-grid,.section-box .shopping-layout,
   .section-box .quick-actions,.section-box .table-wrap,
   .section-box .filter-bar,.section-box .journal-filters,
   .section-box .debt-group,.section-box .debt-toolbar,
   .section-box .attach-panel,.section-box .help-card,
-  .section-box .smc-panel,.section-box .signal-panel,
-  .section-box .market-chart-card,.section-box .guide-card,
+  .section-box .section-box 
+  .section-box .section-box .guide-card,
   .section-box .statement-bank-group,
   .section-box .statement-confirm,
   .card .card,.card .chart-card,.card .grid,.card .chart-pair,
@@ -4482,7 +4285,7 @@ tbody tr:hover{background:var(--surface-2)}
   .shopping-layout>.card,.modal .card,.modal .table-wrap,
   .modal .grid,.modal .chart-pair,.modal .attach-grid,
   .card .attach-grid,.attach-panel .attach-grid,
-  .card .type-tree,.card .signal-list,.card .journal-cards{
+  .card .type-tree,.card .card .journal-cards{
     background:transparent!important;border:0!important;
     border-radius:0!important;box-shadow:none!important;
     padding:0!important;margin-top:0}
@@ -4507,21 +4310,21 @@ tbody tr:hover{background:var(--surface-2)}
     display:none!important}
   .tool-spark svg{border:0!important;background:transparent!important}
   .symbol-row,.backup-preview-meta>div,.statement-preview,
-  .signal-notifications,.debt-merge-panel,.filter-group-block,
+  .debt-merge-panel,.filter-group-block,
   .chat-log,.heatmap,.mini-bars,.tool-bars{
     border:0!important;box-shadow:none!important}
   .page-section-box.is-closed .page-section-body{margin-top:0}
   /* No inner divider lines anywhere on screen: table rows,
-     list rows, category/debt/signal/shopping/audit rows,
+     list rows, category/debt/shopping/audit rows,
      calendar cells, chart footers, hero chips, plan
      actions, sidebar foot and page head included. */
   th,td,.list-item,.cat-row,.shopping-item,.debt-history-row,
-  .signal-row,.audit-group-row,.link-row,.adherence-row,
+  .audit-group-row,.link-row,.adherence-row,
   .acct-recon-row,.system-row,.chart-legend-row,.cal-day,
   .work-day,.hero-chips,.chart-foot-stats,.plan-card-actions,
   .page-head,.sidebar-foot,.modal-head,.chart-tooltip-foot,
-  .attach-panel-head,.debt-group-head,.signal-panel-head,
-  .smc-panel-head,.market-chart-head,.page-section-head{
+  .attach-panel-head,.debt-group-head,
+  .page-section-head{
     border-top:0!important;border-bottom:0!important;
     border-left:0!important;border-right:0!important}
   .section-box .list-item,.card .list-item{
@@ -4539,11 +4342,11 @@ tbody tr:hover{background:var(--surface-2)}
   .guide-toc-item,.session-card,.debt-merge-option,
   .type-tab,.tool-chip,.sheet-action,.more-item,
   .day-choice-row,.attach-tile,.cal-day,.subtype-block,
-  .debt-card,.signal-row,.shopping-item,.cat-row{
+  .debt-card,.shopping-item,.cat-row{
     background:rgba(53,162,245,.05)!important;
     border:0!important;border-radius:var(--radius-sm);
     box-shadow:none!important}
-  .market-quote.active,.shopping-list-card.active,
+  .shopping-list-card.active,
   .type-tab.active,.tool-chip.active,.more-item.active,
   .debt-merge-option.active,.session-card.is-open,
   .cal-day.today,.work-day.today{
@@ -4560,8 +4363,8 @@ tbody tr:hover{background:var(--surface-2)}
      stats): the grid is the one shared box. */
   .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
   .report-kpis-trading>*,.dash-trading-stats>*,.shopping-stats>*,
-  .mini-stat-row>*,.grouped-stats>*,.debt-summary>*,.smc-grid>*,
-  .signal-grid>*,.tool-results>*,.plan-figures>*,.debt-figures>*,
+  .mini-stat-row>*,.grouped-stats>*,.debt-summary>*,
+  .tool-results>*,.plan-figures>*,.debt-figures>*,
   .risk-grid>*,.acct-minis>*,.strip>*{
     background:transparent!important;border:0!important;
     border-radius:0!important;box-shadow:none!important}
@@ -4586,7 +4389,7 @@ tbody tr:hover{background:var(--surface-2)}
     margin-top:0}
   .grid:not(.kpi-cards),.chart-pair,.dash-widgets,
   .dash-main-grid,.guide-cols,.market-quotes,.journal-cards,
-  .system-grid,.type-tree,.signal-list,.attach-grid,
+  .system-grid,.type-tree,.attach-grid,
   .shopping-layout,.quick-actions{
     padding:16px!important;gap:16px 14px!important}
   .section-box .grid,.section-box .chart-pair,
@@ -4594,7 +4397,7 @@ tbody tr:hover{background:var(--surface-2)}
   .section-box .journal-cards,.section-box .system-grid,
   .section-box .shopping-layout,.section-box .market-quotes,
   .section-box .quick-actions,.section-box .guide-cols,
-  .section-box .type-tree,.section-box .signal-list,
+  .section-box .type-tree,.section-box 
   .section-box .attach-grid{
     padding:0!important;gap:16px 14px!important}
   .auth-section-box{padding:0!important}
@@ -4629,7 +4432,7 @@ tbody tr:hover{background:var(--surface-2)}
    moves to 13.17.8 so a device holding older CSS self-updates
    once (cache self-recovery preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.17.8}
+:root{--fj-css-version:13.18.0}
 @media screen{
   .shopping-hierarchy-row{
     background:rgba(53,162,245,.05)!important;
@@ -4657,7 +4460,7 @@ tbody tr:hover{background:var(--surface-2)}
    holding older CSS self-updates once (cache self-recovery
    preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.17.8}
+:root{--fj-css-version:13.18.0}
 @media screen{
   .shopping-quick-add{
     grid-template-columns:minmax(140px,1fr) minmax(140px,1fr)
@@ -4700,4 +4503,50 @@ tbody tr:hover{background:var(--surface-2)}
   .shopping-quick-add .field:first-child{grid-column:auto}
   .shopping-quick-add .btn{min-height:44px}
   .shopping-qty-value{min-width:56px}
+}
+
+/* ============================================================
+   v13.18.0 — Market details live ticks.
+   Price/bid/ask tick every 2 seconds while Market is open and
+   visible; up ticks flash green, down ticks red, and the last
+   tick direction stays as the price colour until the next
+   tick. Same exact scheme: page #000000, one shared Jet Black
+   #0A0A0A section box, thin #35A2F5 border, no inner divider
+   lines, no coloured side lines. The --fj-css-version stamp
+   moves to 13.18.0 so a device holding older CSS self-updates
+   once (cache self-recovery preserved). Print/PDF unchanged.
+   ============================================================ */
+:root{--fj-css-version:13.18.0}
+@media screen{
+  .market-quote-price{align-self:flex-start;border-radius:8px;
+    padding:1px 8px;margin-inline-start:-8px;
+    font-variant-numeric:tabular-nums}
+  .market-tick{transition:color .35s ease}
+  .market-tick.is-up{color:var(--green)}
+  .market-tick.is-down{color:var(--red)}
+  .market-quote-price.market-tick.is-up{
+    animation:market-tick-flash-up .8s ease-out}
+  .market-quote-price.market-tick.is-down{
+    animation:market-tick-flash-down .8s ease-out}
+  @keyframes market-tick-flash-up{
+    0%{background:rgba(52,199,149,.32)}
+    100%{background:transparent}}
+  @keyframes market-tick-flash-down{
+    0%{background:rgba(242,109,133,.32)}
+    100%{background:transparent}}
+  .market-live-badge,.market-stale-badge{background:#000000;
+    border:0.5px solid #35A2F5;padding:3px 10px;border-radius:999px;
+    font-size:.72rem;font-weight:600;letter-spacing:.05em;
+    vertical-align:middle;white-space:nowrap}
+  .market-live-badge{color:var(--green)}
+  .market-stale-badge{color:var(--red)}
+  @media(prefers-reduced-motion:reduce){
+    .market-quote-price.market-tick.is-up,
+    .market-quote-price.market-tick.is-down{animation:none}
+    .market-tick{transition:none}
+  }
+  @media(forced-colors:active){
+    .market-live-badge,.market-stale-badge{
+      border:1px solid ButtonText}
+  }
 }

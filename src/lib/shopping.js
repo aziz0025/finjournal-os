@@ -5,7 +5,7 @@
  *
  * A shopping list is a checklist only: name / date / store / notes /
  * is_template on the list, and name / quantity / unit / type /
- * category / note / checked on each item. Since v13.17.8 the
+ * category / note / checked on each item. Since v13.17.9 the
  * classification is a real per-user hierarchy, like Finance:
  * editable Shopping Types, each containing editable Categories
  * inside it (shopping_types / shopping_categories rows, seeded
@@ -15,12 +15,12 @@
  * filtered by the chosen type. The item's text type/category are
  * kept as a snapshot of the linked names, so deleting a type or
  * category never loses what an item was filed under, and the
- * pre-v13.17.8 free-text subtype survives as a legacy snapshot
+ * pre-v13.17.9 free-text subtype survives as a legacy snapshot
  * (see mapLegacyShoppingClassification for the migration mapping).
  * There are deliberately NO price fields and NO money totals
  * anywhere in this module — progress is counted in items.
  *
- * Since v13.17.8 the Type + Category define a new item (Fruits /
+ * Since v13.17.9 the Type + Category define a new item (Fruits /
  * Apple): the add form has no free-text item name, a new item is
  * stored and shown under its Category name, and every list and
  * template row carries touch-friendly - quantity + controls.
@@ -199,7 +199,7 @@ export function formatQuantity(item) {
 }
 
 
-/* --- Quantity stepper (v13.17.8) -----------------------------------
+/* --- Quantity stepper (v13.17.9) -----------------------------------
  * Whole quantities step by 1 and never go below 1 pack. A
  * fractional quantity (e.g. 0.5 kg) steps by 0.5 and never goes
  * below 0.5. `fractional` may be passed explicitly so an item that
@@ -237,7 +237,7 @@ export function canDecreaseShoppingQuantity(quantity, options = {}) {
   return current > shoppingQuantityMinimum(current, options.fractional);
 }
 
-/* --- Item display name (v13.17.8) ----------------------------------
+/* --- Item display name (v13.17.9) ----------------------------------
  * A new item is defined by Type + Category and displayed under its
  * Category name. An older item with a custom name of its own
  * (stored name different from its category snapshot) keeps that
@@ -282,7 +282,7 @@ export function shoppingItemNameForSave({ existing = null, categoryName = '' } =
 }
 
 /**
- * Group item rows under their Shopping Type heading (v13.17.8):
+ * Group item rows under their Shopping Type heading (v13.17.9):
  * groups follow the hierarchy type order, a type that only
  * survives as an item snapshot (its type row was deleted, or a
  * legacy label) keeps its own heading after the live types, and
@@ -419,7 +419,7 @@ export function groupShoppingItems(items) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Shopping Types -> Categories hierarchy (v13.17.8)                   */
+/* Shopping Types -> Categories hierarchy (v13.17.9)                   */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -666,7 +666,7 @@ export function nestShoppingHierarchy(types, categories) {
   }));
 }
 
-/* --- Legacy (pre-v13.17.8) free-text classification mapping ------ */
+/* --- Legacy (pre-v13.17.9) free-text classification mapping ------ */
 
 const normClass = (value) => String(value || '').trim().toLowerCase()
   .replace(/\s+/g, ' ');

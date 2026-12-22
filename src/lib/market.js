@@ -1,36 +1,45 @@
-/* FinJournal OS v13.17.8 — Market (IG, read-only) pure helpers.
-   No React, no network: symbol/timeframe definitions, price
-   formatting and candle normalisation shared by the Market page
-   and unit tests. Prices themselves come only from the
+/* FinJournal OS v13.18.0 — Market details only (IG, read-only).
+   No chart, no SMC robot, no signals, no candle collection/import,
+   no background evaluator and no Telegram alerts: Market is one
+   fast shared-section box listing exactly 10 symbols with live
+   price / bid / ask / spread / daily change / high / low /
+   updated time + status. Prices come only from the
    `market-prices` Edge Function, which holds the IG secrets. */
-
-/* v13.15.0: Market is XAUUSD + EURUSD only (heavy imported history
-   for six symbols bloated the database and timed the Edge Function
-   out). The trading journal keeps its own full symbol list; this
-   allow-list is Market-only. */
 import { getLocale, getNumberLocale } from './i18n.js';
 
 export const MARKET_SYMBOLS = [
   { symbol: 'XAUUSD', name: 'Gold / US Dollar', short: 'Gold', decimals: 2 },
   { symbol: 'EURUSD', name: 'Euro / US Dollar', short: 'Euro', decimals: 5 },
-];
-
-/** Hard cap on candles per chart/SMC read: latest N only, never a
- *  full-history scan, however much history is stored. */
-export const MARKET_MAX_CANDLES = 300;
-
-export const MARKET_TIMEFRAMES = [
-  { id: 'M1', label: '1m', resolution: 'MINUTE' },
-  { id: 'M5', label: '5m', resolution: 'MINUTE_5' },
-  { id: 'M15', label: '15m', resolution: 'MINUTE_15' },
-  { id: 'H1', label: '1h', resolution: 'HOUR' },
-  { id: 'H4', label: '4h', resolution: 'HOUR_4' },
-  { id: 'D1', label: '1d', resolution: 'DAY' },
+  { symbol: 'GBPUSD', name: 'Pound / US Dollar', short: 'Pound', decimals: 5 },
+  { symbol: 'USDJPY', name: 'US Dollar / Japanese Yen', short: 'Yen', decimals: 3 },
+  { symbol: 'USDCHF', name: 'US Dollar / Swiss Franc', short: 'Franc', decimals: 5 },
+  { symbol: 'XAGUSD', name: 'Silver / US Dollar', short: 'Silver', decimals: 3 },
+  { symbol: 'BTCUSD', name: 'Bitcoin / US Dollar', short: 'Bitcoin', decimals: 2 },
+  { symbol: 'US30', name: 'Dow Jones 30', short: 'Dow', decimals: 2 },
+  { symbol: 'NAS100', name: 'Nasdaq 100', short: 'Nasdaq', decimals: 2 },
+  { symbol: 'USOIL', name: 'US Crude Oil', short: 'Oil', decimals: 2 },
 ];
 
 export const MARKET_SECRET_NAMES = [
   'IG_USERNAME', 'IG_PASSWORD', 'IG_API_KEY', 'IG_ENV',
 ];
+
+/** Sanity ranges per symbol. A mis-scaled FX price (0.00011), a
+ *  zero/tiny snapshot or a points quote that was not divided must
+ *  never be displayed as a price. Ranges are deliberately wide so
+ *  real market moves stay inside them for years. */
+export const MARKET_PRICE_RANGES = {
+  XAUUSD: [100, 20000],
+  EURUSD: [0.2, 5],
+  GBPUSD: [0.2, 5],
+  USDJPY: [20, 500],
+  USDCHF: [0.2, 5],
+  XAGUSD: [1, 1000],
+  BTCUSD: [1000, 2000000],
+  US30: [1000, 300000],
+  NAS100: [1000, 300000],
+  USOIL: [1, 1000],
+};
 
 export function marketSymbol(symbol) {
   return MARKET_SYMBOLS.find((s) => s.symbol === symbol) || MARKET_SYMBOLS[0];
@@ -40,18 +49,18 @@ export function isMarketSymbol(symbol) {
   return MARKET_SYMBOLS.some((s) => s.symbol === symbol);
 }
 
-export function isMarketTimeframe(id) {
-  return MARKET_TIMEFRAMES.some((t) => t.id === id);
+export function isPlausibleMarketPrice(symbol, value) {
+  const range = MARKET_PRICE_RANGES[symbol];
+  const n = Number(value);
+  return Boolean(range) && Number.isFinite(n) && n >= range[0] && n <= range[1];
 }
 
-/** Price with the symbol's decimals and thousands separators. */
+/** Price with the symbol's decimals and thousands separators.
+ *  Implausible/zero prices render as an em dash, never a number. */
 export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   if (value === null || value === undefined || value === '') return '—';
   const n = Number(value);
-  // 0 is never a real price for these symbols (IG zeroed snapshot);
-  // show an em dash instead of a misleading 0.00.
   if (!Number.isFinite(n) || (!allowZero && n === 0)) return '—';
-  // A tiny positive price rounds to 0.0 — never show it.
   if (!allowZero && symbol && MARKET_PRICE_RANGES[symbol]
       && !isPlausibleMarketPrice(symbol, n)) return '—';
   const decimals = marketSymbol(symbol).decimals;
@@ -61,43 +70,49 @@ export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   });
 }
 
-/** Spread in price points (ask − bid), same decimals as the price. */
-export function formatSpread(quote) {
-  if (!quote) return '—';
-  if (!isPlausibleMarketPrice(quote.symbol, quote.bid)
-      || !isPlausibleMarketPrice(quote.symbol, quote.ask)) return '—';
-  const spread = quote.spread === null || quote.spread === undefined ? NaN : Number(quote.spread);
-  if (Number.isFinite(spread)) return formatMarketPrice(spread, quote.symbol, { allowZero: true });
-  const bid = Number(quote.bid);
-  const ask = Number(quote.ask);
-  if (!Number.isFinite(bid) || !Number.isFinite(ask)) return '—';
-  return formatMarketPrice(ask - bid, quote.symbol, { allowZero: true });
-}
-
-/** Signed day change, e.g. +12.40 (+0.34%). */
+/** Last line of defence: no zero/implausible price reaches the UI,
+ *  and bid/ask/spread are never fabricated — a public-fallback
+ *  quote keeps bid/ask/spread null and stays labelled. */
 export function sanitizeMarketQuote(quote) {
   if (!quote) return quote;
   const clean = { ...quote };
-  for (const k of ['bid','ask','mid','last_price','high','low'])
+  for (const k of ['bid', 'ask', 'mid', 'last_price', 'high', 'low']) {
     if (!isPlausibleMarketPrice(clean.symbol, clean[k])) clean[k] = null;
+  }
   clean.spread = clean.bid !== null && clean.ask !== null
     ? Number(clean.ask) - Number(clean.bid) : null;
   if (clean.mid === null) {
-    clean.price_source = null; clean.available = false;
-    clean.change = null; clean.change_percent = null;
+    clean.price_source = null;
+    clean.available = false;
+    clean.change = null;
+    clean.change_percent = null;
   }
   return clean;
 }
+
+/** Spread (ask − bid) with the symbol's decimals, or an em dash
+ *  when there is no real two-way quote. */
+export function formatSpread(quote) {
+  if (!quote) return '—';
+  const clean = sanitizeMarketQuote(quote);
+  if (clean.spread === null || !Number.isFinite(Number(clean.spread))) return '—';
+  return formatMarketPrice(clean.spread, clean.symbol, { allowZero: true });
+}
+
+/** Signed daily change, e.g. +12.40 (+0.34%). */
 export function formatChange(quote) {
   if (!quote) return '—';
-  if (quote.symbol && quote.mid != null) { quote = sanitizeMarketQuote(quote); if (quote.mid === null) return '—'; }
-  const change = quote.change === null || quote.change === undefined ? NaN : Number(quote.change);
-  const pct = quote.change_percent === null || quote.change_percent === undefined ? NaN : Number(quote.change_percent);
+  const clean = sanitizeMarketQuote(quote);
+  if (clean.mid === null) return '—';
+  const change = clean.change === null || clean.change === undefined
+    ? NaN : Number(clean.change);
+  const pct = clean.change_percent === null || clean.change_percent === undefined
+    ? NaN : Number(clean.change_percent);
   if (!Number.isFinite(change) && !Number.isFinite(pct)) return '—';
   const sign = (n) => (n > 0 ? '+' : n < 0 ? '−' : '');
   const parts = [];
   if (Number.isFinite(change)) {
-    parts.push(`${sign(change)}${formatMarketPrice(Math.abs(change), quote.symbol, { allowZero: true })}`);
+    parts.push(`${sign(change)}${formatMarketPrice(Math.abs(change), clean.symbol, { allowZero: true })}`);
   }
   if (Number.isFinite(pct)) {
     parts.push(`(${sign(pct)}${Math.abs(pct).toFixed(2)}%)`);
@@ -105,88 +120,30 @@ export function formatChange(quote) {
   return parts.join(' ');
 }
 
+/** Daily change % only, e.g. +0.34% (the details list shows the
+ *  absolute change and the percent in separate fields). */
+export function formatChangePercent(quote) {
+  if (!quote) return '—';
+  const clean = sanitizeMarketQuote(quote);
+  if (clean.mid === null) return '—';
+  const pct = clean.change_percent === null || clean.change_percent === undefined
+    ? NaN : Number(clean.change_percent);
+  if (!Number.isFinite(pct)) return '—';
+  const sign = pct > 0 ? '+' : pct < 0 ? '−' : '';
+  return `${sign}${Math.abs(pct).toFixed(2)}%`;
+}
+
 export function changeDirection(quote) {
-  const pct = quote?.change_percent === null || quote?.change_percent === undefined ? NaN : Number(quote.change_percent);
-  const change = quote?.change === null || quote?.change === undefined ? NaN : Number(quote.change);
+  const pct = quote?.change_percent === null || quote?.change_percent === undefined
+    ? NaN : Number(quote.change_percent);
+  const change = quote?.change === null || quote?.change === undefined
+    ? NaN : Number(quote.change);
   const value = Number.isFinite(pct) ? pct : change;
   if (!Number.isFinite(value) || value === 0) return 'flat';
   return value > 0 ? 'up' : 'down';
 }
 
-/**
- * Keep only well-formed candles (finite OHLC, high ≥ low), sorted
- * oldest → newest, de-duplicated by time. The Edge Function already
- * normalises IG prices; this guards the chart against partial data.
- */
-export const MARKET_PRICE_RANGES = {
-  XAUUSD: [100, 20000],
-  EURUSD: [0.2, 5],
-};
-export function isPlausibleMarketPrice(symbol, value) {
-  const range = MARKET_PRICE_RANGES[symbol];
-  const n = Number(value);
-  return Boolean(range) && Number.isFinite(n) && n >= range[0] && n <= range[1];
-}
-export function normalizeCandles(candles, symbol) {
-  if (!Array.isArray(candles)) return [];
-  const byTime = new Map();
-  for (const candle of candles) {
-    if (!candle) continue;
-    const time = String(candle.time || '');
-    const open = Number(candle.open);
-    const high = Number(candle.high);
-    const low = Number(candle.low);
-    const close = Number(candle.close);
-    if (!time || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0)) continue;
-    // Drop mis-scaled legacy rows (EURUSD 0.00011) when symbol known.
-    if (symbol && ![open, high, low, close].every((v) => isPlausibleMarketPrice(symbol, v))) continue;
-    byTime.set(time, {
-      time,
-      open,
-      high: Math.max(high, open, close),
-      low: Math.min(low, open, close),
-      close,
-    });
-  }
-  return [...byTime.values()]
-    .sort((a, b) => (a.time < b.time ? -1 : 1))
-    .slice(-MARKET_MAX_CANDLES);
-}
-
-/** Min/max across candles with a small pad so wicks never clip. */
-export function candleRange(candles) {
-  const rows = normalizeCandles(candles);
-  if (!rows.length) return null;
-  let min = Infinity;
-  let max = -Infinity;
-  for (const row of rows) {
-    min = Math.min(min, row.low);
-    max = Math.max(max, row.high);
-  }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
-  const pad = max > min ? (max - min) * 0.06 : Math.max(Math.abs(max) * 0.001, 0.0001);
-  return { min: min - pad, max: max + pad };
-}
-
-/** Short axis label for a candle time at the chosen timeframe. */
-export function formatCandleTime(time, timeframe) {
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime())) return String(time || '');
-  if (timeframe === 'D1') {
-    return date.toLocaleDateString(getLocale(), { day: '2-digit', month: 'short' });
-  }
-  if (timeframe === 'H4' || timeframe === 'H1') {
-    return date.toLocaleString(getLocale(), {
-      day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
-      hour12: false,
-    });
-  }
-  return date.toLocaleTimeString(getLocale(), {
-    hour: '2-digit', minute: '2-digit', hour12: false,
-  });
-}
-
-/** Full date-time for the crosshair / last-updated line. */
+/** Full date-time for the updated/last-update line. */
 export function formatMarketDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
@@ -197,45 +154,62 @@ export function formatMarketDateTime(value) {
   });
 }
 
-/** True when the price came from the latest candle, not a live quote
- *  (closed/weekend market or an IG zeroed snapshot). */
+/** True when the price is the labelled public fallback, not an IG
+ *  two-way quote (bid/ask/spread stay empty for it). */
 export function isFallbackQuote(quote) {
-  return Boolean(quote?.is_fallback || quote?.price_source === 'last_candle' || quote?.price_source === 'public_fallback');
+  return Boolean(quote?.is_fallback || quote?.price_source === 'public_fallback');
 }
 
-/** Card status text: never claim "Tradeable" for a last-close price. */
+/** Card status text: never claim "Tradeable" for a fallback price. */
 export function quoteStatusLabel(quote) {
   if (quote?.price_source === 'public_fallback') return 'Public quote';
-  if (isFallbackQuote(quote)) return 'Last close';
   const status = String(quote?.status || '').toUpperCase();
   if (status === 'TRADEABLE') return 'Tradeable';
-  if (status) return status.toLowerCase().replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  if (status) {
+    return status.toLowerCase().replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
   return 'Unknown';
 }
 
-/** Own-candle aggregation (v13.15.0): UTC epoch-aligned buckets. */
-export const MARKET_TIMEFRAME_SECONDS = { M1:60, M5:300, M15:900, H1:3600, H4:14400, D1:86400 };
-export function marketBucketStart(observedAt, timeframe) {
-  const seconds = MARKET_TIMEFRAME_SECONDS[timeframe];
-  const ms = new Date(observedAt).getTime();
-  if (!seconds || !Number.isFinite(ms)) return null;
-  return new Date(Math.floor(ms / (seconds * 1000)) * seconds * 1000).toISOString();
+/* ---- Live details ticks (v13.18.0) ----
+   While Market is open, Live is on and the tab is visible, the
+   browser polls the shared snapshot every MARKET_LIVE_POLL_MS
+   (2s) and each symbol's price/bid/ask flashes green up / red
+   down on a real received move. The Edge Function serves every
+   signed-in user from one shared in-memory cache (1.5s), so IG
+   sees at most one bulk snapshot call per cache window no matter
+   how many users/tabs are watching (~30 IG calls/minute worst
+   case, and nothing at all while Market is closed — there is no
+   background evaluator any more). Polling pauses while the tab
+   is hidden and backs off on errors (longer on HTTP 429). */
+export const MARKET_LIVE_POLL_MS = 2_000;
+export const MARKET_LIVE_CACHE_MS = 1_500;
+/** A snapshot older than this (5 missed 2s ticks) is labelled
+ *  stale in the UI instead of being presented as live. */
+export const MARKET_STALE_AFTER_MS = 10_000;
+
+/** Tick direction of a real quote move: 'up' | 'down' | 'flat'. */
+export function tickDirection(previous, next) {
+  const a = Number(previous);
+  const b = Number(next);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return 'flat';
+  return b > a ? 'up' : 'down';
 }
-export function aggregateMarketTicks(ticks, timeframe) {
-  const byBucket = new Map();
-  for (const tick of [...(ticks || [])].sort((a,b)=>String(a.observed_at||a.time).localeCompare(String(b.observed_at||b.time)))) {
-    const price = Number(tick.mid ?? tick.price ?? tick.close);
-    const at = tick.observed_at || tick.time;
-    const bucket = marketBucketStart(at, timeframe);
-    if (!bucket || !Number.isFinite(price) || price <= 0) continue;
-    const row = byBucket.get(bucket);
-    if (!row) byBucket.set(bucket, { time:bucket, open:price, high:price, low:price, close:price,
-      bid:tick.bid ?? null, ask:tick.ask ?? null,
-      spread:tick.bid != null && tick.ask != null ? Number(tick.ask)-Number(tick.bid) : null, ticks:1 });
-    else { row.high=Math.max(row.high,price); row.low=Math.min(row.low,price); row.close=price;
-      row.bid=tick.bid ?? row.bid; row.ask=tick.ask ?? row.ask;
-      row.spread=row.bid != null && row.ask != null ? Number(row.ask)-Number(row.bid) : row.spread; row.ticks+=1; }
-  }
-  return [...byBucket.values()];
+
+/** Delay before the next snapshot poll after `failures` errors.
+ *  Success cadence is MARKET_LIVE_POLL_MS; errors back off
+ *  4s -> 8s -> 16s -> 30s cap, and a rate-limit (429) answer
+ *  starts at 15s so a throttled account is never hammered. */
+export function snapshotBackoffMs(failures, { rateLimited = false } = {}) {
+  const n = Math.max(1, Math.floor(Number(failures) || 1));
+  const base = rateLimited ? 15_000 : MARKET_LIVE_POLL_MS * 2;
+  return Math.min(30_000, base * 2 ** (n - 1));
+}
+
+/** True when a snapshot timestamp is too old to call live. */
+export function isSnapshotStale(fetchedAt, nowMs = Date.now()) {
+  const at = new Date(fetchedAt || '').getTime();
+  if (!Number.isFinite(at)) return true;
+  return nowMs - at > MARKET_STALE_AFTER_MS;
 }

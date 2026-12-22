@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.8 — stale-build / chunk-load recovery.
+/* FinJournal OS v13.18.0 — stale-build / chunk-load recovery.
  *
  * Root cause this guards against (the Dashboard crash screenshot):
  * after a new version is deployed to GitHub Pages, a phone/tablet
@@ -10,7 +10,7 @@
  * React.lazy caches the rejected promise, so remounting re-threw the
  * same failure until the user manually reloaded.
  *
- * v13.16.0 recovery (preserved in v13.17.8), in order, no manual refresh:
+ * v13.16.0 recovery (preserved in v13.17.9), in order, no manual refresh:
  *  1. Page chunks load through a retryable loader (a transient
  *     network failure retries with backoff; the loader state resets,
  *     unlike React.lazy).
@@ -18,7 +18,7 @@
  *     `vite:preloadError`, or a version.json mismatch means the
  *     running build is stale: clear service-worker caches, ask the
  *     worker to update, and reload ONCE with a cache-busting query.
- *     That reload is a fresh launch, so the v13.17.8 launch rule
+ *     That reload is a fresh launch, so the v13.17.9 launch rule
  *     then starts on Home (#/dashboard). A session guard prevents loops;
  *     if the new build is still propagating, the friendly boundary
  *     remains with a working retry instead of an infinite reload.
@@ -87,7 +87,7 @@ export function recoveryDecision(guardValue, targetVersion) {
  * Cache-busting reload URL: same page, fresh document fetch (the
  * query defeats the HTTP/PWA cache for index.html), existing query
  * preserved. The hash is carried through the reload URL, then the
- * v13.17.8 launch rule normalizes it to #/dashboard before render.
+ * v13.17.9 launch rule normalizes it to #/dashboard before render.
  * `now` injectable for tests.
  */
 export function recoveryUrl(href, targetVersion, now = Date.now()) {
