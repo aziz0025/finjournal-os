@@ -1257,9 +1257,9 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
 }
 
 /**
- * Shopping section (v13.5.0): lists in the period (templates
- * excluded) with item-count progress and every item's quantity,
- * unit, type, subtype and category — no prices, no money.
+ * Shopping section: lists in the period (templates excluded) with
+ * item-count progress and every item's quantity, unit, shopping
+ * type and category — no prices, no money.
  */
 function ShoppingReportSection({ section }) {
   const lists = section?.lists || section?.shopping_lists || [];
@@ -1274,7 +1274,7 @@ function ShoppingReportSection({ section }) {
   return (
     <section className="section-box report-section-box" aria-label="Shopping">
       <SectionHead title="Shopping"
-        sub="Shopping lists dated in this period, with quantity, unit, type, subtype and category for every item — checked items are the ones already bought. Templates are not counted." />
+        sub="Shopping lists dated in this period, with quantity, unit, shopping type and category for every item — checked items are the ones already bought. Templates are not counted." />
       <div className="report-kpis print-block kpi-cards">
         <Stat accent="finance" label="Shopping lists" value={lists.length} />
         <Stat accent="income" label="Items checked" value={checkedItems} tone="pos"
@@ -1295,7 +1295,7 @@ function ShoppingReportSection({ section }) {
             <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table">
               <thead><tr>
                 <th>Item</th><th>Quantity</th><th>Unit</th><th>Type</th>
-                <th>Subtype</th><th>Category</th><th>Checked</th>
+                <th>Category</th><th>Checked</th>
               </tr></thead>
               <tbody>{list.items.map((item) => (
                 <tr key={item.id}>
@@ -1304,7 +1304,6 @@ function ShoppingReportSection({ section }) {
                   <td>{item.quantity}</td>
                   <td>{item.unit || '—'}</td>
                   <td>{item.type || '—'}</td>
-                  <td>{item.subtype || '—'}</td>
                   <td>{item.category || '—'}</td>
                   <td>{item.checked
                     ? <span className="badge badge-income">Checked</span>
@@ -1325,7 +1324,6 @@ function ShoppingReportSection({ section }) {
         </div>
       )}
       {[['by_type', 'Shopping by type', 'Type'],
-        ['by_subtype', 'Shopping by subtype', 'Subtype'],
         ['by_category', 'Shopping by category', 'Category']]
         .filter(([key]) => (section?.[key] || []).length > 0)
         .map(([key, title, label]) => (

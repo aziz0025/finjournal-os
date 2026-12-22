@@ -2435,7 +2435,7 @@ tbody tr:hover{background:var(--surface-2)}
 .shopping-list-name{font-weight:600;overflow-wrap:anywhere}
 .shopping-actions{flex-wrap:wrap;gap:8px}
 .shopping-quick-add{display:grid;gap:12px;margin-top:18px;align-items:end;
-  grid-template-columns:minmax(0,1fr) 100px 100px 130px auto auto}
+  grid-template-columns:minmax(0,1fr) 90px 90px 150px 150px auto auto}
 .shopping-quick-add .field{margin:0}
 .shopping-filters{flex-wrap:wrap;gap:12px}
 .shopping-search{width:min(240px,100%)}
@@ -2462,6 +2462,24 @@ tbody tr:hover{background:var(--surface-2)}
 .shopping-item-main .muted{overflow-wrap:anywhere}
 .shopping-item-actions{display:flex;gap:6px;flex:0 0 auto}
 .shopping-item-actions .icon-btn{width:40px;height:40px}
+/* Shopping Types -> Categories hierarchy manager (v13.17.7): one
+   shared section box; types and their categories are borderless
+   tinted rows inside it, separated by spacing only. */
+.shopping-hierarchy-types{display:flex;flex-direction:column;gap:18px;margin-top:18px}
+.shopping-hierarchy-type{display:flex;flex-direction:column;gap:8px;min-width:0}
+.shopping-hierarchy-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 12px;border-radius:var(--radius-sm);min-width:0}
+.shopping-hierarchy-name{min-width:0;overflow-wrap:anywhere}
+.shopping-hierarchy-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.shopping-hierarchy-actions .icon-btn{width:40px;height:40px}
+.shopping-hierarchy-categories{list-style:none;margin:0;padding:0;
+  display:flex;flex-direction:column;gap:8px;
+  margin-inline-start:22px}
+.shopping-hierarchy-empty{margin-inline-start:22px;line-height:1.55}
+@media (max-width:1100px){
+  .shopping-quick-add{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .shopping-quick-add .field:first-child{grid-column:1/-1}
+}
 @media (max-width:960px){
   .shopping-layout{grid-template-columns:minmax(0,1fr)}
   .shopping-lists .stack{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
@@ -2473,6 +2491,8 @@ tbody tr:hover{background:var(--surface-2)}
   .shopping-quick-add .field:first-child{grid-column:1/-1}
   .shopping-quick-add .btn{min-height:44px}
   .shopping-actions .btn{flex:1 1 calc(50% - 8px);min-height:44px}
+  .shopping-hierarchy-categories{margin-inline-start:10px}
+  .shopping-hierarchy-actions .btn{min-height:44px}
   .shopping-search{width:100%}
   .shopping-type-filter{width:100%}
   .shopping-filters .segmented{width:100%}
@@ -4136,7 +4156,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched: the section box resets to a plain block in
    print and every rule below is screen-only.
    ============================================================ */
-:root{--fj-css-version:13.17.6}
+:root{--fj-css-version:13.17.7}
 @media screen{
   /* The one shared section box. */
   .section-box{background:#0A0A0A!important;
@@ -4391,7 +4411,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Print/PDF unchanged: every rule is screen
    only and the shared box resets in print below.
    ============================================================ */
-:root{--fj-css-version:13.17.6}
+:root{--fj-css-version:13.17.7}
 @media screen{
   /* The one shared box, everywhere a major section sits. */
   .section-box,.card,.hero,.auth-card,.modal,.guide-card,
@@ -4597,4 +4617,27 @@ tbody tr:hover{background:var(--surface-2)}
     border:0!important;border-radius:0!important;
     box-shadow:none!important;padding:0!important;
     margin:0!important}
+}
+
+/* ============================================================
+   v13.17.7 — Shopping Types -> Categories hierarchy.
+   The manager is ONE shared large Jet Black #0A0A0A section box
+   with a thin #35A2F5 border (the approved v13.17.6 design);
+   type and category rows inside are subtle borderless tinted
+   panels — no inner divider lines, no coloured side lines, no
+   separate boxes per type/category. The --fj-css-version stamp
+   moves to 13.17.7 so a device holding older CSS self-updates
+   once (cache self-recovery preserved). Print/PDF unchanged.
+   ============================================================ */
+:root{--fj-css-version:13.17.7}
+@media screen{
+  .shopping-hierarchy-row{
+    background:rgba(53,162,245,.05)!important;
+    border:0!important;border-radius:var(--radius-sm);
+    box-shadow:none!important}
+  .shopping-hierarchy-category{
+    background:rgba(53,162,245,.03)!important}
+}
+@media print{
+  .shopping-hierarchy{display:none!important}
 }

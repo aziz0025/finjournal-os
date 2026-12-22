@@ -6,25 +6,44 @@ import {
   Modal, NumericInput, Progress, Stat, useNotice, useQuickAdd,
 } from '../components/ui.jsx';
 import {
-  SHOPPING_UNITS, classificationLabel, classificationOptions,
-  formatQuantity, isTemplateList, listNameFromTemplate, shoppingTotals,
-  sortShoppingItems, templateListName,
+  SHOPPING_UNITS, classificationLabel, formatQuantity,
+  isTemplateList, isUnrenamedShoppingPreset, listNameFromTemplate,
+  shoppingCategoriesForType, shoppingTotals, sortShoppingItems,
+  templateListName,
 } from '../lib/shopping.js';
 
 /**
- * Shopping lists / checklist / reusable templates (v13.5.0).
+ * A hierarchy name: untouched preset labels (Fruits, Apple, …)
+ * translate EN/DE/FA through the dictionary; renamed presets and
+ * user-entered names are the user's own text and never translate.
+ */
+function ShoppingName({ row }) {
+  if (isUnrenamedShoppingPreset(row)) return <>{row.name}</>;
+  return <span data-no-translate="">{row.name}</span>;
+}
+const noTranslateProps = (row) => (isUnrenamedShoppingPreset(row)
+  ? {} : { 'data-no-translate': '' });
+
+/**
+ * Shopping lists / checklist / reusable templates.
  * Multiple lists (name, date, store), each a checklist of items
- * (name, quantity, unit, editable type/subtype/category, note) that
- * can be checked off. Type/subtype/category offer sensible defaults
- * (Food, Drink, Household, Personal care, …) and accept any custom
- * value, which is saved on the item and offered again. A list can be
- * saved as a reusable template, a fresh unchecked list created from
- * a template, any list duplicated, or a list reset (all unchecked)
+ * (name, quantity, unit, shopping type + category, note) that can
+ * be checked off. Classification is the per-user hierarchy at the
+ * bottom of this page (v13.17.7): editable Shopping Types, each
+ * containing editable Categories inside it, seeded with presets
+ * (Fruits with Apple/Orange/Pomegranate/Banana, Vegetables,
+ * Liquids / Drinks, …) and then fully the user's own — add, rename,
+ * delete and reorder types and categories, in list items and
+ * template items alike; the category picker only ever shows the
+ * categories inside the chosen type. A list can be saved as a
+ * reusable template, a fresh unchecked list created from a
+ * template, any list duplicated, or a list reset (all unchecked)
  * for the next shop. No prices and no money totals — progress is
  * counted in items, unchecked items always come first.
  */
 export default function Shopping() {
   const [lists, setLists] = useState([]);
+  const [hierarchy, setHierarchy] = useState({ types: [], categories: [] });
   const [selectedId, setSelectedId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -42,8 +61,14 @@ export default function Shopping() {
   // {mode: 'save-template'|'from-template', name, date, store}
   const [templateForm, setTemplateForm] = useState(null);
   const [quick, setQuick] = useState({
-    name: '', quantity: '1', unit: 'pcs', type: '', subtype: '', category: '',
+    name: '', quantity: '1', unit: 'pcs',
+    shopping_type_id: '', shopping_category_id: '',
   });
+  const [typeForm, setTypeForm] = useState(null); // {id|null, name}
+  const [categoryForm, setCategoryForm] = useState(null);
+  // {id|null, name, shopping_type_id}
+  const [deletingType, setDeletingType] = useState(null);
+  const [deletingCategory, setDeletingCategory] = useState(null);
   const quickNameRef = useRef(null);
 
   useQuickAdd('shopping', () => setListForm({
@@ -56,6 +81,10 @@ export default function Shopping() {
       const res = await api('/shopping/lists');
       const rows = asList(res?.lists ? res : res);
       setLists(rows);
+      setHierarchy({
+        types: res?.shopping_types || [],
+        categories: res?.shopping_categories || [],
+      });
       setSelectedId((prev) => {
         const wanted = keepId ?? prev;
         if (wanted && rows.some((list) => String(list.id) === String(wanted))) {
@@ -73,8 +102,6 @@ export default function Shopping() {
   const selected = lists.find((list) => String(list.id) === String(selectedId)) || null;
   const regularLists = lists.filter((list) => !isTemplateList(list));
   const templates = lists.filter(isTemplateList);
-  const allItems = useMemo(
-    () => lists.flatMap((list) => list.items || []), [lists]);
   const items = useMemo(
     () => sortShoppingItems(selected?.items || []), [selected]);
   const totals = useMemo(() => shoppingTotals(items), [items]);
@@ -84,8 +111,6 @@ export default function Shopping() {
     () => shoppingTotals(regularLists.flatMap((list) => list.items || [])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lists]);
-  const typeOptions = useMemo(
-    () => classificationOptions('type', allItems), [allItems]);
   const usedTypes = useMemo(
     () => [...new Set(items.map((item) => (item.type || '').trim()).filter(Boolean))],
     [items]);
@@ -147,9 +172,8 @@ export default function Shopping() {
       name: itemForm.name.trim(),
       quantity,
       unit: itemForm.unit.trim(),
-      type: itemForm.type.trim(),
-      subtype: itemForm.subtype.trim(),
-      category: itemForm.category.trim(),
+      shopping_type_id: itemForm.shopping_type_id || null,
+      shopping_category_id: itemForm.shopping_category_id || null,
       note: itemForm.note.trim(),
       checked: itemForm.checked,
     };
@@ -178,8 +202,8 @@ export default function Shopping() {
         method: 'POST',
         body: {
           name: quick.name.trim(), quantity, unit: quick.unit.trim(),
-          type: quick.type.trim(), subtype: quick.subtype.trim(),
-          category: quick.category.trim(),
+          shopping_type_id: quick.shopping_type_id || null,
+          shopping_category_id: quick.shopping_category_id || null,
         },
       }));
       setQuick((prev) => ({ ...prev, name: '', quantity: '1' }));
@@ -253,6 +277,149 @@ export default function Shopping() {
     } catch { /* error already shown */ }
   }
 
+  async function saveType(event) {
+    event.preventDefault();
+    if (!typeForm.name.trim()) {
+      setError('Please give the shopping type a name.');
+      return;
+    }
+    try {
+      await act(
+        () => (typeForm.id
+          ? api(`/shopping/types/${typeForm.id}`, {
+            method: 'PATCH', body: { name: typeForm.name.trim() },
+          })
+          : api('/shopping/types', {
+            method: 'POST', body: { name: typeForm.name.trim() },
+          })),
+        typeForm.id ? 'Shopping type saved.' : 'Shopping type added.',
+      );
+      setTypeForm(null);
+      await load(selectedId);
+    } catch { /* error already shown */ }
+  }
+
+  async function saveCategory(event) {
+    event.preventDefault();
+    if (!categoryForm.name.trim()) {
+      setError('Please give the category a name.');
+      return;
+    }
+    if (!categoryForm.shopping_type_id) {
+      setError('Choose a shopping type for this category.');
+      return;
+    }
+    const body = {
+      name: categoryForm.name.trim(),
+      shopping_type_id: categoryForm.shopping_type_id,
+    };
+    try {
+      await act(
+        () => (categoryForm.id
+          ? api(`/shopping/categories/${categoryForm.id}`, {
+            method: 'PATCH', body,
+          })
+          : api('/shopping/categories', { method: 'POST', body })),
+        categoryForm.id ? 'Category saved.' : 'Category added.',
+      );
+      setCategoryForm(null);
+      await load(selectedId);
+    } catch { /* error already shown */ }
+  }
+
+  async function moveHierarchyRow(kind, rows, index, direction, typeId) {
+    const target = index + direction;
+    if (target < 0 || target >= rows.length) return;
+    const ids = rows.map((row) => row.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    try {
+      await act(() => api(`/shopping/${kind}/reorder`, {
+        method: 'POST',
+        body: kind === 'categories'
+          ? { ids, shopping_type_id: typeId } : { ids },
+      }));
+      await load(selectedId);
+    } catch { /* error already shown */ }
+  }
+
+  /**
+   * Type + Category selects for an item form (list item, template
+   * item and quick add share this): the category options are only
+   * ever the categories inside the chosen type, and changing the
+   * type clears a category that no longer belongs to it.
+   */
+  function classificationFields(form, setForm, idPrefix) {
+    const categories = shoppingCategoriesForType(
+      hierarchy.categories, form.shopping_type_id);
+    return (
+      <>
+        <Field label="Shopping type">
+          <select
+            value={form.shopping_type_id || ''}
+            aria-label="Shopping type"
+            onChange={(e) => setForm({
+              ...form,
+              shopping_type_id: e.target.value,
+              shopping_category_id: '',
+            })}
+          >
+            <option value="">No type</option>
+            {hierarchy.types.map((type) => (
+              <option key={type.id} value={type.id} {...noTranslateProps(type)}>
+                {type.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Category">
+          <select
+            value={form.shopping_category_id || ''}
+            aria-label="Category"
+            disabled={!form.shopping_type_id}
+            onChange={(e) => setForm({
+              ...form, shopping_category_id: e.target.value,
+            })}
+          >
+            <option value="">
+              {form.shopping_type_id ? 'No category' : 'Choose a type first'}
+            </option>
+            {categories.map((category) => (
+              <option
+                key={category.id} value={category.id}
+                {...noTranslateProps(category)}
+              >
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </>
+    );
+  }
+
+  /** "Fruits / Apple" with preset labels translatable per segment. */
+  function classificationNodes(item) {
+    const typeRow = hierarchy.types
+      .find((row) => String(row.id) === String(item.shopping_type_id));
+    const categoryRow = hierarchy.categories
+      .find((row) => String(row.id) === String(item.shopping_category_id));
+    const parts = [];
+    if (item.type) {
+      parts.push(<ShoppingName key="type" row={typeRow || { name: item.type }} />);
+    }
+    if (!item.shopping_type_id && !item.shopping_category_id && item.subtype) {
+      parts.push(<span key="subtype" data-no-translate="">{item.subtype}</span>);
+    }
+    if (item.category) {
+      parts.push(
+        <ShoppingName key="category" row={categoryRow || { name: item.category }} />);
+    }
+    if (!parts.length) return null;
+    return parts.reduce((acc, part, index) => (index
+      ? [...acc, <span key={`sep-${index}`}>{' / '}</span>, part]
+      : [part]), []);
+  }
+
   function renderListButton(list) {
     const listTotals = shoppingTotals(list.items || []);
     const active = String(list.id) === String(selectedId);
@@ -297,7 +464,7 @@ export default function Shopping() {
       <div className="page-head row">
         <div>
           <h2>Shopping</h2>
-          <p>Shopping lists, checklists and reusable templates — quantity, unit, type, subtype and category for every item, checked off as you shop.</p>
+          <p>Shopping lists, checklists and reusable templates — quantity, unit, shopping type and category for every item, checked off as you shop.</p>
         </div>
         <span className="spacer" />
         <button className="btn btn-gold" onClick={() => setListForm({
@@ -497,16 +664,7 @@ export default function Shopping() {
                       aria-label="Quick add unit"
                     />
                   </Field>
-                  <Field label="Type">
-                    <input
-                      value={quick.type}
-                      onChange={(e) => setQuick({ ...quick, type: e.target.value })}
-                      list="shopping-types"
-                      placeholder="Food, Drink…"
-                      autoComplete="off"
-                      aria-label="Quick add type"
-                    />
-                  </Field>
+                  {classificationFields(quick, setQuick, 'quick')}
                   <button className="btn btn-gold" type="submit"
                     disabled={busy || !quick.name.trim()}>
                     <Icon name="plus" size={16} />Add
@@ -517,8 +675,10 @@ export default function Shopping() {
                     disabled={busy}
                     onClick={() => setItemForm({
                       id: null, name: quick.name, quantity: quick.quantity,
-                      unit: quick.unit, type: quick.type, subtype: quick.subtype,
-                      category: quick.category, note: '', checked: false,
+                      unit: quick.unit,
+                      shopping_type_id: quick.shopping_type_id,
+                      shopping_category_id: quick.shopping_category_id,
+                      note: '', checked: false,
                     })}
                   >
                     Add with details
@@ -526,9 +686,6 @@ export default function Shopping() {
                 </form>
                 <datalist id="shopping-units">
                   {SHOPPING_UNITS.map((unit) => <option key={unit} value={unit} />)}
-                </datalist>
-                <datalist id="shopping-types">
-                  {typeOptions.map((type) => <option key={type} value={type} />)}
                 </datalist>
 
                 <div className="row shopping-filters" style={{ marginTop: 16 }}>
@@ -598,8 +755,9 @@ export default function Shopping() {
                           <span className="shopping-item-name">{item.name}</span>
                           <span className="muted small">
                             {formatQuantity(item)}
-                            {classificationLabel(item)
-                              ? ` · ${classificationLabel(item)}` : ''}
+                            {classificationLabel(item) && (
+                              <>{' · '}{classificationNodes(item)}</>
+                            )}
                             {item.note ? ` · ${item.note}` : ''}
                           </span>
                         </span>
@@ -610,8 +768,9 @@ export default function Shopping() {
                             onClick={() => setItemForm({
                               id: item.id, name: item.name,
                               quantity: String(item.quantity), unit: item.unit || '',
-                              type: item.type || '', subtype: item.subtype || '',
-                              category: item.category || '', note: item.note || '',
+                              shopping_type_id: item.shopping_type_id || '',
+                              shopping_category_id: item.shopping_category_id || '',
+                              note: item.note || '',
                               checked: item.checked,
                             })}
                           >
@@ -637,6 +796,176 @@ export default function Shopping() {
               </div>
             )}
           </div>
+        </section>
+      )}
+
+      {!loading && (
+        <section
+          className="section-box page-section-box shopping-hierarchy"
+          aria-label="Shopping types and categories"
+        >
+          <div className="row" style={{ alignItems: 'flex-start' }}>
+            <div style={{ minWidth: 0 }}>
+              <h3>Shopping types &amp; categories</h3>
+              <p className="muted small" style={{ marginTop: 4, lineHeight: 1.55 }}>
+                Every item is filed as Shopping Type, then Category
+                inside it — like Fruits, then Apple. The presets
+                (Fruits, Vegetables, Liquids / Drinks and the rest)
+                are only starting points: add, rename, reorder or
+                delete any type or category. Deleting one never
+                deletes items — they keep their type and category
+                names.
+              </p>
+            </div>
+            <span className="spacer" />
+            <button
+              className="btn btn-gold btn-sm" disabled={busy}
+              onClick={() => setTypeForm({ id: null, name: '' })}
+            >
+              <Icon name="plus" size={15} />Add shopping type
+            </button>
+          </div>
+
+          {!hierarchy.types.length ? (
+            <Empty
+              title="No shopping types yet"
+              hint="Add your first shopping type, then categories inside it — for example Fruits, then Apple."
+            />
+          ) : (
+            <div className="shopping-hierarchy-types">
+              {hierarchy.types.map((type, typeIndex) => {
+                const categories = shoppingCategoriesForType(
+                  hierarchy.categories, type.id);
+                return (
+                  <div className="shopping-hierarchy-type" key={type.id}>
+                    <div className="row shopping-hierarchy-row">
+                      <span className="shopping-hierarchy-name">
+                        <strong><ShoppingName row={type} /></strong>
+                        <span className="muted small">
+                          {' · '}{countLabel(categories.length, 'category', 'categories')}
+                        </span>
+                      </span>
+                      <span className="spacer" />
+                      <span className="shopping-hierarchy-actions">
+                        <button
+                          className="icon-btn" type="button"
+                          disabled={busy || typeIndex === 0}
+                          aria-label={`Move ${type.name} up`}
+                          title="Move up"
+                          onClick={() => moveHierarchyRow(
+                            'types', hierarchy.types, typeIndex, -1)}
+                        >
+                          <Icon name="arrowUp" size={15} />
+                        </button>
+                        <button
+                          className="icon-btn" type="button"
+                          disabled={busy
+                            || typeIndex === hierarchy.types.length - 1}
+                          aria-label={`Move ${type.name} down`}
+                          title="Move down"
+                          onClick={() => moveHierarchyRow(
+                            'types', hierarchy.types, typeIndex, 1)}
+                        >
+                          <Icon name="arrowDown" size={15} />
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm" type="button"
+                          disabled={busy}
+                          onClick={() => setCategoryForm({
+                            id: null, name: '', shopping_type_id: type.id,
+                          })}
+                        >
+                          <Icon name="plus" size={15} />Add category
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm" type="button"
+                          disabled={busy}
+                          aria-label={`Edit ${type.name}`}
+                          onClick={() => setTypeForm({
+                            id: type.id, name: type.name,
+                          })}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm" type="button"
+                          disabled={busy}
+                          aria-label={`Delete ${type.name}`}
+                          onClick={() => setDeletingType(type)}
+                        >
+                          Delete
+                        </button>
+                      </span>
+                    </div>
+                    {categories.length ? (
+                      <ul className="shopping-hierarchy-categories">
+                        {categories.map((category, categoryIndex) => (
+                          <li
+                            className="row shopping-hierarchy-row shopping-hierarchy-category"
+                            key={category.id}
+                          >
+                            <span className="shopping-hierarchy-name">
+                              <ShoppingName row={category} />
+                            </span>
+                            <span className="spacer" />
+                            <span className="shopping-hierarchy-actions">
+                              <button
+                                className="icon-btn" type="button"
+                                disabled={busy || categoryIndex === 0}
+                                aria-label={`Move ${category.name} up`}
+                                title="Move up"
+                                onClick={() => moveHierarchyRow(
+                                  'categories', categories,
+                                  categoryIndex, -1, type.id)}
+                              >
+                                <Icon name="arrowUp" size={15} />
+                              </button>
+                              <button
+                                className="icon-btn" type="button"
+                                disabled={busy
+                                  || categoryIndex === categories.length - 1}
+                                aria-label={`Move ${category.name} down`}
+                                title="Move down"
+                                onClick={() => moveHierarchyRow(
+                                  'categories', categories,
+                                  categoryIndex, 1, type.id)}
+                              >
+                                <Icon name="arrowDown" size={15} />
+                              </button>
+                              <button
+                                className="btn btn-ghost btn-sm" type="button"
+                                disabled={busy}
+                                aria-label={`Edit ${category.name}`}
+                                onClick={() => setCategoryForm({
+                                  id: category.id, name: category.name,
+                                  shopping_type_id: type.id,
+                                })}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                className="btn btn-ghost btn-sm" type="button"
+                                disabled={busy}
+                                aria-label={`Delete ${category.name}`}
+                                onClick={() => setDeletingCategory(category)}
+                              >
+                                Delete
+                              </button>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="muted small shopping-hierarchy-empty">
+                        No categories inside this type yet — add one,
+                        for example Apple inside Fruits.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
@@ -735,42 +1064,12 @@ export default function Shopping() {
                   placeholder="pcs, kg, l, pack…"
                 />
               </Field>
-              <Field label="Type">
-                <input
-                  value={itemForm.type} list="shopping-types" autoComplete="off"
-                  onChange={(e) => setItemForm({ ...itemForm, type: e.target.value })}
-                  placeholder="Food, Drink, Household…"
-                />
-              </Field>
-              <Field label="Subtype">
-                <input
-                  value={itemForm.subtype} list="shopping-subtypes" autoComplete="off"
-                  onChange={(e) => setItemForm({ ...itemForm, subtype: e.target.value })}
-                  placeholder="e.g. Dairy & eggs"
-                />
-                <datalist id="shopping-subtypes">
-                  {classificationOptions('subtype', allItems, itemForm.type)
-                    .map((subtype) => (
-                      <option key={subtype} value={subtype} />
-                    ))}
-                </datalist>
-              </Field>
-              <Field label="Category">
-                <input
-                  value={itemForm.category} list="shopping-categories" autoComplete="off"
-                  onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}
-                  placeholder="e.g. Groceries"
-                />
-                <datalist id="shopping-categories">
-                  {classificationOptions('category', allItems).map((category) => (
-                    <option key={category} value={category} />
-                  ))}
-                </datalist>
-              </Field>
+              {classificationFields(itemForm, setItemForm, 'item')}
               <p className="muted small" style={{ gridColumn: '1 / -1', lineHeight: 1.55 }}>
-                Type, subtype and category are yours to edit: pick a
-                suggestion or type your own — custom values are saved
-                on the item and offered again next time.
+                Categories belong inside a shopping type — for example
+                Apple, Orange, Pomegranate and Banana inside Fruits.
+                Add, rename, reorder or delete types and categories in
+                Shopping types &amp; categories below.
               </p>
               <Field label="Checked">
                 <span className="switch-row" style={{ padding: 0 }}>
@@ -818,8 +1117,8 @@ export default function Shopping() {
                   <strong>{selected.name}</strong>, all unchecked and ready
                   for the next shop. The template stays unchanged.</>
                 : <>A reusable copy of <strong>{selected.name}</strong> with
-                  every item unchecked, including quantity, unit, type,
-                  subtype and category. This list stays unchanged.</>}
+                  every item unchecked, including quantity, unit,
+                  shopping type and category. This list stays unchanged.</>}
             </p>
             <div className="form-grid">
               <Field label={templateForm.mode === 'from-template'
@@ -952,6 +1251,119 @@ export default function Shopping() {
             setNotice('Item deleted.');
             setDeletingItem(null);
             await load(selected.id);
+          }}
+        />
+      )}
+      {typeForm && (
+        <Modal
+          title={typeForm.id ? 'Edit shopping type' : 'Add shopping type'}
+          onClose={() => setTypeForm(null)}
+          dismissible={!busy}
+        >
+          <form onSubmit={saveType}>
+            <div className="form-grid">
+              <Field label="Shopping type name" span>
+                <input
+                  value={typeForm.name} required autoFocus
+                  onChange={(e) => setTypeForm({
+                    ...typeForm, name: e.target.value,
+                  })}
+                  placeholder="e.g. Fruits"
+                />
+              </Field>
+            </div>
+            <p className="muted small" style={{ marginTop: 10, lineHeight: 1.55 }}>
+              Categories live inside the type. Renaming a type also
+              renames it on every item filed under it.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" disabled={busy}
+                onClick={() => setTypeForm(null)}>Cancel</button>
+              <button type="submit" className="btn btn-gold" disabled={busy}>
+                {busy ? 'Saving…' : typeForm.id ? 'Save type' : 'Add type'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {categoryForm && (
+        <Modal
+          title={categoryForm.id ? 'Edit category' : 'Add category'}
+          onClose={() => setCategoryForm(null)}
+          dismissible={!busy}
+        >
+          <form onSubmit={saveCategory}>
+            <div className="form-grid">
+              <Field label="Category name" span>
+                <input
+                  value={categoryForm.name} required autoFocus
+                  onChange={(e) => setCategoryForm({
+                    ...categoryForm, name: e.target.value,
+                  })}
+                  placeholder="e.g. Apple"
+                />
+              </Field>
+              <Field label="Shopping type" span>
+                <select
+                  value={categoryForm.shopping_type_id || ''}
+                  aria-label="Shopping type"
+                  onChange={(e) => setCategoryForm({
+                    ...categoryForm, shopping_type_id: e.target.value,
+                  })}
+                >
+                  <option value="">Choose a type</option>
+                  {hierarchy.types.map((type) => (
+                    <option
+                      key={type.id} value={type.id} {...noTranslateProps(type)}
+                    >
+                      {type.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <p className="muted small" style={{ marginTop: 10, lineHeight: 1.55 }}>
+              The category sits inside this shopping type, and only
+              appears when that type is chosen for an item.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="btn btn-ghost" disabled={busy}
+                onClick={() => setCategoryForm(null)}>Cancel</button>
+              <button type="submit" className="btn btn-gold" disabled={busy}>
+                {busy ? 'Saving…' : categoryForm.id ? 'Save category' : 'Add category'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {deletingType && (
+        <ConfirmDelete
+          name={deletingType.name}
+          note="The shopping type and every category inside it will be deleted. Items filed under it are kept and keep their type and category names."
+          onCancel={() => setDeletingType(null)}
+          onConfirm={async () => {
+            const result = await api(`/shopping/types/${deletingType.id}`,
+              { method: 'DELETE' });
+            setNotice(result?.message || 'Shopping type deleted.');
+            setDeletingType(null);
+            await load(selectedId);
+          }}
+        />
+      )}
+      {deletingCategory && (
+        <ConfirmDelete
+          name={deletingCategory.name}
+          note="The category will be deleted. Items filed under it are kept and keep their type and category names."
+          onCancel={() => setDeletingCategory(null)}
+          onConfirm={async () => {
+            const result = await api(
+              `/shopping/categories/${deletingCategory.id}`,
+              { method: 'DELETE' });
+            setNotice(result?.message || 'Shopping category deleted.');
+            setDeletingCategory(null);
+            await load(selectedId);
           }}
         />
       )}
