@@ -744,7 +744,7 @@ export default function StatementImport({
                             </td>
                             <td className="amount-cell" data-label="Amount"><strong>{money(row.amountCents, row.currency || currency)}</strong></td>
                             <td data-label="Description">
-                              <strong>{row.description}</strong>
+                              <strong data-no-translate>{row.description}</strong>
                               {row.duplicate && !row.imported && (
                                 <div><span className="badge badge-pending">
                                   Duplicate{row.duplicate === 'existing'
@@ -811,7 +811,7 @@ export default function StatementImport({
                               </td>
                             )}
                             <td data-label="Description">
-                              <strong>{row.description}</strong>
+                              <strong data-no-translate>{row.description}</strong>
                               {row.duplicate && !row.imported && (
                                 <div><span className="badge badge-pending">
                                   Duplicate{row.duplicate === 'existing'

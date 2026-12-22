@@ -11,11 +11,15 @@ export interface Profile {
   id: string;
   email: string;
   name: string | null;
-  role: string; // 'admin' | 'user'
-  status: string; // 'pending' | 'approved' | 'rejected' | 'blocked'
+  role: string; // 'owner' | 'admin' | 'manager' | 'support' | 'user'
+  status: string; // 'unverified' | 'pending' | 'approved' | 'rejected' | 'blocked'
   modules: Record<string, boolean> | null;
+  email_verified?: boolean | null;
   base_currency: string | null;
   timezone: string | null;
+  // v13.17.0 UI language ('en' | 'de' | 'fa'); absent before the
+  // SQL upgrade, in which case English applies.
+  language?: string | null;
 }
 
 export function serviceClient(): SupabaseClient {
@@ -50,9 +54,21 @@ export async function loadProfile(
   svc: SupabaseClient,
   userId: string,
 ): Promise<Profile | null> {
+  const withLanguage = await svc
+    .from("profiles")
+    .select("id,email,name,role,status,modules,base_currency,timezone,email_verified,language")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!withLanguage.error && withLanguage.data) {
+    return withLanguage.data as Profile;
+  }
+  // Before upgrade-v13.17.0.sql there is no language column; retry
+  // without it so admin/email actions never break on deploy order.
+  if (withLanguage.error
+    && !/language/i.test(withLanguage.error.message || "")) return null;
   const { data, error } = await svc
     .from("profiles")
-    .select("id,email,name,role,status,modules,base_currency,timezone")
+    .select("id,email,name,role,status,modules,base_currency,timezone,email_verified")
     .eq("id", userId)
     .maybeSingle();
   if (error || !data) return null;
@@ -65,9 +81,17 @@ export async function writeAudit(
   actorId: string,
   action: string,
   details: Record<string, unknown>,
+  targetUserId?: string,
 ): Promise<void> {
   try {
-    await svc.from("audit_log").insert({ actor_id: actorId, action, details });
+    const actor = await loadProfile(svc, actorId).catch(() => null);
+    await svc.from("audit_log").insert({
+      actor_id: actorId,
+      actor_email: actor?.email ?? null,
+      target_user_id: targetUserId ?? null,
+      action,
+      details,
+    });
   } catch {
     // Audit logging must not break the user-facing action.
   }
@@ -131,7 +155,9 @@ async function collectPaths(
   }
 }
 
-/** Count approved admins (used to protect the last admin). */
+/** Count approved admins (used to protect the last admin when no
+ * owner exists yet; once an owner exists the owner remains in charge,
+ * so the sole admin may be blocked/demoted/deleted by the owner). */
 export async function countApprovedAdmins(svc: SupabaseClient): Promise<number> {
   const { count, error } = await svc
     .from("profiles")
@@ -139,6 +165,17 @@ export async function countApprovedAdmins(svc: SupabaseClient): Promise<number> 
     .eq("role", "admin")
     .eq("status", "approved");
   if (error) throw new Error("Could not check admin accounts");
+  return count ?? 0;
+}
+
+/** Count approved owners (0 or 1; the database enforces at most one). */
+export async function countApprovedOwners(svc: SupabaseClient): Promise<number> {
+  const { count, error } = await svc
+    .from("profiles")
+    .select("id", { count: "exact", head: true })
+    .eq("role", "owner")
+    .eq("status", "approved");
+  if (error) throw new Error("Could not check owner account");
   return count ?? 0;
 }
 
@@ -160,4 +197,41 @@ const UUID_RE =
 
 export function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
+}
+
+/**
+ * Anon-key client, used only to re-verify a password the caller just
+ * typed (delete-account reauth). SUPABASE_ANON_KEY is injected by
+ * Supabase into every Edge Function, like the service-role key.
+ */
+export function anonClient(): SupabaseClient | null {
+  const url = Deno.env.get("SUPABASE_URL");
+  const key = Deno.env.get("SUPABASE_ANON_KEY") ??
+    Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  if (!url || !key) return null;
+  return createClient(url, key, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+}
+
+/**
+ * Best-effort in-memory rate limit (per function instance). Returns true
+ * when the call is allowed. This only slows abuse down; the real guards
+ * are JWT verification + the role/status checks in each function.
+ */
+const rateBuckets = new Map<string, number[]>();
+export function rateLimitOk(
+  key: string,
+  maxCalls: number,
+  windowMs: number,
+): boolean {
+  const now = Date.now();
+  const hits = (rateBuckets.get(key) ?? []).filter((t) => now - t < windowMs);
+  if (hits.length >= maxCalls) {
+    rateBuckets.set(key, hits);
+    return false;
+  }
+  hits.push(now);
+  rateBuckets.set(key, hits);
+  return true;
 }

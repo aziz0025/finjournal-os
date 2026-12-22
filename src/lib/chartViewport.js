@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.1 — Market chart viewport (TradingView-like nav).
+/* FinJournal OS v13.17.0 — Market chart viewport (TradingView-like nav).
    Pure geometry, shared verbatim by both editions. A view is data
    coordinates: { start, end } candle indices (fractional) and
    { min, max } prices. Bounds describe the full data so zoom/pan can

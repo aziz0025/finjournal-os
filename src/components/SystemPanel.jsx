@@ -285,7 +285,7 @@ export default function SystemPanel({ refreshKey = 0 }) {
                   <tr key={u.id ?? u.email}>
                     <td data-label="User">
                       <strong>{u.name || '—'}</strong>
-                      <div className="muted small">{u.email}</div>
+                      <div className="muted small" data-no-translate>{u.email}</div>
                     </td>
                     <td className="amount-cell" data-label="Attachments">{fmtBytes(u.attachments_bytes)}
                       <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { isChunkLoadError, retryDelayMs } from '../lib/recovery.js';
 import { Loading } from './ui.jsx';
 
-/* FinJournal OS v13.16.1 — retryable lazy page loader.
+/* FinJournal OS v13.17.0 — retryable lazy page loader.
  *
  * Replaces React.lazy for pages: React.lazy caches a rejected import
  * forever, so after a deploy deleted the old hashed chunk, the error

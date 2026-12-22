@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.1 — Market (IG, read-only) pure helpers.
+/* FinJournal OS v13.17.0 — Market (IG, read-only) pure helpers.
    No React, no network: symbol/timeframe definitions, price
    formatting and candle normalisation shared by the Market page
    and unit tests. Prices themselves come only from the
@@ -8,6 +8,8 @@
    for six symbols bloated the database and timed the Edge Function
    out). The trading journal keeps its own full symbol list; this
    allow-list is Market-only. */
+import { getLocale, getNumberLocale } from './i18n.js';
+
 export const MARKET_SYMBOLS = [
   { symbol: 'XAUUSD', name: 'Gold / US Dollar', short: 'Gold', decimals: 2 },
   { symbol: 'EURUSD', name: 'Euro / US Dollar', short: 'Euro', decimals: 5 },
@@ -53,7 +55,7 @@ export function formatMarketPrice(value, symbol, { allowZero = false } = {}) {
   if (!allowZero && symbol && MARKET_PRICE_RANGES[symbol]
       && !isPlausibleMarketPrice(symbol, n)) return '—';
   const decimals = marketSymbol(symbol).decimals;
-  return n.toLocaleString('en-GB', {
+  return n.toLocaleString(getNumberLocale(), {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   });
@@ -171,15 +173,15 @@ export function formatCandleTime(time, timeframe) {
   const date = new Date(time);
   if (Number.isNaN(date.getTime())) return String(time || '');
   if (timeframe === 'D1') {
-    return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    return date.toLocaleDateString(getLocale(), { day: '2-digit', month: 'short' });
   }
   if (timeframe === 'H4' || timeframe === 'H1') {
-    return date.toLocaleString('en-GB', {
+    return date.toLocaleString(getLocale(), {
       day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
       hour12: false,
     });
   }
-  return date.toLocaleTimeString('en-GB', {
+  return date.toLocaleTimeString(getLocale(), {
     hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }
@@ -189,7 +191,7 @@ export function formatMarketDateTime(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString('en-GB', {
+  return date.toLocaleString(getLocale(), {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
   });

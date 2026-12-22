@@ -11,6 +11,8 @@ import { AccessHelpCard } from '../components/AdminTools.jsx';
 import MyBackup from '../components/MyBackup.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
+import LanguageSelector from '../components/LanguageSelector.jsx';
+import { getLanguage } from '../lib/i18n.js';
 
 export default function Settings({ user, modules, go, sub, onSubChange, onUserChange, onLogout }) {
   const isAdmin = user?.role === 'admin' || user?.role === 'owner';
@@ -18,6 +20,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
   const tradingEnabled = modules ? modules.trading : user?.modules?.trading !== false;
   const [form, setForm] = useState({
     full_name: user?.full_name || '',
+    language: user?.language || getLanguage(),
     base_currency: user?.base_currency || 'EUR',
     timezone: user?.timezone || browserTimezone(),
   });
@@ -98,7 +101,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
   }
 
   const sections = [
-    { id: 'profile', label: 'Profile', keywords: 'name base currency timezone password account' },
+    { id: 'profile', label: 'Profile', keywords: 'name language english deutsch persian base currency timezone password account' },
     ...(financeEnabled ? [{ id: 'exchange-rates', label: 'Exchange rates', keywords: 'currency convert eur usd afn rate' }] : []),
     ...(financeEnabled ? [{ id: 'types', label: 'Types & Subtypes', keywords: 'income expenses saving debt transfer categories transaction types' }] : []),
     ...(tradingEnabled ? [{ id: 'symbols', label: 'Trading symbols', keywords: 'instrument contract pip xauusd forex' }] : []),
@@ -130,7 +133,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
       )}
 
       <CollapsibleSection {...sectionProps('profile')} title="Profile & password"
-        sub="Your name, base currency, timezone and password.">
+        sub="Your name, language, base currency, timezone and password.">
         <div className="grid grid-2">
           <div className="card">
             <h3>Profile</h3>
@@ -141,6 +144,15 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
             <form onSubmit={saveSettings}>
               <div className="stack">
                 <Field label="Full name"><input required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
+                <Field label="Language">
+                  <LanguageSelector hideLabel value={form.language}
+                    onChange={(code) => setForm((f) => ({ ...f, language: code }))} />
+                  <span className="muted small">
+                    Applies immediately on this device and is saved to your account
+                    when you choose Save settings, so your other devices follow.
+                    Your records, amounts and dates themselves never change.
+                  </span>
+                </Field>
                 <Field label="Base currency">
                   <CurrencySelect value={form.base_currency} onChange={(v) => setForm({ ...form, base_currency: v })} />
                   <span className="muted small">

@@ -997,7 +997,7 @@ export function aggregateImportCandles(
 }
 
 async function importHistory(
-  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, callerId: string, body: Record<string, unknown>,
   fallbackEnvironment: string,
 ): Promise<Record<string, unknown>> {
   const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
@@ -1177,20 +1177,36 @@ async function sendTelegramMessage(text: string): Promise<TelegramStatus> {
   }
 }
 
-function telegramPrice(symbol: string, value: unknown): string {
+type TelegramLanguage = "en" | "de" | "fa";
+function telegramLanguage(value: unknown): TelegramLanguage {
+  const code = String(value || "").trim().toLowerCase().slice(0, 2);
+  return code === "de" || code === "fa" ? code : "en";
+}
+const TELEGRAM_LOCALES: Record<TelegramLanguage, string> = {
+  en: "en-GB", de: "de-DE", fa: "fa-AF-u-ca-gregory",
+};
+
+function telegramPrice(
+  symbol: string,
+  value: unknown,
+  language: TelegramLanguage = "en",
+): string {
   const n = num(value);
   if (n === null) return "—";
   const decimals = symbol === "EURUSD" ? 5 : 2;
-  return n.toLocaleString("en-GB", {
+  return n.toLocaleString(TELEGRAM_LOCALES[language], {
     minimumFractionDigits: decimals, maximumFractionDigits: decimals,
   });
 }
 
-function telegramTime(value: unknown): string | null {
+function telegramTime(
+  value: unknown,
+  language: TelegramLanguage = "en",
+): string | null {
   if (!value) return null;
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return null;
-  const berlin = new Intl.DateTimeFormat("en-GB", {
+  const berlin = new Intl.DateTimeFormat(TELEGRAM_LOCALES[language], {
     timeZone: "Europe/Berlin", day: "2-digit", month: "short",
     year: "numeric", hour: "2-digit", minute: "2-digit",
     hour12: false,
@@ -1203,39 +1219,99 @@ function telegramTime(value: unknown): string | null {
 export function formatTelegramSignalMessage(
   event: "new" | "triggered" | "tp" | "sl",
   signal: Record<string, unknown>,
+  language: TelegramLanguage = "en",
 ): string {
   const symbol = String(signal.symbol || "");
-  const title = {
-    new: "New SMC signal",
-    triggered: "SMC signal triggered",
-    tp: "SMC signal take profit hit",
-    sl: "SMC signal stop loss hit",
-  }[event];
+  const copy = {
+    en: {
+      title: {
+        new: "New SMC signal",
+        triggered: "SMC signal triggered",
+        tp: "SMC signal take profit hit",
+        sl: "SMC signal stop loss hit",
+      },
+      long: "Long", short: "Short", entry: "Entry",
+      stopLoss: "Stop loss", takeProfit: "Take profit",
+      confidence: "Confidence", status: "Status",
+      created: "Created", triggered: "Triggered", result: "Result",
+      resultR: "Result R",
+      footer: "Analysis only — not financial advice, no order was placed.",
+    },
+    de: {
+      title: {
+        new: "Neues SMC-Signal",
+        triggered: "SMC-Signal ausgelöst",
+        tp: "SMC-Signal: Take Profit erreicht",
+        sl: "SMC-Signal: Stop Loss erreicht",
+      },
+      long: "Long", short: "Short", entry: "Einstieg",
+      stopLoss: "Stop Loss", takeProfit: "Take Profit",
+      confidence: "Konfidenz", status: "Status",
+      created: "Erstellt", triggered: "Ausgelöst", result: "Ergebnis",
+      resultR: "Ergebnis R",
+      footer: "Nur Analyse — keine Finanzberatung, es wurde keine Order platziert.",
+    },
+    fa: {
+      title: {
+        new: "سیگنال جدید SMC",
+        triggered: "سیگنال SMC فعال شد",
+        tp: "سیگنال SMC: حد سود زده شد",
+        sl: "سیگنال SMC: حد ضرر زده شد",
+      },
+      long: "خرید (Long)", short: "فروش (Short)", entry: "ورود",
+      stopLoss: "حد ضرر", takeProfit: "حد سود",
+      confidence: "اطمینان", status: "وضعیت",
+      created: "ایجاد شد", triggered: "فعال شد", result: "نتیجه",
+      resultR: "نتیجه R",
+      footer: "فقط تحلیل است — مشاوره مالی نیست و هیچ سفارشی ثبت نشده است.",
+    },
+  }[language];
   const rr = num(signal.rr);
   const lines = [
-    `FinJournal OS — ${title}`,
+    `FinJournal OS — ${copy.title[event]}`,
     `${symbol} M5 · ${String(signal.order_type || "")} · ${
-      signal.direction === "up" ? "Long" : "Short"}`,
-    `Entry: ${telegramPrice(symbol, signal.entry)}`,
-    `Stop loss: ${telegramPrice(symbol, signal.stop_loss)}`,
-    `Take profit: ${telegramPrice(symbol, signal.take_profit)}`,
-    `RR: ${rr !== null ? `1:${rr.toFixed(2)}` : "—"} · Confidence: ${
-      signal.confidence ?? "—"}/100 · Status: ${String(signal.status || "")}`,
+      signal.direction === "up" ? copy.long : copy.short}`,
+    `${copy.entry}: ${telegramPrice(symbol, signal.entry, language)}`,
+    `${copy.stopLoss}: ${telegramPrice(symbol, signal.stop_loss, language)}`,
+    `${copy.takeProfit}: ${telegramPrice(symbol, signal.take_profit, language)}`,
+    `RR: ${rr !== null ? `1:${rr.toFixed(2)}` : "—"} · ${copy.confidence}: ${
+      signal.confidence ?? "—"}/100 · ${copy.status}: ${String(signal.status || "")}`,
   ];
-  const created = telegramTime(signal.created_at);
-  if (created) lines.push(`Created: ${created}`);
-  const triggered = telegramTime(signal.triggered_at);
-  if (triggered && event !== "new") lines.push(`Triggered: ${triggered}`);
+  const created = telegramTime(signal.created_at, language);
+  if (created) lines.push(`${copy.created}: ${created}`);
+  const triggered = telegramTime(signal.triggered_at, language);
+  if (triggered && event !== "new") lines.push(`${copy.triggered}: ${triggered}`);
   if (event === "tp" || event === "sl") {
-    const resultAt = telegramTime(signal.result_at);
-    if (resultAt) lines.push(`Result: ${resultAt}`);
+    const resultAt = telegramTime(signal.result_at, language);
+    if (resultAt) lines.push(`${copy.result}: ${resultAt}`);
     const resultR = num(signal.result_r);
     if (resultR !== null) {
-      lines.push(`Result R: ${resultR > 0 ? "+" : ""}${resultR.toFixed(2)}R`);
+      lines.push(`${copy.resultR}: ${resultR > 0 ? "+" : ""}${resultR.toFixed(2)}R`);
     }
   }
-  lines.push("Analysis only — not financial advice, no order was placed.");
+  lines.push(copy.footer);
   return lines.join("\n");
+}
+
+/** Owner's saved UI language for Telegram alerts (v13.17.0).
+ *  English before the SQL upgrade or on any lookup failure;
+ *  cached briefly so a retry batch does not query per signal. */
+let telegramLanguageCache: { at: number; language: TelegramLanguage } | null = null;
+async function ownerTelegramLanguage(
+  svc: ReturnType<typeof serviceClient>,
+): Promise<TelegramLanguage> {
+  if (telegramLanguageCache
+    && Date.now() - telegramLanguageCache.at < 60_000) {
+    return telegramLanguageCache.language;
+  }
+  let language: TelegramLanguage = "en";
+  try {
+    const { data, error } = await svc.from("profiles")
+      .select("language").eq("role", "owner").limit(1).maybeSingle();
+    if (!error && data) language = telegramLanguage(data.language);
+  } catch { /* English fallback */ }
+  telegramLanguageCache = { at: Date.now(), language };
+  return language;
 }
 
 type TelegramSignalEvent = "new" | "triggered" | "tp" | "sl";
@@ -1266,7 +1342,7 @@ function isMissingRpcError(
  * exactly like v13.15.1, and says so in the result.
  */
 async function notifyTelegramSignalOnce(
-  svc: SupabaseClient,
+  svc: ReturnType<typeof serviceClient>,
   event: TelegramSignalEvent,
   signal: Record<string, unknown> | null,
 ): Promise<TelegramStatus> {
@@ -1276,6 +1352,7 @@ async function notifyTelegramSignalOnce(
       ...(configured ? {} : { missing }) };
   }
   const signalId = signal.id;
+  const language = await ownerTelegramLanguage(svc);
   const { data: claim, error: claimError } = await svc.rpc(
     "claim_market_signal_notification",
     { p_signal_id: signalId, p_event: event },
@@ -1283,7 +1360,7 @@ async function notifyTelegramSignalOnce(
   if (claimError) {
     if (isMissingRpcError(claimError, "claim_market_signal_notification")) {
       const sent = await sendTelegramMessage(
-        formatTelegramSignalMessage(event, signal));
+        formatTelegramSignalMessage(event, signal, language));
       return { ...sent, claimed: false, event,
         reason: sent.sent
           ? "sent_without_claim_setup_required" : sent.reason };
@@ -1298,7 +1375,7 @@ async function notifyTelegramSignalOnce(
       ...(configured ? {} : { missing }) };
   }
   const status = await sendTelegramMessage(
-    formatTelegramSignalMessage(event, signal));
+    formatTelegramSignalMessage(event, signal, language));
   // Record the outcome so failures are retried and successes are
   // never resent. Best-effort: the send result stands either way.
   await svc.rpc("finish_market_signal_notification", {
@@ -1323,16 +1400,26 @@ function telegramStatusResult(role: string): Record<string, unknown> {
 }
 
 async function telegramTest(
-  svc: SupabaseClient, callerId: string, role: string,
+  svc: ReturnType<typeof serviceClient>, callerId: string, role: string,
 ): Promise<Record<string, unknown>> {
   if (role !== "owner" && role !== "admin") {
     return signalError(403, "forbidden",
       "Only the owner or an admin can send a Telegram test message.");
   }
-  const telegram = await sendTelegramMessage(
-    "FinJournal OS — Telegram test notification.\n"
-    + "M5 XAUUSD/EURUSD SMC signal alerts (created, triggered, "
-    + "TP, SL) will arrive here. Analysis only.");
+  const callerProfile = await loadProfile(svc, callerId).catch(() => null);
+  const language = telegramLanguage(callerProfile?.language);
+  const testText = {
+    en: "FinJournal OS — Telegram test notification.\n"
+      + "M5 XAUUSD/EURUSD SMC signal alerts (created, triggered, "
+      + "TP, SL) will arrive here. Analysis only.",
+    de: "FinJournal OS — Telegram-Testbenachrichtigung.\n"
+      + "M5-XAUUSD/EURUSD-SMC-Signalwarnungen (erstellt, ausgelöst, "
+      + "TP, SL) kommen hier an. Nur Analyse.",
+    fa: "FinJournal OS — اعلان آزمایشی تلگرام.\n"
+      + "هشدارهای سیگنال SMC در M5 برای XAUUSD/EURUSD (ایجاد، فعال‌شدن، "
+      + "TP، SL) اینجا می‌رسند. فقط تحلیل است.",
+  }[language];
+  const telegram = await sendTelegramMessage(testText);
   await writeAudit(svc, callerId, "market_telegram_test", {
     configured: telegram.configured, sent: telegram.sent,
     reason: telegram.reason ?? null,
@@ -1466,7 +1553,7 @@ export function validateSignalRecord(
 }
 
 async function listSignals(
-  svc: SupabaseClient, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const limitRaw = Math.floor(Number(body.limit));
   const limit = Number.isFinite(limitRaw)
@@ -1520,7 +1607,7 @@ async function listSignals(
  * (no user actor to audit; the run log is the record).
  */
 async function persistSignalRecord(
-  svc: SupabaseClient,
+  svc: ReturnType<typeof serviceClient>,
   checked: Record<string, unknown>,
   callerId: string | null,
 ): Promise<Record<string, unknown>> {
@@ -1591,7 +1678,7 @@ async function persistSignalRecord(
 }
 
 async function recordSignal(
-  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, callerId: string, body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const checked = validateSignalRecord(body.signal, Date.now());
   if ("error" in checked) {
@@ -1603,7 +1690,7 @@ async function recordSignal(
 }
 
 async function updateSignal(
-  svc: SupabaseClient, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const id = typeof body.id === "string" ? body.id : "";
   const status = typeof body.status === "string" ? body.status : "";
@@ -1675,7 +1762,7 @@ async function updateSignal(
  * background evaluator.
  */
 async function applySignalTransition(
-  svc: SupabaseClient,
+  svc: ReturnType<typeof serviceClient>,
   existing: Record<string, unknown>,
   status: string,
   times: {
@@ -1725,7 +1812,7 @@ const DEFAULT_NOTIFICATION_PREFS = {
 };
 
 async function notificationPrefs(
-  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, callerId: string, body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   if (body.prefs !== undefined) {
     const raw = (body.prefs ?? {}) as Record<string, unknown>;
@@ -1760,7 +1847,7 @@ async function notificationPrefs(
 }
 
 async function pushSubscription(
-  svc: SupabaseClient, callerId: string, body: Record<string, unknown>,
+  svc: ReturnType<typeof serviceClient>, callerId: string, body: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   if (typeof body.unsubscribe_endpoint === "string"
       && body.unsubscribe_endpoint) {
@@ -1869,7 +1956,7 @@ function backgroundSetupError(
  *  a minute instead of losing it. Exactly-once is preserved by
  *  the claim RPC inside notifyTelegramSignalOnce. */
 async function retryPendingTelegramNotifications(
-  svc: SupabaseClient,
+  svc: ReturnType<typeof serviceClient>,
 ): Promise<Record<string, unknown>> {
   const { data, error } = await svc.rpc(
     "list_pending_market_signal_notifications", { p_limit: 10 },
@@ -1915,7 +2002,7 @@ function telegramFailed(status: unknown): boolean {
  * and the Market UI shows the real outcome.
  */
 async function runBackgroundEvaluation(
-  svc: SupabaseClient, trigger: "cron" | "manual",
+  svc: ReturnType<typeof serviceClient>, trigger: "cron" | "manual",
 ): Promise<Record<string, unknown>> {
   const { data: claimData, error: claimError } = await svc.rpc(
     "claim_market_background_run", { p_trigger: trigger },
@@ -2152,7 +2239,7 @@ async function runBackgroundEvaluation(
 
 /** Last background check for the Market UI (approved users). */
 async function backgroundStatus(
-  svc: SupabaseClient, role: string,
+  svc: ReturnType<typeof serviceClient>, role: string,
 ): Promise<Record<string, unknown>> {
   const base = {
     schedule: MARKET_BACKGROUND_SCHEDULE,

@@ -4,6 +4,7 @@ import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, mo
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
+import { translateText } from '../lib/i18n.js';
 
 const PATHS = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -362,7 +363,7 @@ export function Empty({ title, hint, action, icon }) {
     </div>
   );
 }
-/* v13.16.1: skeletons appear only on a genuine first load. Data
+/* v13.17.0: skeletons appear only on a genuine first load. Data
  * served from the shared cache (or a preloaded page chunk) resolves
  * in well under this delay, so instant navigation never flashes a
  * skeleton; a real network load still shows one promptly. */
@@ -984,7 +985,8 @@ export function useSections(sections, { defaultOpen = [], activeId = '', onActiv
   }, [onActiveChange]);
   const q = search.trim().toLowerCase();
   const matches = useCallback((section) => !q
-    || `${section.label} ${section.keywords || ''}`.toLowerCase().includes(q), [q]);
+    || `${section.label} ${section.keywords || ''} ${translateText(section.label)}`
+      .toLowerCase().includes(q), [q]);
   const visibleSections = sections.filter(matches);
   return {
     openIds, toggle, select, active, search, setSearch,

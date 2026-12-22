@@ -1,0 +1,414 @@
+/* FinJournal OS v13.17.0 — trilingual UI (English / Deutsch / فارسی).
+ *
+ * English is the source language and the default. The German and
+ * Persian dictionaries live in i18n-dictionary.js as exact-string
+ * entries [english, deutsch, فارسی]; dynamic strings use {0},
+ * {1}, … placeholders and may reorder them per language. The
+ * dictionary chunk is loaded lazily, only when Deutsch or فارسی
+ * is chosen, so the English app pays no bundle cost for it.
+ *
+ * How translation reaches the screen:
+ *   - A DOM translator walks text nodes and the placeholder /
+ *     title / aria-label / alt / label attributes, replacing exact
+ *     dictionary matches and placeholder patterns. A
+ *     MutationObserver keeps up with React renders, lazy pages,
+ *     modals, toasts, errors and notifications.
+ *   - Original English is remembered per node/attribute (WeakMaps),
+ *     so switching language re-translates from the source and
+ *     switching back to English restores it exactly. React state,
+ *     form values and stored data are never touched: inputs,
+ *     textareas, contenteditable regions and anything marked
+ *     data-no-translate / .no-translate are skipped, and only exact
+ *     matches or anchored patterns translate — free user text
+ *     (names, descriptions, notes) does not match and stays as-is.
+ *   - translateText() is also called explicitly where text leaves
+ *     the DOM: browser notifications, the report email, CSV
+ *     headers and the German report PDF.
+ *
+ * Persistence: the device choice is kept in localStorage
+ * (fj-language) so the sign-in screen is already in the chosen
+ * language; the per-user choice is profiles.language (v13.17.0
+ * SQL), applied after sign-in and saved from Settings. Before the
+ * SQL upgrade runs, saving still succeeds on the device and the
+ * profile write is retried without the column (see api.js).
+ *
+ * Dates/numbers: central formatters (utils.js, lib/money.js) read
+ * getLocale()/getNumberLocale() here. Persian uses the Gregorian
+ * calendar with Dari/Persian month names and Persian digits
+ * (fa-AF-u-ca-gregory), so a record date never changes meaning;
+ * date entry fields stay dd/mmm/yyyy in every language.
+ */
+
+export const LANGUAGE_STORAGE_KEY = 'fj-language';
+export const LANGUAGE_EVENT = 'finjournal:language';
+
+export const LANGUAGES = [
+  {
+    code: 'en', label: 'English', nativeLabel: 'English',
+    locale: 'en-GB', numberLocale: 'en-US', dir: 'ltr',
+  },
+  {
+    code: 'de', label: 'German', nativeLabel: 'Deutsch',
+    locale: 'de-DE', numberLocale: 'de-DE', dir: 'ltr',
+  },
+  {
+    code: 'fa', label: 'Persian', nativeLabel: 'فارسی',
+    locale: 'fa-AF-u-ca-gregory', numberLocale: 'fa-AF', dir: 'rtl',
+  },
+];
+
+export function normalizeLanguage(value) {
+  const code = String(value || '').trim().toLowerCase().slice(0, 2);
+  return LANGUAGES.some((l) => l.code === code) ? code : null;
+}
+
+function storage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+export function getStoredLanguage() {
+  return normalizeLanguage(storage()?.getItem(LANGUAGE_STORAGE_KEY));
+}
+
+let current = getStoredLanguage() || 'en';
+
+export const getLanguage = () => current;
+export const languageInfo = (code = current) =>
+  LANGUAGES.find((l) => l.code === normalizeLanguage(code)) || LANGUAGES[0];
+export const getLocale = () => languageInfo().locale;
+export const getNumberLocale = () => languageInfo().numberLocale;
+export const getDirection = () => languageInfo().dir;
+export const isRtl = () => getDirection() === 'rtl';
+
+/* ---------------- dictionary ---------------- */
+
+let exact = null; // Map<english, {de, fa}>
+let patterns = null; // [{regex, de, fa, staticLength}]
+let dictionaryPromise = null;
+const translateCache = new Map();
+
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function setDictionaryEntries(entries) {
+  translateCache.clear();
+  exact = new Map();
+  patterns = [];
+  for (const [en, de, fa] of entries || []) {
+    if (!en || exact.has(en)) continue;
+    exact.set(en, { de: de || en, fa: fa || en });
+    if (/\{\d+\}/.test(en)) {
+      const parts = en.split(/(\{\d+\})/);
+      const order = [];
+      let source = '^';
+      let staticLength = 0;
+      for (const part of parts) {
+        const m = /^\{(\d+)\}$/.exec(part);
+        if (m) {
+          order.push(Number(m[1]));
+          source += '(.+?)';
+        } else {
+          source += escapeRegExp(part);
+          staticLength += part.length;
+        }
+      }
+      source += '$';
+      const required = parts.filter((part) => !/^\{\d+\}$/.test(part))
+        .sort((a, b) => b.length - a.length)[0]?.trim() || '';
+      patterns.push({
+        regex: new RegExp(source, 's'), order, de: de || en, fa: fa || en,
+        staticLength, required,
+      });
+    }
+  }
+  // Longest static text first: the most specific pattern wins.
+  patterns.sort((a, b) => b.staticLength - a.staticLength);
+}
+
+export function loadDictionary() {
+  if (exact) return Promise.resolve(true);
+  if (!dictionaryPromise) {
+    dictionaryPromise = import('./i18n-dictionary.js')
+      .then((mod) => { setDictionaryEntries(mod.I18N_ENTRIES); return true; })
+      .catch(() => { dictionaryPromise = null; return false; });
+  }
+  return dictionaryPromise;
+}
+
+export const dictionaryLoaded = () => Boolean(exact);
+
+/* Captured placeholder values that are themselves system labels
+ * (status/type/direction words) translate; anything else — names,
+ * amounts, dates, emails, symbols — is inserted unchanged. */
+const CAPTURE_LABELS = new Set([
+  'approved', 'pending', 'blocked', 'rejected', 'unverified', 'owner',
+  'admin', 'manager', 'support', 'user', 'income', 'expenses', 'saving',
+  'debt', 'transfer', 'receive', 'payment', 'buy', 'sell', 'open',
+  'closed', 'cancelled', 'canceled', 'active', 'archived', 'demo',
+  'live', 'real', 'bank', 'wallet', 'cash', 'crypto', 'other', 'fixed',
+  'variable', 'needed', 'wanted', 'long', 'short', 'win', 'loss',
+  'Account', 'Transaction', 'Transfer', 'Trade', 'Budget', 'Plan',
+  'Goal', 'Debt', 'Category', 'Subtype', 'Type', 'Symbol', 'List',
+  'Item', 'Entry', 'Report', 'Finance', 'Trading', 'Combined',
+  'Income', 'Expenses', 'Saving', 'Debt I Owe', 'Debt Owed To Me',
+  'Internal Transfer', 'Receive (+)', 'Payment (-)', 'Buy', 'Sell',
+  'Buy Limit', 'Buy Stop', 'Sell Limit', 'Sell Stop', 'Long', 'Short',
+  'Open', 'Closed', 'Pending', 'Cancelled', 'Win', 'Loss',
+  'Break even', 'Break-even', 'Sydney', 'Tokyo', 'London', 'New York',
+  'Overlap', 'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]);
+
+function translateCapture(value, lang) {
+  const clean = String(value).trim();
+  if (CAPTURE_LABELS.has(clean) && exact?.has(clean)) {
+    return String(value).replace(clean, exact.get(clean)[lang]);
+  }
+  return value;
+}
+
+function fillPattern(template, captures, lang) {
+  return template.replace(/\{(\d+)\}/g, (m, n) => {
+    const value = captures[Number(n)];
+    if (value === undefined) return m;
+    // English plural suffix captures (entr{y|ies}, budget{s}) have
+    // no German/Persian counterpart in the translated noun phrase.
+    if (['s', 'es', 'y', 'ies'].includes(value)) return '';
+    return translateCapture(value, lang);
+  });
+}
+
+const MONTH_WORDS = [
+  'January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December',
+  'Jan', 'Feb', 'Mar', 'Apr', 'Jun', 'Jul', 'Aug', 'Sep', 'Sept',
+  'Oct', 'Nov', 'Dec', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+  'Friday', 'Saturday', 'Sunday', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri',
+  'Sat', 'Sun',
+];
+
+/**
+ * Translate one UI string. Exact dictionary match first, then
+ * anchored placeholder patterns, then conservative composition
+ * (·-separated segments, trailing punctuation, month/weekday
+ * words, "<count> <label>"). Unknown text returns unchanged, so
+ * user content is never mangled.
+ */
+export function translateText(text, lang = current) {
+  if (typeof text !== 'string' || !text) return text;
+  const code = normalizeLanguage(lang) || 'en';
+  if (code === 'en' || !exact) return text;
+  const lead = /^\s*/.exec(text)[0];
+  const trail = /\s*$/.exec(text)[0];
+  const core = text.slice(lead.length, text.length - trail.length || undefined);
+  if (!core) return text;
+  const wrap = (s) => `${lead}${s}${trail}`;
+
+  const cacheKey = `${code}\u0000${core}`;
+  if (translateCache.has(cacheKey)) return wrap(translateCache.get(cacheKey));
+  const remember = (value) => {
+    if (translateCache.size > 4000) translateCache.clear();
+    translateCache.set(cacheKey, value);
+    return wrap(value);
+  };
+
+  const hit = exact.get(core);
+  if (hit) return remember(hit[code]);
+
+  for (const p of patterns) {
+    if (p.required && !core.includes(p.required)) continue;
+    const m = p.regex.exec(core);
+    if (m) {
+      const captures = [];
+      p.order.forEach((slot, i) => { captures[slot] = m[i + 1]; });
+      return remember(fillPattern(p[code], captures, code));
+    }
+  }
+
+  // "Received X · Paid Y · Net Z" and similar joined labels.
+  if (core.includes(' · ')) {
+    const segments = core.split(' · ');
+    const done = segments.map((s) => translateText(s, code));
+    if (done.some((s, i) => s !== segments[i])) return remember(done.join(' · '));
+  }
+  // Trailing punctuation around a known label: "Entry:", "Save…".
+  const punct = /^(.+?)([:.…!?])$/.exec(core);
+  if (punct && exact.has(punct[1])) {
+    return remember(`${exact.get(punct[1])[code]}${punct[2]}`);
+  }
+  // "<count> <label>" / "<amount> <currency-word>".
+  const counted = /^([+-]?[\d.,]+%?)\s+(.+)$/.exec(core);
+  if (counted && exact.has(counted[2])) {
+    return remember(`${counted[1]} ${exact.get(counted[2])[code]}`);
+  }
+  // Month / weekday words inside an otherwise invariant date label
+  // ("December 2026", "18 December 2026, 02:03 CET").
+  let replaced = core;
+  for (const word of MONTH_WORDS) {
+    if (exact.has(word)) {
+      replaced = replaced.replace(
+        new RegExp(`\\b${word}\\b`, 'g'), exact.get(word)[code]);
+    }
+  }
+  if (replaced !== core) return remember(replaced);
+  return remember(core);
+}
+
+/** Short alias for explicit call sites (notifications, PDF, CSV). */
+export const t = (text) => translateText(text, current);
+
+/* ---------------- DOM translator ---------------- */
+
+const SKIP_SELECTOR = 'input, textarea, [contenteditable="true"], '
+  + '[data-no-translate], .no-translate, script, style, code, pre';
+const TRANSLATED_ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label'];
+
+const textState = new WeakMap(); // node -> {original, rendered}
+const attrState = new WeakMap(); // element -> Map<attr, {original, rendered}>
+let observer = null;
+let applying = false;
+
+function isSkipped(node) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  return !el || Boolean(el.closest?.(SKIP_SELECTOR));
+}
+
+function translateTextNode(node) {
+  if (!node || node.nodeType !== 3 || isSkipped(node)) return;
+  const state = textState.get(node);
+  let original;
+  if (state && node.nodeValue === state.rendered) {
+    original = state.original;
+  } else {
+    // React (or anything else) wrote new English here.
+    original = node.nodeValue;
+  }
+  if (!original || !original.trim()) {
+    textState.set(node, { original, rendered: node.nodeValue });
+    return;
+  }
+  const rendered = current === 'en' ? original : translateText(original, current);
+  textState.set(node, { original, rendered });
+  if (node.nodeValue !== rendered) node.nodeValue = rendered;
+}
+
+function translateAttributes(el) {
+  if (!el || el.nodeType !== 1) return;
+  // Input/textarea *values* are never touched (they are not in
+  // TRANSLATED_ATTRS), but their placeholder/title/aria-label are
+  // UI text and must translate. Editable/no-translate regions and
+  // code-like elements still skip attributes entirely.
+  if (el.closest?.('[contenteditable="true"], [data-no-translate], '
+    + '.no-translate, script, style, code, pre')) return;
+  for (const attr of TRANSLATED_ATTRS) {
+    if (attr === 'label' && el.tagName !== 'OPTGROUP') continue;
+    const value = el.getAttribute?.(attr);
+    if (value == null || !value.trim()) continue;
+    let perEl = attrState.get(el);
+    if (!perEl) { perEl = new Map(); attrState.set(el, perEl); }
+    const state = perEl.get(attr);
+    const original = state && value === state.rendered ? state.original : value;
+    const rendered = current === 'en' ? original : translateText(original, current);
+    perEl.set(attr, { original, rendered });
+    if (value !== rendered) el.setAttribute(attr, rendered);
+  }
+}
+
+function translateSubtree(root) {
+  if (!root || typeof document === 'undefined') return;
+  applying = true;
+  try {
+    if (root.nodeType === 3) { translateTextNode(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    if (root.nodeType === 1) translateAttributes(root);
+    const walker = document.createTreeWalker(root, 4 /* SHOW_TEXT */);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach(translateTextNode);
+    const scope = root.nodeType === 9 ? root.documentElement : root;
+    scope.querySelectorAll?.(
+      '[placeholder], [title], [aria-label], [alt], optgroup[label]',
+    ).forEach(translateAttributes);
+  } finally {
+    applying = false;
+  }
+}
+
+export function translateDocument() {
+  if (typeof document === 'undefined') return;
+  translateSubtree(document.body || document.documentElement);
+  // Document title / meta description are UI text too.
+  if (document.title) {
+    const state = attrState.get(document.documentElement)?.get('data-fj-title');
+    const original = state && document.title === state.rendered
+      ? state.original : document.title;
+    const rendered = current === 'en' ? original : translateText(original, current);
+    let perEl = attrState.get(document.documentElement);
+    if (!perEl) { perEl = new Map(); attrState.set(document.documentElement, perEl); }
+    perEl.set('data-fj-title', { original, rendered });
+    if (document.title !== rendered) document.title = rendered;
+  }
+}
+
+function startObserver() {
+  if (observer || typeof document === 'undefined'
+    || typeof MutationObserver === 'undefined') return;
+  observer = new MutationObserver((mutations) => {
+    if (applying) return;
+    for (const m of mutations) {
+      if (m.type === 'characterData') translateTextNode(m.target);
+      else if (m.type === 'attributes') translateAttributes(m.target);
+      else if (m.type === 'childList') {
+        m.addedNodes.forEach((n) => translateSubtree(n));
+      }
+    }
+  });
+  observer.observe(document.documentElement, {
+    childList: true, subtree: true, characterData: true,
+    attributes: true, attributeFilter: TRANSLATED_ATTRS,
+  });
+}
+
+export function applyDocumentLanguage() {
+  if (typeof document === 'undefined') return;
+  const info = languageInfo();
+  document.documentElement.lang = info.code;
+  document.documentElement.dir = info.dir;
+  document.documentElement.dataset.language = info.code;
+}
+
+/**
+ * Choose a language: load its dictionary if needed, persist on
+ * this device, flip lang/dir (Persian mirrors the layout), and
+ * re-translate the whole document from the remembered English.
+ */
+export async function setLanguage(value, { persist = true } = {}) {
+  const code = normalizeLanguage(value) || 'en';
+  if (code !== 'en') await loadDictionary();
+  current = code;
+  if (persist) {
+    try { storage()?.setItem(LANGUAGE_STORAGE_KEY, code); } catch { /* private mode */ }
+  }
+  applyDocumentLanguage();
+  startObserver();
+  translateDocument();
+  try {
+    globalThis.dispatchEvent?.(new CustomEvent(LANGUAGE_EVENT, { detail: code }));
+  } catch { /* non-browser */ }
+  return code;
+}
+
+/** Apply the signed-in user's saved language, if they have one. */
+export async function applyProfileLanguage(user) {
+  const code = normalizeLanguage(user?.language);
+  if (code && code !== current) await setLanguage(code);
+  return current;
+}
+
+/** Startup: device language first paint, dictionary before render. */
+export async function initI18n() {
+  applyDocumentLanguage();
+  if (current !== 'en') await loadDictionary();
+  startObserver();
+  translateDocument();
+  return current;
+}

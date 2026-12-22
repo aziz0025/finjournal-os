@@ -7,7 +7,7 @@
  * so a backup created here can be restored on the server edition and
  * vice versa (data.json uses server collection/column names).
  *
- * v13.3.1 restore robustness. A real iPhone download named
+ * v13.3.2 restore robustness. A real iPhone download named
  * "finjournal-my-backup-20261218-165348 2.tar.gz" (the " 2" is the
  * iOS duplicate-file suffix) was rejected with one generic
  * "damaged or not a backup" message. The filename was never the

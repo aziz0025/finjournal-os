@@ -33,8 +33,9 @@ import {
   signalEventLabel,
 } from '../lib/signals.js';
 import { registerServiceWorker } from '../lib/serviceWorker.js';
+import { getNumberLocale, translateText } from '../lib/i18n.js';
 
-/* Market (v13.16.1) — SMC Analysis Robot + strict M5 signal
+/* Market (v13.17.0) — SMC Analysis Robot + strict M5 signal
    history (read-only) + IG prices + Telegram alerts + the
    every-minute background evaluator (pg_cron/pg_net server-side,
    so collection, signal evaluation and Telegram alerts continue
@@ -654,7 +655,7 @@ function saveNotifications(rows) {
   } catch { /* storage full/blocked: notifications are best-effort */ }
 }
 
-/* v13.16.1: one shared registration for the whole app (safe cache +
+/* v13.17.0: one shared registration for the whole app (safe cache +
  * update in lib/serviceWorker.js); Market reuses it for push. */
 const registerMarketServiceWorker = registerServiceWorker;
 
@@ -664,7 +665,9 @@ function urlBase64ToUint8Array(base64) {
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
-async function showBrowserNotification(title, body) {
+async function showBrowserNotification(rawTitle, rawBody) {
+  const title = translateText(rawTitle);
+  const body = translateText(rawBody);
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     return;
   }
@@ -1107,7 +1110,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
     const totals = { inserted: 0, updated: 0, skipped: 0, pruned: 0 };
     try {
       for (let i = 0; i < batches.length; i += 1) {
-        setProgress(`Importing batch ${i + 1} of ${batches.length} (${batches[i].timeframe}, ${batches[i].candles.length.toLocaleString('en-GB')} candles)…`);
+        setProgress(`Importing batch ${i + 1} of ${batches.length} (${batches[i].timeframe}, ${batches[i].candles.length.toLocaleString(getNumberLocale())} candles)…`);
         const response = await fetchMarketPrices({
           action: 'import_history',
           symbol,
@@ -1142,7 +1145,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
       {formatMarketPrice(candle.low, symbol)} · C{' '}
       {formatMarketPrice(candle.close, symbol)}
       {candle.volume !== null && candle.volume !== undefined
-        ? ` · Vol ${Number(candle.volume).toLocaleString('en-GB')}` : ''}
+        ? ` · Vol ${Number(candle.volume).toLocaleString(getNumberLocale())}` : ''}
     </span>
   );
 
@@ -1160,7 +1163,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
       </p>
       <p className="muted small">
         Market keeps XAUUSD and EURUSD only. One file may hold at most{' '}
-        {MT_IMPORT_MAX_ROWS.toLocaleString('en-GB')} rows
+        {MT_IMPORT_MAX_ROWS.toLocaleString(getNumberLocale())} rows
         ({Math.round(MT_IMPORT_MAX_FILE_BYTES / 1024 / 1024)} MB); split a
         larger export and import it in parts. Stored history is a rolling
         latest {MT_ROLLING_CANDLES} candles per symbol and timeframe
@@ -1241,12 +1244,12 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
           <p className="muted small">
             <strong>{fileName}</strong> · {delimiterLabel}-separated
             {parsed.hasHeader ? ' with header' : ' without header'} ·{' '}
-            {parsed.totalRows.toLocaleString('en-GB')} rows read ·{' '}
-            <strong>{parsed.candles.length.toLocaleString('en-GB')} valid {symbol} {timeframe} candles</strong>
+            {parsed.totalRows.toLocaleString(getNumberLocale())} rows read ·{' '}
+            <strong>{parsed.candles.length.toLocaleString(getNumberLocale())} valid {symbol} {timeframe} candles</strong>
             {parsed.duplicates
-              ? ` · ${parsed.duplicates.toLocaleString('en-GB')} duplicate time${parsed.duplicates === 1 ? '' : 's'} (last row kept)` : ''}
+              ? ` · ${parsed.duplicates.toLocaleString(getNumberLocale())} duplicate time${parsed.duplicates === 1 ? '' : 's'} (last row kept)` : ''}
             {parsed.errorCount
-              ? ` · ${parsed.errorCount.toLocaleString('en-GB')} row error${parsed.errorCount === 1 ? '' : 's'} (not imported)` : ' · no row errors'}
+              ? ` · ${parsed.errorCount.toLocaleString(getNumberLocale())} row error${parsed.errorCount === 1 ? '' : 's'} (not imported)` : ' · no row errors'}
           </p>
           {parsed.first && (
             <p className="muted small market-import-range">
@@ -1259,7 +1262,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
           {aggregateCounts.length > 0 && (
             <p className="muted small">
               Aggregated from M1:{' '}
-              {aggregateCounts.map((row) => `${row.timeframe} ${row.count.toLocaleString('en-GB')}`).join(' · ')}
+              {aggregateCounts.map((row) => `${row.timeframe} ${row.count.toLocaleString(getNumberLocale())}`).join(' · ')}
               {' '}(buckets at the very start/end of the file may be partial)
             </p>
           )}
@@ -1271,7 +1274,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
                 </li>
               ))}
               {parsed.errorCount > 8 && (
-                <li>…and {(parsed.errorCount - 8).toLocaleString('en-GB')} more row errors</li>
+                <li>…and {(parsed.errorCount - 8).toLocaleString(getNumberLocale())} more row errors</li>
               )}
             </ul>
           )}
@@ -1287,12 +1290,12 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
       {result && (
         <p className="alert alert-ok" role="status">
           Imported {result.symbol} {result.timeframe} history:{' '}
-          {result.inserted.toLocaleString('en-GB')} new,{' '}
-          {result.updated.toLocaleString('en-GB')} updated
+          {result.inserted.toLocaleString(getNumberLocale())} new,{' '}
+          {result.updated.toLocaleString(getNumberLocale())} updated
           {result.skipped
-            ? `, ${result.skipped.toLocaleString('en-GB')} skipped (current live candle protected)` : ''}
+            ? `, ${result.skipped.toLocaleString(getNumberLocale())} skipped (current live candle protected)` : ''}
           {result.pruned
-            ? `, ${result.pruned.toLocaleString('en-GB')} pruned (rolling latest ${MT_ROLLING_CANDLES} kept)` : ''}.
+            ? `, ${result.pruned.toLocaleString(getNumberLocale())} pruned (rolling latest ${MT_ROLLING_CANDLES} kept)` : ''}.
           Charts and SMC now use this history.
         </p>
       )}
@@ -1303,7 +1306,7 @@ function ImportHistoryPanel({ environment, defaultSymbol, defaultTimeframe, onIm
           {importing
             ? 'Importing…'
             : parsed?.candles.length
-              ? `Confirm import of ${parsed.candles.length.toLocaleString('en-GB')} ${symbol} ${timeframe} candles`
+              ? `Confirm import of ${parsed.candles.length.toLocaleString(getNumberLocale())} ${symbol} ${timeframe} candles`
               : 'Confirm import'}
         </button>
       </div>

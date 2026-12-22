@@ -23,7 +23,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.16.1 Home-first: paint instantly from the shared cache when
+  // v13.17.0 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(

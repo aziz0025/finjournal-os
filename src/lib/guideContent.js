@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.1 — in-app Guide content ("How to use").
+/* FinJournal OS v13.17.0 — in-app Guide content ("How to use").
  *
  * Precise, section-by-section instructions for the whole app. This is
  * static content: it ships inside the Guide page chunk, is preloaded
@@ -223,7 +223,7 @@ export const GUIDE_SECTIONS = [
     title: 'Settings',
     summary: 'Profile, exchange rates, types, symbols, email, your personal backup, modules and account deletion.',
     steps: [
-      'Profile: name, base currency and timezone. Base currency drives every converted total.',
+      'Profile: name, language, base currency and timezone. Base currency drives every converted total.',
       'Exchange rates: add a dated rate whenever you hold another currency. The convention is 1 base = rate × other currency (for example 1 EUR = 1.0867 USD). A rate converts amounts dated on or after its date; the latest eligible rate is used.',
       'Types: the same Type/Subtype/Category manager as Finance. Symbols: edit the trading symbol dropdown.',
       'Email: check how recovery codes, notices and reports reach your registered address.',
@@ -236,6 +236,22 @@ export const GUIDE_SECTIONS = [
       'Your backup contains only your data; restoring it never touches other users.',
     ],
     link: { view: 'settings', sub: 'exchange-rates', label: 'Open Settings → Exchange rates' },
+  },
+  {
+    id: 'language',
+    title: 'Language — English, Deutsch, فارسی',
+    summary: 'The whole app in English, German or Persian (right-to-left), remembered on this device and on your account.',
+    steps: [
+      'Choose the language on the sign-in screen, or in Settings → Profile → Language. It applies immediately; Save settings stores it on your account so your other devices follow.',
+      'English is the default. Persian mirrors the layout right-to-left; German labels wrap instead of overflowing.',
+      'Dates and numbers follow the language: German uses 1.234,56 and 02.01.2026, Persian uses Persian digits and month names with the same Gregorian dates. Date entry fields always stay dd/mmm/yyyy.',
+    ],
+    rules: [
+      'Only the interface language changes: your records, names, notes, amounts, currencies and calculations are never translated or altered.',
+      'Confirmation words you must type stay DELETE and RESTORE in every language.',
+      'The printed report and CSV follow your language. The generated PDF is German or English, because its built-in font cannot draw Persian script; account emails and Telegram alerts follow the saved account language.',
+    ],
+    link: { view: 'settings', sub: 'profile', label: 'Open Settings → Profile' },
   },
   {
     id: 'admin',

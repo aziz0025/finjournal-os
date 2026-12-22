@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.1 — MetaTrader history import (pure helpers).
+/* FinJournal OS v13.17.0 — MetaTrader history import (pure helpers).
    Parses MT4/MT5 history exports (CSV/TSV/TXT, with or without a
    header) into UTC candles for the shared Market candle store.
    No React, no network: the Market page previews exactly what this
@@ -35,6 +35,8 @@ import {
    past 100 MB). v13.15.0 retention is a rolling latest 300
    candles per symbol/timeframe, enforced here, in the Edge
    Function, and again in the database RPC. */
+import { getNumberLocale } from './i18n.js';
+
 export const MT_IMPORT_MAX_ROWS = 50_000;
 export const MT_IMPORT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MT_IMPORT_BATCH_SIZE = 2_000;
@@ -300,7 +302,7 @@ export function parseMetaTraderHistory(text, {
     }
     result.totalRows += 1;
     if (result.totalRows > MT_IMPORT_MAX_ROWS) {
-      fail(i + 1, `File has more than ${MT_IMPORT_MAX_ROWS.toLocaleString('en-GB')} rows; split it and import in parts`, raw);
+      fail(i + 1, `File has more than ${MT_IMPORT_MAX_ROWS.toLocaleString(getNumberLocale())} rows; split it and import in parts`, raw);
       break;
     }
     const serverMs = rowServerMs(cells, map);

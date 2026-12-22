@@ -4,6 +4,7 @@ import { currentMonth, fmtDate, fmtMoney, monthLabel, parseNumber, today } from 
 import {
   ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
+import { getNumberLocale } from '../lib/i18n.js';
 
 export const ENTRY_TYPES = [
   { id: 'work', label: 'Work', color: '#35a2f5', cls: 'entry-work' },
@@ -35,7 +36,7 @@ export const fmtHours = (h) => {
   if (mins === 60) return `${sign}${whole + 1}h`;
   return mins ? `${sign}${whole}h ${String(mins).padStart(2, '0')}m` : `${sign}${whole}h`;
 };
-const fmtHoursDec = (h) => `${Number(h || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })} h`;
+const fmtHoursDec = (h) => `${Number(h || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} h`;
 const timeOf = (v) => (v ? String(v).slice(0, 5) : '');
 
 /** Worked minutes for a shift, honouring overnight (end ≤ start = next day). */

@@ -8,6 +8,7 @@ import {
   fmtPct, monthLabel, normalizeZero,
 } from '../utils.js';
 import { Icon } from './ui.jsx';
+import { getLocale, getNumberLocale } from '../lib/i18n.js';
 
 /* ------------------------------------------------------------------ *
  * FinJournal OS chart design system (v12.1)
@@ -133,12 +134,12 @@ export const axisMoney = (base) => (v) => {
   if (!Number.isFinite(n)) return '';
   const abs = Math.abs(n);
   let short;
-  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M`;
-  else if (abs >= 1000) short = `${(n / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}k`;
-  else short = n.toLocaleString('en-US', { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
+  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })}M`;
+  else if (abs >= 1000) short = `${(n / 1000).toLocaleString(getNumberLocale(), { maximumFractionDigits: 1 })}k`;
+  else short = n.toLocaleString(getNumberLocale(), { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
   return base ? `${short} ${base}` : short;
 };
-export const axisHours = (v) => `${Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 0 })}h`;
+export const axisHours = (v) => `${Number(v || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 0 })}h`;
 
 /** "Dec ’26" for axes; full monthLabel stays in tooltips. */
 export function shortMonthLabel(m) {
@@ -147,20 +148,20 @@ export function shortMonthLabel(m) {
   if (!y || !mo) return String(m);
   // en-GB gives "Sept" (4 chars) — normalise so every month tick is
   // the same width and neighbouring labels never touch.
-  const name = new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'short' }).replace('Sept', 'Sep');
+  const name = new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'short' }).replace('Sept', 'Sep');
   return `${name} ’${String(y).slice(2)}`;
 }
 const shortDate = (d) => {
   if (!d) return '';
   const dt = new Date(`${String(d).slice(0, 10)}T00:00:00`);
   return Number.isNaN(dt.getTime()) ? String(d)
-    : dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    : dt.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
 };
 const fullDate = (d) => {
   if (!d) return '';
   const dt = new Date(`${String(d).slice(0, 10)}T00:00:00`);
   return Number.isNaN(dt.getTime()) ? String(d)
-    : dt.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    : dt.toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 };
 
 /* ---------------- solid fills (v11: no gradients anywhere) ---------------- */
@@ -248,7 +249,7 @@ export function ChartTooltip({ active, payload, label, base, formatValue, rename
     return true;
   });
   if (!entries.length) return null;
-  const fmt = formatValue || ((v) => (base ? fmtMoney(v, base) : Number(v).toLocaleString('en-US')));
+  const fmt = formatValue || ((v) => (base ? fmtMoney(v, base) : Number(v).toLocaleString(getNumberLocale())));
   const foot = typeof footer === 'function' ? footer(row) : footer;
   return (
     <div className="chart-tooltip" role="tooltip">
@@ -535,7 +536,7 @@ export function DonutChart({ rows, base, title, sub, emptyTitle = 'Nothing to ch
     return { ...r, color };
   });
   const total = data.reduce((s, r) => s + r.value, 0);
-  const fmtVal = (v) => (base ? fmtMoney(v, base) : num(v).toLocaleString('en-US'));
+  const fmtVal = (v) => (base ? fmtMoney(v, base) : num(v).toLocaleString(getNumberLocale()));
   const pctOf = (v) => (total ? (v / total) * 100 : 0);
   return (
     <div className="card chart-card">
@@ -853,7 +854,7 @@ export function WorkHoursChart({
   });
   const hasAny = data.some((r) => r.hours > 0);
   const hasOvertime = data.some((r) => r.overtime > 0);
-  const fmtH = (v) => `${num(v).toLocaleString('en-US', { maximumFractionDigits: 2 })} h`;
+  const fmtH = (v) => `${num(v).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} h`;
   return (
     <ChartCard title={title} sub={sub}
       empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}>

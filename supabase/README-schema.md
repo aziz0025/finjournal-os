@@ -1,5 +1,8 @@
 # FinJournal OS — Database Schema Notes
 
+> **v11.2.0:** see `../SCHEMA-v11.2.md` for the current contract. Migrations `0005_v11_1.sql` + `0006_v11_2.sql` (same body as `setup.sql`/`upgrade-v11.2.sql`) supersede the table list below.
+
+
 Schema for the GitHub + Supabase edition. English only. This file documents
 the database contract that the frontend and Edge Functions are built against.
 

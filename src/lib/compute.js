@@ -35,7 +35,9 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
-export const APP_VERSION = '13.16.1';
+import { getNumberLocale } from './i18n.js';
+
+export const APP_VERSION = '13.17.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -2214,7 +2216,7 @@ export function resolveReportPeriod(params, today) {
 
 export function formatMoney(value, currency) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'not available';
-  const formatted = Number(value).toLocaleString('en-GB', {
+  const formatted = Number(value).toLocaleString(getNumberLocale(), {
     minimumFractionDigits: 2, maximumFractionDigits: 2,
   });
   return currency ? `${formatted} ${currency}` : formatted;

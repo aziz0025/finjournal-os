@@ -169,7 +169,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                     <div className="row">
                       <div>
                         <strong>{u.full_name || '—'}</strong>
-                        <div className="muted small" style={{ overflowWrap: 'anywhere' }} title={u.email}>{u.email}{u.created_at ? ` · joined ${fmtDate(u.created_at)}` : ''}</div>
+                        <div className="muted small" style={{ overflowWrap: 'anywhere' }}><span data-no-translate>{u.email}</span>{u.created_at ? ` · joined ${fmtDate(u.created_at)}` : ''}</div>
                       </div>
                       <span className="badge">{ROLE_LABELS[u.role] || humanLabel(u.role || 'user')}</span>
                       <span className={`badge badge-${u.status}`}>{statusLabel(u)}</span>

@@ -7,7 +7,11 @@ import { isStaff } from './roles.js';
 import { Icon, Loading, Modal } from './components/ui.jsx';
 import { createLazyView } from './components/lazyView.jsx';
 import Auth from './views/Auth.jsx';
-/* v13.16.0 Home-first (preserved in v13.16.1): Dashboard is bundled eagerly so Home renders
+import { useLanguage } from './components/LanguageSelector.jsx';
+import {
+  applyProfileLanguage, getStoredLanguage,
+} from './lib/i18n.js';
+/* v13.16.0 Home-first (preserved in v13.17.0): Dashboard is bundled eagerly so Home renders
  * immediately with no lazy chunk to fetch (or to go stale after a
  * deploy — the Dashboard crash). Every other page loads through the
  * retryable loader and is preloaded in the background after idle. */
@@ -143,11 +147,15 @@ class ViewErrorBoundary extends React.Component {
 }
 
 export default function App() {
+  // Re-render the tree on language change so locale dates/numbers
+  // repaint; the DOM translator handles the words. Form state is
+  // preserved (same component instances).
+  useLanguage();
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [checkError, setCheckError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
-  // Launch rule (v13.16.1): a fresh launch/reopen/refresh always
+  // Launch rule (v13.17.0): a fresh launch/reopen/refresh always
   // starts on Home — main.jsx already normalized the initial hash
   // to #/dashboard via replaceState before render, and this initial
   // state repeats that normalization so the restored/deep-linked
@@ -323,6 +331,26 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, view, effectiveModules]);
 
+  // Per-user language (profiles.language) wins on session restore;
+  // an explicit sign-in-screen choice wins on a fresh sign-in and
+  // is saved back to the profile.
+  useEffect(() => { if (user?.language) applyProfileLanguage(user); },
+    [user?.language]);
+  const handleLogin = async (u) => {
+    setUser(u);
+    const device = getStoredLanguage();
+    if (device && u?.language && device !== u.language) {
+      try {
+        const updated = await api('/auth/me/settings', {
+          method: 'PATCH', body: { language: device },
+        });
+        setUser((prev) => ({ ...prev, ...(updated?.user || updated || {}), language: device }));
+      } catch { /* device language still applies this session */ }
+    } else if (u?.language) {
+      applyProfileLanguage(u);
+    }
+  };
+
   if (checking) return <div className="auth-wrap"><Loading label="Loading FinJournal OS…" /></div>;
   if (!user && checkError) {
     return (
@@ -344,7 +372,7 @@ export default function App() {
       </div>
     );
   }
-  if (!user) return <Auth onLogin={(u) => setUser(u)} />; // launch already normalized to Home; sign-in lands on Dashboard
+  if (!user) return <Auth onLogin={handleLogin} />; // launch already normalized to Home; sign-in lands on Dashboard
 
   return (
     <div className="shell">
@@ -369,7 +397,7 @@ export default function App() {
           ))}
         </nav>
         <div className="sidebar-foot">
-          <div className="user-chip"><span className="user-avatar" aria-hidden="true">{(user.full_name || user.email || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'}</span><span className="user-chip-text"><strong title={user.full_name || user.email}>{user.full_name || user.email}</strong><span title={user.email}>{user.email}</span></span></div>
+          <div className="user-chip" data-no-translate><span className="user-avatar" aria-hidden="true">{(user.full_name || user.email || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'}</span><span className="user-chip-text"><strong title={user.full_name || user.email}>{user.full_name || user.email}</strong><span title={user.email}>{user.email}</span></span></div>
           <nav className="nav" aria-label="Account"><button type="button" onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
           <p className="app-version">FinJournal OS {APP_VERSION}</p>
         </div>

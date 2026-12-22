@@ -1,6 +1,9 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
+import {
+  getLanguage, getLocale, getNumberLocale, translateText,
+} from './lib/i18n.js';
 
-export const APP_VERSION = '13.16.1';
+export const APP_VERSION = '13.17.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -13,7 +16,7 @@ export function fmtMoney(value, currency = 'EUR') {
   const n = Number(value ?? 0);
   if (!Number.isFinite(n)) return `0 ${currency}`;
   const decimals = currencyDecimals(currency);
-  const formatted = new Intl.NumberFormat('en-US', {
+  const formatted = new Intl.NumberFormat(getNumberLocale(), {
     minimumFractionDigits: isCrypto(currency) ? 2 : decimals,
     maximumFractionDigits: decimals,
   }).format(normalizeZero(n, decimals));
@@ -33,7 +36,7 @@ export function fmtRate(rate) {
   const n = Number(rate);
   if (!Number.isFinite(n) || n <= 0) return '—';
   const digits = n >= 100 ? 2 : n >= 10 ? 3 : 4;
-  return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n.toLocaleString(getNumberLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 export const inverseRate = (rate) => {
   const n = Number(rate);
@@ -192,12 +195,12 @@ export function debtSplitLabel(row, base) {
 export const fmtHours = (v) => {
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
-  return `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })} h`;
+  return `${n.toLocaleString(getNumberLocale(), { maximumFractionDigits: 1 })} h`;
 };
 export const fmtNum = (v, d = 2) => {
   const n = Number(v ?? 0);
   return Number.isFinite(n)
-    ? normalizeZero(n, d).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })
+    ? normalizeZero(n, d).toLocaleString(getNumberLocale(), { minimumFractionDigits: d, maximumFractionDigits: d })
     : '—';
 };
 export const fmtPct = (v) => {
@@ -206,7 +209,9 @@ export const fmtPct = (v) => {
   if (!Number.isFinite(n)) return '—';
   // Accept both 0.62 and 62 style win rates.
   const pct = Math.abs(n) <= 1 ? n * 100 : n;
-  return `${normalizeZero(pct, 1).toFixed(1)}%`;
+  return new Intl.NumberFormat(getNumberLocale(), {
+    style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1,
+  }).format(normalizeZero(pct, 1) / 100);
 };
 export const currentMonth = () => {
   const d = new Date();
@@ -221,14 +226,14 @@ export const monthLabel = (m) => {
   if (!m) return '';
   const [y, mo] = String(m).split('-').map(Number);
   if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'short', year: 'numeric' });
 };
 /** '2026-12' -> 'December 2026' (month pickers always show a real label). */
 export const monthLabelLong = (m) => {
   if (!m) return '';
   const [y, mo] = String(m).split('-').map(Number);
   if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'long', year: 'numeric' });
 };
 const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 /** ISO yyyy-mm-dd -> dd/mmm/yyyy (e.g. 01/Jul/2025). */
@@ -270,16 +275,30 @@ export const maskDmy = (v) => {
 };
 export const fmtDate = (v) => {
   if (!v) return '—';
+  const lang = getLanguage();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
+  if (lang === 'de' && iso) return `${iso[3]}.${iso[2]}.${iso[1]}`;
+  if (lang === 'fa' && iso) {
+    // Gregorian date, Dari/Persian month name + Persian digits.
+    return new Intl.DateTimeFormat(getLocale(), {
+      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
+    }).format(new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])));
+  }
   const dmy = isoToDmy(v);
-  if (dmy) return dmy;
+  if (dmy && lang === 'en') return dmy;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v)
-    : `${String(d.getDate()).padStart(2, '0')}/${MONTH_ABBR[d.getMonth()]}/${d.getFullYear()}`;
+  if (Number.isNaN(d.getTime())) return String(v);
+  if (lang === 'en') {
+    return `${String(d.getDate()).padStart(2, '0')}/${MONTH_ABBR[d.getMonth()]}/${d.getFullYear()}`;
+  }
+  return d.toLocaleDateString(getLocale(), {
+    day: '2-digit', month: lang === 'de' ? '2-digit' : 'short', year: 'numeric',
+  });
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 };
 export const toLocalInput = (v) => {
   if (!v) return '';
@@ -360,10 +379,10 @@ export function buildCsv(rows) {
     if (column.date) return fmtDate(value) === '—' ? '' : fmtDate(value);
     if (column.iso) return String(value).slice(0, 10);
     if (column.key === 'direction') {
-      if (value === 'receive') return 'Receive (+)';
-      if (value === 'payment') return 'Payment (-)';
+      if (value === 'receive') return translateText('Receive (+)');
+      if (value === 'payment') return translateText('Payment (-)');
       if (value === 'buy' || value === 'sell') {
-        return value[0].toUpperCase() + value.slice(1);
+        return translateText(value[0].toUpperCase() + value.slice(1));
       }
     }
     if (['amount', 'profit_loss', 'risk_amount'].includes(column.key)
@@ -379,7 +398,7 @@ export function buildCsv(rows) {
     return /[",\r\n]/.test(s) || s !== s.trim()
       ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const lines = [columns.map((c) => esc(c.header)).join(',')];
+  const lines = [columns.map((c) => esc(translateText(c.header))).join(',')];
   for (const row of list) lines.push(columns.map((c) => esc(cellText(row, c))).join(','));
 
   // Totals row(s), one per currency.
@@ -398,10 +417,10 @@ export function buildCsv(rows) {
     }
     for (const [currency, total] of [...totalsByCurrency.entries()].sort()) {
       const cells = columns.map((column) => {
-        if (column.date && column.key === 'date') return 'Total';
-        if (column.key === 'instrument' && !column.date && !column.iso) return 'Total';
-        if (column.key === 'description') return `Net total (${currency || 'no currency'})`;
-        if (column.key === 'direction' && isTransactions) return 'Net';
+        if (column.date && column.key === 'date') return translateText('Total');
+        if (column.key === 'instrument' && !column.date && !column.iso) return translateText('Total');
+        if (column.key === 'description') return translateText(`Net total (${currency || 'no currency'})`);
+        if (column.key === 'direction' && isTransactions) return translateText('Net');
         if (column.key === 'amount' && isTransactions) return total.toFixed(2);
         if (column.key === 'profit_loss' && isTrades) return total.toFixed(2);
         if (column.key === 'currency') return currency;
@@ -440,7 +459,7 @@ export const plural = (n, singular, pluralForm) =>
   (Number(n) === 1 ? singular : (pluralForm || `${singular}s`));
 /** "1 transaction" / "3 transactions" — never "1 transactions". */
 export const countLabel = (n, singular, pluralForm) =>
-  `${Number(n) || 0} ${plural(n, singular, pluralForm)}`;
+  `${(Number(n) || 0).toLocaleString(getNumberLocale())} ${plural(n, singular, pluralForm)}`;
 
 export function fmtBytes(bytes) {
   if (bytes === null || bytes === undefined || bytes === '') return '—';
@@ -451,7 +470,7 @@ export function fmtBytes(bytes) {
   let v = n / 1024;
   let i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
-  return `${v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 1 })} ${units[i]}`;
+  return `${v.toLocaleString(getNumberLocale(), { maximumFractionDigits: v >= 100 ? 0 : 1 })} ${units[i]}`;
 }
 
 /** Signed money for Receive (+) / Payment (−): "+1,200.00 EUR" / "−45.00 EUR". */
@@ -492,7 +511,7 @@ export function humanLabel(value, fallback = '—') {
   if (value === null || value === undefined || value === '') return fallback;
   const raw = String(value).trim();
   if (!raw) return fallback;
-  if (ENUM_LABELS[raw]) return ENUM_LABELS[raw];
+  if (ENUM_LABELS[raw]) return translateText(ENUM_LABELS[raw]);
   if (!/[_-]/.test(raw)) return raw;
   return raw.split(/[_-]+/).filter(Boolean)
     .map((w, i) => (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w))
@@ -877,7 +896,7 @@ export function chartDateLabel(value) {
   if (/^\d{4}-\d{2}$/.test(s)) return monthLabel(s).replace('Sept', 'Sep').replace(/ (\d{4})$/, (_, y) => ` ’${y.slice(2)}`);
   const d = new Date(`${s}T00:00:00`);
   return Number.isNaN(d.getTime()) ? s
-    : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).replace('Sept', 'Sep');
+    : d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' }).replace('Sept', 'Sep');
 }
 /** Equity-curve rows for NetAreaChart: keep real dates, not month slices. */
 export function equityChartRows(curve = []) {

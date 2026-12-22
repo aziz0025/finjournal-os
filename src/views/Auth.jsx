@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, describeError, setToken } from '../api.js';
 import { Field, ErrorBox, Icon } from '../components/ui.jsx';
 import { APP_VERSION } from '../utils.js';
+import LanguageSelector from '../components/LanguageSelector.jsx';
+import { getLanguage } from '../lib/i18n.js';
 
 const RESEND_COOLDOWN = 60; // seconds between verification-code emails
 
@@ -76,7 +78,7 @@ export default function Auth({ onLogin }) {
       if (mode === 'register') {
         const res = await api('/auth/register', {
           method: 'POST',
-          body: { full_name: form.full_name.trim(), email: email(), password: form.password },
+          body: { full_name: form.full_name.trim(), email: email(), password: form.password, language: getLanguage() },
         });
         if (res?.verification_required === false && res?.email_sent === undefined) {
           // Older backend without email verification: straight to pending approval.
@@ -196,6 +198,7 @@ export default function Auth({ onLogin }) {
           <p className="auth-side-foot">Registration is verified by email and approved by an administrator. Only you can see your own financial data.</p>
         </aside>
       <div className="auth-card">
+        <div className="auth-language"><LanguageSelector compact /></div>
         <div className="brand"><div className="brand-mark">FJ</div><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
         <h2>{title}</h2>
         <p className="muted">{sub}</p>

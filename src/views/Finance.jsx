@@ -562,7 +562,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           <tr key={`transfer-${t.id}`} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}>
                             <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
                             <td data-label="Description"><strong>{t.description || 'Internal transfer'}</strong>
-                              {t.notes && <div className="muted small">{t.notes}</div>}</td>
+                              {t.notes && <div className="muted small" data-no-translate>{t.notes}</div>}</td>
                             <td data-label="Type / Subtype / Category"><span className="badge">Transfer</span>
                               <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${t.category_name || categoryName(t.category_id)}` : ''}</div></td>
                             <td data-label="Account">{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
@@ -579,7 +579,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
                           <td data-label="Description">
                             <strong>{t.description || '—'}</strong>
-                            {t.notes && <div className="muted small">{t.notes}</div>}
+                            {t.notes && <div className="muted small" data-no-translate>{t.notes}</div>}
                             {(t.goal_name || t.debt_name) && (
                               <div className="muted small">{t.goal_name ? `Goal: ${t.goal_name}` : `Debt: ${t.debt_name}`}</div>
                             )}

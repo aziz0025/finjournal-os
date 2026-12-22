@@ -22,7 +22,7 @@ import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, I
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
 // of them until the matching tab / dialog is actually used.
-/* v13.16.1: retryable loader (never caches a rejected chunk import,
+/* v13.17.0: retryable loader (never caches a rejected chunk import,
    unlike React.lazy) so a stale chunk after a deploy auto-recovers. */
 const TradingAccounts = createLazyView(
   () => import('../components/TradingAccounts.jsx')).Component;
@@ -419,7 +419,7 @@ export default function Trading({ user, sub, onSubChange }) {
                       <span className={statusBadgeClass(t, status)}>{statusLabel(status)}</span>
                       <CloseResultBadges result={result} closeReason={closeReason} />
                     </span>
-                    {t.notes && <div className="muted small journal-notes" title={t.notes}>{t.notes}</div>}
+                    {t.notes && <div className="muted small journal-notes" data-no-translate>{t.notes}</div>}
                   </td>
                   <td className="small">{accountNameOf(t)}</td>
                   <td><span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span></td>

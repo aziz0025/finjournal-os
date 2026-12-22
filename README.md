@@ -19,6 +19,10 @@ from any phone, tablet, or computer — **with no home server to run**.
   after a preview and explicit confirm. It cannot trade.
 - Registration with email verification, then **admin approval** —
   nobody gets in unless you approve them.
+- Full interface in **English, Deutsch or فارسی** (Persian/Dari,
+  right-to-left), chosen on the sign-in screen or in Settings and
+  remembered on the device and the account. English is the default;
+  records, names, notes, amounts and calculations never change.
 - Strict privacy: every user sees **only their own data**. Even the
   admin cannot read anyone's financial records.
 
@@ -1763,3 +1767,52 @@ carry the new version header; market-prices keeps Verify JWT OFF for
 market-prices only, every other function ON, exactly as before).
 Open the app: it updates itself safely, starts on Home and shows
 13.16.1. Close it on any page and reopen — Home again.
+
+
+## Upgrade to v13.17.0 (trilingual English / Deutsch / فارسی)
+
+The whole interface can now be used in **English (default),
+Deutsch, or فارسی**. Choose the language on the sign-in screen or in
+**Settings → Profile → Language**. The choice applies immediately,
+is remembered on this device, and **Save settings** also stores it on
+your account (`profiles.language`), so account emails and Telegram
+signal alerts follow the saved account language. Persian mirrors the
+layout right-to-left on phone, tablet and computer; German labels
+wrap instead of overflowing. Dates and numbers use the chosen
+locale, while Persian dates stay on the Gregorian calendar (Persian
+digits and month names) so a record date never changes meaning.
+Date entry stays `dd/mmm/yyyy` in every language, and the typed
+confirmation words stay `DELETE` / `RESTORE`. Your records, account
+names, notes, amounts, currencies and calculations are never
+translated or changed.
+
+Reports follow the language in the app, print view, CSV and report
+email. The generated PDF is German or English: its built-in font
+cannot draw Persian script, so in فارسی the PDF labels stay English
+rather than printing unreadable characters. Supabase Auth's own
+verification/recovery email templates live in the Supabase Dashboard
+(Authentication → Email Templates), outside this app, and are not
+changed by this upgrade.
+
+Design, navigation, features and calculations are otherwise
+preserved: dark theme, background `#000000`, boxes Jet Black
+`#0A0A0A`, thin `#35A2F5` borders, desktop sidebar + phone bottom
+navigation, strict per-user isolation, and strict **M5 XAUUSD/EURUSD
+signals at minimum 1:3 RR** with the every-minute background
+evaluator and Telegram alerts exactly as before. Market remains
+read-only analysis/signals and cannot place, change or close trades.
+
+Upgrade order: back up first (Settings → My backup, keep off the
+site), run `upgrade-v13.17.0.sql` in the Supabase SQL Editor
+(idempotent; adds `profiles.language` with default `en` and a check
+for `en`/`de`/`fa`, stores the registration language for new users,
+and stamps schema/app version 13.17.0 — no financial record,
+calculation, signal, candle, cron or policy change; verify
+schema_version 13.17.0). Then upload the changed site files through
+your normal GitHub/Pages process and redeploy the changed Edge
+Functions `admin-actions`, `send-email` and `market-prices` from the
+paste bundles in `edge-functions/` so account emails and Telegram
+alerts use the saved language. Keep **Verify JWT OFF for
+`market-prices` only** and ON for every other function, exactly as
+before. **No secret changes are needed** — do not recreate or rotate
+SMTP, IG, Telegram, Vault or cron secrets for this upgrade.

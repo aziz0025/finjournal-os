@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { GUIDE_SECTIONS, searchGuide } from '../lib/guideContent.js';
 import { Empty, Icon, SectionHead } from '../components/ui.jsx';
+import { translateText } from '../lib/i18n.js';
 
-/* FinJournal OS v13.16.1 — Guide / How to use the app.
+/* FinJournal OS v13.17.0 — Guide / How to use the app.
  * Complete, precise instructions for every section, in the existing
  * formal design. Static content (guideContent.js): the chunk is
  * preloaded in the background after sign-in and cached by the
@@ -12,7 +13,14 @@ import { Empty, Icon, SectionHead } from '../components/ui.jsx';
 
 export default function Guide({ go }) {
   const [query, setQuery] = useState('');
-  const sections = useMemo(() => searchGuide(query), [query]);
+  const sections = useMemo(() => {
+    const found = searchGuide(query);
+    const q = query.trim().toLowerCase();
+    if (!q || found.length) return found;
+    // Search in the displayed language too (Deutsch / فارسی).
+    return GUIDE_SECTIONS.filter((s) => [s.title, s.summary, ...s.steps, ...s.rules]
+      .map((line) => translateText(line)).join(' ').toLowerCase().includes(q));
+  }, [query]);
 
   const jumpTo = (id) => {
     document.getElementById(`guide-${id}`)

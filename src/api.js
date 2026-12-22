@@ -95,8 +95,9 @@ import {
 import {
   isCacheableGet, mutationInvalidatesCache, queryCache, userIdFromToken,
 } from './lib/queryCache.js';
+import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.16.1 shared query cache: instant page navigation from one
+/* v13.17.0 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -743,6 +744,9 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
+    // v13.17.0 per-user UI language; null before the SQL upgrade
+    // (device language then applies, English by default).
+    language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
     created_at: profile.created_at || null,
     last_seen_at: lastSeen,
@@ -1242,7 +1246,7 @@ async function authRegister(body) {
     email,
     password,
     // handle_new_user() reads `name`; send both spellings.
-    options: { data: { name: fullName, full_name: fullName } },
+    options: { data: { name: fullName, full_name: fullName, language: normalizeLanguage(body?.language) || 'en' } },
   });
   if (error) throw mapAuthError(error);
   if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
@@ -1356,8 +1360,31 @@ async function authSettings(body) {
     if (!isValidTimeZone(timezone)) validationError('Please choose a valid timezone.');
     updates.timezone = timezone;
   }
+  let requestedLanguage = null;
+  if (has(body, 'language') && !isBlank(body.language)) {
+    requestedLanguage = normalizeLanguage(body.language);
+    if (!requestedLanguage) {
+      validationError('Please choose English, Deutsch or فارسی.');
+    }
+    updates.language = requestedLanguage;
+  }
   if (Object.keys(updates).length) {
-    ctx.profile = await updateRow('profiles', ctx.user.id, updates);
+    try {
+      ctx.profile = await updateRow('profiles', ctx.user.id, updates);
+    } catch (error) {
+      // Before upgrade-v13.17.0.sql the profiles.language column
+      // does not exist: save everything else and keep the chosen
+      // language on this device instead of failing Settings.
+      const missingLanguage = requestedLanguage
+        && (error?.code === 'schema_mismatch'
+          || /language/i.test(error?.message || ''));
+      if (!missingLanguage) throw error;
+      const { language, ...rest } = updates;
+      if (Object.keys(rest).length) {
+        ctx.profile = await updateRow('profiles', ctx.user.id, rest);
+      }
+      ctx.profile = { ...ctx.profile, language: requestedLanguage };
+    }
   }
   return serializeUser(ctx.profile, ctx.user);
 }
@@ -6816,6 +6843,7 @@ async function collectBackupData(ctx) {
       full_name: ctx.profile.name || '',
       base_currency: ctx.baseCurrency,
       timezone: ctx.timezone,
+      language: normalizeLanguage(ctx.profile.language),
     },
   };
   const files = [];
@@ -7474,6 +7502,9 @@ async function replaceUserData(ctx, parsed) {
       profileUpdates.base_currency = parsed.profile.base_currency;
     }
     if (isValidTimeZone(parsed.profile.timezone)) profileUpdates.timezone = parsed.profile.timezone;
+    if (normalizeLanguage(parsed.profile.language)) {
+      profileUpdates.language = normalizeLanguage(parsed.profile.language);
+    }
     if (Object.keys(profileUpdates).length) {
       await restoreWrite('profiles', profileUpdates,
         (current) => supabase.from('profiles').update(current)

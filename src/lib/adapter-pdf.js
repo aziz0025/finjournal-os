@@ -65,6 +65,11 @@
  * built-in Helvetica and become "?".
  * ===================================================================== */
 
+import {
+  getDirection, getLanguage, getNumberLocale, translateText,
+} from './i18n.js';
+import { fmtDate as localeFmtDate } from './money.js';
+
 const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
 const MARGIN = 38;
@@ -113,6 +118,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
   'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_DE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug',
+  'Sep', 'Okt', 'Nov', 'Dez'];
+const MONTH_NAMES_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 
 /* ---------------------------------------------------------- formatting */
 const num = (v) => (v === null || v === undefined || !Number.isFinite(Number(v))
@@ -122,7 +131,7 @@ function fmtNum(value, decimals = 2) {
   const n = num(value);
   if (n === null) return '-';
   const rounded = Number(n.toFixed(decimals)) + 0; // normalise -0.00
-  return rounded.toLocaleString('en-GB', {
+  return rounded.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', {
     minimumFractionDigits: decimals, maximumFractionDigits: decimals,
   });
 }
@@ -138,7 +147,7 @@ const fmtPct = (value) => (num(value) === null ? '-' : `${fmtNum(value)}%`);
 function fmtPrice(value) {
   const n = num(value);
   if (n === null) return '-';
-  return n.toLocaleString('en-GB', { maximumFractionDigits: 5 });
+  return n.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 5 });
 }
 const fmtHours = (value) => (num(value) === null ? '-' : `${fmtNum(value)} h`);
 /** Compact axis money: 950 EUR / 1.3k EUR / 1.24M EUR (sign kept). */
@@ -147,9 +156,9 @@ function fmtCompact(value, currency) {
   if (n === null) return '-';
   const abs = Math.abs(n);
   let short;
-  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString('en-GB', { maximumFractionDigits: 2 })}M`;
-  else if (abs >= 1000) short = `${(n / 1000).toLocaleString('en-GB', { maximumFractionDigits: 1 })}k`;
-  else short = n.toLocaleString('en-GB', { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
+  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 2 })}M`;
+  else if (abs >= 1000) short = `${(n / 1000).toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 1 })}k`;
+  else short = n.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
   return currency ? `${short} ${currency}` : short;
 }
 const toneColor = (value) => (num(value) > 0 ? POS : num(value) < 0 ? NEG : INK);
@@ -158,20 +167,23 @@ const toneColor = (value) => (num(value) > 0 ? POS : num(value) < 0 ? NEG : INK)
 export function formatReportDate(value) {
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return String(value || '');
-  const month = MONTHS[Number(match[2]) - 1];
+  const months = getLanguage() === 'de' ? MONTHS_DE : MONTHS;
+  const month = months[Number(match[2]) - 1];
   return month ? `${match[3]}/${month}/${match[1]}` : String(value);
 }
 function monthLabel(key, label) {
   const match = String(key || '').match(/^(\d{4})-(\d{2})/);
-  if (match && MONTH_NAMES[Number(match[2]) - 1]) {
-    return `${MONTH_NAMES[Number(match[2]) - 1]} ${match[1]}`;
+  const names = getLanguage() === 'de' ? MONTH_NAMES_DE : MONTH_NAMES;
+  if (match && names[Number(match[2]) - 1]) {
+    return `${names[Number(match[2]) - 1]} ${match[1]}`;
   }
   return String(label || key || '');
 }
 const shortMonth = (key) => {
   const match = String(key || '').match(/^(\d{4})-(\d{2})/);
-  return match && MONTHS[Number(match[2]) - 1]
-    ? `${MONTHS[Number(match[2]) - 1]} '${match[1].slice(2)}` : String(key || '');
+  const months = getLanguage() === 'de' ? MONTHS_DE : MONTHS;
+  return match && months[Number(match[2]) - 1]
+    ? `${months[Number(match[2]) - 1]} '${match[1].slice(2)}` : String(key || '');
 };
 function cleanPeriodLabel(report) {
   const period = report.period || {};
@@ -206,7 +218,13 @@ const statusLabel = (value) => ({
 // straight quotes), the middle dot and Latin-1 letters are kept and
 // encoded as single WinAnsi bytes below.
 export function sanitizePdfText(value) {
-  return String(value ?? '')
+  // v13.17.0: the formal PDF follows Deutsch; فارسی keeps the
+  // English PDF because built-in Helvetica/WinAnsi cannot draw
+  // Persian script (it would become "?"). Print/CSV/email do
+  // follow فارسی. User names that match no label stay unchanged.
+  const source = getLanguage() === 'de'
+    ? translateText(String(value ?? '')) : String(value ?? '');
+  return source
     .replace(/[‐-―−]/g, '-')
     .replace(/[‘’‚]/g, "'")
     .replace(/[“”„]/g, '"')
@@ -2036,18 +2054,19 @@ export function buildReportPdfBlob(report, appendixImages = null) {
  * is the same generated PDF as the download (see reportPdf in
  * api.js, which both paths share). */
 export function buildReportEmail(report, name, filename, appendixNote = '') {
+  const tr = translateText;
   const base = report.base_currency || '';
   const period = report.period || {};
-  const range = `${formatReportDate(period.start)} to ${formatReportDate(period.end)}`;
+  const range = tr(`${localeFmtDate(period.start)} to ${localeFmtDate(period.end)}`);
   const label = /\d{4}-\d{2}-\d{2}/.test(period.label || '') || !period.label
-    ? range : period.label;
+    ? range : tr(period.label);
   const scope = report.scope_label
     || { finance: 'Finance', trading: 'Trading', combined: 'Combined' }[report.scope]
     || 'Combined';
   const money = (value, signed = false) => {
     if (value === null || value === undefined || !Number.isFinite(Number(value))) return '-';
     const n = Number(value);
-    const text = n.toLocaleString('en-GB', {
+    const text = n.toLocaleString(getNumberLocale(), {
       minimumFractionDigits: 2, maximumFractionDigits: 2,
     });
     return `${signed && n > 0 ? '+' : ''}${text}${base ? ` ${base}` : ''}`;
@@ -2055,43 +2074,42 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
   const rows = [];
   const fin = report.finance;
   if (fin) {
-    rows.push(['Income', money(fin.income), 'income'],
-      ['Expenses', money(fin.expenses ?? fin.expense), 'expenses'],
-      ['Net (income - expenses)', money(fin.net, true)],
-      ['Saving movement', money(fin.saving, true), 'saving'],
-      [fin.debt_label || 'Debt movement (net)',
+    rows.push([tr('Income'), money(fin.income), 'income'],
+      [tr('Expenses'), money(fin.expenses ?? fin.expense), 'expenses'],
+      [tr('Net (income - expenses)'), money(fin.net, true)],
+      [tr('Saving movement'), money(fin.saving, true), 'saving'],
+      [tr(fin.debt_label || 'Debt movement (net)'),
         money(fin.debt_movement_abs ?? fin.debt), 'debt'],
-      ['Transactions', String(fin.transactions_count ?? 0)],
-      ['Total balance (all accounts)',
+      [tr('Transactions'), String(fin.transactions_count ?? 0)],
+      [tr('Total balance (all accounts)'),
         money(fin.total_balance_base ?? fin.accounts_total_base, true)]);
   }
   const trading = report.trading;
   if (trading) {
-    rows.push(['Trading net PnL', money(trading.net_pnl, true)],
-      ['Win rate', `${Number(trading.win_rate ?? 0).toFixed(2)}% `
-        + `(${trading.wins ?? 0} wins / ${trading.losses ?? 0} losses)`],
-      ['Closed trades', `${trading.closed_trades ?? 0} of ${trading.total_trades ?? 0}`]);
+    rows.push([tr('Trading net PnL'), money(trading.net_pnl, true)],
+      [tr('Win rate'), tr(`${Number(trading.win_rate ?? 0).toLocaleString(getNumberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% (${trading.wins ?? 0} wins / ${trading.losses ?? 0} losses)`)],
+      [tr('Closed trades'), tr(`${trading.closed_trades ?? 0} of ${trading.total_trades ?? 0}`)]);
   }
   if (report.budgets) {
-    rows.push(['Budgets planned / actual',
+    rows.push([tr('Budgets planned / actual'),
       `${money(report.budgets.planned)} / ${money(report.budgets.actual)}`]);
   }
   if (report.planning) {
-    rows.push(['Planning planned / actual',
+    rows.push([tr('Planning planned / actual'),
       `${money(report.planning.planned)} / ${money(report.planning.actual)}`]);
   }
   if (report.shopping) {
     const shopping = report.shopping;
-    rows.push(['Shopping items checked / remaining',
-      `${shopping.checked_items ?? 0} of ${shopping.total_items ?? 0} checked, `
-      + `${shopping.remaining_items ?? 0} remaining `
-      + `(${shopping.lists_count ?? shopping.lists?.length ?? 0} lists)`]);
+    rows.push([tr('Shopping items checked / remaining'),
+      tr(`${shopping.checked_items ?? 0} of ${shopping.total_items ?? 0} checked, ${shopping.remaining_items ?? 0} remaining (${shopping.lists_count ?? shopping.lists?.length ?? 0} lists)`)]);
   }
   if (report.work?.totals) {
     const totals = report.work.totals;
-    rows.push(['Worked / paid hours',
-      `${Number(totals.worked_hours ?? totals.hours ?? 0).toFixed(2)} h / `
-      + `${Number(totals.paid_hours ?? 0).toFixed(2)} h`]);
+    const hours = (v) => Number(v ?? 0).toLocaleString(getNumberLocale(), {
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    });
+    rows.push([tr('Worked / paid hours'),
+      `${hours(totals.worked_hours ?? totals.hours)} h / ${hours(totals.paid_hours)} h`]);
   }
   const fxMissing = [...new Set([
     ...(report.fx_missing_currencies || []),
@@ -2099,18 +2117,16 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
     ...(trading?.fx_missing_currencies || []),
   ])];
   const fxNote = fxMissing.length
-    ? `Note: no exchange rate is set for ${fxMissing.join(', ')}, so those amounts `
-      + 'are excluded from the base-currency totals.' : '';
-  const greeting = name ? `Hello ${name},` : 'Hello,';
-  const subject = `FinJournal OS ${scope} Report - ${label}`;
-  const intro = `Your FinJournal OS ${scope.toLowerCase()} report for ${label} `
-    + `(${range}) is attached as a PDF (${filename}).${appendixNote}`;
+    ? tr(`Note: no exchange rate is set for ${fxMissing.join(', ')}, so those amounts are excluded from the base-currency totals.`) : '';
+  const greeting = name ? tr(`Hello ${name},`) : tr('Hello,');
+  const subject = tr(`FinJournal OS ${scope} Report - ${label}`);
+  const intro = tr(`Your FinJournal OS ${scope} report for ${label} (${range}) is attached as a PDF (${filename}).${tr(appendixNote)}`);
   const textLines = [
     greeting, '', intro, '',
-    `Base currency: ${base || '-'}`,
+    tr(`Base currency: ${base || '-'}`),
     ...rows.map(([k, v]) => `${k}: ${v}`),
     ...(fxNote ? ['', fxNote] : []),
-    '', 'This report was sent to your own account email address.',
+    '', tr('This report was sent to your own account email address.'),
     '', 'FinJournal OS',
   ];
   const esc = (value) => String(value ?? '').replace(/&/g, '&amp;')
@@ -2129,23 +2145,22 @@ export function buildReportEmail(report, name, filename, appendixNote = '') {
     return '<tr>'
       + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;`
       + `color:${fg || '#5D6B7A'};background:${bg}">${esc(k)}</td>`
-      + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;text-align:right;`
+      + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;text-align:${getDirection() === 'rtl' ? 'left' : 'right'};`
       + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
       + `background:${bg}">${esc(v)}</td></tr>`;
   }).join('');
-  const html = '<div style="font-family:Arial,Helvetica,sans-serif;color:#202C39;'
+  const html = `<div dir="${getDirection()}" lang="${getLanguage()}" style="font-family:Arial,Helvetica,sans-serif;color:#202C39;`
     + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
     + '<div style="background:rgba(2,247,247,.4);color:#102B46;padding:8px 13px">'
     + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
-    + `<div style="font-size:12px;color:#015F5F">${esc(scope)} Report - ${esc(label)}</div></div>`
+    + `<div style="font-size:12px;color:#015F5F">${esc(tr(`${scope} Report - ${label}`))}</div></div>`
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
-    + `<p>Base currency: <strong>${esc(base || '-')}</strong></p>`
+    + `<p>${esc(tr('Base currency:'))} <strong>${esc(base || '-')}</strong></p>`
     + (rows.length
       ? `<table style="border-collapse:collapse;width:100%">${tableRows}</table>` : '')
     + (fxNote ? `<p style="color:#5D6B7A">${esc(fxNote)}</p>` : '')
-    + '<p style="color:#5D6B7A">This report was sent to your own account '
-    + 'email address.</p><p>FinJournal OS</p>'
+    + `<p style="color:#5D6B7A">${esc(tr('This report was sent to your own account email address.'))}</p><p>FinJournal OS</p>`
     + '<p style="color:#5D6B7A;font-size:12px;border-top:1px solid #DCE5EC;'
-    + 'padding-top:8px">FinJournal OS | Confidential Financial Report</p></div>';
+    + `padding-top:8px">${esc(tr('FinJournal OS | Confidential Financial Report'))}</p></div>`;
   return { subject, text: textLines.join('\n'), html };
 }

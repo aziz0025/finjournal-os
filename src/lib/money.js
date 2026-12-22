@@ -9,7 +9,11 @@
    Legacy rows shaped {currency, rate, date} (rate = quote per 1 base of the
    profile) are also understood when a profile base is supplied. */
 
-export const APP_VERSION = '13.16.1';
+import {
+  getLanguage, getLocale, getNumberLocale,
+} from './i18n.js';
+
+export const APP_VERSION = '13.17.0';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -23,7 +27,7 @@ export function fmtMoney(value, currency = 'EUR') {
   const n = Number(value ?? 0);
   if (!Number.isFinite(n)) return `0 ${currency}`;
   const decimals = currencyDecimals(currency);
-  const formatted = new Intl.NumberFormat('en-US', {
+  const formatted = new Intl.NumberFormat(getNumberLocale(), {
     minimumFractionDigits: isCrypto(currency) ? 2 : decimals,
     maximumFractionDigits: decimals,
   }).format(n);
@@ -38,7 +42,7 @@ export function fmtRate(rate) {
   const n = Number(rate);
   if (!Number.isFinite(n) || n <= 0) return '—';
   const digits = n >= 100 ? 2 : n >= 10 ? 3 : 4;
-  return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n.toLocaleString(getNumberLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 export const inverseRate = (rate) => {
   const n = Number(rate);
@@ -46,11 +50,15 @@ export const inverseRate = (rate) => {
 };
 export const fmtNum = (v, d = 2) => {
   const n = Number(v);
-  return Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
+  return Number.isFinite(n) ? n.toLocaleString(getNumberLocale(), { minimumFractionDigits: d, maximumFractionDigits: d }) : '—';
 };
 export const fmtPct = (v) => {
   const n = Number(v);
-  return Number.isFinite(n) ? `${n.toLocaleString('en-US', { maximumFractionDigits: 1 })}%` : '—';
+  return Number.isFinite(n)
+    ? new Intl.NumberFormat(getNumberLocale(), {
+      style: 'percent', maximumFractionDigits: 1,
+    }).format(n / 100)
+    : '—';
 };
 export const fmtHours = (v) => {
   const n = Number(v);
@@ -59,7 +67,10 @@ export const fmtHours = (v) => {
   const abs = Math.abs(n);
   const h = Math.floor(abs);
   const m = Math.round((abs - h) * 60);
-  return m ? `${sign}${h}h ${String(m).padStart(2, '0')}m` : `${sign}${h}h`;
+  const loc = getNumberLocale();
+  const hh = h.toLocaleString(loc);
+  const mm = m.toLocaleString(loc, { minimumIntegerDigits: 2 });
+  return m ? `${sign}${hh}h ${mm}m` : `${sign}${hh}h`;
 };
 export function fmtBytes(bytes) {
   const n = Number(bytes);
@@ -68,10 +79,10 @@ export function fmtBytes(bytes) {
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = n / 1024; let i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
-  return `${v.toLocaleString('en-US', { maximumFractionDigits: v >= 100 ? 0 : 1 })} ${units[i]}`;
+  return `${v.toLocaleString(getNumberLocale(), { maximumFractionDigits: v >= 100 ? 0 : 1 })} ${units[i]}`;
 }
 export const plural = (n, singular, pluralForm) => (Number(n) === 1 ? singular : (pluralForm || `${singular}s`));
-export const countLabel = (n, singular, pluralForm) => `${Number(n) || 0} ${plural(n, singular, pluralForm)}`;
+export const countLabel = (n, singular, pluralForm) => `${(Number(n) || 0).toLocaleString(getNumberLocale())} ${plural(n, singular, pluralForm)}`;
 
 /* ---------------- dates ---------------- */
 const pad = (n) => String(n).padStart(2, '0');
@@ -93,22 +104,34 @@ export function monthLabel(m) {
   if (!m) return '';
   const [y, mo] = String(m).slice(0, 7).split('-').map(Number);
   if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'long', year: 'numeric' });
 }
 export const fmtDate = (v) => {
   if (!v) return '—';
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const lang = getLanguage();
+  if (m && lang === 'de') return `${m[3]}.${m[2]}.${m[1]}`;
+  if (m && lang === 'fa') {
+    return new Intl.DateTimeFormat(getLocale(), {
+      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
+    }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+  }
   if (m && MONTHS[Number(m[2]) - 1]) return `${m[3]}/${MONTHS[Number(m[2]) - 1]}/${m[1]}`;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v)
-    : `${String(d.getDate()).padStart(2, '0')}/${MONTHS[d.getMonth()]}/${d.getFullYear()}`;
+  if (Number.isNaN(d.getTime())) return String(v);
+  if (lang !== 'en') {
+    return d.toLocaleDateString(getLocale(), {
+      day: '2-digit', month: lang === 'de' ? '2-digit' : 'short', year: 'numeric',
+    });
+  }
+  return `${String(d.getDate()).padStart(2, '0')}/${MONTHS[d.getMonth()]}/${d.getFullYear()}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
   const d = new Date(v);
   return Number.isNaN(d.getTime()) ? String(v)
-    : d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 };
 export const toLocalInput = (v) => {
   if (!v) return '';

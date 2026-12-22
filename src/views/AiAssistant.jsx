@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { api, describeError } from '../api.js';
 import { aiReplyBlocks } from '../aiText.js';
 import { ErrorBox } from '../components/ui.jsx';
+import { translateText } from '../lib/i18n.js';
 
 /** AI text as clean paragraphs/lists — never raw markdown bullets. */
 function AiText({ text }) {
@@ -71,11 +72,12 @@ export default function AiAssistant() {
                 you always make the final decision.
               </p>
               <p className="muted" style={{ marginBottom: 12 }}>No conversation yet. Try one of these:</p>
-              <div className="row">{SUGGESTIONS.map((s) => <button key={s} className="btn btn-ghost btn-sm" onClick={() => send(s)}>{s}</button>)}</div>
+              <div className="row">{SUGGESTIONS.map((s) => <button key={s} className="btn btn-ghost btn-sm" onClick={() => send(translateText(s))}>{s}</button>)}</div>
             </div>
           )}
           {messages.map((m, i) => (
-            <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}`}>
+            <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}`}
+              {...(m.role === 'user' ? { 'data-no-translate': true } : {})}>
               {m.role === 'ai' ? <AiText text={m.text} /> : m.text}
               {m.role === 'ai' && m.source && (
                 <div style={{ marginTop: 8 }}>

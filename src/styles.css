@@ -3912,7 +3912,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.16.1 — Guide / How to use + instant navigation (screen).
+/* v13.17.0 — Guide / How to use + instant navigation (screen).
    Same formal identity: background #000000, boxes Jet Black
    #0A0A0A, borders #35A2F5 as thin as possible, no inner divider
    lines and no coloured side lines. */
@@ -3958,4 +3958,120 @@ tbody tr:hover{background:var(--surface-2)}
     .guide-search,.guide-toc,.guide-card,.guide-toc-num{
       border:1px solid ButtonText}
   }
+}
+
+/* v13.17.0 — trilingual UI (English / Deutsch / فارسی).
+   Same formal identity and navigation; Persian mirrors the
+   layout right-to-left, German wraps instead of overflowing.
+   Charts keep a left-to-right time axis in every language. */
+@media screen{
+  .language-selector{display:flex;align-items:center;gap:10px;min-width:0}
+  .language-selector>span{color:var(--muted);font-weight:600;font-size:.875rem}
+  .language-selector select{width:auto;min-width:150px;max-width:100%}
+  .language-selector.compact select{min-width:132px;min-height:40px}
+  .auth-language{display:flex;justify-content:flex-end;margin-bottom:14px}
+  .field .language-selector select{width:100%}
+
+  /* German: long compound words wrap, never widen the page. */
+  html[lang="de"] .btn,html[lang="de"] .tabs button,
+  html[lang="de"] .segmented button,html[lang="de"] .type-tab{
+    white-space:normal;overflow-wrap:anywhere;hyphens:auto}
+  html[lang="de"] .nav button span,html[lang="de"] .more-item,
+  html[lang="de"] .sheet-action,html[lang="de"] .stat-label,
+  html[lang="de"] .stat-sub,html[lang="de"] th,html[lang="de"] td{
+    overflow-wrap:anywhere;hyphens:auto}
+  html[lang="de"] .bottom-nav button span{
+    white-space:normal;overflow:visible;text-overflow:clip;
+    overflow-wrap:anywhere;font-size:.68rem;line-height:1.15}
+  html[lang="fa"] .bottom-nav button span{
+    white-space:normal;overflow:visible;text-overflow:clip;
+    overflow-wrap:anywhere;line-height:1.2}
+
+  /* Persian typography. */
+  html[lang="fa"] body{
+    font-family:Tahoma,"Segoe UI",system-ui,-apple-system,Roboto,
+      Helvetica,Arial,sans-serif;line-height:1.7}
+  html[lang="fa"] h1,html[lang="fa"] h2,html[lang="fa"] h3,
+  html[lang="fa"] h4{line-height:1.45}
+
+  /* RTL mirror: flex/grid already follow direction; flip the
+     physical left/right rules the design system uses. */
+  [dir="rtl"] .sidebar{border-right:none;
+    border-left:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  [dir="rtl"] .auth-side{border-right:none;
+    border-left:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)}
+  [dir="rtl"] .nav button,[dir="rtl"] .type-tab,[dir="rtl"] th,
+  [dir="rtl"] td,[dir="rtl"] .work-day,[dir="rtl"] .day-choice-row,
+  [dir="rtl"] .sheet-action,[dir="rtl"] .more-item,
+  [dir="rtl"] .page-section-toggle,[dir="rtl"] .guide-toc-item,
+  [dir="rtl"] .debt-add-action,[dir="rtl"] .market-quote{
+    text-align:right}
+  [dir="rtl"] td.num,[dir="rtl"] th.num,[dir="rtl"] .amount,
+  [dir="rtl"] .amount-cell,[dir="rtl"] th.amount-cell,
+  [dir="rtl"] .mini-bar-value,[dir="rtl"] .system-row strong{
+    text-align:left}
+  [dir="rtl"] .nav button.active::before{left:auto;right:-12px;
+    border-radius:2px 0 0 2px}
+  [dir="rtl"] .stat::before,[dir="rtl"] .hero::before{
+    left:auto;right:0;border-radius:2px 0 0 2px}
+  [dir="rtl"] .cat-row.is-sub{margin-left:0;margin-right:28px}
+  [dir="rtl"] .color-dot{margin-right:0;margin-left:8px}
+  [dir="rtl"] .help-steps,[dir="rtl"] .audit-group-entries,
+  [dir="rtl"] .ai-text ul,[dir="rtl"] .statement-errors,
+  [dir="rtl"] .market-setup-steps,[dir="rtl"] .smc-reasons,
+  [dir="rtl"] .market-import-errors,[dir="rtl"] .signal-reasons ul,
+  [dir="rtl"] .guide-steps,[dir="rtl"] .guide-rules{
+    padding-left:0;padding-right:22px}
+  [dir="rtl"] .switch-track::after{left:auto;right:3px}
+  [dir="rtl"] .switch input:checked + .switch-track::after{
+    transform:translateX(-18px)}
+  [dir="rtl"] .numeric-input>input{padding-right:12px;padding-left:52px}
+  [dir="rtl"] .numeric-sign{right:auto;left:5px}
+  [dir="rtl"] .date-input>input[type="text"]{
+    padding-right:12px;padding-left:52px}
+  [dir="rtl"] .date-input-btn{right:auto;left:0}
+  [dir="rtl"] select{padding-right:12px;padding-left:36px;
+    background-position:left 12px center}
+  [dir="rtl"] select[multiple]{padding-left:12px}
+  [dir="rtl"] input[type="file"]::file-selector-button{
+    margin-right:0;margin-left:12px}
+  [dir="rtl"] .trade-card-pnl{margin-left:0;margin-right:auto;
+    text-align:left}
+  [dir="rtl"] .trade-card-pnl .stat-label{margin-right:0;margin-left:6px}
+  [dir="rtl"] .market-status,[dir="rtl"] .market-chart-tools,
+  [dir="rtl"] .module-toggle-grid .switch{
+    margin-left:0;margin-right:auto}
+  [dir="rtl"] .audit-expand{margin-left:0;margin-right:8px}
+  [dir="rtl"] .skip-link{left:auto;right:16px}
+  [dir="rtl"] .journal-table th:last-child,
+  [dir="rtl"] .journal-table td:last-child{
+    right:auto;left:0;box-shadow:1px 0 0 var(--border)}
+  [dir="rtl"] .section-search input{padding-left:12px;padding-right:0}
+  [dir="rtl"] .link-list{padding-right:0;padding-left:4px}
+  @media(max-width:900px){
+    [dir="rtl"] .cat-row.is-sub{margin-right:12px}
+  }
+  @media(max-width:640px){
+    [dir="rtl"] .cat-row.is-sub{margin-right:8px}
+    [dir="rtl"] .numeric-input>input{padding-left:56px}
+    [dir="rtl"] .mini-bar-value{text-align:right}
+    [dir="rtl"] table.card-table .amount-cell,
+    [dir="rtl"] table.card-table-wide .amount-cell{text-align:right}
+  }
+
+  /* Codes, emails, dates and numbers stay left-to-right inside
+     the mirrored layout; chart time axes do too. */
+  [dir="rtl"] input[type="email"],[dir="rtl"] input[type="password"],
+  [dir="rtl"] input[type="number"],[dir="rtl"] .code-input,
+  [dir="rtl"] .date-input input,[dir="rtl"] .numeric-input input{
+    direction:ltr;text-align:left}
+  [dir="rtl"] .code-input{text-align:center}
+  [dir="rtl"] .recharts-wrapper{direction:ltr}
+  [dir="rtl"] .chart-tooltip{direction:rtl;text-align:right}
+}
+@media print{
+  [dir="rtl"] .fj-print-doclabel{text-align:left!important}
+  [dir="rtl"] th,[dir="rtl"] td{text-align:right!important}
+  [dir="rtl"] td.num,[dir="rtl"] th.num,[dir="rtl"] .amount{
+    text-align:left!important}
 }

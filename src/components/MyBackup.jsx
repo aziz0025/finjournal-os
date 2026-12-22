@@ -3,6 +3,7 @@ import { api, apiBlob, apiUpload, describeError, saveBlob, setToken } from '../a
 import { countLabel, fmtBytes, fmtDateTime } from '../utils.js';
 import { validateBackupFilename } from '../lib/adapter-backup.js';
 import { ConfirmDelete, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionHead, useNotice } from './ui.jsx';
+import { getNumberLocale } from '../lib/i18n.js';
 
 /* ------------------------------------------------------------------ *
  * My backup & restore — Supabase edition.
@@ -82,7 +83,7 @@ export function CountsTable({ counts }) {
           {entries.map(([k, v]) => (
             <tr key={k}>
               <td>{pluralOf(k, 2).replace(/^\d+\s+/, '').replace(/^./, (c) => c.toUpperCase())}</td>
-              <td><strong>{Number(v).toLocaleString('en-GB')}</strong></td>
+              <td><strong>{Number(v).toLocaleString(getNumberLocale())}</strong></td>
             </tr>
           ))}
         </tbody>

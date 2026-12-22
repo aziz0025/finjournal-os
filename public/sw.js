@@ -1,4 +1,4 @@
-/* FinJournal OS v13.16.1 — service worker (safe cache + update).
+/* FinJournal OS v13.17.0 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -20,7 +20,7 @@
    Push/notification handling is unchanged: closed-app push only
    arrives when VAPID server keys are configured. */
 
-const SW_VERSION = '13.16.1';
+const SW_VERSION = '13.17.0';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];
