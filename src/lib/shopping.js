@@ -5,7 +5,7 @@
  *
  * A shopping list is a checklist only: name / date / store / notes /
  * is_template on the list, and name / quantity / unit / type /
- * category / note / checked on each item. Since v13.17.7 the
+ * category / note / checked on each item. Since v13.17.8 the
  * classification is a real per-user hierarchy, like Finance:
  * editable Shopping Types, each containing editable Categories
  * inside it (shopping_types / shopping_categories rows, seeded
@@ -15,10 +15,19 @@
  * filtered by the chosen type. The item's text type/category are
  * kept as a snapshot of the linked names, so deleting a type or
  * category never loses what an item was filed under, and the
- * pre-v13.17.7 free-text subtype survives as a legacy snapshot
+ * pre-v13.17.8 free-text subtype survives as a legacy snapshot
  * (see mapLegacyShoppingClassification for the migration mapping).
  * There are deliberately NO price fields and NO money totals
  * anywhere in this module — progress is counted in items.
+ *
+ * Since v13.17.8 the Type + Category define a new item (Fruits /
+ * Apple): the add form has no free-text item name, a new item is
+ * stored and shown under its Category name, and every list and
+ * template row carries touch-friendly - quantity + controls.
+ * Items created earlier with their own custom name keep that name
+ * exactly (see shoppingItemDisplay); only an item whose stored
+ * name is its category name follows the category. Item rows are
+ * grouped under their Type heading, unclassified items last.
  *
  * Templates are ordinary lists flagged is_template: save any list
  * as a template, create a fresh unchecked list from a template,
@@ -189,6 +198,158 @@ export function formatQuantity(item) {
   return unit ? `${text} ${unit}` : text;
 }
 
+
+/* --- Quantity stepper (v13.17.8) -----------------------------------
+ * Whole quantities step by 1 and never go below 1 pack. A
+ * fractional quantity (e.g. 0.5 kg) steps by 0.5 and never goes
+ * below 0.5. `fractional` may be passed explicitly so an item that
+ * started fractional keeps its 0.5 steps while it passes through a
+ * whole value (0.5 -> 1 -> 1.5) during one editing session; by
+ * default it is derived from the current quantity. The result is
+ * never zero or negative. */
+export const isFractionalQuantity = (quantity) => {
+  const q = Number(quantity);
+  return Number.isFinite(q) && q > 0 && !Number.isInteger(q);
+};
+
+export function shoppingQuantityStep(quantity, fractional) {
+  const isFractional = fractional ?? isFractionalQuantity(quantity);
+  return isFractional ? 0.5 : 1;
+}
+
+export function shoppingQuantityMinimum(quantity, fractional) {
+  const isFractional = fractional ?? isFractionalQuantity(quantity);
+  return isFractional ? 0.5 : 1;
+}
+
+export function nextShoppingQuantity(quantity, direction, options = {}) {
+  const current = shoppingQuantity({ quantity });
+  const fractional = options.fractional ?? isFractionalQuantity(current);
+  const step = shoppingQuantityStep(current, fractional);
+  const minimum = shoppingQuantityMinimum(current, fractional);
+  const delta = Number(direction) < 0 ? -step : step;
+  const next = Math.round((current + delta) * 1000) / 1000;
+  return Math.max(minimum, next);
+}
+
+export function canDecreaseShoppingQuantity(quantity, options = {}) {
+  const current = shoppingQuantity({ quantity });
+  return current > shoppingQuantityMinimum(current, options.fractional);
+}
+
+/* --- Item display name (v13.17.8) ----------------------------------
+ * A new item is defined by Type + Category and displayed under its
+ * Category name. An older item with a custom name of its own
+ * (stored name different from its category snapshot) keeps that
+ * name exactly and is never renamed by a category change. */
+const sameShoppingName = (a, b) => String(a || '').trim().toLowerCase()
+  === String(b || '').trim().toLowerCase();
+
+export function isCustomShoppingItemName(item) {
+  const name = String(item?.name || '').trim();
+  if (!name) return false;
+  const category = itemCategory(item);
+  return !category || !sameShoppingName(name, category);
+}
+
+/**
+ * { name, custom, categoryRow } for one item row. `custom` names
+ * are the user's own text (never translated); a category-derived
+ * name follows the live category row when there is one, so a
+ * renamed category renames its derived items, while the stored
+ * snapshot keeps the name if the category was deleted.
+ */
+export function shoppingItemDisplay(item, categoryRow = null) {
+  if (isCustomShoppingItemName(item)) {
+    return { name: String(item.name).trim(), custom: true, categoryRow };
+  }
+  const name = String(categoryRow?.name || itemCategory(item)
+    || item?.name || '').trim();
+  return { name, custom: false, categoryRow };
+}
+
+/**
+ * The name to store when an item is saved: a legacy custom name is
+ * preserved verbatim; otherwise the chosen Category name defines
+ * the item; with no category the existing name is kept.
+ */
+export function shoppingItemNameForSave({ existing = null, categoryName = '' } = {}) {
+  if (existing && isCustomShoppingItemName(existing)) {
+    return String(existing.name).trim();
+  }
+  return String(categoryName || '').trim()
+    || String(existing?.name || '').trim();
+}
+
+/**
+ * Group item rows under their Shopping Type heading (v13.17.8):
+ * groups follow the hierarchy type order, a type that only
+ * survives as an item snapshot (its type row was deleted, or a
+ * legacy label) keeps its own heading after the live types, and
+ * unclassified items come last under "Unclassified". Inside a
+ * group unchecked items stay first (the checked/remaining filter
+ * is applied by the caller before grouping), then categories in
+ * hierarchy order, then the user's item order. Works the same for
+ * lists and templates. Never mutates.
+ */
+export function groupShoppingItemsByType(items, types = [], categories = []) {
+  const typeRows = sortShoppingHierarchyRows(types);
+  const typeById = new Map(typeRows.map((row) => [String(row.id), row]));
+  const categoryById = new Map((categories || [])
+    .map((row) => [String(row.id), row]));
+  const groups = new Map();
+  const groupFor = (key, init) => {
+    if (!groups.has(key)) groups.set(key, { ...init, items: [] });
+    return groups.get(key);
+  };
+  for (const item of items || []) {
+    const typeRow = item?.shopping_type_id
+      ? typeById.get(String(item.shopping_type_id)) : null;
+    const snapshot = itemType(item);
+    if (typeRow) {
+      groupFor(`type:${typeRow.id}`, {
+        key: `type:${typeRow.id}`, typeId: typeRow.id,
+        name: typeRow.name, typeRow, unclassified: false,
+        order: typeRows.indexOf(typeRow),
+      }).items.push(item);
+    } else if (snapshot) {
+      groupFor(`snapshot:${snapshot.toLowerCase()}`, {
+        key: `snapshot:${snapshot.toLowerCase()}`, typeId: null,
+        name: snapshot, typeRow: null, unclassified: false,
+        order: typeRows.length + groups.size,
+      }).items.push(item);
+    } else {
+      groupFor('unclassified', {
+        key: 'unclassified', typeId: null, name: 'Unclassified',
+        typeRow: null, unclassified: true, order: Number.MAX_SAFE_INTEGER,
+      }).items.push(item);
+    }
+  }
+  const categoryOrder = (item) => {
+    const row = item?.shopping_category_id
+      ? categoryById.get(String(item.shopping_category_id)) : null;
+    return row ? numOr(row.sort_order, 0) : Number.MAX_SAFE_INTEGER;
+  };
+  return [...groups.values()]
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name))
+    .map(({ order, ...group }) => {
+      const rows = [...group.items].sort((a, b) => {
+        const byChecked = Number(isChecked(a)) - Number(isChecked(b));
+        if (byChecked) return byChecked;
+        const byCategory = categoryOrder(a) - categoryOrder(b);
+        if (byCategory) return byCategory;
+        const byOrder = numOr(a?.sort_order, 0) - numOr(b?.sort_order, 0);
+        if (byOrder) return byOrder;
+        const byCreated = String(a?.created_at || '')
+          .localeCompare(String(b?.created_at || ''));
+        if (byCreated) return byCreated;
+        return String(a?.name || '').localeCompare(String(b?.name || ''))
+          || String(a?.id || '').localeCompare(String(b?.id || ''));
+      });
+      return { ...group, items: rows, ...shoppingTotals(rows) };
+    });
+}
+
 function uniqueName(base, existingNames, suffix) {
   const taken = new Set((existingNames || [])
     .map((n) => String(n || '').trim().toLowerCase()));
@@ -258,7 +419,7 @@ export function groupShoppingItems(items) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Shopping Types -> Categories hierarchy (v13.17.7)                   */
+/* Shopping Types -> Categories hierarchy (v13.17.8)                   */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -505,7 +666,7 @@ export function nestShoppingHierarchy(types, categories) {
   }));
 }
 
-/* --- Legacy (pre-v13.17.7) free-text classification mapping ------ */
+/* --- Legacy (pre-v13.17.8) free-text classification mapping ------ */
 
 const normClass = (value) => String(value || '').trim().toLowerCase()
   .replace(/\s+/g, ' ');

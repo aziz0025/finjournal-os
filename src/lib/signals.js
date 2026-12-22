@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.7 — SMC signal records (pure logic).
+/* FinJournal OS v13.17.8 — SMC signal records (pure logic).
    v13.15.3: the same pure logic is generated into the
    market-prices Edge Function (scripts/build-market-shared.py)
    so the every-minute background evaluator records/evaluates

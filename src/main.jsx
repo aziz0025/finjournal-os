@@ -8,7 +8,7 @@ import {
 import { normalizeLaunchHash } from './routing.js';
 import { initI18n } from './lib/i18n.js';
 
-/* v13.17.7 launch rule, before anything renders: every fresh app
+/* v13.17.8 launch rule, before anything renders: every fresh app
  * launch, reopen or refresh starts on Home (Dashboard), whatever
  * hash the browser restored — an explicit deep link opened as a
  * fresh launch (for example #/reports) also goes Home. The initial
@@ -18,7 +18,7 @@ import { initI18n } from './lib/i18n.js';
  * work normally (App's hashchange listener). */
 normalizeLaunchHash();
 
-/* v13.16.0 (preserved in v13.17.7): register the service worker for every page (previously
+/* v13.16.0 (preserved in v13.17.8): register the service worker for every page (previously
  * only Market did), check for a newer deployed build in parallel
  * (Home renders first — never blocked on the check), and recover
  * automatically if a lazy chunk/preload fails because this running
@@ -30,7 +30,7 @@ window.addEventListener('vite:preloadError', (event) => {
   recoverFromStaleBuild();
 });
 
-/* v13.17.7: apply the device language (English by default;
+/* v13.17.8: apply the device language (English by default;
  * Deutsch / فارسی load their dictionary chunk) before first
  * render, so the sign-in screen and Home never flash English
  * first. A dictionary load failure still renders the app. */

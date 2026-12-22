@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.7 — shared in-memory query cache.
+/* FinJournal OS v13.17.8 — shared in-memory query cache.
  *
  * One cache for the whole signed-in session so moving between pages
  * is instant: a page whose data was already loaded (or prefetched in
