@@ -11,7 +11,7 @@ secret ever reaches the browser.
 | `delete-account` | Delete your own account completely; requires `{password, confirm:"DELETE"}` (password re-verified; blocked for the sole admin) | Any signed-in user, for themselves only |
 | `send-email` | New-request alert to admins, account-notice resends, admin test email, report email with PDF attachment to your own address (SMTP or Resend) | Signed-in users; notices + test admins only |
 | `ai-assistant` | AI analysis of a summary of your own data; offline summary fallback with no key, optional per-request user key | Approved users |
-| `market-prices` | Read-only IG market DETAILS only (v13.18.0) for exactly 10 symbols (XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL): price/bid/ask/spread/daily change %/high/low/status/updated, shared 1.5s cache, labelled public fallback with no fabricated bid/ask. No chart, signals, candle storage, background evaluator, Telegram, or order/position endpoints | Approved users (`{action:"snapshot"}` only) |
+| `market-prices` | Read-only IG market DETAILS only (v13.18.1) for exactly 10 symbols (XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL): price/bid/ask/spread/daily change %/high/low/status/updated, shared 1.5s cache, labelled public fallback with no fabricated bid/ask. No chart, signals, candle storage, background evaluator, Telegram, or order/position endpoints | Approved users (`{action:"snapshot"}` only) |
 
 Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`).
 
@@ -32,7 +32,7 @@ not set them, and you must never copy the service-role key anywhere else.
 | `AI_MODEL` | Optional | `gpt-4o-mini` (default) |
 | `IG_USERNAME` / `IG_PASSWORD` / `IG_API_KEY` | For Market page | Your IG login + API key (My IG → Settings → API keys) |
 | `IG_ENV` | For Market page | `demo` or `live` — must match the IG account above |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `MARKET_CRON_SECRET` | No longer used (v13.18.0) | Market alerts/background evaluator were removed; these may be deleted |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `MARKET_CRON_SECRET` | No longer used (v13.18.1) | Market alerts/background evaluator were removed; these may be deleted |
 
 Without SMTP/Resend secrets, `send-email` replies
 `{ ok: false, error: "email_not_configured", message: "..." }` naming the

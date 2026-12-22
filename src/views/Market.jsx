@@ -11,7 +11,7 @@ import {
   sanitizeMarketQuote, snapshotBackoffMs, tickDirection,
 } from '../lib/market.js';
 
-/* Market (v13.18.0) — details only, fast by design.
+/* Market (v13.18.1) — details only, fast by design.
    Exactly 10 symbols in one shared-section box: live price, bid,
    ask, spread, daily change (absolute + %), high, low, updated
    time and status, ticking green/red on real received moves.
@@ -86,11 +86,15 @@ function DetailRow({ label, children, tone }) {
   );
 }
 
-function QuoteCard({ def, quote, tick, stale }) {
+function QuoteCard({ def, quote, tick, stale, timeZone }) {
   const clean = quote ? sanitizeMarketQuote(quote) : null;
   const direction = changeDirection(clean);
   const status = quoteStatusLabel(clean);
-  const updated = clean?.update_time || clean?.fallback_time || null;
+  // A public-fallback price is stamped when the fallback was
+  // fetched; an IG quote with its own update_time.
+  const updated = isFallbackQuote(clean)
+    ? clean?.fallback_time || clean?.update_time || null
+    : clean?.update_time || clean?.fallback_time || null;
   return (
     <article className="market-quote" aria-label={`${def.symbol} ${def.name}`}>
       <div className="market-quote-top">
@@ -127,7 +131,7 @@ function QuoteCard({ def, quote, tick, stale }) {
         <DetailRow label="Low">{formatMarketPrice(clean?.low, def.symbol)}</DetailRow>
         <DetailRow label="Status">{status}</DetailRow>
         <DetailRow label="Updated">
-          {updated ? formatMarketDateTime(updated) : '—'}
+          {updated ? formatMarketDateTime(updated, timeZone) : '—'}
         </DetailRow>
       </div>
       {isFallbackQuote(clean) ? (
@@ -139,7 +143,7 @@ function QuoteCard({ def, quote, tick, stale }) {
   );
 }
 
-export default function Market() {
+export default function Market({ user }) {
   const [snapshot, setSnapshot] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -249,6 +253,8 @@ export default function Market() {
     return map;
   }, [snapshot]);
 
+  // Header and every card share the user's Settings timezone.
+  const timeZone = user?.timezone || undefined;
   const configured = snapshot?.configured !== false;
   const stale = snapshot ? isSnapshotStale(snapshot.fetched_at, nowMs) : false;
   const environment = snapshot?.environment;
@@ -274,10 +280,10 @@ export default function Market() {
               Live prices tick every 2 seconds while Market is open
               (paused when the tab is hidden).
               {snapshot?.fetched_at ? (
-                <> Updated {formatMarketDateTime(snapshot.fetched_at)}</>
+                <> Updated {formatMarketDateTime(snapshot.fetched_at, timeZone)}</>
               ) : null}
               {stale && snapshot?.fetched_at ? (
-                <> · Stale price — last update {formatMarketDateTime(snapshot.fetched_at)}</>
+                <> · Stale price — last update {formatMarketDateTime(snapshot.fetched_at, timeZone)}</>
               ) : null}
             </p>
           </div>
@@ -327,6 +333,7 @@ export default function Market() {
                 quote={quotesBySymbol[def.symbol]}
                 tick={ticks[def.symbol]}
                 stale={stale}
+                timeZone={timeZone}
               />
             ))}
           </div>

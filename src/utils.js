@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.18.0';
+export const APP_VERSION = '13.18.1';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };

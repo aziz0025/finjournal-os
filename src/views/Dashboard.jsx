@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.0. */
+/* FinJournal OS v13.18.1. */
 import React, { useCallback, useEffect, useState } from 'react';
 import { CashFlowChart, CompositionChart, DonutChart, NetAreaChart, ProgressRing, TrendArea } from '../components/charts.jsx';
 import { directionLabel } from '../financeTypes.js';
