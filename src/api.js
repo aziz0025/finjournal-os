@@ -100,7 +100,7 @@ import {
 } from './lib/queryCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.17.8 shared query cache: instant page navigation from one
+/* v13.17.9 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -352,7 +352,7 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
     return new ApiError(503, 'This part of FinJournal OS needs the latest '
-      + 'database upgrade. The administrator needs to run upgrade-v13.17.8.sql '
+      + 'database upgrade. The administrator needs to run upgrade-v13.18.0.sql '
       + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
   }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -500,86 +500,15 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
   }
   return data;
 }
-/** Market data via the market-prices Edge Function (read-only IG
- *  prices; import_history stores user-confirmed MetaTrader history
- *  into shared candles and cannot trade).
- *  Body: {action:'snapshot'}, {action:'candles',symbol,timeframe},
- *  {action:'import_history',symbol,timeframe,environment,candles} or
- *  the signal actions (signals / record_signal / signal_update /
- *  notification_prefs / push_subscription / telegram_status /
- *  telegram_test / background_status / background_evaluate).
- *  Strict M5 signals only; the background evaluator (pg_cron
- *  every minute) uses the same function with an internal secret
- *  the browser never sees.
- *  Resolves {configured:false,...} (HTTP 200) when IG secrets are not
- *  set yet, so the Market page can show setup instructions. */
-export async function fetchMarketPrices(body) {
-  // Import batches get longer; snapshot/candle reads stay snappy.
-  return invokeEdge('market-prices', body, {
-    timeoutMs: body?.action === 'import_history'
-      || body?.action === 'background_evaluate' ? 60_000 : 25_000,
-  });
-}
-/** SMC signal history (v13.15.3, M5 only) via the same market-prices Edge
- *  Function. Signals are shared analysis records (order type,
- *  entry zone, SL/TP, status/result); recording or updating one
- *  can never place, change or close a trade. */
-export async function fetchMarketSignals(filters = {}) {
-  const result = await fetchMarketPrices({ action: 'signals', ...filters });
-  return Array.isArray(result?.signals) ? result.signals : [];
-}
-export async function recordMarketSignal(signal) {
-  return fetchMarketPrices({ action: 'record_signal', signal });
-}
-export async function updateMarketSignal(update) {
-  return fetchMarketPrices({ action: 'signal_update', ...update });
-}
-export async function fetchMarketNotificationPrefs() {
-  const result = await fetchMarketPrices({ action: 'notification_prefs' });
-  return result?.prefs || null;
-}
-export async function saveMarketNotificationPrefs(prefs) {
-  const result = await fetchMarketPrices(
-    { action: 'notification_prefs', prefs });
-  return result?.prefs || null;
-}
-export async function saveMarketPushSubscription(subscription) {
-  return fetchMarketPrices({
-    action: 'push_subscription', subscription,
-    user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : null,
-  });
-}
-/** Telegram status (v13.15.3): configured/not + missing secret
- *  NAMES only, via the Edge Function. The bot token/chat id live
- *  only in Supabase Edge Function secrets, never in the browser. */
-export async function fetchTelegramStatus() {
-  const result = await fetchMarketPrices({ action: 'telegram_status' });
-  return result?.telegram || null;
-}
-/** Send a Telegram test message (owner/admin only, enforced
- *  server-side from the caller's profile role). */
-export async function sendTelegramTest() {
-  const result = await fetchMarketPrices({ action: 'telegram_test' });
-  return result?.telegram || null;
-}
-/** Background evaluator status (v13.15.3): last pg_cron check,
- *  its status/error and the next expected minute tick, via the
- *  market-prices Edge Function. Secret NAMES/booleans only; the
- *  MARKET_CRON_SECRET value lives in Edge Function secrets +
- *  Supabase Vault, never in the browser. */
-export async function fetchMarketBackgroundStatus() {
-  const result = await fetchMarketPrices({ action: 'background_status' });
-  return result?.background || null;
-}
-/** Run one background collect/evaluate now (owner/admin only,
- *  enforced server-side; the every-minute path is pg_cron with
- *  the internal secret, not the browser). */
-export async function runMarketBackgroundEvaluation() {
-  return fetchMarketPrices({ action: 'background_evaluate' });
-}
-export async function removeMarketPushSubscription(endpoint) {
-  return fetchMarketPrices(
-    { action: 'push_subscription', unsubscribe_endpoint: endpoint });
+/** Market details via the market-prices Edge Function (v13.18.0,
+ *  read-only IG snapshot for exactly 10 symbols; the chart, SMC
+ *  robot, signals, candle collection/import, background
+ *  evaluator and Telegram alerts were removed because the chart
+ *  slowed the app). Body: {action:'snapshot'} only.
+ *  Resolves {configured:false,...} (HTTP 200) when IG secrets are
+ *  not set yet, so the Market page can show setup instructions. */
+export async function fetchMarketPrices(body = { action: 'snapshot' }) {
+  return invokeEdge('market-prices', body, { timeoutMs: 25_000 });
 }
 async function audit(action, details = {}) {
   try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }
@@ -747,7 +676,7 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
-    // v13.17.8 per-user UI language; null before the SQL upgrade
+    // v13.17.9 per-user UI language; null before the SQL upgrade
     // (device language then applies, English by default).
     language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
@@ -4765,7 +4694,7 @@ async function shoppingClearChecked(ctx, id) {
   };
 }
 
-/* ---------------- shopping types & categories (v13.17.8) ----------------
+/* ---------------- shopping types & categories (v13.17.9) ----------------
  * Editable per-user hierarchy, like Finance: Shopping Types, each
  * containing Categories inside it. Presets are seeded by SQL; from
  * then on every row is the user's own (add / rename / delete /
@@ -4904,7 +4833,7 @@ async function shoppingCategoryUpdate(ctx, id, body) {
       })
       .eq('user_id', ctx.user.id).eq('shopping_category_id', id));
     if (name !== existing.name) {
-      // v13.17.8: an item defined by its category (stored name is
+      // v13.17.9: an item defined by its category (stored name is
       // the old category name) follows the rename; an older item
       // with its own custom name is never renamed.
       await unwrap(supabase.from('shopping_items')
@@ -4961,7 +4890,7 @@ async function shoppingHierarchyReorder(ctx, body, kind) {
 
 /**
  * Find or create the hierarchy rows one legacy mapping points at
- * (restore of a pre-v13.17.8 backup, or a legacy item create).
+ * (restore of a pre-v13.17.9 backup, or a legacy item create).
  * Preset rows are recreated with their preset_key only when the
  * mapping needs them and they are absent.
  */
@@ -5030,7 +4959,7 @@ async function resolveLegacyShoppingRows(ctx, hierarchy, mapping) {
 
 /**
  * After restoring a backup: seed the presets when the backup carried
- * no hierarchy at all (pre-v13.17.8 backup), then file every
+ * no hierarchy at all (pre-v13.17.9 backup), then file every
  * unlinked item that still carries legacy type/subtype/category
  * text. Items already linked (current backups) are untouched, and
  * an unclassified item stays unclassified.
@@ -5156,7 +5085,7 @@ function shoppingItemValues(body, existing = null, classification = null) {
   const checkedGiven = has(body, 'checked');
   const checked = checkedGiven ? truthy(body.checked)
     : existing ? existing.checked : false;
-  // v13.17.8: Type + Category define a new item, so its stored
+  // v13.17.9: Type + Category define a new item, so its stored
   // name is the Category name and no free-text name is needed.
   // An explicit name still wins (legacy custom names, backups,
   // older clients); on update without a name, a custom legacy
@@ -6616,7 +6545,7 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
-  // Inline logo data URI (v13.17.8): report email header needs no
+  // Inline logo data URI (v13.17.9): report email header needs no
   // binary logo file on the host; clients that block data: images
   // simply show the wordmark beside it.
   const logoUrl = LOGO_REPORT_DATA_URI;
@@ -7949,7 +7878,7 @@ async function replaceUserData(ctx, parsed) {
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
-    // Shopping hierarchy (v13.17.8): a pre-hierarchy backup carries
+    // Shopping hierarchy (v13.17.9): a pre-hierarchy backup carries
     // no shopping_types, so seed the presets and file its items
     // from their legacy type/subtype/category text; a current
     // backup restores its hierarchy above and this only links any

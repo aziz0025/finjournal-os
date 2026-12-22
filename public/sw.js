@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.8 — service worker (safe cache + update).
+/* FinJournal OS v13.18.0 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -17,15 +17,16 @@
      skipWaiting + clients.claim make the update take over at once,
      and the page reloads itself once (deferred while typing) so
      code and worker are never mixed-version.
-   v13.17.8: cache writes are awaited (a worker terminated
+   v13.18.0: cache writes are awaited (a worker terminated
    mid-write could otherwise lose the fresh shell/asset), and
    the page-side --fj-css-version check (src/lib/serviceWorker.js)
    guarantees fresh JS never renders on stale CSS — the exact
    mixed-version state behind the iPad consolidated-panel report.
-   Push/notification handling is unchanged: closed-app push only
-   arrives when VAPID server keys are configured. */
+   v13.18.0: signal push/notification handling was removed with
+   the Market chart/signals; this worker only does safe caching
+   and update recovery. */
 
-const SW_VERSION = '13.17.8';
+const SW_VERSION = '13.18.0';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];
@@ -126,37 +127,5 @@ self.addEventListener('fetch', (event) => {
       if (cached) return cached;
       throw err;
     }
-  })());
-});
-
-self.addEventListener('push', (event) => {
-  let title = 'FinJournal OS signal';
-  let body = 'A Market signal changed.';
-  try {
-    const data = event.data ? event.data.json() : {};
-    if (data.title) title = String(data.title);
-    if (data.body) body = String(data.body);
-  } catch {
-    if (event.data) body = event.data.text() || body;
-  }
-  event.waitUntil(self.registration.showNotification(title, {
-    body,
-    icon: './favicon.svg',
-    badge: './favicon.svg',
-    tag: 'finjournal-signal',
-  }));
-});
-
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({
-      type: 'window', includeUncontrolled: true,
-    });
-    for (const client of windows) {
-      if ('focus' in client) return client.focus();
-    }
-    if (self.clients.openWindow) return self.clients.openWindow('./');
-    return undefined;
   })());
 });

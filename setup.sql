@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) v13.17.8 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.18.0 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -12,65 +12,22 @@
 --      (If you promoted yourself to 'admin' first and re-run this file,
 --      the earliest approved admin becomes Owner automatically.)
 -- Safe to run again: idempotent, never deletes user financial
--- data (shared Market candles prune to XAUUSD/EURUSD latest 300
--- per timeframe; shared signal history keeps only strict M5
--- signals -- minimum 1:3 RR, confidence >= 70 -- so re-running
--- deletes any non-M5 / RR-under-3 signal rows), and re-running
--- can never change or duplicate the existing Owner.
--- EXISTING project already on v13.17.7? Use
--- upgrade-v13.17.8.sql instead (the v13.17.8 delta only: Shopping
--- Type + Category define the item, grouped rows and -/+ quantity
--- controls; frontend-only version stamp, no table, cron, signal,
--- Telegram or calculation change, strict M5 signals and the
--- every-minute background evaluator preserved unchanged).
--- On v13.17.6? Run upgrade-v13.17.7.sql, then
--- upgrade-v13.17.8.sql.
--- On v13.17.5? Run upgrade-v13.17.6.sql, upgrade-v13.17.7.sql,
--- then upgrade-v13.17.8.sql.
--- On v13.17.3? Run upgrade-v13.17.4.sql, upgrade-v13.17.6.sql,
--- then upgrade-v13.17.7.sql, then upgrade-v13.17.8.sql.
--- On v13.17.2? Run upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
--- upgrade-v13.17.8.sql.
--- On v13.17.0/v13.17.1? Run upgrade-v13.17.2.sql, then
--- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql and
--- upgrade-v13.17.8.sql.
--- On v13.16.1? Run upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
--- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
--- upgrade-v13.17.8.sql.
--- On v13.16.0? Run upgrade-v13.16.1.sql, upgrade-v13.17.0.sql,
--- upgrade-v13.17.2.sql, upgrade-v13.17.3.sql,
--- upgrade-v13.17.4.sql, upgrade-v13.17.6.sql,
--- upgrade-v13.17.7.sql, then upgrade-v13.17.8.sql.
--- On v13.15.3? Run upgrade-v13.16.0.sql, upgrade-v13.16.1.sql,
--- upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
--- upgrade-v13.17.3.sql, upgrade-v13.17.4.sql,
--- upgrade-v13.17.6.sql, upgrade-v13.17.7.sql, then
--- upgrade-v13.17.8.sql.
--- On v13.15.1? Run upgrade-v13.15.2.sql, then
--- upgrade-v13.15.3.sql (and finish
--- BACKGROUND-EVALUATOR-SETUP-v13.15.3.md: Edge secret
--- MARKET_CRON_SECRET + Vault secrets by name, no values in SQL).
--- On v13.15.0? Run upgrade-v13.15.1.sql, then
--- upgrade-v13.15.2.sql, then upgrade-v13.15.3.sql.
--- On v13.14.5/v13.14.6? Run upgrade-v13.15.0.sql, then
--- upgrade-v13.15.1.sql, upgrade-v13.15.2.sql and
--- upgrade-v13.15.3.sql (then VACUUM ANALYZE
--- public.market_candles as a separate query).
--- On v13.4.0? Use upgrade-v13.14.sql, then upgrade-v13.14.2.sql,
--- then upgrade-v13.14.3.sql, upgrade-v13.14.4.sql and
--- upgrade-v13.14.5.sql. On
--- v12.5.0? Run upgrade-v13.4.sql then upgrade-v13.5.sql, or just
--- upgrade.sql.
--- Older project? Use upgrade.sql (same body as this file, upgrade
--- instructions).
+-- or trading-journal data, and re-running can never change or
+-- duplicate the existing Owner. Market is details only since
+-- v13.18.0 (exactly 10 symbols, read-only IG snapshot; no
+-- chart, SMC robot, signals, candle storage/import, background
+-- evaluator or Telegram): the final delta unschedules the old
+-- every-minute cron job and drops the market-only tables/RPCs.
+-- EXISTING project already on v13.17.7, v13.17.8 or v13.17.9?
+-- Use upgrade-v13.18.0.sql instead (the v13.18.0 delta only),
+-- then redeploy ONLY the market-prices Edge Function (Verify
+-- JWT OFF for market-prices only), then upload the frontend.
+-- Older project? Use upgrade.sql (same body as this file,
+-- upgrade instructions).
 -- VERIFY JWT: OFF for market-prices ONLY (the publishable
--- sb_publishable_ key is not a JWT, so the platform check would
--- reject the pg_net background call; the function enforces the
--- internal-secret / approved-user gate itself). Every other
--- Edge Function keeps Verify JWT ON.
+-- sb_publishable_ key is not a JWT; the function enforces the
+-- signed-in approved-user gate itself). Every other Edge
+-- Function keeps Verify JWT ON.
 -- CLI users: supabase db push applies supabase/migrations/.
 -- ============================================================================
 -- ============================================================================
@@ -6408,3 +6365,163 @@ on conflict (key) do update set value=excluded.value, updated_at=now();
 
 -- Verify:
 --   select value from public.app_meta where key = 'schema_version';  -- 13.17.8
+
+-- FinJournal OS (Supabase Edition) -- v13.17.9 delta (0031):
+-- Market live price movement like MT5/TradingView. While the
+-- Market page is open, Live is on and the tab is visible, the
+-- browser polls the shared snapshot every 2 seconds: bid, ask
+-- and spread cards tick, the chart price line and axis label
+-- move smoothly to each real received price, the current
+-- candle ticks from real quotes only (green flash up, red
+-- flash down), and zoom/pan/SMC overlays are preserved with no
+-- reload or page jump. Polling pauses while the tab is hidden,
+-- resumes immediately on return, backs off on errors (longer
+-- on 429), and a price with no fresh snapshot for over
+-- 10 seconds is labelled Stale, never live. The market-prices
+-- Edge Function serves every user from one shared 1.5-second
+-- snapshot cache, so IG sees at most ~30 bulk snapshot calls
+-- per minute in total however many users watch, plus the
+-- unchanged every-minute background evaluator; IG failure
+-- backoff (10s, 30s on IG 429) and once-a-minute epic probing
+-- protect the IG quota, and no IG historical endpoint is
+-- called. XAUUSD and EURUSD only, rolling exactly the latest
+-- 300 candles per symbol/timeframe, strict M5 signals
+-- (RR>=1:3, confidence>=70, kill zone, HTF, sweep,
+-- displacement, FVG/OB), Telegram and the background evaluator
+-- are preserved unchanged. Shared-section-box design preserved:
+-- one shared large Jet Black #0A0A0A box, thin #35A2F5 border,
+-- no inner divider/coloured lines; trilingual English/Deutsch/
+-- فارسی with RTL, the chosen logo and calculations preserved.
+-- The stylesheet version stamp (--fj-css-version 13.17.9) and
+-- the JS/CSS mismatch self-recovery are preserved, so a device
+-- still holding older CSS updates itself once.
+-- No table, column, policy, RPC, cron, signal, Telegram or
+-- data change. This delta only stamps the app/schema version
+-- markers. The market-prices Edge Function MUST be redeployed
+-- from edge-functions/market-prices.ts for the 1.5-second
+-- shared cache (Verify JWT OFF for market-prices only, ON for
+-- every other function; no secret changes).
+-- Run AFTER v13.17.8. Idempotent: safe to run again. Back up
+-- first (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.9'), ('app_version','13.17.9')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- Verify:
+--   select value from public.app_meta where key = 'schema_version';  -- 13.17.9
+
+-- FinJournal OS (Supabase Edition) -- v13.18.0 delta (0032):
+-- Market details only. At the user's explicit request the
+-- Market chart, SMC robot, signals/signal history, candle
+-- collection/import, background evaluator and Telegram
+-- notifications are removed because the chart slowed the app.
+-- Market now shows exactly 10 symbols (XAUUSD, EURUSD, GBPUSD,
+-- USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL) with
+-- live price / bid / ask / spread / daily change % / high /
+-- low / updated time + status, read-only from IG through the
+-- market-prices Edge Function (shared 1.5s cache, labelled
+-- public fallback, bid/ask never fabricated). Nothing is
+-- stored and nothing runs in the background any more.
+--
+-- This delta, idempotently:
+--   1. Unschedules the pg_cron background-evaluator job
+--      'finjournal-market-background-every-minute' if it exists
+--      (guarded: a project without pg_cron/pg_net is a no-op).
+--   2. Drops the market-only RPCs (candle record/import/prune,
+--      signal upsert/status, background run/notification claim
+--      + finish, pending-notification list, cron invoker).
+--   3. Drops the market-only tables: market_candles,
+--      market_signals, market_signal_notifications,
+--      market_background_runs, market_notification_prefs and
+--      market_push_subscriptions (their indexes, policies and
+--      set_updated_at triggers go with them). This permanently
+--      deletes stored candles, signal history, notification
+--      preferences/subscriptions and background run logs --
+--      shared Market data only.
+--   4. Stamps schema_version / app_version 13.18.0.
+--
+-- Safety: NO user financial or trading-journal data is touched
+-- -- profiles, accounts, transactions, transfers, budgets,
+-- planning, work hours, shopping, debts, trading accounts,
+-- trades, attachments and backups are all preserved exactly.
+-- The dropped tables have no foreign keys from user-data
+-- tables (only market_signal_notifications -> market_signals,
+-- dropped first, and the two per-user Market preference tables
+-- -> profiles, which is the safe direction). Drops therefore
+-- deliberately use NO CASCADE: if anything unexpected ever
+-- depended on a market table, this script would fail loudly
+-- instead of deleting user data. The shared set_updated_at()
+-- function is kept (other tables use it).
+--
+-- Secrets: the IG_* Edge Function Secrets stay exactly as they
+-- are (names only: IG_USERNAME / IG_PASSWORD / IG_API_KEY /
+-- IG_ENV). TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID and
+-- MARKET_CRON_SECRET are no longer read by any code and may be
+-- deleted from Edge Function Secrets / Vault by the owner at
+-- leisure; this script never touches secret values.
+--
+-- Run AFTER v13.17.9 (or v13.17.8 / v13.17.7 -- the market
+-- objects removed here are the same; v13.17.8/v13.17.9 were
+-- frontend-only stamps). Then redeploy ONLY the market-prices
+-- Edge Function (Verify JWT OFF for market-prices only, ON for
+-- every other function), then upload the frontend. Idempotent:
+-- safe to run again. Back up first (Settings -> My backup,
+-- keep the file off the site).
+
+-- 1. Stop the every-minute background evaluator first, so no
+--    tick can fire while its tables/functions are dropped.
+do $$
+declare
+  v_jobid bigint;
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron')
+     and to_regclass('cron.job') is not null then
+    execute 'select jobid from cron.job where jobname = $1'
+      into v_jobid
+      using 'finjournal-market-background-every-minute';
+    if v_jobid is not null then
+      execute 'select cron.unschedule($1)' using v_jobid;
+      raise notice 'FinJournal v13.18.0: background evaluator cron job % unscheduled.', v_jobid;
+    end if;
+  end if;
+exception when others then
+  raise notice 'FinJournal v13.18.0: could not unschedule the background evaluator cron job (%). Unschedule finjournal-market-background-every-minute manually in Dashboard -> Database -> Cron, then re-run this file.', sqlerrm;
+end;
+$$;
+
+-- 2. Market-only RPCs (no CASCADE: nothing else may depend on
+--    them, and a surprise dependency must fail, not delete).
+drop function if exists public.invoke_market_background_evaluator();
+drop function if exists public.list_pending_market_signal_notifications(integer);
+drop function if exists public.finish_market_signal_notification(uuid, text, text, integer, text);
+drop function if exists public.claim_market_signal_notification(uuid, text);
+drop function if exists public.finish_market_background_run(uuid, text, jsonb, text);
+drop function if exists public.claim_market_background_run(text);
+drop function if exists public.update_market_signal_status(uuid, text, timestamptz, timestamptz, numeric, numeric);
+drop function if exists public.upsert_market_signal(jsonb);
+drop function if exists public.import_market_candles(text, text, text, jsonb);
+drop function if exists public.record_market_quotes(text, jsonb);
+drop function if exists public.prune_market_candles(text, text, text);
+
+-- 3. Market-only tables, child first (notifications reference
+--    signals). Indexes, RLS policies and triggers on these
+--    tables are dropped with them. No CASCADE, as above.
+drop table if exists public.market_signal_notifications;
+drop table if exists public.market_background_runs;
+drop table if exists public.market_push_subscriptions;
+drop table if exists public.market_notification_prefs;
+drop table if exists public.market_signals;
+drop table if exists public.market_candles;
+
+-- 4. Version stamp.
+insert into public.app_meta (key, value)
+values ('schema_version','13.18.0'), ('app_version','13.18.0')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- Verify:
+--   select value from public.app_meta where key = 'schema_version';  -- 13.18.0
+--   select to_regclass('public.market_candles'),
+--          to_regclass('public.market_signals');  -- both null
+--   -- and, where pg_cron exists, no row for
+--   -- 'finjournal-market-background-every-minute' in cron.job.

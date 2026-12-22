@@ -25,10 +25,10 @@ def shared(extra: tuple[str, ...] = ()) -> tuple[str, str]:
     """(imports, body) with shared imports hoisted to the module top.
 
     cors/supabase are always inlined; any other _shared module the
-    function imports (email.ts for admin-actions/send-email,
-    market-smc.ts -- the generated SMC/signal logic -- for
-    market-prices) is inlined too, so unrelated bundles stay free
-    of the SMTP client and the SMC engine.
+    function imports (email.ts for admin-actions/send-email) is
+    inlined too, so unrelated bundles stay free of the SMTP
+    client. (v13.18.0: market-prices is details-only and imports
+    no market logic module.)
     """
     imports, parts = [], []
     for name in ("cors.ts", "supabase.ts", *extra):
@@ -48,12 +48,7 @@ def bundle(name: str) -> str:
     # Drop imports of shared helpers; keep external imports (npm/https).
     src = re.sub(r'import\s*\{[^}]*\}\s*from\s*"\.\./_shared/[^"]+";\n', "", src)
     version = json.loads((ROOT / "package.json").read_text())["version"]
-    # market-smc.ts is generated plain-JS pure logic shared with
-    # the browser; @ts-nocheck (must be the first comment) keeps
-    # the Dashboard deploy from type-checking implicit anys in it.
-    nocheck = ("// @ts-nocheck -- generated bundle; market-smc logic "
-               "is plain JS shared with the frontend.\n"
-               if "market-smc.ts" in extra else "")
+    nocheck = ""
     header = (
         f"// FinJournal OS v{version} — {name} (single-file paste bundle)\n"
         + nocheck

@@ -14,11 +14,13 @@ from any phone, tablet, or computer — **with no home server to run**.
   session, risk, emotions, and analytics (win rate, profit factor,
   drawdown, performance by strategy / instrument / session).
 - Market clock for Sydney / Tokyo / London / New York sessions.
-- Market page: read-only IG prices and charts for XAUUSD, BTCUSD,
-  EURUSD, GBPUSD, US30 and NAS100 (optional; needs IG secrets in
-  Supabase, see the v13.13.0 upgrade notes), plus Import history:
-  MetaTrader 4/5 CSV/TSV/TXT exports into the shared Market candles
-  after a preview and explicit confirm. It cannot trade.
+- Market page (v13.18.0, details only): fast read-only live IG
+  details for exactly 10 symbols — XAUUSD, EURUSD, GBPUSD, USDJPY,
+  USDCHF, XAGUSD, BTCUSD, US30, NAS100 and USOIL — price, bid, ask,
+  spread, daily change %, high, low, updated time and status in one
+  shared section box (optional; needs IG secrets in Supabase). No
+  chart, no signals, nothing stored, nothing in the background.
+  It cannot trade.
 - Registration with email verification, then **admin approval** —
   nobody gets in unless you approve them.
 - Full interface in **English, Deutsch or فارسی** (Persian/Dari,
@@ -1856,6 +1858,119 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.18.0 (Market details only — chart and signals removed)
+
+At the user's explicit request, Market is now **details only**
+because the chart slowed the app. The Market chart, SMC robot,
+signals and signal history, candle collection/import, the
+every-minute background evaluator and Telegram notifications are
+**removed**. Market shows exactly **10 symbols** — XAUUSD,
+EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100
+and USOIL — in one shared large section box (Jet Black
+`#0A0A0A`, thin `#35A2F5` border, borderless panels inside, no
+inner divider or coloured side lines), responsive on phone
+(one column), tablet and computer. Each symbol shows live
+price, bid, ask, spread, daily change and change %, high, low,
+status and updated time, ticking green up / red down every
+2 seconds while Market is open, Live is on and the tab is
+visible (paused while hidden, Stale after 10 seconds without a
+fresh price). Prices are read-only from IG through the
+`market-prices` Edge Function using the existing `IG_USERNAME`
+/ `IG_PASSWORD` / `IG_API_KEY` / `IG_ENV` secrets (names only,
+never in GitHub, the website or chat), with correct per-symbol
+scaling/sanity (FX points, USDJPY, silver, Bitcoin, indices,
+oil), one shared 1.5-second cache for every user (at most ~30
+IG bulk snapshot calls per minute in total, and nothing while
+Market is closed), failure/429 backoff, once-a-minute epic
+probing, and a labelled Public quote fallback whose bid/ask/
+spread stay empty — never fabricated. There are no trading
+endpoints; Market cannot place, change or close a trade.
+Everything else is preserved: all finance/trading-journal
+features and calculations, trilingual English/Deutsch/فارسی
+with Persian right-to-left, the chosen logo, navigation, and
+the stylesheet version stamp (`--fj-css-version` 13.18.0) with
+JS/CSS mismatch self-recovery.
+
+Upgrade order: back up first (Settings -> My backup, keep off
+the site), then run `upgrade-v13.18.0.sql` in the Supabase SQL
+Editor (idempotent; it unschedules the
+`finjournal-market-background-every-minute` cron job if it
+exists and drops the market-only candle/signal/notification/
+background tables and RPCs — stored candles, signal history,
+notification preferences/subscriptions and background logs are
+permanently deleted, shared Market data only; **no user
+financial or trading-journal data is touched**; verify
+schema_version 13.18.0). Then **redeploy only the
+`market-prices` Edge Function** from
+`edge-functions/market-prices.ts` (also supplied as
+`market-prices-v13.18.0-paste-bundle.ts`), with **Verify JWT
+OFF for `market-prices` only** and ON for every other function,
+exactly as before; no IG secret changes
+(`TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` /
+`MARKET_CRON_SECRET` are no longer read and may be deleted by
+the owner). Then upload the files in
+`UPLOAD-LIST-v13.18.0.txt` and wait for Pages. Open the app: it
+updates itself, starts on Home, shows 13.18.0, and Market is
+the fast 10-symbol details list on phone, iPad/tablet and
+computer. Do the three steps in one sitting: after the SQL
+step the old chart/signals stop working until the new frontend
+lands.
+
+## Upgrade to v13.17.9 (Market live price movement)
+
+Market prices now **move like MT5/TradingView**. While the
+Market page is open, **Live** is on and the tab is visible,
+prices tick **every 2 seconds**: the bid/ask/spread cards, the
+chart price line and its axis price label, and the current
+candle all move with each real received quote — a green flash
+when the price ticks up, red when it ticks down. Your zoom,
+pan and SMC overlays stay exactly where they are; there is no
+reload and no page jump. Only real received prices ever move
+the candle (the line animates smoothly toward the latest real
+price; no interpolated price is ever shown as real).
+
+It stays gentle on IG and on your battery/data: every signed-in
+user shares one **1.5-second snapshot cache** in the
+`market-prices` Edge Function, so IG sees at most about
+**30 bulk snapshot calls per minute in total** however many
+people or tabs are watching (plus the unchanged every-minute
+background evaluator), no IG historical allowance is used,
+polling **pauses while the tab is hidden** and resumes the
+moment you return, errors back off instead of retrying every
+tick (longer after a rate-limit answer), and a price with no
+fresh snapshot for over 10 seconds is labelled **Stale**,
+never presented as live. A labelled public fallback quote is
+still shown as **Public quote** with no fabricated bid/ask.
+
+Everything else is preserved exactly: XAUUSD and EURUSD only,
+rolling exactly the latest 300 candles per symbol/timeframe,
+strict **M5 signals at minimum 1:3 RR** with confidence at
+least 70, the every-minute background evaluator, Telegram,
+all features and calculations, the one-shared-large-box-per-
+section design in Jet Black `#0A0A0A` with thin `#35A2F5`
+borders and no inner divider or coloured lines, trilingual
+English/Deutsch/فارسی with Persian right-to-left, the chosen
+logo, desktop sidebar + phone bottom navigation, and strict
+per-user isolation. The stylesheet version stamp
+(`--fj-css-version` 13.17.9) and the JS/CSS mismatch
+self-recovery are preserved, so a device still holding older
+CSS updates itself once, with sign-in and data untouched.
+
+Upgrade order: back up first (Settings -> My backup, keep the
+file off the site), then run `upgrade-v13.17.9.sql` in the
+Supabase SQL Editor (idempotent version stamp only — no table,
+column, policy, cron, signal, Telegram or data change; verify
+schema_version 13.17.9). Then **redeploy only the
+`market-prices` Edge Function** from
+`edge-functions/market-prices.ts` (paste the whole file,
+**Verify JWT OFF for `market-prices` only**, ON for every
+other function, exactly as before; no secret changes — IG and
+Telegram secrets stay in Edge Function Secrets). Then upload
+the files in `UPLOAD-LIST-v13.17.9.txt` and wait for Pages.
+Open the app: it updates itself, starts on Home, shows
+13.17.9, and Market prices tick every 2 seconds on phone,
+iPad/tablet and computer.
 
 ## Upgrade to v13.17.8 (Shopping: Type + Category define the item)
 
