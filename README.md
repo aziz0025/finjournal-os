@@ -1855,6 +1855,58 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.17.5 (one shared large box per section)
+
+Correct interpretation of the section design, replacing the
+v13.17.3/v13.17.4 individual-KPI-card styling: each major
+section is **one shared large box containing everything**,
+not separate KPI boxes. In Reports, the whole Finance
+section is one box, the whole Trading section is one box,
+and Budgets, Planning, Work hours and Shopping are one box
+each. Finance Analytics is one box, Trading Analytics is
+one box, and on Home the Finance panel and the Trading
+panel are one shared box each (as are the Balances, Cash
+flow and budgets/planning/work/shopping panels). Every
+shared box is Jet Black `#0A0A0A` with a thin `#35A2F5`
+border on the black `#000000` page. Inside, the KPI/stat
+figures are borderless stats separated by clean spacing —
+no separate KPI card borders, no inner divider lines and
+no coloured side lines — and charts, tables and lists sit
+as quiet borderless inner panels so the section clearly
+reads as one box, on phone, tablet/iPad and computer, in
+English, Deutsch and فارسی (RTL), without overflowing. A
+KPI/stat grid that stands alone (Finance overview, Budgets,
+Planning, WorkHours, Shopping, Admin, debt totals, Market
+SMC/signal figures, trading-tool results and the other
+grids) is itself the one shared box, its stats borderless
+inside. Print/PDF is unchanged. The stylesheet version
+stamp (`--fj-css-version`) and the JS/CSS mismatch
+self-recovery from v13.17.4 are preserved, so a device
+still holding the individual-card CSS updates itself once,
+with sign-in and data untouched.
+
+Everything else is preserved exactly: all features and
+calculations, trilingual English/Deutsch/فارسی with Persian
+right-to-left, the chosen logo, desktop sidebar + phone
+bottom navigation, strict per-user isolation, and strict
+**M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with the
+every-minute background evaluator. **No Telegram change** and
+no secret changes.
+
+Upgrade order: back up first (Settings → My backup, keep off
+the site), run `upgrade-v13.17.5.sql` in the Supabase SQL
+Editor (idempotent version stamp only — no table, policy,
+cron, signal, Telegram or data change; verify
+schema_version 13.17.5). Then upload the files in
+`UPLOAD-LIST-v13.17.5.txt` and wait for Pages. **No Edge
+Function redeploy is needed** (the paste bundles only carry
+the new version header; Verify JWT stays OFF for
+`market-prices` only and ON for every other function,
+exactly as before). Open the app: it updates itself, starts
+on Home, shows 13.17.5, and each major section is one shared
+large box with borderless figures inside — on the iPad too,
+with no manual cache clearing.
+
 ## Upgrade to v13.17.4 (individual KPI/stat cards, enforced)
 
 Fixes the iPad report where the footer already showed 13.17.3

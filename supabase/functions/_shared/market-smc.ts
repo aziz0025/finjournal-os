@@ -1,9 +1,9 @@
-// FinJournal OS v13.17.4 — GENERATED FILE, do not edit.
+// FinJournal OS v13.17.5 — GENERATED FILE, do not edit.
 // Pure SMC + signal logic for the market-prices Edge
 // Function background evaluator, generated verbatim from
 // the frontend modules by scripts/build-market-shared.py:
-//   src/lib/smc.js sha256:d22dde30289fe98cf4fe4bac00500e9470e55aba20a163aff2658db2207497db
-//   src/lib/signals.js sha256:84e6268120772ad92d96e87584d29d05c88caa99c3b9b0a92f7cdadb34e8184f
+//   src/lib/smc.js sha256:41a08d3933d0200e1a97101adc7360e394627f571a1d8a61d66458ae0941d82d
+//   src/lib/signals.js sha256:f4c8455646aa3493f65806d0b6aaf2d2e5642be5dfa478e98c9fcea88e0478c5
 // Edit src/lib/smc.js / src/lib/signals.js, then regenerate
 // this file and the edge-functions/ paste bundles. The
 // parity test (tests/v13153-m5-strict-signals.test.js)
@@ -11,7 +11,7 @@
 // @ts-nocheck -- plain-JS pure logic, shared with the browser.
 
 // ---- generated from src/lib/smc.js ----
-/* FinJournal OS v13.17.4 — SMC Analysis Robot (read-only).
+/* FinJournal OS v13.17.5 — SMC Analysis Robot (read-only).
    v13.15.3 strict signals: M5 XAUUSD/EURUSD only, minimum 1:3 RR
    to the nearest realistic opposing liquidity/structure level,
    confidence >= 70, and kill zone + HTF alignment + liquidity
@@ -602,7 +602,7 @@ export function backtestSmc(candles, { spread = 0, maxBars = 400, timeframe = 'M
 }
 
 // ---- generated from src/lib/signals.js ----
-/* FinJournal OS v13.17.4 — SMC signal records (pure logic).
+/* FinJournal OS v13.17.5 — SMC signal records (pure logic).
    v13.15.3: the same pure logic is generated into the
    market-prices Edge Function (scripts/build-market-shared.py)
    so the every-minute background evaluator records/evaluates

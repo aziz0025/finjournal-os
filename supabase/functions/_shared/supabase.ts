@@ -17,7 +17,7 @@ export interface Profile {
   email_verified?: boolean | null;
   base_currency: string | null;
   timezone: string | null;
-  // v13.17.4 UI language ('en' | 'de' | 'fa'); absent before the
+  // v13.17.5 UI language ('en' | 'de' | 'fa'); absent before the
   // SQL upgrade, in which case English applies.
   language?: string | null;
 }

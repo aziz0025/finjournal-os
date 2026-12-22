@@ -4098,168 +4098,112 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.17.3 — individual KPI/stat cards (screen only).
-   User direction: every KPI/stat sits in its OWN equal box,
-   not in one consolidated panel. This layer supersedes the
-   v13.10.0/v13.10.1 grouped-panel treatment for KPI/stat
-   grids only (Finance Analytics, Trading Journal analytics,
-   Reports finance/trading, Home, Finance overview and the
-   other KPI/stat grids): the container is transparent and
-   borderless, separation is the grid gap, and each card is
-   Jet Black #0A0A0A with its own thin 0.5px #35A2F5 border.
-   Equal 1fr columns per row and stretched equal heights;
-   labels reserve two lines so values line up across a row,
-   subtext sits at the card foot and wraps cleanly (never
-   overflowing, never breaking a money value mid-number).
-   No coloured side lines. Chart cards and tables keep their
-   own boxes exactly as before; the market-clock session
-   strip and inner mini-boxes (debt figures, account minis,
-   tool results) are unchanged. Print/PDF is untouched:
-   everything below is inside @media screen. Trilingual
-   EN/DE/FA RTL: grid and text follow direction; German
-   long words hyphenate instead of widening a card.
+   v13.17.5 — one shared large box per major section
+   (screen only). Correct interpretation, replacing the
+   v13.17.3/v13.17.5 individual-KPI-card layers (removed):
+   each major section is ONE shared Jet Black #0A0A0A box
+   with a thin #35A2F5 border containing EVERYTHING in it —
+   Reports Finance, Reports Trading, Reports Budgets,
+   Reports Planning, Reports Work hours and Reports
+   Shopping; Finance Analytics; Trading Analytics; and on
+   Home the Balances, Cash flow, Finance and Trading
+   panels (plus the budgets/planning/work/shopping panel).
+   Inside the shared box there are NO separate KPI card
+   borders, no inner divider lines and no coloured side
+   lines: KPI/stat grids are borderless stats separated by
+   clean spacing, and chart/table/list blocks sit as quiet
+   borderless inner panels (spacing and type only) so the
+   section clearly reads as one box. A KPI/stat grid that
+   stands alone (Finance overview, Budgets, Planning,
+   WorkHours, Shopping, Admin, debt totals, Market SMC/
+   signal figures, trading-tool results, plan/debt/risk
+   figures, account minis, market-clock strip) is itself
+   that one shared box, its stats borderless inside; a
+   grid already inside a card or a section box adds no
+   second box. The stylesheet still stamps
+   --fj-css-version and the app still self-recovers on a
+   JS/CSS mismatch (v13.17.5 cache guard, preserved), so a
+   tablet holding the old individual-card CSS updates
+   itself once — sign-in and data untouched. Plain rgba()
+   borders and flat top-level media queries (no color-mix
+   or container-query dependency) so no older layer and no
+   Safari parsing quirk can split the box back into cards.
+   Equal 1fr columns per row, labels reserve two lines so
+   values line up, subtext wraps cleanly and never breaks
+   a money value mid-number. Trilingual EN/DE/FA RTL:
+   grid and text follow direction; German long words
+   hyphenate instead of widening a stat. Print/PDF is
+   untouched: the section box resets to a plain block in
+   print and every rule below is screen-only.
    ============================================================ */
+:root{--fj-css-version:13.17.5}
 @media screen{
-  .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
-  .report-kpis-trading,.dash-trading-stats,.shopping-stats,
-  .mini-stat-row,.grouped-stats{
-    background:transparent;border:0;border-radius:0;
-    box-shadow:none;padding:0;gap:12px;align-items:stretch;
-    overflow:visible}
-  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
-  .report-kpis-trading>*,.dash-trading-stats>*,
-  .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*{
-    background:#0A0A0A;
-    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)!important;
-    border-radius:var(--radius);box-shadow:none;
-    min-width:0;height:100%}
-  .kpi-card{display:flex;flex-direction:column;height:100%;
-    padding:16px;text-align:start;overflow:hidden}
-  .kpi-card::before{content:none!important;display:none!important}
-  .kpi-card .stat-label{min-height:2.7em;line-height:1.35;
-    overflow-wrap:break-word;hyphens:auto;text-wrap:pretty}
-  .kpi-card .stat-value{line-height:1.2;overflow-wrap:break-word;
-    word-break:normal;text-wrap:balance}
-  .kpi-card .stat-sub{margin-top:auto;padding-top:6px;
-    line-height:1.45;overflow-wrap:break-word;hyphens:auto;
-    text-wrap:pretty;min-width:0;max-width:100%}
-  .mini-stat-row>.mini-stat{display:flex;flex-direction:column;
-    padding:14px 16px}
-  .mini-stat-row>.mini-stat .stat-label{min-height:2.7em;
-    line-height:1.35;overflow-wrap:break-word;hyphens:auto}
-  /* Equal columns: fixed counts per breakpoint, so a short
-     last row keeps the same card width as the rows above
-     instead of stretching (auto-fit) or spanning. */
-  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .dash-trading-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .mini-stat-row{grid-template-columns:repeat(6,minmax(0,1fr))}
-  @media(hover:hover){
-    .kpi-cards>*:hover,.kpi-grid>*:hover,.analytics-kpis>*:hover,
-    .report-kpis>*:hover,.report-kpis-trading>*:hover,
-    .dash-trading-stats>*:hover,.shopping-stats>*:hover,
-    .mini-stat-row>*:hover,.grouped-stats>*:hover{
-      background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)}
-  }
-  /* Tablet: three equal columns (two where the grid already
-     carries its own 4/3-column rule at this width). */
-  @media(max-width:1100px){
-    .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .mini-stat-row{grid-template-columns:repeat(3,minmax(0,1fr))}
-    .kpi-card{padding:14px}
-  }
-  /* Phone: two equal columns everywhere, compact padding,
-     smaller value so amounts and subtext wrap cleanly. */
-  @media(max-width:640px){
-    .kpi-grid,.analytics-kpis,.report-kpis,.report-kpis-trading,
-    .dash-trading-stats,.shopping-stats,.mini-stat-row,
-    .grouped-stats{
-      grid-template-columns:repeat(2,minmax(0,1fr))!important;
-      gap:10px}
-    .grouped-stats.grid-5>*:last-child{grid-column:auto}
-    .kpi-card{padding:12px}
-    .kpi-card .stat-value{font-size:clamp(1rem,4.6vw,1.1875rem)}
-    .kpi-card .stat-sub{font-size:.75rem}
-    .mini-stat-row>.mini-stat{padding:12px}
-  }
-  @media(max-width:380px){
-    .kpi-card{padding:10px}
-    .kpi-card .stat-label{font-size:.6875rem}
-  }
-  /* Narrow card (any screen): shrink the value before it
-     can overflow; the number itself never breaks. */
-  @container (max-width:200px){
-    .kpi-card .stat-value{font-size:1.0625rem}
-    .kpi-card .stat-sub{font-size:.75rem}
-  }
-  @media(forced-colors:active){
-    .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
-    .report-kpis-trading,.dash-trading-stats,.shopping-stats,
-    .mini-stat-row,.grouped-stats{border:0}
-    .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
-    .report-kpis-trading>*,.dash-trading-stats>*,
-    .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*{
-      border:1px solid ButtonText!important}
-  }
-}
+  /* The one shared section box. */
+  .section-box{background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.6)!important;
+    border-radius:var(--radius);box-shadow:none!important;
+    padding:20px;margin-top:28px;min-width:0}
+  .section-box>.section-head:first-child{margin-top:0}
+  .section-box .section-head{margin-bottom:16px}
+  .report-preview>.section-box{margin-top:20px}
+  .analytics-section-box{margin-top:0}
 
-/* ============================================================
-   v13.17.4 — individual KPI/stat cards, enforced (screen only).
-   Why this layer exists: on the user's iPad the footer already
-   showed 13.17.3 (fresh JS) while Finance/Trading Reports and
-   Analytics still rendered as ONE consolidated panel — the
-   pre-v13.17.3 grouped-panel CSS was still the CSS in effect.
-   Rendered-DOM checks of the v13.17.3 source (393x852,
-   1032x1376, 1440x900) prove its layer is correct when it is
-   the CSS that loads, so v13.17.4 hardens delivery AND makes
-   the separation unmistakable:
-   - the stylesheet stamps --fj-css-version; the app compares it
-     with its JS version on every launch/focus and self-recovers
-     (cache clear + one cache-busting reload, auth/data kept)
-     when they differ, so fresh JS can never sit on stale CSS;
-   - container/card rules carry !important and plain rgba()
-     borders (no color-mix / container-query dependency), and
-     breakpoints are flat top-level media queries, so no older
-     grouped-panel layer and no Safari parsing quirk can merge
-     the cards back into one panel;
-   - the border is a clearly visible thin 1px #35A2F5 line.
-   Coverage is exhaustive: Home/Dashboard, Finance overview and
-   Analytics, Trading Journal analytics, Reports finance and
-   trading, Shopping, Admin, WorkHours mini-stats, Budgets/
-   Planning ring cards, the debt totals summary, Market SMC and
-   signal figures, trading-tool results, plan/debt figures,
-   risk figures, account minis and the market-clock strip.
-   Every KPI/stat is its OWN equal Jet Black #0A0A0A box on the
-   black #000000 page; equal 1fr columns, equal heights per row,
-   clean label/value/subtext wrapping, EN/DE/FA RTL follows
-   direction. Charts and tables keep their own boxes; print/PDF
-   output is untouched (screen media only). No coloured side
-   lines, no gradients/glow/glass.
-   ============================================================ */
-:root{--fj-css-version:13.17.4}
-@media screen{
+  /* A standalone KPI/stat grid IS the shared box. */
   .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
   .report-kpis-trading,.dash-trading-stats,.shopping-stats,
   .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
   .signal-grid,.tool-results,.plan-figures,.debt-figures,
   .risk-grid,.acct-minis,.strip{
+    background:#0A0A0A!important;
+    border:1px solid rgba(53,162,245,.6)!important;
+    border-radius:var(--radius);box-shadow:none!important;
+    padding:20px!important;gap:20px 24px!important;
+    align-items:stretch;overflow:visible}
+  /* Inside a section box or a card: no second box. */
+  .section-box .kpi-cards,.section-box .kpi-grid,
+  .section-box .analytics-kpis,.section-box .report-kpis,
+  .section-box .report-kpis-trading,
+  .section-box .dash-trading-stats,
+  .section-box .shopping-stats,.section-box .mini-stat-row,
+  .section-box .grouped-stats,.section-box .debt-summary,
+  .section-box .smc-grid,.section-box .signal-grid,
+  .section-box .tool-results,.section-box .plan-figures,
+  .section-box .debt-figures,.section-box .risk-grid,
+  .section-box .acct-minis,.section-box .strip,
+  .card .kpi-cards,.card .kpi-grid,.card .analytics-kpis,
+  .card .report-kpis,.card .report-kpis-trading,
+  .card .dash-trading-stats,.card .shopping-stats,
+  .card .mini-stat-row,.card .grouped-stats,
+  .card .smc-grid,.card .signal-grid,.card .tool-results,
+  .card .plan-figures,.card .debt-figures,.card .risk-grid,
+  .card .acct-minis,.card .strip{
     background:transparent!important;border:0!important;
     border-radius:0!important;box-shadow:none!important;
-    padding:0!important;gap:12px!important;align-items:stretch;
-    overflow:visible}
+    padding:0!important}
+  /* Borderless stats inside the shared box: spacing only,
+     no card border, no divider, no coloured side line,
+     no hover surface that would read as a separate card. */
   .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
   .report-kpis-trading>*,.dash-trading-stats>*,
   .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
   .debt-summary>*,.smc-grid>*,.signal-grid>*,
   .tool-results>*,.plan-figures>*,.debt-figures>*,
   .risk-grid>*,.acct-minis>*,.strip>*{
-    background:#0A0A0A!important;
-    border:1px solid rgba(53,162,245,.65)!important;
-    border-radius:var(--radius);box-shadow:none!important;
-    min-width:0;max-width:100%;height:100%}
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important;min-width:0;max-width:100%}
+  .kpi-cards>*:hover,.kpi-grid>*:hover,.analytics-kpis>*:hover,
+  .report-kpis>*:hover,.report-kpis-trading>*:hover,
+  .dash-trading-stats>*:hover,.shopping-stats>*:hover,
+  .mini-stat-row>*:hover,.grouped-stats>*:hover,
+  .debt-summary>*:hover,.smc-grid>*:hover,.signal-grid>*:hover,
+  .tool-results>*:hover,.plan-figures>*:hover,
+  .debt-figures>*:hover,.risk-grid>*:hover,.acct-minis>*:hover,
+  .strip>*:hover{background:transparent!important}
   .kpi-card{display:flex;flex-direction:column;height:100%;
-    padding:16px;text-align:start;overflow:hidden}
-  .kpi-card::before{content:none!important;display:none!important}
+    text-align:start;overflow:hidden}
+  .kpi-card::before,.stat::before,.hero::before{
+    content:none!important;display:none!important}
   .kpi-card .stat-label{min-height:2.7em;line-height:1.35;
     overflow-wrap:break-word;-webkit-hyphens:auto;hyphens:auto}
   .kpi-card .stat-value{line-height:1.2;overflow-wrap:break-word;
@@ -4271,8 +4215,8 @@ tbody tr:hover{background:var(--surface-2)}
   .smc-grid>div,.signal-grid>div,.tool-results>.tool-result,
   .plan-figures>div,.debt-figures>.debt-figure,
   .risk-grid>span,.acct-minis>.acct-mini{
-    display:flex;flex-direction:column;padding:14px 16px;
-    text-align:start;overflow:hidden}
+    display:flex;flex-direction:column;text-align:start;
+    overflow:hidden}
   .mini-stat-row>.mini-stat .stat-label,
   .debt-summary-item .stat-label{min-height:2.7em;
     line-height:1.35;overflow-wrap:break-word;
@@ -4285,12 +4229,27 @@ tbody tr:hover{background:var(--surface-2)}
   .smc-grid small,.signal-grid small,.tool-result-sub{
     margin-top:auto;padding-top:4px;overflow-wrap:break-word}
   .strip{display:flex;flex-wrap:wrap}
-  .strip>*{flex:1 1 0;height:auto;padding:10px 14px;
-    align-items:center}
-  .hero-chip{background:#0A0A0A!important;
-    border:1px solid rgba(53,162,245,.5)!important}
+  .strip>*{flex:1 1 0;height:auto;align-items:center}
+  .hero-chip{background:transparent!important;border:0!important}
+  .hero-chips{border-top:0!important}
+
+  /* Quiet inner panels inside the shared box: charts,
+     tables and lists keep their titles and spacing but
+     draw no box, border or divider line of their own. */
+  .section-box .card,.section-box .chart-card{
+    background:transparent!important;border:0!important;
+    border-radius:0!important;box-shadow:none!important;
+    padding:0!important}
+  .section-box .table-wrap{background:transparent!important;
+    border:0!important;border-radius:0!important;
+    box-shadow:none!important}
+  .section-box th,.section-box td{border-bottom:0!important}
+  .section-box .list-item{border:0!important;
+    border-bottom:0!important;padding-left:0;padding-right:0}
+  .section-box .empty{border:0!important}
+
   /* Equal columns: fixed counts per breakpoint, so a short
-     last row keeps the same card width as the rows above. */
+     last row keeps the same stat width as the rows above. */
   .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))!important}
   .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .dash-trading-stats{grid-template-columns:repeat(4,minmax(0,1fr))!important}
@@ -4304,16 +4263,8 @@ tbody tr:hover{background:var(--surface-2)}
   .risk-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .acct-minis{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 }
-@media screen and (hover:hover){
-  .kpi-cards>*:hover,.kpi-grid>*:hover,.analytics-kpis>*:hover,
-  .report-kpis>*:hover,.report-kpis-trading>*:hover,
-  .dash-trading-stats>*:hover,.shopping-stats>*:hover,
-  .mini-stat-row>*:hover,.grouped-stats>*:hover,
-  .debt-summary>*:hover,.strip>*:hover{
-    background:rgba(53,162,245,.10)!important}
-}
-/* Tablet (incl. iPad portrait/landscape): three equal columns
-   for the wide KPI grids, never two stretched-wide cards. */
+/* Tablet (incl. iPad portrait/landscape): three equal
+   columns for the wide KPI grids inside the shared box. */
 @media screen and (max-width:1100px){
   .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .analytics-kpis{grid-template-columns:repeat(3,minmax(0,1fr))!important}
@@ -4322,50 +4273,84 @@ tbody tr:hover{background:var(--surface-2)}
   .mini-stat-row{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   .smc-grid,.signal-grid{
     grid-template-columns:repeat(3,minmax(0,1fr))!important}
-  .kpi-card{padding:14px}
 }
 @media screen and (max-width:860px){
   .dash-trading-stats{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .debt-summary{grid-template-columns:repeat(2,minmax(0,1fr))!important}
   .acct-minis{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 }
-/* Phone: two equal columns for every KPI/stat grid. */
+/* Phone: two equal columns for every KPI/stat grid, the
+   shared box keeps a compact padding. */
 @media screen and (max-width:640px){
-  .kpi-grid,.analytics-kpis,.report-kpis,.report-kpis-trading,
-  .dash-trading-stats,.shopping-stats,.mini-stat-row,
-  .grouped-stats,.debt-summary,.smc-grid,.signal-grid,
-  .tool-results,.risk-grid,.acct-minis{
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    gap:10px!important}
-  .grouped-stats.grid-5>*:last-child{grid-column:auto}
-  .tool-results>.tool-result-hero{grid-column:span 2}
-  .strip{display:grid;
-    grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    gap:10px!important}
-  .strip>*{height:100%}
-  .plan-figures,.debt-figures{gap:8px!important}
-  .plan-figures>div,.debt-figures>.debt-figure{padding:10px}
-  .kpi-card{padding:12px}
-  .kpi-card .stat-value{font-size:clamp(1rem,4.6vw,1.1875rem)}
-  .kpi-card .stat-sub{font-size:.75rem}
-  .mini-stat-row>.mini-stat,.debt-summary>.debt-summary-item,
-  .smc-grid>div,.signal-grid>div{padding:12px}
-}
-@media screen and (max-width:380px){
-  .kpi-card{padding:10px}
-  .kpi-card .stat-label{font-size:.6875rem}
-}
-@media screen and (forced-colors:active){
+  .section-box{padding:16px;margin-top:20px}
+  .report-preview>.section-box{margin-top:16px}
+  .analytics-section-box{margin-top:0}
   .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
   .report-kpis-trading,.dash-trading-stats,.shopping-stats,
   .mini-stat-row,.grouped-stats,.debt-summary,.smc-grid,
   .signal-grid,.tool-results,.plan-figures,.debt-figures,
-  .risk-grid,.acct-minis,.strip{border:0!important}
+  .risk-grid,.acct-minis{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:16px 14px!important;padding:16px!important}
+  .section-box .kpi-cards,.section-box .kpi-grid,
+  .section-box .analytics-kpis,.section-box .report-kpis,
+  .section-box .report-kpis-trading,
+  .section-box .dash-trading-stats,
+  .section-box .shopping-stats,.section-box .mini-stat-row,
+  .section-box .grouped-stats,.section-box .debt-summary,
+  .section-box .smc-grid,.section-box .signal-grid,
+  .section-box .tool-results,.section-box .plan-figures,
+  .section-box .debt-figures,.section-box .risk-grid,
+  .section-box .acct-minis,
+  .card .kpi-cards,.card .kpi-grid,.card .analytics-kpis,
+  .card .report-kpis,.card .report-kpis-trading,
+  .card .dash-trading-stats,.card .shopping-stats,
+  .card .mini-stat-row,.card .grouped-stats,
+  .card .smc-grid,.card .signal-grid,.card .tool-results,
+  .card .plan-figures,.card .debt-figures,.card .risk-grid,
+  .card .acct-minis{padding:0!important}
+  .grouped-stats.grid-5>*:last-child{grid-column:auto}
+  .tool-results>.tool-result-hero{grid-column:span 2}
+  .strip{display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:16px 14px!important;padding:16px!important}
+  .strip>*{height:100%}
+  .kpi-card .stat-value{font-size:clamp(1rem,4.6vw,1.1875rem)}
+  .kpi-card .stat-sub{font-size:.75rem}
+}
+@media screen and (max-width:380px){
+  .section-box{padding:14px}
+  .kpi-card .stat-label{font-size:.6875rem}
+}
+@media screen and (forced-colors:active){
+  .section-box,.kpi-cards,.kpi-grid,.analytics-kpis,
+  .report-kpis,.report-kpis-trading,.dash-trading-stats,
+  .shopping-stats,.mini-stat-row,.grouped-stats,
+  .debt-summary,.smc-grid,.signal-grid,.tool-results,
+  .plan-figures,.debt-figures,.risk-grid,.acct-minis,.strip{
+    border:1px solid ButtonText!important}
+  .section-box .kpi-cards,.section-box .kpi-grid,
+  .section-box .analytics-kpis,.section-box .report-kpis,
+  .section-box .report-kpis-trading,
+  .section-box .dash-trading-stats,
+  .section-box .shopping-stats,.section-box .mini-stat-row,
+  .section-box .grouped-stats,.section-box .debt-summary,
+  .section-box .smc-grid,.section-box .signal-grid,
+  .section-box .tool-results,.section-box .plan-figures,
+  .section-box .debt-figures,.section-box .risk-grid,
+  .section-box .acct-minis,.section-box .strip,
   .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
   .report-kpis-trading>*,.dash-trading-stats>*,
   .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
   .debt-summary>*,.smc-grid>*,.signal-grid>*,
   .tool-results>*,.plan-figures>*,.debt-figures>*,
-  .risk-grid>*,.acct-minis>*,.strip>*{
-    border:1px solid ButtonText!important}
+  .risk-grid>*,.acct-minis>*,.strip>*{border:0!important}
+}
+/* Print/PDF unchanged: the shared box is screen-only and
+   resets to the plain flowing block the report already had. */
+@media print{
+  .section-box{background:transparent!important;
+    border:0!important;border-radius:0!important;
+    box-shadow:none!important;padding:0!important;
+    margin:0!important}
 }

@@ -566,7 +566,7 @@ export default function Reports({ user, modules }) {
           )}
 
           {fin && (
-            <>
+            <section className="section-box report-section-box" aria-label="Finance">
               <SectionHead title="Finance" sub={`${countLabel(fin.transactions_count ?? 0, 'transaction')} in this period. Saving and debt movements are shown separately; transfers are never double-counted.`} />
               <div className="report-kpis print-block kpi-cards">
                 {finKpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} tone={k.tone} sub={k.sub} semantic={k.semantic} />)}
@@ -682,11 +682,11 @@ export default function Reports({ user, modules }) {
                   )}
                 </>
               )}
-            </>
+            </section>
           )}
 
           {trd && (
-            <>
+            <section className="section-box report-section-box" aria-label="Trading">
               <SectionHead title="Trading"
                 sub={`${countLabel(trd.total_trades ?? 0, 'trade')} · ${countLabel(trd.closed_trades ?? 0, 'closed trade')} in this period.`} />
               <div className="grid grid-4 print-block report-kpis-trading kpi-cards">
@@ -802,7 +802,7 @@ export default function Reports({ user, modules }) {
                   )}
                 </>
               )}
-            </>
+            </section>
           )}
 
           {budgetsSection && (
@@ -1206,7 +1206,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
   };
 
   return (
-    <>
+    <section className="section-box report-section-box" aria-label={title}>
       <SectionHead title={title} sub={sub} />
       {(planned !== undefined || workedHours !== undefined || rows.length > 0) && (
         <div className="report-kpis print-block kpi-cards">
@@ -1252,7 +1252,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
           </div>
         </div>
       )}
-    </>
+    </section>
   );
 }
 
@@ -1272,7 +1272,7 @@ function ShoppingReportSection({ section }) {
   const progress = totals.progress_percent
     ?? (totalItems ? Math.round((checkedItems / totalItems) * 1000) / 10 : 0);
   return (
-    <>
+    <section className="section-box report-section-box" aria-label="Shopping">
       <SectionHead title="Shopping"
         sub="Shopping lists dated in this period, with quantity, unit, type, subtype and category for every item — checked items are the ones already bought. Templates are not counted." />
       <div className="report-kpis print-block kpi-cards">
@@ -1344,6 +1344,6 @@ function ShoppingReportSection({ section }) {
             </table></div>
           </div>
         ))}
-    </>
+    </section>
   );
 }

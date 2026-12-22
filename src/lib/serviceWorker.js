@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.4 — service worker registration, safe update
+/* FinJournal OS v13.17.5 — service worker registration, safe update
  * and stale-build auto-recovery (browser only; every function is a
  * safe no-op outside a browser).
  *
@@ -16,7 +16,7 @@
  *    names a newer version than the running build, the running
  *    build is stale and the same one-shot recovery reload runs.
  *  - v13.17.4: the stylesheet stamps --fj-css-version. The iPad
- *    report behind this release showed the 13.17.4 footer (fresh
+ *    report behind that release showed the 13.17.4 footer (fresh
  *    JS) with the old consolidated-panel CSS still in effect, so
  *    a JS/CSS version mismatch is now detected on every launch/
  *    focus/online check and runs the same guarded recovery

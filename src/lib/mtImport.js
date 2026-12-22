@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.4 — MetaTrader history import (pure helpers).
+/* FinJournal OS v13.17.5 — MetaTrader history import (pure helpers).
    Parses MT4/MT5 history exports (CSV/TSV/TXT, with or without a
    header) into UTC candles for the shared Market candle store.
    No React, no network: the Market page previews exactly what this

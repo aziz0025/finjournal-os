@@ -96,7 +96,7 @@ export default function FinanceAnalytics({
     ? `Filtered · ${accountScope}` : `Overall · ${accountScope}`;
 
   return (
-    <div>
+    <section className="section-box analytics-section-box" aria-label="Finance analytics">
       <SectionHead title={`Finance analytics — ${rangeLabel}${filterActive ? ' · Filtered' : ''}`}
         sub={filterActive
           ? `Every chart, total and trend is calculated only from the filtered transactions + transfers inside the selected range (the range and the Finance filters intersect; opening and overall balances excluded) — amounts in ${base}. Debt is a positive movement, never negative; transfers are separate and never income or expenses.`
@@ -334,6 +334,6 @@ export default function FinanceAnalytics({
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }

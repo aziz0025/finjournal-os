@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.4 — service worker (safe cache + update).
+/* FinJournal OS v13.17.5 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -17,7 +17,7 @@
      skipWaiting + clients.claim make the update take over at once,
      and the page reloads itself once (deferred while typing) so
      code and worker are never mixed-version.
-   v13.17.4: cache writes are awaited (a worker terminated
+   v13.17.5: cache writes are awaited (a worker terminated
    mid-write could otherwise lose the fresh shell/asset), and
    the page-side --fj-css-version check (src/lib/serviceWorker.js)
    guarantees fresh JS never renders on stale CSS — the exact
@@ -25,7 +25,7 @@
    Push/notification handling is unchanged: closed-app push only
    arrives when VAPID server keys are configured. */
 
-const SW_VERSION = '13.17.4';
+const SW_VERSION = '13.17.5';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];

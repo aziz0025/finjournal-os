@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.4 — trilingual dictionary.
+/* FinJournal OS v13.17.5 — trilingual dictionary.
  *
  * Each entry is [English source, Deutsch, فارسی]. The English
  * source is the exact string the app renders (dynamic parts are
@@ -617,6 +617,7 @@ export const I18N_ENTRIES = [
   ["Balance composition", "Guthabenzusammensetzung", "ترکیب موجودی"],
   ["Balance trend", "Guthabenverlauf", "روند موجودی"],
   ["Balance trend — 12 months", "Guthabenverlauf — 12 Monate", "روند موجودی — ۱۲ ماه"],
+  ["Balances", "Guthaben", "موجودی‌ها"],
   ["Balances — total in {0}", "Guthaben — Gesamt in {0}", "موجودی‌ها — مجموع به {0}"],
   ["Bank", "Bank", "بانک"],
   ["Bank \"{0}\" is not VR Bank, Revolut or N26.", "Bank „{0}“ ist nicht VR Bank, Revolut oder N26.", "بانک «{0}» VR Bank، Revolut یا N26 نیست."],
@@ -693,6 +694,7 @@ export const I18N_ENTRIES = [
   ["Budgets view", "Budgets-Ansicht", "نمای بودجه‌ها"],
   ["Budgets whose period/scope matches your filters (unscoped budgets always show). Filtered actual, filtered progress and filtered remaining come from the filtered transactions only; planned is the budget setting. Trading PnL is excluded while filters are active.", "Budgets, deren Zeitraum/Bereich zu Ihren Filtern passt (Budgets ohne Bereich zeigen sich immer). Gefiltertes Ist, gefilterter Fortschritt und gefiltert Verbleibendes kommen nur aus den gefilterten Transaktionen; geplant ist die Budgeteinstellung. Trading-PnL ist ausgeschlossen, solange Filter aktiv sind.", "بودجه‌هایی که دوره/محدوده‌شان با فیلترهای شما مطابق است (بودجه‌های بدون محدوده همیشه نشان داده می‌شوند). واقعی فیلترشده، پیشرفت فیلترشده و باقی‌مانده فیلترشده فقط از تراکنش‌های فیلترشده می‌آیند؛ برنامه‌ریزی‌شده تنظیم بودجه است. سود/زیان معاملاتی وقتی فیلترها فعال هستند حذف می‌شود."],
   ["Budgets, Goals and Debts tabs inside Finance show the filtered view of those records; Calendar shows entries by day; Analytics charts cash flow, spending, budgets and balance trend over 6/12/24 months, All time or a Custom range.", "Die Tabs Budgets, Ziele und Schulden in Finanzen zeigen die gefilterte Ansicht dieser Daten; Kalender zeigt Einträge nach Tag; Analysen stellen Cashflow, Ausgaben, Budgets und Guthabenverlauf über 6/12/24 Monate, den gesamten Zeitraum oder einen eigenen Bereich grafisch dar.", "زبانه‌های بودجه‌ها، هدف‌ها و بدهی‌ها در بخش مالی نمای فیلترشده آن سوابق را نشان می‌دهند؛ تقویم ورودی‌ها را بر اساس روز نشان می‌دهد؛ تحلیل‌ها جریان نقدی، خرج، بودجه‌ها و روند موجودی را در ۶/۱۲/۲۴ ماه، همه زمان‌ها یا بازه سفارشی نمودار می‌کنند."],
+  ["Budgets, planning, work and shopping", "Budgets, Planung, Arbeit und Einkaufen", "بودجه‌ها، برنامه‌ریزی، کار و خرید"],
   ["Budgets, planning, work & shopping", "Budgets, Planung, Arbeit & Einkaufen", "بودجه‌ها، برنامه‌ریزی، کار و خرید"],
   ["Building your report…", "Ihr Bericht wird erstellt…", "گزارش شما ساخته می‌شود…"],
   ["Bullish", "Bullisch", "صعودی"],
@@ -1337,6 +1339,7 @@ export const I18N_ENTRIES = [
   ["Filtered transactions only — transfers are never income", "Nur gefilterte Transaktionen — Überweisungen sind niemals Einkommen", "فقط تراکنش‌های فیلترشده — انتقال‌ها هرگز درآمد نیستند"],
   ["Filtered:", "Gefiltert:", "فیلترشده:"],
   ["Finance", "Finanzen", "مالی"],
+  ["Finance analytics", "Finanzanalysen", "تحلیل‌های مالی"],
   ["Finance analytics — {0}{1}", "Finanzanalysen — {0}{1}", "تحلیل‌های مالی — {0}{1}"],
   ["Finance analytics — last 12 months", "Finanzanalysen — letzte 12 Monate", "تحلیل‌های مالی — ۱۲ ماه گذشته"],
   ["Finance analytics (12 months) shows income, expenses, net, saving and debt movement, your top spending categories and the balance trend — the same calculation as Finance → Analytics, unfiltered.", "Finanzanalysen (12 Monate) zeigen Einkommen, Ausgaben, Netto, Spar- und Schuldenbewegung, Ihre größten Ausgabenkategorien und den Guthabenverlauf — dieselbe Berechnung wie Finanzen → Analysen, ungefiltert.", "تحلیل‌های مالی (۱۲ ماه) درآمد، هزینه‌ها، خالص، حرکت پس‌انداز و بدهی، بزرگ‌ترین دسته‌های خرج و روند موجودی را نشان می‌دهند — همان محاسبه مالی ← تحلیل‌ها، بدون فیلتر."],
@@ -3344,6 +3347,7 @@ export const I18N_ENTRIES = [
   ["Trading → Analytics: win rate, profit factor, maximum drawdown, average risk-to-reward, expectancy, equity and drawdown curves, and performance by strategy, instrument, session, hour and weekday.", "Trading → Analysen: Gewinnrate, Profitfaktor, maximaler Drawdown, durchschnittliches Risiko-zu-Ertrag, Erwartungswert, Equity- und Drawdown-Kurven und Leistung nach Strategie, Instrument, Session, Stunde und Wochentag.", "معاملات ← تحلیل‌ها: نرخ برد، فاکتور سود، حداکثر افت، میانگین ریسک به بازده، امید ریاضی، منحنی‌های موجودی و افت و عملکرد بر اساس استراتژی، ابزار، جلسه، ساعت و روز هفته."],
   ["Trading → Journal: log a trade with instrument (from the Settings-editable symbol list), order type (Buy, Sell, Buy Limit, Buy Stop, Sell Limit, Sell Stop), entry, stop loss, take profit, lot size, strategy, session notes and screenshots.", "Trading → Journal: Erfassen Sie einen Trade mit Instrument (aus der in den Einstellungen bearbeitbaren Symbolliste), Ordertyp (Buy, Sell, Buy Limit, Buy Stop, Sell Limit, Sell Stop), Einstieg, Stop Loss, Take Profit, Lotgröße, Strategie, Session-Notizen und Screenshots.", "معاملات ← دفتر: معامله را با ابزار (از لیست نمادهای قابل ویرایش در تنظیمات)، نوع سفارش (Buy، Sell، Buy Limit، Buy Stop، Sell Limit، Sell Stop)، ورود، حد ضرر، حد سود، اندازه لات، استراتژی، یادداشت جلسه و اسکرین‌شات ثبت کنید."],
   ["Trading → Tools: position-size and risk calculators for planning a trade before you take it.", "Trading → Werkzeuge: Positionsgrößen- und Risiko-Rechner zur Planung eines Trades, bevor Sie ihn eingehen.", "معاملات ← ابزارها: ماشین‌حساب‌های اندازه پوزیشن و ریسک برای برنامه‌ریزی معامله پیش از انجام آن."],
+  ["Trading analytics", "Trading-Analysen", "تحلیل‌های معاملاتی"],
   ["Trading account", "Trading-Konto", "حساب معاملاتی"],
   ["Trading account added.", "Trading-Konto hinzugefügt.", "حساب معاملاتی اضافه شد."],
   ["Trading account deleted.", "Trading-Konto gelöscht.", "حساب معاملاتی حذف شد."],

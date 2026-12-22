@@ -234,7 +234,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
   };
 
   return (
-    <>
+    <section className="section-box analytics-section-box" aria-label="Trading analytics">
       {fxMissing.length > 0 && (
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
           <span><strong>Exchange rate missing for {fxMissing.join(', ')}.</strong>{' '}
@@ -362,6 +362,6 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           rows={extra.byWeekday} base={base}
           emptyHint="Close trades to see performance by weekday." />
       </div>
-    </>
+    </section>
   );
 }

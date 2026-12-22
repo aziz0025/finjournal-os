@@ -24,7 +24,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.17.4 Home-first: paint instantly from the shared cache when
+  // v13.17.5 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(
@@ -237,6 +237,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             <button className="quick-action" onClick={() => go('guide')}>
               <span className="qa-icon"><Icon name="guide" size={18} /></span>Guide</button>
           </div>
+          <section className="section-box home-section-box" aria-label="Balances">
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
           {balances.length || totalBase !== null ? (
@@ -268,7 +269,9 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               )}
             </>
           ) : <div className="card"><Empty title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
+          </section>
 
+          <section className="section-box home-section-box" aria-label="Cash flow">
           <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
           <div className="kpi-grid kpi-cards">
             <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
@@ -305,8 +308,10 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             </div>
           )}
 
+          </section>
+
           {homeFinance && (
-            <>
+            <section className="section-box home-section-box" aria-label="Finance analytics">
               <SectionHead title="Finance analytics — last 12 months"
                 sub={`Selected from Finance → Analytics (unfiltered, overall balance with opening included) — all amounts in ${homeFinance.baseCurrency || base}. Debt is a positive movement; transfers are never income or expenses.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
                 action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance', 'analytics')}>Open Analytics</button>} />
@@ -369,13 +374,13 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                   )}
                 </div>
               )}
-            </>
+            </section>
           )}
         </>
       )}
 
       {hasWidgets && (
-        <>
+        <section className="section-box home-section-box" aria-label="Budgets, planning, work and shopping">
           <SectionHead title="Budgets, planning, work & shopping" sub="This period at a glance." />
           <div className="dash-widgets">
             {modules.budget && budgetOverview && (
@@ -468,7 +473,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               </div>
             )}
           </div>
-        </>
+        </section>
       )}
 
       {(() => {
@@ -483,7 +488,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       })()}
 
       {modules.trading && analytics && (
-        <>
+        <section className="section-box home-section-box" aria-label="Trading Journal analytics">
           <SectionHead title="Trading Journal analytics"
             sub={`Selected from Trading → Analytics — PnL in ${analytics.base_currency || base}, closed trades only for quality figures.`}
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading', 'analytics')}>Open Analytics</button>} />
@@ -596,7 +601,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               emptyHint="Close a trade and your cumulative PnL curve will draw itself here."
               minPoints={1} valueName="Cumulative PnL" />
           </div>
-        </>
+        </section>
       )}
     </div>
   );
