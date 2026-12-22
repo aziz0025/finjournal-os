@@ -153,7 +153,7 @@ export default function FinanceAnalytics({
             : 'Add accounts and record income or expenses — cash flow, category spending, budgets and your balance trend will chart here.'} /></div>
       ) : (
         <>
-          <div className="kpi-grid">
+          <div className="kpi-grid kpi-cards">
             <Stat accent="income" label={`Income · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.income, base)} tone="pos" />
             <Stat accent="expense" label={`Expenses · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.expense, base)} tone="neg" />
             <Stat accent="trading" label={`Net · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.net, base)} tone={toneOf(totals.net)} sub="Income minus expenses — transfers are never income or expenses" />

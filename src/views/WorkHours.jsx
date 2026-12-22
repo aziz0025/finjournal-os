@@ -167,7 +167,7 @@ export default function WorkHours({ user }) {
     const pct = totals.progress_percent != null ? Number(totals.progress_percent)
       : contract > 0 ? (hours / contract) * 100 : 0;
     return (
-      <div className="card stat kpi-ring-card">
+      <div className="card stat kpi-card kpi-ring-card">
         <div>
           <p className="stat-label" title={label}>{label}</p>
           <p className="stat-value">{fmtHours(hours)}</p>

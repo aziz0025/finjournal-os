@@ -3,7 +3,7 @@ import { GUIDE_SECTIONS, searchGuide } from '../lib/guideContent.js';
 import { Empty, Icon, SectionHead } from '../components/ui.jsx';
 import { translateText } from '../lib/i18n.js';
 
-/* FinJournal OS v13.17.2 — Guide / How to use the app.
+/* FinJournal OS v13.17.3 — Guide / How to use the app.
  * Complete, precise instructions for every section, in the existing
  * formal design. Static content (guideContent.js): the chunk is
  * preloaded in the background after sign-in and cached by the

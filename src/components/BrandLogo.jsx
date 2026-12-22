@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.2 — chosen logo (blue F, teal candles,
+/* FinJournal OS v13.17.3 — chosen logo (blue F, teal candles,
  * green J, white book). Transparent mark for the dark UI; it is
  * decorative beside the FinJournal OS wordmark, so alt is empty
  * and no new translatable string is introduced. The black-ground

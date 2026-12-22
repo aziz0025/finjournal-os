@@ -12,7 +12,7 @@ import { useLanguage } from './components/LanguageSelector.jsx';
 import {
   applyProfileLanguage, getStoredLanguage,
 } from './lib/i18n.js';
-/* v13.16.0 Home-first (preserved in v13.17.2): Dashboard is bundled eagerly so Home renders
+/* v13.16.0 Home-first (preserved in v13.17.3): Dashboard is bundled eagerly so Home renders
  * immediately with no lazy chunk to fetch (or to go stale after a
  * deploy — the Dashboard crash). Every other page loads through the
  * retryable loader and is preloaded in the background after idle. */
@@ -156,7 +156,7 @@ export default function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [checkError, setCheckError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
-  // Launch rule (v13.17.2): a fresh launch/reopen/refresh always
+  // Launch rule (v13.17.3): a fresh launch/reopen/refresh always
   // starts on Home — main.jsx already normalized the initial hash
   // to #/dashboard via replaceState before render, and this initial
   // state repeats that normalization so the restored/deep-linked

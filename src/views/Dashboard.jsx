@@ -24,7 +24,7 @@ const asRows = (v) => (Array.isArray(v)
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
   const [month, setMonth] = useState(currentMonth());
-  // v13.17.2 Home-first: paint instantly from the shared cache when
+  // v13.17.3 Home-first: paint instantly from the shared cache when
   // a previous visit / background prefetch already loaded this data;
   // the load below then refreshes silently (skeleton first time only).
   const [summary, setSummary] = useState(
@@ -241,7 +241,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
           {balances.length || totalBase !== null ? (
             <>
-              <div className="kpi-grid">
+              <div className="kpi-grid kpi-cards">
                 {totalBase !== null && (
                   <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBase, base)} tone={toneOf(totalBase)}
                     sub={fxMissing.length ? `Excludes unconverted ${fxMissing.join(', ')}` : 'All accounts converted to base currency'} />
@@ -270,7 +270,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           ) : <div className="card"><Empty title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
 
           <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
-          <div className="kpi-grid">
+          <div className="kpi-grid kpi-cards">
             <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
             <Stat accent="expense" label="Expenses" value={fmtMoney(summary.expense, base)} tone="neg" />
             <Stat accent="trading" label="Net" value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
@@ -310,7 +310,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               <SectionHead title="Finance analytics — last 12 months"
                 sub={`Selected from Finance → Analytics (unfiltered, overall balance with opening included) — all amounts in ${homeFinance.baseCurrency || base}. Debt is a positive movement; transfers are never income or expenses.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
                 action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance', 'analytics')}>Open Analytics</button>} />
-              <div className="kpi-grid">
+              <div className="kpi-grid kpi-cards">
                 <Stat accent="income" label="Income · 12 months"
                   value={homeFinance.income === null ? '—' : fmtMoney(homeFinance.income, homeFinance.baseCurrency || base)} tone="pos" />
                 <Stat accent="expense" label="Expenses · 12 months"
@@ -492,7 +492,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             const pnlBase = analytics.base_currency || base;
             const note = fxExcludedNote(pnl.fxMissing, pnl.excluded, pnlBase);
             return (
-          <div className="dash-trading-stats">
+          <div className="dash-trading-stats kpi-cards">
             <Stat accent="trading" label={`Net PnL · ${pnlBase}`}
               value={pnl.value === null ? '—' : fmtMoney(pnl.value, pnlBase)}
               tone={toneOf(pnl.value)}
@@ -515,7 +515,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           )}
           {homeTrading && (
             <>
-              <div className="kpi-grid" style={{ marginTop: 16 }}>
+              <div className="kpi-grid kpi-cards" style={{ marginTop: 16 }}>
                 <Stat accent="trading" label="Average risk-to-reward"
                   value={homeTrading.averageRiskReward === null ? '—'
                     : `${homeTrading.averageRiskReward.toFixed(2)}R`}

@@ -3912,7 +3912,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.17.2 — Guide / How to use + instant navigation (screen).
+/* v13.17.3 — Guide / How to use + instant navigation (screen).
    Same formal identity: background #000000, boxes Jet Black
    #0A0A0A, borders #35A2F5 as thin as possible, no inner divider
    lines and no coloured side lines. */
@@ -3960,7 +3960,7 @@ tbody tr:hover{background:var(--surface-2)}
   }
 }
 
-/* v13.17.2 — trilingual UI (English / Deutsch / فارسی).
+/* v13.17.3 — trilingual UI (English / Deutsch / فارسی).
    Same formal identity and navigation; Persian mirrors the
    layout right-to-left, German wraps instead of overflowing.
    Charts keep a left-to-right time axis in every language. */
@@ -4076,7 +4076,7 @@ tbody tr:hover{background:var(--surface-2)}
     text-align:left!important}
 }
 
-/* v13.17.2 — chosen logo (blue F, teal candles, green J, white
+/* v13.17.3 — chosen logo (blue F, teal candles, green J, white
    book). Transparent mark on the black/Jet Black ground; sizes
    only, navigation/design/features unchanged. Flex layout mirrors
    automatically in Persian RTL. */
@@ -4095,4 +4095,110 @@ tbody tr:hover{background:var(--surface-2)}
 }
 @media print{
   .home-logo,.brand-logo{display:none!important}
+}
+
+/* ============================================================
+   v13.17.3 — individual KPI/stat cards (screen only).
+   User direction: every KPI/stat sits in its OWN equal box,
+   not in one consolidated panel. This layer supersedes the
+   v13.10.0/v13.10.1 grouped-panel treatment for KPI/stat
+   grids only (Finance Analytics, Trading Journal analytics,
+   Reports finance/trading, Home, Finance overview and the
+   other KPI/stat grids): the container is transparent and
+   borderless, separation is the grid gap, and each card is
+   Jet Black #0A0A0A with its own thin 0.5px #35A2F5 border.
+   Equal 1fr columns per row and stretched equal heights;
+   labels reserve two lines so values line up across a row,
+   subtext sits at the card foot and wraps cleanly (never
+   overflowing, never breaking a money value mid-number).
+   No coloured side lines. Chart cards and tables keep their
+   own boxes exactly as before; the market-clock session
+   strip and inner mini-boxes (debt figures, account minis,
+   tool results) are unchanged. Print/PDF is untouched:
+   everything below is inside @media screen. Trilingual
+   EN/DE/FA RTL: grid and text follow direction; German
+   long words hyphenate instead of widening a card.
+   ============================================================ */
+@media screen{
+  .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
+  .report-kpis-trading,.dash-trading-stats,.shopping-stats,
+  .mini-stat-row,.grouped-stats{
+    background:transparent;border:0;border-radius:0;
+    box-shadow:none;padding:0;gap:12px;align-items:stretch;
+    overflow:visible}
+  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
+  .report-kpis-trading>*,.dash-trading-stats>*,
+  .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*{
+    background:#0A0A0A;
+    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)!important;
+    border-radius:var(--radius);box-shadow:none;
+    min-width:0;height:100%}
+  .kpi-card{display:flex;flex-direction:column;height:100%;
+    padding:16px;text-align:start;overflow:hidden}
+  .kpi-card::before{content:none!important;display:none!important}
+  .kpi-card .stat-label{min-height:2.7em;line-height:1.35;
+    overflow-wrap:break-word;hyphens:auto;text-wrap:pretty}
+  .kpi-card .stat-value{line-height:1.2;overflow-wrap:break-word;
+    word-break:normal;text-wrap:balance}
+  .kpi-card .stat-sub{margin-top:auto;padding-top:6px;
+    line-height:1.45;overflow-wrap:break-word;hyphens:auto;
+    text-wrap:pretty;min-width:0;max-width:100%}
+  .mini-stat-row>.mini-stat{display:flex;flex-direction:column;
+    padding:14px 16px}
+  .mini-stat-row>.mini-stat .stat-label{min-height:2.7em;
+    line-height:1.35;overflow-wrap:break-word;hyphens:auto}
+  /* Equal columns: fixed counts per breakpoint, so a short
+     last row keeps the same card width as the rows above
+     instead of stretching (auto-fit) or spanning. */
+  .kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .report-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .dash-trading-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .mini-stat-row{grid-template-columns:repeat(6,minmax(0,1fr))}
+  @media(hover:hover){
+    .kpi-cards>*:hover,.kpi-grid>*:hover,.analytics-kpis>*:hover,
+    .report-kpis>*:hover,.report-kpis-trading>*:hover,
+    .dash-trading-stats>*:hover,.shopping-stats>*:hover,
+    .mini-stat-row>*:hover,.grouped-stats>*:hover{
+      background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)}
+  }
+  /* Tablet: three equal columns (two where the grid already
+     carries its own 4/3-column rule at this width). */
+  @media(max-width:1100px){
+    .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .mini-stat-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .kpi-card{padding:14px}
+  }
+  /* Phone: two equal columns everywhere, compact padding,
+     smaller value so amounts and subtext wrap cleanly. */
+  @media(max-width:640px){
+    .kpi-grid,.analytics-kpis,.report-kpis,.report-kpis-trading,
+    .dash-trading-stats,.shopping-stats,.mini-stat-row,
+    .grouped-stats{
+      grid-template-columns:repeat(2,minmax(0,1fr))!important;
+      gap:10px}
+    .grouped-stats.grid-5>*:last-child{grid-column:auto}
+    .kpi-card{padding:12px}
+    .kpi-card .stat-value{font-size:clamp(1rem,4.6vw,1.1875rem)}
+    .kpi-card .stat-sub{font-size:.75rem}
+    .mini-stat-row>.mini-stat{padding:12px}
+  }
+  @media(max-width:380px){
+    .kpi-card{padding:10px}
+    .kpi-card .stat-label{font-size:.6875rem}
+  }
+  /* Narrow card (any screen): shrink the value before it
+     can overflow; the number itself never breaks. */
+  @container (max-width:200px){
+    .kpi-card .stat-value{font-size:1.0625rem}
+    .kpi-card .stat-sub{font-size:.75rem}
+  }
+  @media(forced-colors:active){
+    .kpi-cards,.kpi-grid,.analytics-kpis,.report-kpis,
+    .report-kpis-trading,.dash-trading-stats,.shopping-stats,
+    .mini-stat-row,.grouped-stats{border:0}
+    .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,.report-kpis>*,
+    .report-kpis-trading>*,.dash-trading-stats>*,
+    .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*{
+      border:1px solid ButtonText!important}
+  }
 }

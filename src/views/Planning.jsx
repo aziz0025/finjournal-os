@@ -198,7 +198,7 @@ export default function Planning({ user }) {
       {loading ? <Loading label="Loading plans…" /> : !overview ? null : (
         <>
           <div className="kpi-grid">
-            <div className="card stat kpi-ring-card">
+            <div className="card stat kpi-card kpi-ring-card">
               <div>
                 <p className="stat-label">Plan adherence · {monthLabel(month)}</p>
                 <p className="stat-value">{Math.round(totals.progress)}%</p>

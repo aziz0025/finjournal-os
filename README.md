@@ -1854,3 +1854,38 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.17.3 (individual KPI/stat cards)
+
+Every KPI/stat now sits in **its own equal box** instead of one
+consolidated panel: Finance Analytics (Income, Expenses, Net,
+Saving movement, Debt movement and the rest), Trading Journal
+analytics (Net PnL, Win rate, Profit factor, Average RR, Max
+drawdown, Total/Closed/Open/Pending/Cancelled trades and the
+rest), the Reports finance and trading figures, Home, the
+Finance overview and the other KPI/stat grids. Each card is
+Jet Black `#0A0A0A` with its own thin `#35A2F5` border on the
+black `#000000` page; cards in a row have equal widths and
+equal heights on phone (two columns), tablet and computer,
+labels and subtext wrap cleanly without overflowing, and
+charts and tables keep their own boxes exactly as before.
+No coloured side lines.
+
+Everything else is preserved exactly: all features and
+calculations, trilingual English/Deutsch/فارسی with Persian
+right-to-left, the chosen logo, desktop sidebar + phone bottom
+navigation, strict per-user isolation, and strict
+**M5 XAUUSD/EURUSD signals at minimum 1:3 RR** with the
+every-minute background evaluator. **No Telegram change** and no
+secret changes.
+
+Upgrade order: back up first (Settings → My backup, keep off the
+site), run `upgrade-v13.17.3.sql` in the Supabase SQL Editor
+(idempotent version stamp only — no table, policy, cron, signal
+or data change; verify schema_version 13.17.3). Then upload the
+files in `UPLOAD-LIST-v13.17.3.txt` and wait for Pages. **No Edge
+Function redeploy is needed** (the paste bundles only carry the
+new version header; Verify JWT stays OFF for `market-prices`
+only and ON for every other function, exactly as before). Open
+the app: it updates itself, starts on Home, shows 13.17.3, and
+each KPI/stat is in its own box.

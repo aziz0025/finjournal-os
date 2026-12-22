@@ -403,7 +403,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       )}
 
       {summary && (
-        <div className="kpi-grid" style={{ marginBottom: 20 }}>
+        <div className="kpi-grid kpi-cards" style={{ marginBottom: 20 }}>
           <Stat accent="income" label={`Income · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.income, base)} tone="pos"
             sub={filterActive ? 'Filtered transactions only — transfers are never income' : 'All transactions — transfers are never income'} />
           <Stat accent="expense" label={`Expenses · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.expense, base)} tone="neg"

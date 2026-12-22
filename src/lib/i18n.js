@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.2 — trilingual UI (English / Deutsch / فارسی).
+/* FinJournal OS v13.17.3 — trilingual UI (English / Deutsch / فارسی).
  *
  * English is the source language and the default. The German and
  * Persian dictionaries live in i18n-dictionary.js as exact-string
@@ -27,7 +27,7 @@
  *
  * Persistence: the device choice is kept in localStorage
  * (fj-language) so the sign-in screen is already in the chosen
- * language; the per-user choice is profiles.language (v13.17.2
+ * language; the per-user choice is profiles.language (v13.17.3
  * SQL), applied after sign-in and saved from Settings. Before the
  * SQL upgrade runs, saving still succeeds on the device and the
  * profile write is retried without the column (see api.js).

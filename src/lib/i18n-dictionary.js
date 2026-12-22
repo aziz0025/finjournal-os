@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.2 — trilingual dictionary.
+/* FinJournal OS v13.17.3 — trilingual dictionary.
  *
  * Each entry is [English source, Deutsch, فارسی]. The English
  * source is the exact string the app renders (dynamic parts are

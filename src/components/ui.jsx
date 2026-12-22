@@ -363,7 +363,7 @@ export function Empty({ title, hint, action, icon }) {
     </div>
   );
 }
-/* v13.17.2: skeletons appear only on a genuine first load. Data
+/* v13.17.3: skeletons appear only on a genuine first load. Data
  * served from the shared cache (or a preloaded page chunk) resolves
  * in well under this delay, so instant navigation never flashes a
  * skeleton; a real network load still shows one promptly. */
@@ -439,7 +439,7 @@ export function ErrorBox({ message, onRetry }) {
 export function Stat({ label, value, sub, tone, accent, semantic }) {
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
   return (
-    <div className={`card stat ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''}`}>
+    <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
       <p className={`stat-value ${tone || ''}`} title={text(value)}>{value}</p>
       {sub && <p className="muted small stat-sub" title={text(sub)}>{sub}</p>}

@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.2 — report header logo (generated).
+/* FinJournal OS v13.17.3 — report header logo (generated).
  * 192x192 JPEG of the chosen logo on black, embedded by
  * scripts/build-logo-assets.py from
  * assets/finjournal-os-logo-transparent.png so the generated

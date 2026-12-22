@@ -244,7 +244,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         </div>
       )}
       {analytics && (
-        <div className="grid grid-4 analytics-kpis">
+        <div className="grid grid-4 analytics-kpis kpi-cards">
           <Stat accent="trading" label="Total trades" value={analytics.total_trades ?? trades.length}
             sub={`${countLabel(analytics.closed_trades ?? extra.closedCount, 'closed trade')} · ${openCount} open · ${pendingCount} pending · ${cancelledCount} cancelled`} />
           <Stat accent="saving" label="Win rate (excl. cancelled)" value={fmtPct(analytics.win_rate)}
@@ -264,7 +264,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         </div>
       )}
 
-      <div className="grid grid-3 close-reason-stats analytics-kpis" style={{ marginTop: 16 }}>
+      <div className="grid grid-3 close-reason-stats analytics-kpis kpi-cards" style={{ marginTop: 16 }}>
         {CLOSE_REASONS.map(([value, label]) => (
           <Stat key={value}
             accent={value === 'take_profit' ? 'income' : value === 'stop_loss' ? 'expense' : 'trading'}
@@ -277,7 +277,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       </div>
 
       {analytics && (
-        <div className="grid grid-4 analytics-kpis" style={{ marginTop: 16 }}>
+        <div className="grid grid-4 analytics-kpis kpi-cards" style={{ marginTop: 16 }}>
           <Stat accent="trading" label="Expectancy / trade"
             value={extra.expectancyValue == null ? '—' : fmtMoney(extra.expectancyValue, base)}
             tone={toneOf(extra.expectancyValue)} sub="Average closed-trade result" />

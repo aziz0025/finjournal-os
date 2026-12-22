@@ -1,5 +1,5 @@
 -- ============================================================================
--- FinJournal OS (Supabase Edition) v13.17.2 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.17.3 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -17,16 +17,20 @@
 -- signals -- minimum 1:3 RR, confidence >= 70 -- so re-running
 -- deletes any non-M5 / RR-under-3 signal rows), and re-running
 -- can never change or duplicate the existing Owner.
--- EXISTING project already on v13.17.0? Use
--- upgrade-v13.17.2.sql instead (the v13.17.2 delta only: version
--- stamp for the chosen-logo release; no table, policy, cron,
--- signal, Telegram or data change, strict M5 signals and the
--- every-minute background evaluator preserved unchanged).
--- On v13.16.1? Run upgrade-v13.17.0.sql, then upgrade-v13.17.2.sql.
+-- EXISTING project already on v13.17.2? Use
+-- upgrade-v13.17.3.sql instead (the v13.17.3 delta only: version
+-- stamp for the individual-KPI-cards release; no table, policy,
+-- cron, signal, Telegram or data change, strict M5 signals and
+-- the every-minute background evaluator preserved unchanged).
+-- On v13.17.0/v13.17.1? Run upgrade-v13.17.2.sql, then
+-- upgrade-v13.17.3.sql.
+-- On v13.16.1? Run upgrade-v13.17.0.sql, upgrade-v13.17.2.sql,
+-- then upgrade-v13.17.3.sql.
 -- On v13.16.0? Run upgrade-v13.16.1.sql, upgrade-v13.17.0.sql,
--- then upgrade-v13.17.2.sql.
+-- upgrade-v13.17.2.sql, then upgrade-v13.17.3.sql.
 -- On v13.15.3? Run upgrade-v13.16.0.sql, upgrade-v13.16.1.sql,
--- upgrade-v13.17.0.sql, then upgrade-v13.17.2.sql.
+-- upgrade-v13.17.0.sql, upgrade-v13.17.2.sql, then
+-- upgrade-v13.17.3.sql.
 -- On v13.15.1? Run upgrade-v13.15.2.sql, then
 -- upgrade-v13.15.3.sql (and finish
 -- BACKGROUND-EVALUATOR-SETUP-v13.15.3.md: Edge secret
@@ -5493,4 +5497,22 @@ on conflict (key) do update set value=excluded.value, updated_at=now();
 
 insert into public.app_meta (key, value)
 values ('schema_version','13.17.2'), ('app_version','13.17.2')
+on conflict (key) do update set value=excluded.value, updated_at=now();
+
+-- FinJournal OS (Supabase Edition) -- v13.17.3 delta (0025):
+-- Individual KPI/stat cards: every KPI/stat (Finance Analytics,
+-- Trading Journal analytics, Reports finance/trading, Home and
+-- the other KPI/stat grids) now sits in its own equal Jet Black
+-- #0A0A0A box with a thin #35A2F5 border on phone, tablet and
+-- computer, instead of one consolidated panel. Frontend-only
+-- release: NO table, column, policy, RPC, cron, signal, Telegram
+-- or data change; calculations, trilingual English/Deutsch/فارسی
+-- with RTL, the chosen logo, navigation and strict M5
+-- XAUUSD/EURUSD RR>=1:3 background signals are preserved.
+-- This delta only stamps the app/schema version markers.
+-- Run AFTER v13.17.2. Idempotent: safe to run again. Back up first
+-- (Settings -> My backup, keep the file off the site).
+
+insert into public.app_meta (key, value)
+values ('schema_version','13.17.3'), ('app_version','13.17.3')
 on conflict (key) do update set value=excluded.value, updated_at=now();

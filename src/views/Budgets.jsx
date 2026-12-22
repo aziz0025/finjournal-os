@@ -211,7 +211,7 @@ export default function Budgets({ user }) {
       {loading ? <Loading label="Loading budgets…" /> : !overview ? null : (
         <>
           <div className="kpi-grid">
-            <div className="card stat kpi-ring-card">
+            <div className="card stat kpi-card kpi-ring-card">
               <div>
                 <p className="stat-label">Overall progress · {monthLabel(month)}</p>
                 <p className="stat-value">{Math.round(totals.progress)}%</p>

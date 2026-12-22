@@ -98,7 +98,7 @@ import {
 } from './lib/queryCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
-/* v13.17.2 shared query cache: instant page navigation from one
+/* v13.17.3 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
@@ -745,7 +745,7 @@ function serializeUser(profile, authUser = null) {
     email_verified: emailVerified,
     base_currency: profile.base_currency || 'EUR',
     timezone: profile.timezone || 'Europe/Berlin',
-    // v13.17.2 per-user UI language; null before the SQL upgrade
+    // v13.17.3 per-user UI language; null before the SQL upgrade
     // (device language then applies, English by default).
     language: normalizeLanguage(profile.language),
     modules: normalizeModules(profile.modules),
@@ -6160,7 +6160,7 @@ async function reportEmail(ctx, query, body) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const appendixNote = params.include_attachments
     ? ' The trade-photo appendix is included.' : '';
-  // Inline logo data URI (v13.17.2): report email header needs no
+  // Inline logo data URI (v13.17.3): report email header needs no
   // binary logo file on the host; clients that block data: images
   // simply show the wordmark beside it.
   const logoUrl = LOGO_REPORT_DATA_URI;

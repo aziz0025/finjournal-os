@@ -13,7 +13,7 @@ import {
   getLanguage, getLocale, getNumberLocale,
 } from './i18n.js';
 
-export const APP_VERSION = '13.17.2';
+export const APP_VERSION = '13.17.3';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };

@@ -568,7 +568,7 @@ export default function Reports({ user, modules }) {
           {fin && (
             <>
               <SectionHead title="Finance" sub={`${countLabel(fin.transactions_count ?? 0, 'transaction')} in this period. Saving and debt movements are shown separately; transfers are never double-counted.`} />
-              <div className="report-kpis print-block">
+              <div className="report-kpis print-block kpi-cards">
                 {finKpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} tone={k.tone} sub={k.sub} semantic={k.semantic} />)}
               </div>
 
@@ -689,7 +689,7 @@ export default function Reports({ user, modules }) {
             <>
               <SectionHead title="Trading"
                 sub={`${countLabel(trd.total_trades ?? 0, 'trade')} · ${countLabel(trd.closed_trades ?? 0, 'closed trade')} in this period.`} />
-              <div className="grid grid-4 print-block report-kpis-trading grouped-stats">
+              <div className="grid grid-4 print-block report-kpis-trading kpi-cards">
                 {(() => {
                   const pnl = payloadNetPnlBase(trd);
                   return (
@@ -1209,7 +1209,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
     <>
       <SectionHead title={title} sub={sub} />
       {(planned !== undefined || workedHours !== undefined || rows.length > 0) && (
-        <div className="report-kpis print-block">
+        <div className="report-kpis print-block kpi-cards">
           {work ? (
             <>
               <Stat accent="saving" label="Worked hours"
@@ -1275,7 +1275,7 @@ function ShoppingReportSection({ section }) {
     <>
       <SectionHead title="Shopping"
         sub="Shopping lists dated in this period, with quantity, unit, type, subtype and category for every item — checked items are the ones already bought. Templates are not counted." />
-      <div className="report-kpis print-block">
+      <div className="report-kpis print-block kpi-cards">
         <Stat accent="finance" label="Shopping lists" value={lists.length} />
         <Stat accent="income" label="Items checked" value={checkedItems} tone="pos"
           sub={`of ${countLabel(totalItems, 'item')}`} />

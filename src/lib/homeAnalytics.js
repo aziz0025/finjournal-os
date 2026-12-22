@@ -1,4 +1,4 @@
-/* FinJournal OS v13.17.2 — selected Home analytics selectors.
+/* FinJournal OS v13.17.3 — selected Home analytics selectors.
  *
  * Home shows a precise selection from the SAME payloads the Finance
  * Analytics tab (/finance/analytics?range=12, unfiltered) and the
