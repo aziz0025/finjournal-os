@@ -1,0 +1,46 @@
+/* FinJournal OS v13.18.2 — progress ring (pure SVG, no Recharts).
+ * Split out of charts.jsx so Home can render rings immediately
+ * without pulling the whole Recharts bundle into first paint.
+ * Colours/geometry are byte-identical to the v13.18.1 ring. */
+import React from 'react';
+
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+const RING = {
+  blue: '#35a2f5', red: '#f26d85', near: '#e8ba57',
+  track: 'rgba(127,146,171,.22)',
+};
+
+/* ---------------- progress ring ---------------- */
+export function ProgressRing({
+  value, max, percent, size = 92, stroke = 9, color, label, sub, tone,
+}) {
+  const pctRaw = percent !== undefined && percent !== null && percent !== ''
+    ? num(percent)
+    : (num(max) > 0 ? (num(value) / num(max)) * 100 : 0);
+  const pct = Math.max(0, pctRaw); // negative actual -> 0% ring, never a positive arc
+  const clamped = Math.min(100, pct);
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const auto = pct > 100 ? RING.red : pct >= 85 ? RING.near : RING.blue;
+  const ringColor = color || (tone === 'over' ? RING.red : tone === 'near' ? RING.near : tone === 'done' ? CH.green : auto);
+  return (
+    <div className="progress-ring" style={{ width: size, height: size }} role="img"
+      aria-label={`${Math.round(pct)} percent${sub ? ` — ${sub}` : ''}`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={RING.track} strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none"
+          stroke={ringColor} strokeWidth={stroke} strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c - (clamped / 100) * c}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`} className="progress-ring-arc" />
+      </svg>
+      <div className="progress-ring-center">
+        <strong style={{ fontSize: Math.max(13, size * 0.21) }}>{label ?? `${Math.round(pct)}%`}</strong>
+        {sub && <span>{sub}</span>}
+      </div>
+    </div>
+  );
+}
+

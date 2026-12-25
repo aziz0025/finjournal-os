@@ -15,7 +15,8 @@
  * byte-identical in every language (codes, keys, paths, CSS
  * classes, confirmation words are handled in the dictionary,
  * parser aliases, SVG path data, …). Everything else must have a
- * German and a Persian entry in src/lib/i18n-dictionary.js —
+ * German entry in src/lib/i18n-de.js and a Persian entry in
+ * src/lib/i18n-fa.js (recombined by src/lib/i18n-dictionary.js) —
  * tests/v13170-trilingual.test.js asserts exactly that.
  *
  * CLI: node scripts/extract-i18n-strings.mjs [--missing]
@@ -213,6 +214,8 @@ export function sourceFiles(root = ROOT) {
     ...walkDir(path.join(root, 'src')),
     ...walkDir(path.join(root, 'supabase/functions')),
   ].filter((f) => !f.endsWith('src/lib/i18n-dictionary.js')
+    && !f.endsWith('src/lib/i18n-de.js')
+    && !f.endsWith('src/lib/i18n-fa.js')
     // Generated verbatim from src/lib/smc.js + signals.js (already scanned).
     && !f.endsWith('supabase/functions/_shared/market-smc.ts'));
   return files.sort();

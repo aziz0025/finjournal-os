@@ -1,11 +1,13 @@
-/* FinJournal OS v13.18.1 — trilingual UI (English / Deutsch / فارسی).
+/* FinJournal OS v13.18.2 — trilingual UI (English / Deutsch / فارسی).
  *
  * English is the source language and the default. The German and
- * Persian dictionaries live in i18n-dictionary.js as exact-string
- * entries [english, deutsch, فارسی]; dynamic strings use {0},
- * {1}, … placeholders and may reorder them per language. The
- * dictionary chunk is loaded lazily, only when Deutsch or فارسی
- * is chosen, so the English app pays no bundle cost for it.
+ * Persian dictionaries live in i18n-de.js / i18n-fa.js as
+ * exact-string entries [english, translation]; dynamic strings
+ * use {0}, {1}, … placeholders and may reorder them per language.
+ * Only the chosen language's dictionary chunk is loaded lazily
+ * (v13.18.2; before, both languages shipped in one chunk), so the
+ * English app pays no bundle cost and a فارسی device never
+ * downloads Deutsch.
  *
  * How translation reaches the screen:
  *   - A DOM translator walks text nodes and the placeholder /
@@ -82,20 +84,22 @@ export const isRtl = () => getDirection() === 'rtl';
 
 /* ---------------- dictionary ---------------- */
 
-let exact = null; // Map<english, {de, fa}>
-let patterns = null; // [{regex, de, fa, staticLength}]
+let exact = null; // Map<english, {de|fa: translation}> (one language)
+let patterns = null; // [{regex, order, de|fa, staticLength, required}]
 let dictionaryPromise = null;
+let loadedLanguage = null; // 'de' | 'fa' | null
 const translateCache = new Map();
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function setDictionaryEntries(entries) {
+export function setDictionaryEntries(entries, lang = 'fa') {
   translateCache.clear();
   exact = new Map();
   patterns = [];
-  for (const [en, de, fa] of entries || []) {
+  loadedLanguage = lang;
+  for (const [en, translation] of entries || []) {
     if (!en || exact.has(en)) continue;
-    exact.set(en, { de: de || en, fa: fa || en });
+    exact.set(en, { [lang]: translation || en });
     if (/\{\d+\}/.test(en)) {
       const parts = en.split(/(\{\d+\})/);
       const order = [];
@@ -115,7 +119,7 @@ export function setDictionaryEntries(entries) {
       const required = parts.filter((part) => !/^\{\d+\}$/.test(part))
         .sort((a, b) => b.length - a.length)[0]?.trim() || '';
       patterns.push({
-        regex: new RegExp(source, 's'), order, de: de || en, fa: fa || en,
+        regex: new RegExp(source, 's'), order, [lang]: translation || en,
         staticLength, required,
       });
     }
@@ -124,17 +128,24 @@ export function setDictionaryEntries(entries) {
   patterns.sort((a, b) => b.staticLength - a.staticLength);
 }
 
-export function loadDictionary() {
-  if (exact) return Promise.resolve(true);
-  if (!dictionaryPromise) {
-    dictionaryPromise = import('./i18n-dictionary.js')
-      .then((mod) => { setDictionaryEntries(mod.I18N_ENTRIES); return true; })
+export function loadDictionary(lang = current) {
+  const code = normalizeLanguage(lang) || 'en';
+  if (code === 'en') return Promise.resolve(true);
+  if (exact && loadedLanguage === code) return Promise.resolve(true);
+  if (!dictionaryPromise || dictionaryPromise.lang !== code) {
+    const load = code === 'de'
+      ? import('./i18n-de.js').then((mod) => mod.I18N_ENTRIES_DE)
+      : import('./i18n-fa.js').then((mod) => mod.I18N_ENTRIES_FA);
+    dictionaryPromise = load
+      .then((entries) => { setDictionaryEntries(entries, code); return true; })
       .catch(() => { dictionaryPromise = null; return false; });
+    dictionaryPromise.lang = code;
   }
   return dictionaryPromise;
 }
 
-export const dictionaryLoaded = () => Boolean(exact);
+export const dictionaryLoaded = (lang = current) => Boolean(exact)
+  && (normalizeLanguage(lang) === 'en' || loadedLanguage === normalizeLanguage(lang));
 
 /* Captured placeholder values that are themselves system labels
  * (status/type/direction words) translate; anything else — names,
@@ -161,7 +172,7 @@ const CAPTURE_LABELS = new Set([
 function translateCapture(value, lang) {
   const clean = String(value).trim();
   if (CAPTURE_LABELS.has(clean) && exact?.has(clean)) {
-    return String(value).replace(clean, exact.get(clean)[lang]);
+    return String(value).replace(clean, exact.get(clean)[lang] || clean);
   }
   return value;
 }
@@ -212,7 +223,7 @@ export function translateText(text, lang = current) {
   };
 
   const hit = exact.get(core);
-  if (hit) return remember(hit[code]);
+  if (hit && hit[code]) return remember(hit[code]);
 
   for (const p of patterns) {
     if (p.required && !core.includes(p.required)) continue;
@@ -220,7 +231,7 @@ export function translateText(text, lang = current) {
     if (m) {
       const captures = [];
       p.order.forEach((slot, i) => { captures[slot] = m[i + 1]; });
-      return remember(fillPattern(p[code], captures, code));
+      if (p[code]) return remember(fillPattern(p[code], captures, code));
     }
   }
 
@@ -233,12 +244,12 @@ export function translateText(text, lang = current) {
   // Trailing punctuation around a known label: "Entry:", "Save…".
   const punct = /^(.+?)([:.…!?])$/.exec(core);
   if (punct && exact.has(punct[1])) {
-    return remember(`${exact.get(punct[1])[code]}${punct[2]}`);
+    return remember(`${exact.get(punct[1])[code] || punct[1]}${punct[2]}`);
   }
   // "<count> <label>" / "<amount> <currency-word>".
   const counted = /^([+-]?[\d.,]+%?)\s+(.+)$/.exec(core);
   if (counted && exact.has(counted[2])) {
-    return remember(`${counted[1]} ${exact.get(counted[2])[code]}`);
+    return remember(`${counted[1]} ${exact.get(counted[2])[code] || counted[2]}`);
   }
   // Month / weekday words inside an otherwise invariant date label
   // ("December 2026", "18 December 2026, 02:03 CET").
@@ -246,7 +257,7 @@ export function translateText(text, lang = current) {
   for (const word of MONTH_WORDS) {
     if (exact.has(word)) {
       replaced = replaced.replace(
-        new RegExp(`\\b${word}\\b`, 'g'), exact.get(word)[code]);
+        new RegExp(`\\b${word}\\b`, 'g'), exact.get(word)[code] || word);
     }
   }
   if (replaced !== core) return remember(replaced);
@@ -383,7 +394,7 @@ export function applyDocumentLanguage() {
  */
 export async function setLanguage(value, { persist = true } = {}) {
   const code = normalizeLanguage(value) || 'en';
-  if (code !== 'en') await loadDictionary();
+  if (code !== 'en') await loadDictionary(code);
   current = code;
   if (persist) {
     try { storage()?.setItem(LANGUAGE_STORAGE_KEY, code); } catch { /* private mode */ }
@@ -407,7 +418,7 @@ export async function applyProfileLanguage(user) {
 /** Startup: device language first paint, dictionary before render. */
 export async function initI18n() {
   applyDocumentLanguage();
-  if (current !== 'en') await loadDictionary();
+  if (current !== 'en') await loadDictionary(current);
   startObserver();
   translateDocument();
   return current;

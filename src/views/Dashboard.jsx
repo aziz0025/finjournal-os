@@ -1,6 +1,10 @@
-/* FinJournal OS v13.18.1. */
-import React, { useCallback, useEffect, useState } from 'react';
-import { CashFlowChart, CompositionChart, DonutChart, NetAreaChart, ProgressRing, TrendArea } from '../components/charts.jsx';
+/* FinJournal OS v13.18.2 — staged Home load, lazy charts. */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  CashFlowChart, CompositionChart, DonutChart, NetAreaChart, TrendArea,
+} from '../components/lazyCharts.jsx';
+import { ProgressRing } from '../components/progressRing.jsx';
+import { whenIdle } from '../lib/prefetch.js';
 import { directionLabel } from '../financeTypes.js';
 import { api, describeError, peekCached } from '../api.js';
 import {
@@ -50,27 +54,42 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
   const [loading, setLoading] = useState(() => !summary && !analytics);
   const base = summary?.base_currency || user?.base_currency || 'EUR';
 
+  const loadSeq = useRef(0);
   const load = useCallback(async (silent = false) => {
+    // v13.18.2 staged Home load (same endpoints, same values):
+    // critical finance summary + exchange rates paint first;
+    // secondary analytics/overviews follow on idle so they never
+    // compete with first paint. Cached values stay visible while
+    // refreshing (silent semantics unchanged); a sequence guard
+    // stops a slower older load overwriting a newer month.
+    const seq = ++loadSeq.current;
+    const fresh = () => loadSeq.current === seq;
     if (!silent) setLoading(true);
     setError('');
-    const jobs = [];
+    const critical = [];
+    const secondary = [];
     if (modules.finance) {
-      jobs.push(api(`/finance/summary?month=${month}`).then(setSummary).catch((e) => setError(describeError(e))));
-      jobs.push(api('/exchange-rates').then((r) => setRates(Array.isArray(r) ? r : (r?.rates || []))).catch(() => setRates([])));
+      critical.push(api(`/finance/summary?month=${month}`).then((v) => { if (fresh()) setSummary(v); }).catch((e) => { if (fresh()) setError(describeError(e)); }));
+      critical.push(api('/exchange-rates').then((r) => { if (fresh()) setRates(Array.isArray(r) ? r : (r?.rates || [])); }).catch(() => { if (fresh()) setRates([]); }));
       // Selected Finance analytics (12 months, unfiltered): the same
       // payload/calculation as Finance → Analytics. Best-effort: a
       // failure hides the panel, never breaks Home.
-      jobs.push(api('/finance/analytics?range=12')
-        .then((r) => setFinanceAnalytics(r && typeof r === 'object' ? r : null))
-        .catch(() => setFinanceAnalytics(null)));
+      secondary.push(() => api('/finance/analytics?range=12')
+        .then((r) => { if (fresh()) setFinanceAnalytics(r && typeof r === 'object' ? r : null); })
+        .catch(() => { if (fresh()) setFinanceAnalytics(null); }));
     }
-    if (modules.trading) jobs.push(api('/trades/analytics').then(setAnalytics).catch((e) => setError((p) => p || describeError(e))));
+    if (modules.trading) secondary.push(() => api('/trades/analytics').then((v) => { if (fresh()) setAnalytics(v); }).catch((e) => { if (fresh()) setError((p) => p || describeError(e)); }));
     // v4 mini-widgets are best-effort: a missing/empty overview never breaks the dashboard.
-    if (modules.budget) jobs.push(api(`/budgets/overview?month=${month}`).then(setBudgetOverview).catch(() => setBudgetOverview(null)));
-    if (modules.planning) jobs.push(api(`/planning/overview?month=${month}`).then(setPlanOverview).catch(() => setPlanOverview(null)));
-    if (modules.work) jobs.push(api(`/work/summary?month=${month}`).then(setWorkSummary).catch(() => setWorkSummary(null)));
-    if (modules.shopping) jobs.push(api('/shopping/overview').then(setShoppingOverview).catch(() => setShoppingOverview(null)));
-    try { await Promise.all(jobs); } finally { setLoading(false); }
+    if (modules.budget) secondary.push(() => api(`/budgets/overview?month=${month}`).then((v) => { if (fresh()) setBudgetOverview(v); }).catch(() => { if (fresh()) setBudgetOverview(null); }));
+    if (modules.planning) secondary.push(() => api(`/planning/overview?month=${month}`).then((v) => { if (fresh()) setPlanOverview(v); }).catch(() => { if (fresh()) setPlanOverview(null); }));
+    if (modules.work) secondary.push(() => api(`/work/summary?month=${month}`).then((v) => { if (fresh()) setWorkSummary(v); }).catch(() => { if (fresh()) setWorkSummary(null); }));
+    if (modules.shopping) secondary.push(() => api('/shopping/overview').then((v) => { if (fresh()) setShoppingOverview(v); }).catch(() => { if (fresh()) setShoppingOverview(null); }));
+    try { await Promise.all(critical); } finally { if (fresh()) setLoading(false); }
+    if (secondary.length && fresh()) {
+      whenIdle(() => {
+        if (fresh()) secondary.forEach((job) => { job(); });
+      }, 1500);
+    }
   }, [month, modules.finance, modules.trading, modules.budget, modules.planning, modules.work, modules.shopping]);
   useEffect(() => { load(Boolean(summary || analytics)); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
   // Background revalidation landed fresh data in the shared cache:

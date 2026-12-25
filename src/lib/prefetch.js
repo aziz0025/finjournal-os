@@ -1,4 +1,4 @@
-/* FinJournal OS v13.18.1 — background preload/prefetch.
+/* FinJournal OS v13.18.2 — background preload/prefetch.
  *
  * After sign-in, Home renders first and immediately. Only then, when
  * the browser is idle, the other main pages' code chunks and their
@@ -110,10 +110,17 @@ export async function prefetchView(view, { modules = {}, loaders = {}, apiFn } =
  * Runs once per sign-in; after a mutation the app re-warms data via
  * rewarmMainData() instead of re-running chunk preloads.
  */
-export function scheduleBackgroundPrefetch({ modules = {}, loaders = {}, views = PREFETCH_ORDER, apiFn } = {}) {
+/** v13.18.2: background preparation waits this long after sign-in
+ * (Home critical + secondary data settle first), then for idle. */
+export const PREFETCH_INITIAL_DELAY_MS = 8000;
+
+export function scheduleBackgroundPrefetch({ modules = {}, loaders = {}, views = PREFETCH_ORDER, apiFn, delayMs = PREFETCH_INITIAL_DELAY_MS } = {}) {
   if (typeof window === 'undefined' || !connectionAllowsPrefetch()) return () => {};
   let cancelled = false;
-  const cancelIdle = whenIdle(async () => {
+  let cancelIdle = () => {};
+  const timer = setTimeout(() => {
+    if (cancelled) return;
+    cancelIdle = whenIdle(async () => {
     for (const view of views) {
       if (cancelled) return;
       if (prefetchedViews.has(view)) continue;
@@ -121,9 +128,10 @@ export function scheduleBackgroundPrefetch({ modules = {}, loaders = {}, views =
       // Sequential on purpose: never compete with the page in use.
       // eslint-disable-next-line no-await-in-loop
       await prefetchView(view, { modules, loaders, apiFn });
-    }
-  });
-  return () => { cancelled = true; cancelIdle(); };
+      }
+    }, 8000);
+  }, delayMs);
+  return () => { cancelled = true; clearTimeout(timer); cancelIdle(); };
 }
 
 /** After a mutation invalidated the cache, quietly re-warm main data. */

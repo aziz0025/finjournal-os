@@ -1,0 +1,51 @@
+FinJournal OS SITE edition v13.18.2 — GitHub upload list
+Load-speed release, FRONTEND ONLY. No calculation, data,
+design, SQL, Edge Function or secret change; schema_version
+stays 13.18.1 and the market-prices Edge Function is not
+redeployed. Changes: (1) Recharts/charts lazy-load on Home
+(numbers/text first, same-size chart placeholders, no layout
+shift); ProgressRing split out as pure SVG. (2) Deutsch and
+Persian dictionaries ship as separate chunks; a device
+downloads only its chosen language (exact same strings).
+(3) Home data staged: finance summary + exchange rates first,
+analytics/overviews on idle, same endpoints/values.
+(4) Background page prefetch waits 8s + idle after sign-in.
+Measured local build: main 1,202 kB -> 728 kB raw
+(361 -> 235 kB gzip); fa dictionary 590 -> 373 kB raw
+(215 -> 137 kB gzip). Preserved: calculations, Home-first,
+shared-section-box design, #000000/#0A0A0A/thin #35A2F5,
+trilingual EN/DE/FA RTL, light 10-symbol Market (no chart,
+no signals), SW stale-build recovery, per-user isolation,
+edit-keeps-place. src/styles.css carries the
+--fj-css-version 13.18.2 stamp and must be uploaded.
+Binary PWA/apple icons remain separated (apple-touch-icon.png
+is not in the repo yet, so it 404s; optional binary upload).
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: shows 13.18.2, starts on Home. No SQL, no Edge
+redeploy, no secret changes.
+
+Changed runtime files (text-only, UTF-8):
+README.md
+UPLOAD-LIST-v13.18.2.txt
+index.html
+package-lock.json
+package.json
+public/sw.js
+public/version.json
+scripts/extract-i18n-strings.mjs
+src/components/charts.jsx
+src/components/lazyCharts.jsx
+src/components/progressRing.jsx
+src/lib/compute.js
+src/lib/i18n-de.js
+src/lib/i18n-dictionary.js
+src/lib/i18n-fa.js
+src/lib/i18n.js
+src/lib/money.js
+src/lib/prefetch.js
+src/styles.css
+src/utils.js
+src/views/Dashboard.jsx
+
+Test files: tests/v13182-load-speed.test.js plus version-string updates in other tests/*.test.js (frontend 13.18.2 / schema+Edge 13.18.1).

@@ -1859,6 +1859,30 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.18.2 (load speed, frontend only)
+
+Speed release only — no calculation, data, design, SQL, Edge
+Function or secret change (schema_version stays 13.18.1):
+
+- Recharts/charts load lazily on Home: numbers and text paint
+  first, charts swap in over same-size placeholders.
+- The Deutsch and فارسی dictionaries ship separately; a device
+  downloads only its chosen language.
+- Home data is staged: finance summary + exchange rates first,
+  analytics/overviews on idle; background page prefetch waits
+  8 seconds plus idle so it never competes with first paint.
+- Measured local build: main bundle 1,202 kB -> 728 kB raw
+  (361 kB -> 235 kB gzip); فارسی dictionary 590 kB -> 373 kB raw
+  (215 kB -> 137 kB gzip). Preserved exactly: all calculations,
+  Home-first launch, shared-section-box design, colours
+  #000000 / #0A0A0A / thin #35A2F5, trilingual EN/DE/FA RTL,
+  light 10-symbol Market, cache self-update
+  (--fj-css-version 13.18.2).
+
+Deploy: upload the files in `UPLOAD-LIST-v13.18.2.txt` and wait
+for Pages. No SQL to run, no Edge Function redeploy. Open the
+app: it updates itself, starts on Home, shows 13.18.2.
+
 ## Upgrade to v13.18.1 (Market USOIL + updated-time fix)
 
 Fix release for the v13.18.0 light Market (exactly 10 symbols,

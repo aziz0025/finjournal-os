@@ -3965,7 +3965,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched: the section box resets to a plain block in
    print and every rule below is screen-only.
    ============================================================ */
-:root{--fj-css-version:13.18.1}
+:root{--fj-css-version:13.18.2}
 @media screen{
   /* The one shared section box. */
   .section-box{background:#0A0A0A!important;
@@ -4214,7 +4214,7 @@ tbody tr:hover{background:var(--surface-2)}
    Print/PDF unchanged: every rule is screen
    only and the shared box resets in print below.
    ============================================================ */
-:root{--fj-css-version:13.18.1}
+:root{--fj-css-version:13.18.2}
 @media screen{
   /* The one shared box, everywhere a major section sits. */
   .section-box,.card,.hero,.auth-card,.modal,.guide-card,
@@ -4432,7 +4432,7 @@ tbody tr:hover{background:var(--surface-2)}
    moves to 13.17.8 so a device holding older CSS self-updates
    once (cache self-recovery preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.1}
+:root{--fj-css-version:13.18.2}
 @media screen{
   .shopping-hierarchy-row{
     background:rgba(53,162,245,.05)!important;
@@ -4460,7 +4460,7 @@ tbody tr:hover{background:var(--surface-2)}
    holding older CSS self-updates once (cache self-recovery
    preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.1}
+:root{--fj-css-version:13.18.2}
 @media screen{
   .shopping-quick-add{
     grid-template-columns:minmax(140px,1fr) minmax(140px,1fr)
@@ -4516,7 +4516,7 @@ tbody tr:hover{background:var(--surface-2)}
    moves to 13.18.1 so a device holding older CSS self-updates
    once (cache self-recovery preserved). Print/PDF unchanged.
    ============================================================ */
-:root{--fj-css-version:13.18.1}
+:root{--fj-css-version:13.18.2}
 @media screen{
   .market-quote-price{align-self:flex-start;border-radius:8px;
     padding:1px 8px;margin-inline-start:-8px;

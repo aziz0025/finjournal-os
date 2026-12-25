@@ -9,8 +9,8 @@ import { positionSize } from '../src/lib/tradingTools.js';
 import { offlineAnswer } from '../src/lib/offlineAi.js';
 import { parseNumber } from '../src/lib/numeric.js';
 
-test('v11.2.0 parity: version, exact types, hash routing', () => {
-  assert.equal(APP_VERSION, '11.2.0');
+test('v13.11.1 parity: version, exact types, hash routing', () => {
+  assert.equal(APP_VERSION, '13.18.2');
   assert.deepEqual(SEEDED_STRUCTURE, [
     ['Income', ['Fixed', 'Variable']],
     ['Expenses', ['Needed', 'Wanted']],

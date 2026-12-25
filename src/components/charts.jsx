@@ -10,6 +10,8 @@ import {
 import { Icon } from './ui.jsx';
 import { getLocale, getNumberLocale } from '../lib/i18n.js';
 
+export { ProgressRing } from './progressRing.jsx';
+
 /* ------------------------------------------------------------------ *
  * FinJournal OS chart design system (v12.1)
  * One accent leads: the lively blue marks the main series or the
@@ -288,37 +290,6 @@ const debtParts = (r) => {
     : Math.abs(num(r.debt ?? (net ?? 0)));
   return { received, paid, net, gross, hasSplit };
 };
-
-/* ---------------- progress ring ---------------- */
-export function ProgressRing({
-  value, max, percent, size = 92, stroke = 9, color, label, sub, tone,
-}) {
-  const pctRaw = percent !== undefined && percent !== null && percent !== ''
-    ? num(percent)
-    : (num(max) > 0 ? (num(value) / num(max)) * 100 : 0);
-  const pct = Math.max(0, pctRaw); // negative actual -> 0% ring, never a positive arc
-  const clamped = Math.min(100, pct);
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
-  const auto = pct > 100 ? CH.red : pct >= 85 ? CH.near : CH.blue;
-  const ringColor = color || (tone === 'over' ? CH.red : tone === 'near' ? CH.near : tone === 'done' ? CH.green : auto);
-  return (
-    <div className="progress-ring" style={{ width: size, height: size }} role="img"
-      aria-label={`${Math.round(pct)} percent${sub ? ` — ${sub}` : ''}`}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={CH.track} strokeWidth={stroke} />
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none"
-          stroke={ringColor} strokeWidth={stroke} strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c - (clamped / 100) * c}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`} className="progress-ring-arc" />
-      </svg>
-      <div className="progress-ring-center">
-        <strong style={{ fontSize: Math.max(13, size * 0.21) }}>{label ?? `${Math.round(pct)}%`}</strong>
-        {sub && <span>{sub}</span>}
-      </div>
-    </div>
-  );
-}
 
 /* ---------------- cash flow (existing export, upgraded) ---------------- */
 /** Monthly income / expense / saving / debt bars + net line. rows: [{month,income,expense,saving?,debt?,debt_paid?,debt_received?,net}] */
