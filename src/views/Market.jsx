@@ -5,7 +5,7 @@ import { describeError, fetchMarketPrices } from '../api.js';
 import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
   MARKET_LIVE_POLL_MS, MARKET_SECRET_NAMES, MARKET_SYMBOLS,
-  changeDirection, formatChange, formatChangePercent,
+  changeDirection, formatChange,
   formatMarketDateTime, formatMarketPrice, formatSpread,
   isFallbackQuote, isSnapshotStale, quoteStatusLabel,
   sanitizeMarketQuote, snapshotBackoffMs, tickDirection,
@@ -110,7 +110,8 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
       >
         {formatMarketPrice(clean?.mid, def.symbol)}
       </div>
-      <div className={`market-quote-change is-${direction}`}>
+      <div className={`market-quote-change is-${direction}`}
+        aria-label="Daily change">
         {formatChange(clean)}
       </div>
       <div className="market-details">
@@ -121,15 +122,8 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
           {formatMarketPrice(clean?.ask, def.symbol)}
         </DetailRow>
         <DetailRow label="Spread">{formatSpread(clean)}</DetailRow>
-        <DetailRow label="Daily change" tone={direction}>
-          {formatChange(clean)}
-        </DetailRow>
-        <DetailRow label="Change %" tone={direction}>
-          {formatChangePercent(clean)}
-        </DetailRow>
         <DetailRow label="High">{formatMarketPrice(clean?.high, def.symbol)}</DetailRow>
         <DetailRow label="Low">{formatMarketPrice(clean?.low, def.symbol)}</DetailRow>
-        <DetailRow label="Status">{stale && clean?.mid !== null ? 'Stale' : status}</DetailRow>
         <DetailRow label="Updated">
           {updated ? formatMarketDateTime(updated, timeZone) : '—'}
         </DetailRow>
@@ -275,7 +269,7 @@ export default function Market({ user }) {
                     : <span className="market-live-badge">Live</span>
               ) : null}
             </h2>
-            <p className="muted">
+            <p className="muted page-intro intro-text">
               Live details for 10 symbols — price, bid, ask, spread,
               daily change, high and low. Read-only; nothing here can trade.
             </p>

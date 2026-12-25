@@ -98,6 +98,7 @@ export default function TradingSymbols() {
           <div className="symbol-list" style={{ marginTop: 8 }}>
             {symbols.map((s, i) => (
               <div className={`symbol-row ${s.archived ? 'is-archived' : ''}`} key={s.id ?? s.name}>
+                <span className="archived-content symbol-dimmed">
                 <span className="symbol-order">
                   <button type="button" className="btn btn-ghost" aria-label={`Move ${s.name} up`}
                     disabled={i === 0} onClick={() => move(i, -1)}><Icon name="arrowUp" size={16} /></button>
@@ -106,9 +107,10 @@ export default function TradingSymbols() {
                 </span>
                 <div className="symbol-main">
                   <strong>{s.name}</strong>{' '}
-                  {s.archived && <span className="badge badge-closed">Archived</span>}
+                  {s.archived && <span className="badge badge-archived">Archived</span>}
                   <p className="muted small">{symbolSpecLabel(s)}</p>
                 </div>
+                </span>
                 <span className="symbol-actions">
                   <button type="button" className="btn btn-ghost btn-sm"
                     onClick={() => setEditing({ item: s })}>Edit</button>
@@ -123,7 +125,7 @@ export default function TradingSymbols() {
             ))}
           </div>
         ) : (
-          <Empty title="No trading symbols yet"
+          <Empty icon="trading" title="No trading symbols yet"
             hint="Add your first symbol — for example XAUUSD with contract size 100, pip size 0.1 and pip value 10 USD — and it will appear in the trade form." />
         )}
       {editing && (
@@ -198,7 +200,7 @@ function SymbolForm({ item, nextSortOrder, onClose, onSaved }) {
       wide onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div className="form-grid symbol-form-grid">
           <Field label="Symbol name">
             <input required value={form.name} onChange={set('name')}
               placeholder="XAUUSD, EURUSD, GBPJPY…" autoCapitalize="characters" autoComplete="off" />
@@ -242,7 +244,7 @@ function SymbolForm({ item, nextSortOrder, onClose, onSaved }) {
             <span className="muted small">XAUUSD 2 · EURUSD 5 · USDJPY 3.</span>
           </Field>
           {item && (
-            <label className="check-row field-span">
+            <label className="check-row field-span archived-check-row">
               <input type="checkbox" checked={Boolean(form.archived)}
                 onChange={(e) => setForm({ ...form, archived: e.target.checked })} />
               Archived (hidden from dropdowns, kept for existing trades)

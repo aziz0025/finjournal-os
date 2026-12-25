@@ -20,7 +20,7 @@ const layer = css.slice(css.indexOf('v13.17.6 — approved Reports design'));
 const layerCode = layer.replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.18.4');
+  assert.equal(APP_VERSION, '13.19.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -29,11 +29,11 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.18\.[1234]/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.0)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.18.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.18.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13.18.4"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.0'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.0"/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.18.1 — market-prices (single-file paste bundle)'));
@@ -41,11 +41,13 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
 
 test('Home/Dashboard: hero+quick actions and every panel one box', () => {
   const dash = read('src/views/Dashboard.jsx');
-  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 6);
+  // Six panels + the planned-vs-actual trend in its own shared box.
+  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 7);
   for (const label of ['aria-label="Total balance and quick actions"',
     'aria-label="Balances"', 'aria-label="Cash flow"',
     'aria-label="Finance analytics"',
     'aria-label="Budgets, planning, work and shopping"',
+    'aria-label="Planned vs actual trend"',
     'aria-label="Trading Journal analytics"']) {
     assert.ok(dash.includes(label), `Dashboard ${label}`);
   }
@@ -81,7 +83,7 @@ test('Budgets, Planning, Work Hours, Shopping: one box each', () => {
     assert.match(src, /kpi-cards/, file);
   }
   // Work report print block stays inside, print unchanged.
-  assert.match(read('src/views/WorkHours.jsx'), /work-report print-block/);
+  assert.match(read('src/views/WorkHours.jsx'), /work-report[ a-z-]*print-block/);
 });
 
 test('Trading: Accounts, Analytics, Journal, Tools each boxed', () => {
@@ -95,8 +97,10 @@ test('Trading: Accounts, Analytics, Journal, Tools each boxed', () => {
   assert.match(read('src/components/TradingAnalytics.jsx'),
     /section-box analytics-section-box/);
   const tools = read('src/components/TradingTools.jsx');
-  assert.equal((tools.match(/section-box tool-section-box/g) || []).length, 8);
-  assert.match(tools, /card section-box tools-hero/);
+  // All calculators inside ONE shared section box; inner cards flat.
+  assert.match(tools, /className="tools section-box tools-section-box"/);
+  assert.equal((tools.match(/tool-card-flat/g) || []).length, 8);
+  assert.match(tools, /card tools-hero tools-hero-flat/);
   for (const title of ['Position size calculator', 'Trade planner']) {
     assert.ok(tools.includes(title), title);
   }
@@ -141,9 +145,9 @@ test('Settings and Admin: each collapsible section is the box', () => {
   }
 });
 
-test('Reports unchanged: six approved section boxes', () => {
+test('Reports: six approved section boxes plus appendix box', () => {
   const reports = read('src/views/Reports.jsx');
-  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 4);
+  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 5);
   for (const title of ['title="Finance"', 'title="Trading"',
     'title="Budgets"', 'title="Planning"', 'title="Work hours"']) {
     assert.ok(reports.includes(title), title);

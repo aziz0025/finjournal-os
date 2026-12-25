@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, describeError, setToken } from '../api.js';
-import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, chartDateLabel, fmtDate, fmtMoney, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
+import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, chartDateLabel, fmtDate, fmtMoney, fmtNum, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
 import { CollapsibleSection, ConfirmDelete, CurrencySelect, DateInput, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
 import {
   CH, tick, tooltipStyle, ChartCard, LineChart, Line, XAxis, YAxis,
@@ -12,7 +12,7 @@ import MyBackup from '../components/MyBackup.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
 import LanguageSelector from '../components/LanguageSelector.jsx';
-import { getLanguage } from '../lib/i18n.js';
+import { getLanguage, sectionSearchKeywords } from '../lib/i18n.js';
 
 export default function Settings({ user, modules, go, sub, onSubChange, onUserChange, onLogout }) {
   const isAdmin = user?.role === 'admin' || user?.role === 'owner';
@@ -111,7 +111,12 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
     { id: 'about', label: 'About', keywords: 'version finjournal' },
     { id: 'danger', label: 'Danger zone', keywords: 'delete account remove transactions all' },
   ];
-  const sec = useSections(sections, {
+  // Search matches the current language too (رمز عبور / Passwort /
+  // پشتیبان), not only the English keywords above.
+  const searchableSections = sections.map((s) => ({
+    ...s, keywords: sectionSearchKeywords(s),
+  }));
+  const sec = useSections(searchableSections, {
     defaultOpen: ['profile'], activeId: sub, onActiveChange: onSubChange,
   });
   const sectionProps = (id) => ({
@@ -120,8 +125,9 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
 
   return (
     <div>
-      <div className="page-head"><h2>Settings</h2><p>Your profile, currency, timezone, types and account. Jump to a section or search — long lists stay collapsed until you open them.</p></div>
-      <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
+      <div className="page-head"><h2>Settings</h2><p className="page-intro intro-text">Your profile, currency, timezone, types and account. Jump to a section or search — long lists stay collapsed until you open them.</p></div>
+      <SectionNav sections={searchableSections} activeId={sec.active} onSelect={sec.select}
+        matchingIds={sec.search.trim() ? sec.visibleSections.map((s) => s.id) : undefined}
         search={sec.search} onSearch={sec.setSearch} searchLabel="Search" />
       <ErrorBox message={error} />
       {notice && <div className="alert alert-ok" role="status">{notice}</div>}
@@ -138,13 +144,14 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
           <div className="card">
             <h3>Profile</h3>
             <p className="muted small" style={{ marginBottom: 16 }}>
-              {user?.email}{user?.role ? ` · ${user.role}` : ''}
+              <span data-no-translate>{user?.email}</span>{user?.role ? ` · ${user.role}` : ''}
               {user?.email_verified != null ? (user.email_verified ? ' · email verified' : ' · email not verified') : ''}
             </p>
             <form onSubmit={saveSettings}>
               <div className="stack">
                 <Field label="Full name"><input required value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} /></Field>
-                <Field label="Language">
+                <div className="field">
+                  <span>Language</span>
                   <LanguageSelector hideLabel value={form.language}
                     onChange={(code) => setForm((f) => ({ ...f, language: code }))} />
                   <span className="muted small">
@@ -152,7 +159,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
                     when you choose Save settings, so your other devices follow.
                     Your records, amounts and dates themselves never change.
                   </span>
-                </Field>
+                </div>
                 <Field label="Base currency">
                   <CurrencySelect value={form.base_currency} onChange={(v) => setForm({ ...form, base_currency: v })} />
                   <span className="muted small">
@@ -216,7 +223,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         <div className="grid grid-2">
           <div className="card help-card">
             <h3>Your account email</h3>
-            <p><strong>{user?.email || '—'}</strong></p>
+            <p><strong data-no-translate>{user?.email || '—'}</strong></p>
             <p>
               Registration verification codes, password-recovery codes and emailed PDF reports are
               always sent to this account email address — never to any other address. If you no
@@ -270,7 +277,8 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         </div>
       </CollapsibleSection>
 
-      <CollapsibleSection {...sectionProps('about')} title="About">
+      <CollapsibleSection {...sectionProps('about')} title="About"
+        sub="Version and edition of this app.">
         <div className="card">
           <div className="list-item" style={{ padding: '4px 0' }}>
             <span>FinJournal OS</span>
@@ -335,7 +343,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         <Modal title="Delete my account permanently" onClose={closeDelete} dismissible={!deleteBusy}>
           <form onSubmit={deleteAccount}>
             <p style={{ lineHeight: 1.6 }}>
-              This permanently deletes <strong>{user?.email}</strong> and all of your data.
+              This permanently deletes <strong data-no-translate>{user?.email}</strong> and all of your data.
               You will be signed out immediately. This cannot be undone.
             </p>
             <div className="stack" style={{ marginTop: 16 }}>
@@ -451,7 +459,7 @@ function ExchangeRates({ base, pendingBase }) {
     <div className="stack">
       <div className="alert alert-info" role="note">
         <strong>How to read a rate:</strong> with base currency {serverBase}, a USD rate of{' '}
-        <strong>1.0867</strong> means <strong>1 {serverBase} = 1.0867 USD</strong> — so{' '}
+        <strong>{fmtRate(1.0867)}</strong> means <strong>{`${fmtNum(1, 0)} ${serverBase} = ${fmtRate(1.0867)} USD`}</strong> — so{' '}
         {fmtMoney(108.67, 'USD')} is worth {fmtMoney(100, serverBase)}. Each transaction and balance
         is converted with the latest rate dated <strong>on or before</strong> its own date. If no
         such rate exists, that currency is flagged with a warning instead of being guessed — add a
@@ -533,13 +541,13 @@ function ExchangeRates({ base, pendingBase }) {
               <button className="btn btn-ghost btn-sm" onClick={() => setForm({ ...form, currency: cur })}>Chart {cur}</button>
             </div>
             <div className="table-wrap table-plain card-table-wrap" style={{ marginTop: 12 }}><table className="table-compact rates-table card-table">
-              <thead><tr><th>Date</th><th>1 {serverBase} =</th><th>1 {cur} =</th><th>Note</th><th /></tr></thead>
+              <thead><tr><th>Date</th><th>{`1 ${serverBase} =`}</th><th>{`1 ${cur} =`}</th><th>Note</th><th /></tr></thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={r.id}>
                   <td className="date-cell" data-label="Date"><strong>{fmtDate(r.date)}</strong>{i === 0 && <span className="muted small"> · latest</span>}</td>
                   <td className="amount-cell" data-label={`1 ${serverBase} =`}>{fmtRate(r.rate)} {cur}</td>
                   <td className="amount-cell" data-label={`1 ${cur} =`}>{fmtRate(r.inverse_rate ?? inverseRate(r.rate))} {serverBase}</td>
-                  <td className="muted" data-label="Note">{r.note || '—'}</td>
+                  <td className="muted" data-label="Note"><span data-no-translate>{r.note || '—'}</span></td>
                   <td className="actions-cell" data-label=""><span className="row row-actions">
                     <button className="btn btn-ghost btn-sm" onClick={() => startEdit(r)}>Edit</button>
                     <button className="btn btn-ghost btn-sm" onClick={() => setDeleting(r)}>Delete</button>

@@ -34,7 +34,7 @@ const report = {
 };
 
 test('v13.18.1 version in every copy (logo preserved)', () => {
-  assert.equal(APP_VERSION, '13.18.4');
+  assert.equal(APP_VERSION, '13.19.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -42,10 +42,10 @@ test('v13.18.1 version in every copy (logo preserved)', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.18\.[1234]/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.0)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.18.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.18.4'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.0'/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.18.1 — market-prices (single-file paste bundle)'));
 });
@@ -95,26 +95,19 @@ test('v13.17.2 manifest + index.html icon wiring', () => {
   assert.equal(manifest.background_color, '#000000');
   assert.equal(manifest.theme_color, '#000000');
   assert.equal(manifest.display, 'standalone');
-  const bySrc = Object.fromEntries(manifest.icons.map((i) => [i.src, i]));
-  for (const [src, sizes, purpose] of [
-    ['./icon-192.png', '192x192', 'any'],
-    ['./icon-384.png', '384x384', 'any'],
-    ['./icon-512.png', '512x512', 'any'],
-    ['./icon-maskable-192.png', '192x192', 'maskable'],
-    ['./icon-maskable-512.png', '512x512', 'maskable'],
-    ['./apple-touch-icon.png', '180x180', 'any'],
-  ]) {
-    assert.equal(bySrc[src]?.sizes, sizes, src);
-    assert.equal(bySrc[src]?.purpose, purpose, src);
-    assert.equal(bySrc[src]?.type, 'image/png', src);
-    assert.deepEqual(pngSize(`public/${src.slice(2)}`),
-      sizes.split('x').map(Number), src);
-  }
+  // v13.19.0: PNG icons cannot be pushed by the GitHub App and
+  // 404 live, so the manifest references only the deployed
+  // favicon.svg (PNG sources remain in public/ locally).
+  assert.deepEqual(manifest.icons, [{
+    purpose: 'any', sizes: 'any', src: './favicon.svg',
+    type: 'image/svg+xml',
+  }]);
+  assert.deepEqual(pngSize('public/apple-touch-icon.png'), [180, 180]);
   const html = read('index.html');
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
   assert.doesNotMatch(html, /favicon-32\.png|favicon\.ico/);
-  assert.match(html, /rel="apple-touch-icon" sizes="180x180" href="\.\/apple-touch-icon\.png"/);
-  assert.match(html, /name="app-version" content="13.18.4"/);
+  assert.match(html, /rel="apple-touch-icon" href="\.\/favicon\.svg"/);
+  assert.match(html, /name="app-version" content="13.19.0"/);
 });
 
 test('v13.17.2 logo in sidebar/header, sign-in/register and Home', () => {

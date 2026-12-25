@@ -1,0 +1,63 @@
+FinJournal OS SITE edition v13.19.0 — GitHub upload list
+Stage 2 consistency unification, FRONTEND ONLY. No
+calculation, data, SQL, Edge Function or secret change;
+schema_version stays 13.18.1 and market-prices is not
+redeployed. Approved 1px box border look unchanged; no 2px
+accent lines; bright-blue primary buttons; semantic badges;
+inner-box unification; equal grids; Settings/Admin
+accordion; Guide/Admin/Home/Market/Reports fixes; chart
+negative/tick/contrast fixes; fa/de table labels, fragments,
+section search and numerals; apple-touch-icon points at deployed favicon.svg (PNG
+cannot be pushed by the GitHub App).
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: it updates itself, starts on Home, shows
+13.19.0. No SQL, no Edge redeploy, no secret changes.
+
+Changed runtime files (text-only, UTF-8):
+README.md
+UPLOAD-LIST-v13.19.0.txt
+index.html
+package-lock.json
+package.json
+public/manifest.webmanifest
+public/sw.js
+public/version.json
+scripts/extract-i18n-strings.mjs
+src/App.jsx
+src/components/AdminTools.jsx
+src/components/Attachments.jsx
+src/components/MyBackup.jsx
+src/components/SystemPanel.jsx
+src/components/TradingAccounts.jsx
+src/components/TradingAnalytics.jsx
+src/components/TradingSymbols.jsx
+src/components/TradingTools.jsx
+src/components/TypesManager.jsx
+src/components/charts.jsx
+src/components/lazyCharts.jsx
+src/components/ui.jsx
+src/lib/compute.js
+src/lib/i18n-de.js
+src/lib/i18n-fa.js
+src/lib/i18n.js
+src/lib/money.js
+src/styles.css
+src/utils.js
+src/views/Admin.jsx
+src/views/AiAssistant.jsx
+src/views/Auth.jsx
+src/views/Budgets.jsx
+src/views/Dashboard.jsx
+src/views/Finance.jsx
+src/views/FinanceAnalytics.jsx
+src/views/Guide.jsx
+src/views/Market.jsx
+src/views/Planning.jsx
+src/views/Reports.jsx
+src/views/Settings.jsx
+src/views/Shopping.jsx
+src/views/WorkHours.jsx
+
+Test files: tests/v13190-stage2-consistency.test.js plus
+version/assertion updates in other tests/*.test.js.

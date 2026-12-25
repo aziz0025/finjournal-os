@@ -6,15 +6,19 @@ import {
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
 import { getNumberLocale } from '../lib/i18n.js';
 
+/* Legend dot colours ARE the calendar-chip colours: each cls in
+   styles.css must use the same hue (see stage-2 CSS layer), so a
+   legend dot connects to its chip by eye. All distinct. */
 export const ENTRY_TYPES = [
   { id: 'work', label: 'Work', color: '#35a2f5', cls: 'entry-work' },
-  { id: 'holiday_public', label: 'Public holiday', color: '#a7b6ca', cls: 'entry-holiday-public' },
-  { id: 'holiday_personal', label: 'Personal holiday', color: '#35a2f5', cls: 'entry-holiday-personal' },
-  { id: 'absence_sick', label: 'Sick leave', color: '#94a3b8', cls: 'entry-sick' },
-  { id: 'absence_vacation', label: 'Vacation', color: '#64748b', cls: 'entry-vacation' },
-  { id: 'absence_unpaid', label: 'Unpaid leave', color: '#64748b', cls: 'entry-unpaid' },
+  { id: 'holiday_public', label: 'Public holiday', color: '#a78bfa', cls: 'entry-holiday-public' },
+  { id: 'holiday_personal', label: 'Personal holiday', color: '#38b2ac', cls: 'entry-holiday-personal' },
+  { id: 'absence_sick', label: 'Sick leave', color: '#f26d85', cls: 'entry-sick' },
+  { id: 'absence_vacation', label: 'Vacation', color: '#34c795', cls: 'entry-vacation' },
+  { id: 'absence_unpaid', label: 'Unpaid leave', color: '#e8ba57', cls: 'entry-unpaid' },
   { id: 'absence_other', label: 'Other absence', color: '#94a3b8', cls: 'entry-other' },
 ];
+export const OVERTIME_COLOR = '#e8ba57';
 const typeOf = (id) => ENTRY_TYPES.find((t) => t.id === id) || ENTRY_TYPES[0];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -168,17 +172,22 @@ export default function WorkHours({ user }) {
       : contract > 0 ? (hours / contract) * 100 : 0;
     return (
       <div className="card stat kpi-card kpi-ring-card">
-        <div>
+        <div className="kpi-ring-text">
           <p className="stat-label" title={label}>{label}</p>
           <p className="stat-value">{fmtHours(hours)}</p>
-          <p className="muted small">
+          <p className="muted small stat-sub">
             {contract > 0 ? `of ${fmtHours(contract)} contract · ` : ''}
             {Number(totals.overtime_hours || 0) > 0
               ? `${fmtHours(totals.overtime_hours)} overtime` : 'no overtime'}
           </p>
           {contract > 0 && <Progress value={Math.min(pct, 100)} max={100} />}
         </div>
-        {contract > 0 && <ProgressRing percent={pct} size={80} sub="of contract" />}
+        {contract > 0 && (
+          <div className="kpi-ring-side">
+            <ProgressRing percent={pct} size={80} sub="of contract" label={`${Math.round(pct)}%`} />
+            <span className="kpi-ring-caption">of contract</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -191,9 +200,9 @@ export default function WorkHours({ user }) {
           <p>Shifts, overtime, holidays and absence — against your contract hours.</p>
         </div>
         <span className="spacer" />
-        <div className="month-nav">
+        <div className="month-nav" title={monthLabel(month)}>
           <button className="icon-btn" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="chevronLeft" size={18} /></button>
-          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Work month" />
+          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Work month" className="month-picker-wide" />
           <button className="icon-btn" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevronRight" size={18} /></button>
           {month !== currentMonth() && <button className="btn btn-ghost btn-sm" onClick={() => setMonth(currentMonth())}>This month</button>}
         </div>
@@ -251,8 +260,11 @@ export default function WorkHours({ user }) {
           <div className="card work-calendar-card no-print">
             <div className="work-legend">
               {ENTRY_TYPES.map((t) => (
-                <span key={t.id}><i className="legend-dot" style={{ background: t.color }} />{t.label}</span>
+                <span key={t.id} className="work-legend-item"><i className="legend-dot" style={{ background: t.color }} />{t.label}</span>
               ))}
+              <span className="work-legend-item work-legend-overtime">
+                <i className="legend-dot" style={{ background: OVERTIME_COLOR }} />Overtime
+              </span>
             </div>
             <div className="cal-grid work-cal-grid" role="grid" aria-label={`Work calendar for ${monthLabel(month)}`}>
               {WEEKDAYS.map((d) => <div key={d} className="cal-head">{d}</div>)}
@@ -263,13 +275,13 @@ export default function WorkHours({ user }) {
                 const isWeekend = i % 7 >= 5;
                 return (
                   <button type="button" key={date} onClick={() => openDay(date)}
-                    className={`cal-day work-day ${date === today() ? 'today' : ''} ${isWeekend ? 'is-weekend' : ''}`}
+                    className={`cal-day work-day ${date === today() ? 'today is-today' : ''} ${isWeekend ? 'is-weekend' : ''}`}
                     aria-label={`${fmtDate(date)}${dayEntries.length ? `, ${dayEntries.length} entr${dayEntries.length === 1 ? 'y' : 'ies'}` : ', no entries — click to add'}`}>
                     <span className="d">{dayNum}{date === today() && <span className="work-today-tag">Today</span>}</span>
                     {dayEntries.slice(0, 3).map((e) => {
                       const t = typeOf(e.entry_type);
                       return (
-                        <span key={e.id} className={`work-chip ${t.cls}`}>
+                        <span key={e.id} className={`work-chip work-day-chip ${t.cls}`} title={t.label}>
                           {e.entry_type === 'work'
                             ? `${fmtHours(e.total_hours)}${e.start_time ? ` · ${timeOf(e.start_time)}–${timeOf(e.end_time)}` : ''}`
                             : t.label}
@@ -289,9 +301,10 @@ export default function WorkHours({ user }) {
           <div className="no-print" style={{ marginTop: 16 }}>
             <div className="row" style={{ marginBottom: 12 }}>
               <span className="spacer" />
-              <div className="segmented" role="group" aria-label="Chart grouping">
+              <div className="segmented work-chart-toggle" role="group" aria-label="Chart grouping">
                 {[['weekly', 'Weekly'], ['daily', 'Daily']].map(([id, label]) => (
-                  <button key={id} className={chartMode === id ? 'active' : ''} onClick={() => setChartMode(id)}>{label}</button>
+                  <button key={id} type="button" aria-pressed={chartMode === id}
+                    className={chartMode === id ? 'active' : ''} onClick={() => setChartMode(id)}>{label}</button>
                 ))}
               </div>
             </div>
@@ -341,7 +354,7 @@ export default function WorkHours({ user }) {
             </table></div>
           ) : (
             <div className="card no-print">
-              <Empty title={`No entries in ${monthLabel(month)} yet`}
+              <Empty icon="work" title={`No entries in ${monthLabel(month)} yet`}
                 hint="Click a day in the calendar, or add your first shift, holiday or absence." />
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn btn-gold" onClick={() => setEditing({ date: today(), item: null })}>
@@ -352,19 +365,19 @@ export default function WorkHours({ user }) {
           )}
 
           <SectionHead title="Work report" sub="Totals for any date range — download as CSV or print a clean copy." />
-          <div className="card work-report print-block">
-            <div className="print-only report-preview-head">
+          <div className="card work-report work-report-card print-block">
+            <div className="print-only report-preview-head work-report-print-head">
               <div>
                 <h2>Work hours report</h2>
                 <p className="muted">{fmtDate(reportRange.start)} – {fmtDate(reportRange.end)}</p>
               </div>
             </div>
-            <div className="report-control-row no-print">
+            <div className="report-control-row work-report-controls no-print">
               <Field label="From"><DateInput value={reportRange.start} max={reportRange.end || undefined} ariaLabel="Report from date"
                 onChange={(v) => setReportRange({ ...reportRange, start: v })} /></Field>
               <Field label="To"><DateInput value={reportRange.end} min={reportRange.start || undefined} ariaLabel="Report to date"
                 onChange={(v) => setReportRange({ ...reportRange, end: v })} /></Field>
-              <div className="report-actions">
+              <div className="report-actions work-report-actions">
                 <button className="btn" disabled={reportBusy || !reportRange.start || !reportRange.end} onClick={loadReport}>
                   {reportBusy ? 'Working…' : 'Load report'}
                 </button>
@@ -407,7 +420,7 @@ export default function WorkHours({ user }) {
                     </tbody>
                   </table></div>
                 ) : !reportTotalRows.length && (
-                  <Empty title="No entries in this range" hint="Choose a wider date range, or log shifts first." />
+                  <Empty icon="work" title="No entries in this range" hint="Choose a wider date range, or log shifts first." />
                 )}
               </div>
             ) : (
@@ -503,7 +516,7 @@ function EntryForm({ date, item, onClose, onSaved }) {
     <Modal title={item ? `Edit entry — ${fmtDate(form.date)}` : `Add entry — ${fmtDate(form.date)}`} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div className="form-grid work-form-grid">
           <Field label="Date"><DateInput required value={form.date} ariaLabel="Entry date" onChange={set('date')} /></Field>
           <Field label="Entry type">
             <select value={form.entry_type} onChange={(e) => setForm({
@@ -587,7 +600,7 @@ function SettingsForm({ settings, base, onClose, onSaved }) {
     <Modal title="Contract & wage settings" onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div className="form-grid work-form-grid">
           <Field label="Contract hours per week">
             <NumericInput min="0" value={form.contract_hours_per_week ?? ''} onChange={set('contract_hours_per_week')} placeholder="e.g. 40" />
           </Field>

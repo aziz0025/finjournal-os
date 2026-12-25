@@ -16,7 +16,7 @@ const layerCode = css.slice(css.indexOf(':root{--fj-css-version:13.18.2}'))
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '13.18.4');
+  assert.equal(APP_VERSION, '13.19.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -25,11 +25,11 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.18\.[1234]/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.0)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.18.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.18.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13.18.4"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.0'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.0"/);
 });
 
 test('stylesheet stamps 13.18.1; JS/CSS mismatch self-recovers', () => {

@@ -173,7 +173,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
     <div>
       <div className="page-head row">
         <BrandLogo className="home-logo" />
-        <div><h2>Dashboard</h2><p>{`Your money and trading at a glance — totals in ${base}.`}</p></div>
+        <div><h2>Dashboard</h2><p className="page-intro intro-text">{`Your money and trading at a glance — totals in ${base}.`}</p></div>
         <span className="spacer" />
         {modules.finance && <MonthPicker value={month} onChange={(v) => v && setMonth(v)} style={{ width: 'min(210px, 100%)' }} ariaLabel="Dashboard month" />}
       </div>
@@ -195,7 +195,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       {loading && <Loading />}
 
       {!modules.finance && !modules.trading && !hasWidgets && !loading && (
-        <div className="card"><Empty title="No modules enabled" hint="An administrator has not enabled finance or trading for your account yet." /></div>
+        <div className="card"><Empty icon="info" title="No modules enabled" hint="An administrator has not enabled finance or trading for your account yet." /></div>
       )}
 
       {modules.finance && summary && (
@@ -290,7 +290,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 </div>
               )}
             </>
-          ) : <div className="card"><Empty title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
+          ) : <div className="card"><Empty icon="wallet" title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
           </section>
 
           <section className="section-box home-section-box" aria-label="Cash flow">
@@ -404,17 +404,17 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       {hasWidgets && (
         <section className="section-box home-section-box" aria-label="Budgets, planning, work and shopping">
           <SectionHead title="Budgets, planning, work & shopping" sub="This period at a glance." />
-          <div className="dash-widgets">
+          <div className="dash-widgets dash-widgets-balanced">
             {modules.budget && budgetOverview && (
-              <div className="card budget-card">
+              <div className="card budget-card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Budgets</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('budgets')}>Open</button></div>
                 {budgetPlanned !== null ? (
                   <>
                     <div className="progress-ring-wrap" style={{ marginTop: 12 }}>
-                      <ProgressRing value={budgetActual ?? 0} max={budgetPlanned} label="used" />
+                      <ProgressRing value={budgetActual ?? 0} max={budgetPlanned} sub="used" />
                     </div>
-                    <p style={{ marginTop: 12 }}><strong>{fmtMoney(budgetActual ?? 0, base)}</strong>
+                    <p className="app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}><strong>{fmtMoney(budgetActual ?? 0, base)}</strong>
                       <span className="muted"> of {fmtMoney(budgetPlanned, base)} planned</span></p>
                     <Progress value={budgetActual ?? 0} max={budgetPlanned} />
                     <p className="muted small" style={{ marginTop: 8 }}>
@@ -426,19 +426,19 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 {budgetRows.slice(0, 3).map((b, i) => (
                   <div className="list-item" key={b.id || i}>
                     <span>{b.name || b.category_name || humanLabel(b.kind, 'Budget')}
-                      {b.status && <span className={`status-chip ${statusChipClass(b.status)}`} style={{ marginLeft: 8 }}>{humanLabel(b.status)}</span>}</span>
+                      {b.status && <span className={`status-chip ${statusChipClass(b.status)}`} style={{ marginInlineStart: 8 }}>{humanLabel(b.status)}</span>}</span>
                     <strong>{fmtMoney(firstDefined(b.actual_amount, b.actual, 0), b.currency || base)}</strong>
                   </div>
                 ))}
               </div>
             )}
             {modules.planning && planOverview && (
-              <div className="card plan-card">
+              <div className="card plan-card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Planning</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('planning')}>Open</button></div>
                 {planPlanned !== null ? (
                   <>
-                    <p style={{ marginTop: 12 }}><strong>{fmtMoney(planActual ?? 0, base)}</strong>
+                    <p className="app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}><strong>{fmtMoney(planActual ?? 0, base)}</strong>
                       <span className="muted"> actual of {fmtMoney(planPlanned, base)} planned</span></p>
                     <Progress value={planActual ?? 0} max={planPlanned} />
                     <p className="muted small" style={{ marginTop: 8 }}>
@@ -450,28 +450,28 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 {planRows.slice(0, 3).map((pl, i) => (
                   <div className="list-item" key={pl.id || i}>
                     <span>{pl.title || pl.name || humanLabel(pl.kind, 'Plan')}
-                      {pl.status && <span className={`status-chip ${statusChipClass(pl.status)}`} style={{ marginLeft: 8 }}>{humanLabel(pl.status)}</span>}</span>
+                      {pl.status && <span className={`status-chip ${statusChipClass(pl.status)}`} style={{ marginInlineStart: 8 }}>{humanLabel(pl.status)}</span>}</span>
                     <strong>{fmtMoney(firstDefined(pl.planned_amount, pl.planned, 0), pl.currency || base)}</strong>
                   </div>
                 ))}
               </div>
             )}
             {modules.work && workSummary && (
-              <div className="card">
+              <div className="card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Work hours</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('work')}>Open</button></div>
-                <p className="stat-value" style={{ marginTop: 12 }}>{workHours !== null ? fmtHours(workHours) : '—'}</p>
-                <p className="muted small">
+                <p className="stat-value app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}>{workHours !== null ? fmtHours(workHours) : '—'}</p>
+                <p className="muted small app-card-sub">
                   This month{workOvertime !== null ? ` · ${fmtHours(workOvertime)} overtime` : ''}
                   {(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month) != null ? ` · ${countLabel(workSummary.month_totals?.work_days ?? workSummary.shifts_this_month, 'work day')}` : ''}
                 </p>
               </div>
             )}
             {modules.shopping && shoppingOverview && (
-              <div className="card">
+              <div className="card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Shopping</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('shopping')}>Open</button></div>
-                <p className="stat-value" style={{ marginTop: 12 }}>
+                <p className="stat-value app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}>
                   {shoppingOverview.remaining_items ?? 0} remaining
                 </p>
                 <Progress value={shoppingOverview.checked_items ?? 0}
@@ -502,10 +502,10 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
         const trendRows = planOverview?.monthly || planOverview?.trend
           || budgetOverview?.monthly || budgetOverview?.trend || [];
         return trendRows.length > 1 ? (
-          <div style={{ marginTop: 16 }}>
+          <section className="section-box home-section-box trend-section-box" aria-label="Planned vs actual trend">
             <TrendArea rows={trendRows} base={base}
               title="Planned vs actual trend" sub="Your plan against reality, month by month." />
-          </div>
+          </section>
         ) : null;
       })()}
 

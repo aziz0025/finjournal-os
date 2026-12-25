@@ -1,4 +1,4 @@
-// FinJournal OS v13.18.4 — Trading journal desktop table
+// FinJournal OS v13.19.0 — Trading journal desktop table
 // overflow regression (found in live verification of v13.18.3):
 // nowrap Opened/Entry cells spilled over Instrument/Lot and
 // Strategy wrapped unbounded. Frontend only.
@@ -9,21 +9,21 @@ import { APP_VERSION } from '../src/utils.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.18.4 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.18.4');
-  assert.equal(JSON.parse(read('package.json')).version, '13.18.4');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.18.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.18\.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.18\.4"/);
+test('v13.19.0 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.0');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.0'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.0"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.18.4');
+  assert.equal(stamps[stamps.length - 1], '13.19.0');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
 test('journal column shares sum to 100 and widen Opened/Strategy', () => {
   const css = read('src/styles.css');
-  const layer = css.slice(css.lastIndexOf('v13.18.4'));
+  const layer = css.slice(css.indexOf('v13.18.4 — Trading journal'), css.indexOf('v13.19.0 — Stage 2'));
   const shares = [...layer.matchAll(
     /\.journal-table th:nth-child\((\d+)\),\.journal-table td:nth-child\(\1\)\{width:([\d.]+)%\}/g,
   )].map((m) => [Number(m[1]), Number(m[2])]);
@@ -44,7 +44,7 @@ test('journal column shares sum to 100 and widen Opened/Strategy', () => {
 
 test('no nowrap cell without overflow containment in journal', () => {
   const css = read('src/styles.css');
-  const layer = css.slice(css.lastIndexOf('v13.18.4'));
+  const layer = css.slice(css.indexOf('v13.18.4 — Trading journal'), css.indexOf('v13.19.0 — Stage 2'));
   // The v13.18.3 spill rule must be overridden: Opened/Entry wrap.
   assert.ok(layer.includes('.journal-when{white-space:normal'));
   assert.ok(layer.includes('.journal-entry{white-space:normal}'));

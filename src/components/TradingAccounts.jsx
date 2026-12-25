@@ -422,31 +422,33 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
   }
 
   return (
-    <Modal title={`Movements — ${accountLabel(account)}`} wide onClose={onClose}>
+    <Modal title={`Movements — ${accountLabel(account)}`} wide
+      dismissible={!busy && !deleting}
+      onClose={() => { if (!busy && !deleting) onClose(); }}>
       <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
         Deposits, withdrawals, bonuses, fees and adjustments you record by hand.
         They update this account's balance and growth. Amounts are in {ccy};
         only adjustments may be negative.
       </p>
       <ErrorBox message={error} onRetry={load} />
-      <form onSubmit={submit}>
+      <form onSubmit={submit} aria-busy={busy || undefined} className={busy ? 'movements-form is-busy' : 'movements-form'}>
         <div className="form-grid">
           <Field label="Kind">
-            <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+            <select value={form.kind} disabled={busy} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
               {MOVEMENT_KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </Field>
           <Field label={`Amount (${ccy})`}>
-            <NumericInput signed required value={form.amount}
+            <NumericInput signed required disabled={busy} value={form.amount}
               onChange={(v) => setForm({ ...form, amount: v })}
               placeholder={form.kind === 'adjustment' ? 'e.g. 25 or -25' : 'e.g. 500'} />
           </Field>
           <Field label="Date">
-            <DateInput required value={form.date} ariaLabel="Ledger date"
+            <DateInput required disabled={busy} value={form.date} ariaLabel="Ledger date"
               onChange={(v) => setForm({ ...form, date: v })} />
           </Field>
           <Field label="Note">
-            <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })}
+            <input value={form.note} disabled={busy} onChange={(e) => setForm({ ...form, note: e.target.value })}
               placeholder="Optional" />
           </Field>
         </div>
@@ -478,8 +480,8 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
                     </td>
                     <td className="small movements-note" data-label="Note">{m.note || '—'}</td>
                     <td className="movements-actions actions-cell" data-label=""><span className="row row-actions">
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => startEdit(m)}>Edit</button>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleting(m)}>Delete</button>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => startEdit(m)}>Edit</button>
+                      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setDeleting(m)}>Delete</button>
                     </span></td>
                   </tr>
                 );

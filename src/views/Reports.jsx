@@ -398,22 +398,22 @@ export default function Reports({ user, modules }) {
   return (
     <div>
       <div className="page-head row no-print">
-        <div><h2>Reports</h2><p>Finance and trading reports by month, year, custom range or all time — preview, print, PDF or email.</p></div>
+        <div><h2>Reports</h2><p className="page-intro intro-text">Finance and trading reports by month, year, custom range or all time — preview, print, PDF or email.</p></div>
       </div>
 
-      <div className="card report-controls no-print">
+      <div className="card report-controls report-controls-box no-print">
         <div className="report-control-row">
           <Field label="Scope">
             <div className="segmented" role="group" aria-label="Report scope">
               {scopes.map((s) => (
-                <button key={s.id} className={scope === s.id ? 'active' : ''} onClick={() => setScope(s.id)}>{s.label}</button>
+                <button key={s.id} type="button" aria-pressed={scope === s.id} className={`segmented-btn${scope === s.id ? ' active' : ''}`} onClick={() => setScope(s.id)}>{s.label}</button>
               ))}
             </div>
           </Field>
           <Field label="Period">
             <div className="segmented" role="group" aria-label="Report period">
               {PERIODS.map((p) => (
-                <button key={p.id} className={period === p.id ? 'active' : ''} onClick={() => setPeriod(p.id)}>{p.label}</button>
+                <button key={p.id} type="button" aria-pressed={period === p.id} className={`segmented-btn${period === p.id ? ' active' : ''}`} onClick={() => setPeriod(p.id)}>{p.label}</button>
               ))}
             </div>
           </Field>
@@ -442,7 +442,7 @@ export default function Reports({ user, modules }) {
           )}
         </div>
 
-        <div className="report-actions">
+        <div className="report-actions report-actions-group">
           <button className="btn btn-gold" disabled={Boolean(busy) || loading || !periodValid} onClick={downloadPdf}>
             <Icon name="download" size={16} />{busy === 'pdf' ? 'Preparing PDF…' : 'Download PDF'}
           </button>
@@ -471,8 +471,8 @@ export default function Reports({ user, modules }) {
             </button>
           )}
         </div>
-        <label className="fj-attach-toggle">
-          <input type="checkbox" checked={includeAttachments}
+        <label className={`fj-attach-toggle report-attach-toggle${includeAttachments ? ' is-on' : ' is-off'}`}>
+          <input type="checkbox" role="switch" aria-checked={includeAttachments} checked={includeAttachments}
             onChange={(e) => setIncludeAttachments(e.target.checked)} />
           <span><strong>Include trade photos appendix</strong>
             <span className="muted"> — adds trade screenshots (up to 24) as a captioned
@@ -494,9 +494,9 @@ export default function Reports({ user, modules }) {
       </div>
 
       {!periodValid ? (
-        <div className="card"><Empty title="Choose a period" hint={periodHint} /></div>
+        <div className="card"><Empty icon="calendar" title="Choose a period" hint={periodHint} /></div>
       ) : loading ? <Loading label="Building your report…" /> : !report ? (
-        <div className="card"><Empty title="No report to show" hint="Check the period above, then try again." /></div>
+        <div className="card"><Empty icon="reports" title="No report to show" hint="Check the period above, then try again." /></div>
       ) : (
         <div className="report-preview fj-doc">
           <style>{FJ_REPORT_CSS}</style>
@@ -568,7 +568,7 @@ export default function Reports({ user, modules }) {
           {fin && (
             <section className="section-box report-section-box" aria-label="Finance">
               <SectionHead title="Finance" sub={`${countLabel(fin.transactions_count ?? 0, 'transaction')} in this period. Saving and debt movements are shown separately; transfers are never double-counted.`} />
-              <div className="report-kpis print-block kpi-cards">
+              <div className="report-kpis print-block kpi-cards kpi-caption-reserve">
                 {finKpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} tone={k.tone} sub={k.sub} semantic={k.semantic} />)}
               </div>
 
@@ -689,7 +689,7 @@ export default function Reports({ user, modules }) {
             <section className="section-box report-section-box" aria-label="Trading">
               <SectionHead title="Trading"
                 sub={`${countLabel(trd.total_trades ?? 0, 'trade')} · ${countLabel(trd.closed_trades ?? 0, 'closed trade')} in this period.`} />
-              <div className="grid grid-4 print-block report-kpis-trading kpi-cards">
+              <div className="grid grid-4 print-block report-kpis-trading kpi-cards kpi-caption-reserve">
                 {(() => {
                   const pnl = payloadNetPnlBase(trd);
                   return (
@@ -823,12 +823,13 @@ export default function Reports({ user, modules }) {
           {shoppingSection && <ShoppingReportSection section={shoppingSection} />}
 
           {!fin && !trd && !budgetsSection && !planningSection && !workSection && !shoppingSection && (
-            <div className="card"><Empty title="Nothing in this report"
+            <div className="card"><Empty icon="reports" title="Nothing in this report"
               hint="This scope returned no finance or trading section for the selected period." /></div>
           )}
 
           {includeAttachments && (
-            <section className={`fj-appendix${(report.attachments || []).length ? '' : ' fj-appendix-empty'}`}>
+            <section className={`fj-appendix section-box report-section-box report-appendix-box${(report.attachments || []).length ? '' : ' fj-appendix-empty'}`}
+              aria-label="Appendix — Trade Photos">
               <SectionHead title="Appendix — Trade Photos"
                 sub={(report.attachments || []).length
                   ? `${countLabel(report.attachments.length, 'photo')} from trades in this period, in chronological order.`
@@ -852,10 +853,10 @@ export default function Reports({ user, modules }) {
             </section>
           )}
 
-          <div className="fj-doc-footer">
+          <footer className="fj-doc-footer section-box report-footer-box">
             <span>FinJournal OS | Confidential Financial Report |</span>
             <span>Generated {report.generated_at_label || fmtDate(today())}</span>
-          </div>
+          </footer>
         </div>
       )}
     </div>
@@ -1008,9 +1009,9 @@ const FJ_REPORT_CSS = `
      recolour with the bars. */
   .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#cbd5e1"]{fill:rgba(32,128,223,.4)!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#475569"]{fill:rgba(223,143,32,.4)!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#94a3b8"]{fill:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#38b2ac"]{fill:rgba(32,128,223,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#df8f20"]{fill:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#a78bfa"]{fill:rgba(223,143,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[stroke="#35a2f5"],
   .fj-doc .report-charts .chart-card:first-child circle[stroke="#35a2f5"]{stroke:#017C7C!important}
   /* Spending donut (second chart card): same series palette as the

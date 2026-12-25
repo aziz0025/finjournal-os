@@ -1859,6 +1859,43 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.0 (Stage 2 consistency unification, frontend only)
+
+Visual-consistency release only — no calculation, data, SQL,
+Edge Function or secret change (schema_version stays
+13.18.1). The approved 1px box-border look is unchanged:
+
+- No 2px coloured accent lines on navigation, tabs or chips
+  (active state is tint + border); primary buttons are the
+  lively bright blue with dark text, selected dates/ticks
+  meet contrast, and badge/alert semantic colours are back
+  (Buy/Sell symmetric).
+- Inner boxes and dividers inside the shared section box are
+  unified away (mobile table rows, module toggles, filter
+  options, planning links, work chips, bank mapping, AI
+  bubbles, SMC checklist, attachments, Types/Shopping rows,
+  Trading Tools in one box, Reports appendix/footer in the
+  shared-box system); grids are equal (chart pairs, Market
+  5 columns, Reports trading KPIs, Home widgets/cards).
+- Settings/Admin open one section at a time (accordion),
+  Guide contents follow search, Admin audit details read as
+  label/value lines, Home donut shows its %, net-debt
+  figures never display negative, date picker anchors to its
+  field, Market cards no longer repeat status/change, black
+  first paint with a single loading panel.
+- Charts: negative values no longer clip under the axis,
+  tick labels do not crowd, series colours are distinct,
+  budget percentages are honest. Mobile table labels and
+  remaining fragments translate in Deutsch and فارسی;
+  section search matches Persian/German terms; Persian
+  numerals are consistent; user names are never translated.
+- apple-touch-icon no longer 404s (points at the deployed
+  favicon.svg; the PNG cannot be pushed by the GitHub App).
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.0.txt` and wait
+for Pages. No SQL to run, no Edge Function redeploy. Open the
+app: it updates itself, starts on Home, shows 13.19.0.
+
 ## Upgrade to v13.18.4 (Trading journal table overflow fix, frontend only)
 
 Visual-fix release only — no calculation, data, SQL, Edge

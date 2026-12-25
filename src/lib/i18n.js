@@ -11,7 +11,9 @@
  *
  * How translation reaches the screen:
  *   - A DOM translator walks text nodes and the placeholder /
- *     title / aria-label / alt / label attributes, replacing exact
+ *     title / aria-label / alt / label / data-label attributes
+ *     (data-label feeds the mobile card-table field labels via CSS
+ *     content:attr(data-label)), replacing exact
  *     dictionary matches and placeholder patterns. A
  *     MutationObserver keeps up with React renders, lazy pages,
  *     modals, toasts, errors and notifications.
@@ -157,6 +159,8 @@ const CAPTURE_LABELS = new Set([
   'closed', 'cancelled', 'canceled', 'active', 'archived', 'demo',
   'live', 'real', 'bank', 'wallet', 'cash', 'crypto', 'other', 'fixed',
   'variable', 'needed', 'wanted', 'long', 'short', 'win', 'loss',
+  'type', 'subtype', 'category', 'transaction', 'transactions',
+  'transfer', 'transfers', 'entry', 'entries', 'row', 'rows',
   'Account', 'Transaction', 'Transfer', 'Trade', 'Budget', 'Plan',
   'Goal', 'Debt', 'Category', 'Subtype', 'Type', 'Symbol', 'List',
   'Item', 'Entry', 'Report', 'Finance', 'Trading', 'Combined',
@@ -247,7 +251,9 @@ export function translateText(text, lang = current) {
     return remember(`${exact.get(punct[1])[code] || punct[1]}${punct[2]}`);
   }
   // "<count> <label>" / "<amount> <currency-word>".
-  const counted = /^([+-]?[\d.,]+%?)\s+(.+)$/.exec(core);
+  // Count may already carry Persian/Arabic digits (countLabel
+  // localises the number before the English noun is translated).
+  const counted = /^([+-]?[\d.,\u0660-\u0669\u06F0-\u06F9\u066B\u066C]+[%\u066A]?)\s+(.+)$/.exec(core);
   if (counted && exact.has(counted[2])) {
     return remember(`${counted[1]} ${exact.get(counted[2])[code] || counted[2]}`);
   }
@@ -267,11 +273,51 @@ export function translateText(text, lang = current) {
 /** Short alias for explicit call sites (notifications, PDF, CSV). */
 export const t = (text) => translateText(text, current);
 
+/**
+ * Search text for a Settings/Admin section: the English label and
+ * keywords plus each word translated into the current language, so
+ * searching رمز عبور / Passwort / پشتیبان finds the section whose
+ * English keywords say password / backup. ZWNJ variants are added
+ * because Persian is often typed without it (هزینه ها for هزینه‌ها).
+ * Callers pass the result as the section's `keywords`.
+ */
+export function sectionSearchKeywords(section) {
+  const label = section?.label || '';
+  const keywords = section?.keywords || '';
+  const out = new Set([label, keywords, translateText(label)].filter(Boolean));
+  for (const word of `${label} ${keywords}`.split(/[\s&/]+/).filter(Boolean)) {
+    out.add(word);
+    for (const form of [word, word.toLowerCase()]) {
+      const translated = translateText(form);
+      if (translated && translated !== form) {
+        out.add(translated);
+        out.add(translated.replace(/\u200c/g, ' '));
+        out.add(translated.replace(/\u200c/g, ''));
+      }
+    }
+  }
+  return [...out].join(' ');
+}
+
+/**
+ * Date + time WITH the year, in the current locale (Persian digits
+ * and Gregorian year for فارسی). utils.fmtDateTime omits the year,
+ * which makes old backup/audit/email entries ambiguous.
+ */
+export function fmtDateTimeYear(value) {
+  if (!value) return '—';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString(getLocale(), {
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  });
+}
+
 /* ---------------- DOM translator ---------------- */
 
 const SKIP_SELECTOR = 'input, textarea, [contenteditable="true"], '
   + '[data-no-translate], .no-translate, script, style, code, pre';
-const TRANSLATED_ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label'];
+const TRANSLATED_ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label', 'data-label'];
 
 const textState = new WeakMap(); // node -> {original, rendered}
 const attrState = new WeakMap(); // element -> Map<attr, {original, rendered}>
@@ -337,7 +383,7 @@ function translateSubtree(root) {
     nodes.forEach(translateTextNode);
     const scope = root.nodeType === 9 ? root.documentElement : root;
     scope.querySelectorAll?.(
-      '[placeholder], [title], [aria-label], [alt], optgroup[label]',
+      '[placeholder], [title], [aria-label], [alt], [data-label], optgroup[label]',
     ).forEach(translateAttributes);
   } finally {
     applying = false;

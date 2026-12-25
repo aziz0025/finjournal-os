@@ -15,9 +15,9 @@ export const PLAN_KINDS = [
   { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'Spending you plan for.' },
   { id: 'saving', label: 'Saving', icon: 'target', color: '#35a2f5', hint: 'Money you will set aside.' },
   { id: 'investment', label: 'Investment', icon: 'analytics', color: '#94a3b8', hint: 'Money you will invest.' },
-  { id: 'debt', label: 'Debt', icon: 'refresh', color: '#64748b', hint: 'Debt paid or received — always a positive amount.' },
-  { id: 'trading', label: 'Trading', icon: 'trading', color: '#a7b6ca', hint: 'Trading result you aim for.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#a7b6ca', hint: 'An overall monthly plan.' },
+  { id: 'debt', label: 'Debt', icon: 'refresh', color: '#df8f20', hint: 'Debt paid or received — always a positive amount.' },
+  { id: 'trading', label: 'Trading', icon: 'trading', color: '#8ea3c0', hint: 'Trading result you aim for.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#35a2f5', hint: 'An overall monthly plan.' },
   { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly plan.' },
 ];
 const kindOf = (id) => PLAN_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Plan'), icon: 'planning', color: '#94a3b8' };
@@ -164,9 +164,9 @@ export default function Planning({ user }) {
           <p>Plan income, expenses, saving, investment, debt and trading — then see planned against actual, in {base}.</p>
         </div>
         <span className="spacer" />
-        <div className="month-nav no-print">
+        <div className="month-nav no-print" title={monthLabel(month)}>
           <button className="icon-btn" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="chevronLeft" size={18} /></button>
-          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Planning month" />
+          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Planning month" className="month-picker-wide" />
           <button className="icon-btn" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevronRight" size={18} /></button>
           {month !== currentMonth() && <button className="btn btn-ghost btn-sm" onClick={() => setMonth(currentMonth())}>This month</button>}
         </div>
@@ -178,7 +178,7 @@ export default function Planning({ user }) {
           <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>Dismiss</button></div>
       )}
       {fxMissing.length > 0 && (
-        <div className="alert alert-warn" role="alert">
+        <div className="alert alert-warn alert-borderless" role="alert">
           <span><strong>Exchange rate missing</strong> for {fxMissing.join(', ')} — those plans cannot be converted to {base} yet.
             Add a dated exchange rate in Settings so totals are exact.</span>
         </div>
@@ -199,12 +199,15 @@ export default function Planning({ user }) {
         <section className="section-box page-section-box" aria-label="Planning">
           <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
-              <div>
+              <div className="kpi-ring-text">
                 <p className="stat-label">Plan adherence · {monthLabel(month)}</p>
                 <p className="stat-value">{Math.round(totals.progress)}%</p>
-                <p className="muted small">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
+                <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
               </div>
-              <ProgressRing percent={totals.progress} size={82} sub="of plan" />
+              <div className="kpi-ring-side">
+                <ProgressRing percent={totals.progress} size={82} sub="of plan" label={`${Math.round(totals.progress)}%`} />
+                <span className="kpi-ring-caption">of plan</span>
+              </div>
             </div>
             <Stat label="Total planned" value={fmtMoney(totals.planned, base)}
               sub={totals.overall ? 'Detail plans only — overall plan shown separately below' : 'Across all active plans shown'} />
@@ -234,11 +237,13 @@ export default function Planning({ user }) {
                 {adherenceCard('Best', adherence.best, 'status-done')}
                 {adherenceCard('Needs attention', adherence.worst, 'status-exceeded')}
               </>) : (
-                <Empty title="No adherence data yet" hint="Link transactions to plans, or record activity in planned categories, and adherence will appear here." />
+                <div className="adherence-empty-panel">
+                  <Empty icon="planning" title="No adherence data yet" hint="Link transactions to plans, or record activity in planned categories, and adherence will appear here." />
+                </div>
               )}
               {byKind.length > 0 && (
-                <div className="table-wrap table-plain" style={{ marginTop: 16 }}>
-                  <table className="table-compact plan-kind-table fit-table">
+                <div className="table-wrap table-plain adherence-table-scroll" style={{ marginTop: 16 }}>
+                  <table className="table-compact plan-kind-table fit-table adherence-table">
                     <thead><tr><th>Kind</th><th>Planned</th><th>Actual</th><th>Difference</th><th>Progress</th></tr></thead>
                     <tbody>
                       {byKind.map((r) => {
@@ -247,11 +252,11 @@ export default function Planning({ user }) {
                           : Number(r.planned) > 0 ? (Number(r.actual || 0) / Number(r.planned)) * 100 : 0;
                         return (
                           <tr key={r.kind}>
-                            <td><strong>{kindOf(r.kind).label}</strong></td>
-                            <td>{fmtMoney(r.planned, base)}</td>
-                            <td>{fmtMoney(r.actual, base)}</td>
-                            <td className={diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}>{signed(diff, base)}</td>
-                            <td>{Math.round(pct)}%</td>
+                            <td data-label="Kind"><strong>{kindOf(r.kind).label}</strong></td>
+                            <td className="amount-cell adherence-amount" data-label="Planned">{fmtMoney(r.planned, base)}</td>
+                            <td className="amount-cell adherence-amount" data-label="Actual">{fmtMoney(r.actual, base)}</td>
+                            <td className={`amount-cell adherence-amount ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}`} data-label="Difference">{signed(diff, base)}</td>
+                            <td className="amount-cell adherence-amount" data-label="Progress">{Math.round(pct)}%</td>
                           </tr>
                         );
                       })}
@@ -274,7 +279,7 @@ export default function Planning({ user }) {
 
           {!visible.length ? (
             <div className="card" style={{ marginTop: 20 }}>
-              <Empty title={plans.length ? 'No plans match this filter' : `No plans for ${monthLabel(month)} yet`}
+              <Empty icon="planning" title={plans.length ? 'No plans match this filter' : `No plans for ${monthLabel(month)} yet`}
                 hint={plans.length ? 'Try another kind, or show archived plans.' : 'Plan what should happen this month, then link real transactions to watch actual catch up with planned.'} />
               {!plans.length && (
                 <div className="row" style={{ justifyContent: 'center' }}>
@@ -285,7 +290,7 @@ export default function Planning({ user }) {
           ) : PLAN_KINDS.filter((k) => visible.some((p) => p.kind === k.id)).map((kind) => (
             <React.Fragment key={kind.id}>
               <SectionHead title={`${kind.label} plans`} sub={kind.hint} />
-              <div className="grid grid-3 plan-card-grid">
+              <div className="grid grid-3 plan-card-grid plan-card-grid-equal">
                 {visible.filter((p) => p.kind === kind.id).map((p) => {
                   const st = statusOf(p);
                   const pct = Number(p.progress_percent ?? (Number(p.planned_amount) > 0
@@ -299,19 +304,20 @@ export default function Planning({ user }) {
                     nameOf(pickers.accounts, p.account_id),
                   ].filter(Boolean).join(' · ');
                   return (
-                    <article className={`card budget-card ${p.archived ? 'is-archived' : ''}`} key={p.id}>
+                    <article className={`card budget-card plan-card-equal ${p.archived ? 'is-archived' : ''}`} key={p.id}>
+                      <div className="archived-content plan-card-content">
                       <div className="plan-card-top">
-                        <span className="plan-kind-icon"><Icon name={kind.icon} size={18} /></span>
+                        <span className="plan-kind-icon plan-kind-icon-colored" style={{ '--kind-color': kind.color }}><Icon name={kind.icon} size={18} /></span>
                         <div className="plan-card-title">
                           <strong>{p.title}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
-                        <ProgressRing percent={pct} size={68} stroke={8}
+                        <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
                           tone={st.cls === 'status-exceeded' || st.cls === 'status-missed' ? 'over' : st.cls === 'status-done' ? 'done' : undefined} />
                       </div>
                       <div className="row" style={{ gap: 8 }}>
                         <span className={`status-chip ${st.cls}`}>{st.label}</span>
-                        <span className="badge">{kind.label}</span>
+                        <span className="badge kind-badge" style={{ '--kind-color': kind.color }}>{kind.label}</span>
                         {linked > 0
                           ? <span className="badge badge-transfer">Linked actual · {countLabel(linked, 'transaction')}</span>
                           : <span className="badge">Auto-matched actual</span>}
@@ -339,6 +345,7 @@ export default function Planning({ user }) {
                           : 'Actual is auto-matched from activity in this plan’s period. Link transactions to set the actual yourself.'}
                       </p>
                       {p.notes && <p className="muted small plan-notes">{p.notes}</p>}
+                      </div>
                       <div className="plan-card-actions no-print">
                         <button className="btn btn-ghost btn-sm" onClick={() => setLinking(p)}>
                           <Icon name="planning" size={16} />Link transactions
@@ -423,7 +430,7 @@ function PlanForm({ item, month, base, pickers, onClose, onSaved }) {
     <Modal wide title={item ? `Edit plan — ${item.title}` : 'New plan'} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div className="form-grid planning-form-grid">
           <Field label="Title" span>
             <input required value={form.title} onChange={set('title')} placeholder="e.g. Salary, Rent & bills, Save for holiday" />
           </Field>
@@ -433,7 +440,7 @@ function PlanForm({ item, month, base, pickers, onClose, onSaved }) {
             </select>
           </Field>
           <Field label="Period">
-            <div className="segmented" role="group" aria-label="Period type">
+            <div className="segmented period-segmented" role="group" aria-label="Period type">
               {[['month', 'Month'], ['year', 'Year'], ['custom', 'Custom']].map(([id, label]) => (
                 <button type="button" key={id} className={form.period_type === id ? 'active' : ''}
                   onClick={() => setForm({ ...form, period_type: id })}>{label}</button>
@@ -486,7 +493,7 @@ function PlanForm({ item, month, base, pickers, onClose, onSaved }) {
             <textarea value={form.notes || ''} onChange={set('notes')} placeholder={kindOf(form.kind).hint} />
           </Field>
           {item && (
-            <label className="check-row field-span">
+            <label className="check-row field-span archived-check-row">
               <input type="checkbox" checked={!!form.archived} onChange={set('archived')} /> Archived (hidden from active plans)
             </label>
           )}
@@ -570,14 +577,14 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
       </div>
       {transactions === null ? <Loading label="Loading transactions…" />
         : !visible.length ? (
-          <Empty title={transactions.length ? 'No transactions match your search' : `No transactions in ${monthLabel(month)}`}
+          <Empty icon="planning" title={transactions.length ? 'No transactions match your search' : `No transactions in ${monthLabel(month)}`}
             hint="Record transactions in Finance first, then link them to this plan." />
         ) : (
           <div className="link-list">
             {visible.map((t) => {
               const direction = t.direction || (Number(t.amount) < 0 ? 'payment' : 'receive');
               return (
-                <label key={t.id} className={`link-row ${selected.has(String(t.id)) ? 'is-selected' : ''}`}>
+                <label key={t.id} className={`link-row ${selected.has(String(t.id)) ? 'is-selected link-row-selected' : ''}`}>
                   <input type="checkbox" checked={selected.has(String(t.id))} onChange={() => toggle(t.id)} />
                   <span className="link-main">
                     <strong>{t.description || t.category_name || 'Transaction'}</strong>
@@ -585,7 +592,7 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
                       {fmtDate(t.date)}{t.category_name ? ` · ${t.category_name}` : ''}{t.account_name ? ` · ${t.account_name}` : ''}
                     </span>
                   </span>
-                  <strong className={direction === 'receive' ? 'pos' : 'neg'}>
+                  <strong className={`amount-nowrap ${direction === 'receive' ? 'pos' : 'neg'}`}>
                     {fmtSignedMoney(t.amount, t.currency || base, direction)}
                   </strong>
                 </label>

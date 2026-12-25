@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, describeError } from '../api.js';
-import { fmtBytes, fmtDateTime, countLabel } from '../utils.js';
+import { fmtBytes, countLabel } from '../utils.js';
+import { fmtDateTimeYear, getLocale, getNumberLocale } from '../lib/i18n.js';
 import { Empty, ErrorBox, Icon, Loading, SectionHead } from './ui.jsx';
 
 /* Admin "Project & system" panel — Supabase edition.
@@ -32,7 +33,14 @@ import { Empty, ErrorBox, Icon, Loading, SectionHead } from './ui.jsx';
    the usage bar is then hidden rather than guessed. */
 
 const num = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
-const pctText = (v) => (num(v) === null ? '—' : `${num(v).toFixed(num(v) >= 100 ? 0 : 1)}%`);
+/* Locale percent: Persian digits + ٪, German decimal comma.
+ * (utils.fmtPct guesses 0.62-vs-62, so it cannot take a raw
+ * percent value below 1 here.) */
+const pctText = (v) => (num(v) === null ? '—' : new Intl.NumberFormat(
+  getNumberLocale(),
+  { style: 'percent', minimumFractionDigits: num(v) >= 100 ? 0 : 1, maximumFractionDigits: num(v) >= 100 ? 0 : 1 },
+).format(num(v) / 100));
+const localNum = (v) => (num(v) === null ? '—' : num(v).toLocaleString(getNumberLocale()));
 const countText = (v, label) => (num(v) === null ? '—' : countLabel(num(v), label));
 const toneClass = (pct) => (num(pct) === null ? '' : num(pct) > 90 ? 'danger' : num(pct) > 75 ? 'warn' : '');
 const valueTone = (pct) => (num(pct) === null ? '' : num(pct) > 90 ? 'danger-value' : num(pct) > 75 ? 'warn-text' : '');
@@ -50,10 +58,10 @@ export function fmtUptime(seconds) {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  if (m > 0) return `${m}m`;
-  return `${Math.floor(s)}s`;
+  if (d > 0) return `${localNum(d)}d ${localNum(h)}h`;
+  if (h > 0) return `${localNum(h)}h ${localNum(m)}m`;
+  if (m > 0) return `${localNum(m)}m`;
+  return `${localNum(Math.floor(s))}s`;
 }
 
 export function relativeTime(iso) {
@@ -63,11 +71,11 @@ export function relativeTime(iso) {
   const diff = Math.max(0, Date.now() - t);
   if (diff < 45000) return 'just now';
   const mins = Math.round(diff / 60000);
-  if (mins < 60) return `${mins} min ago`;
+  if (mins < 60) return `${localNum(mins)} min ago`;
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return `${localNum(hours)} h ago`;
   const days = Math.round(hours / 24);
-  return days === 1 ? '1 day ago' : `${days} days ago`;
+  return days === 1 ? '1 day ago' : `${localNum(days)} days ago`;
 }
 
 function UsageBar({ pct }) {
@@ -145,7 +153,7 @@ export default function SystemPanel({ refreshKey = 0 }) {
         action={(
           <span className="row">
             <span className="system-updated">
-              {updatedAt ? `Updated ${updatedAt.toLocaleTimeString('en-GB')}` : ''}
+              {updatedAt ? `Updated ${updatedAt.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}` : ''}
               {paused ? ' · auto-refresh paused' : ' · refreshes every 30s'}
             </span>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPaused((p) => !p)}
@@ -179,8 +187,8 @@ export default function SystemPanel({ refreshKey = 0 }) {
                 {num(database.limit_bytes) !== null && (
                   <Row label="Plan limit" value={fmtBytes(database.limit_bytes)} />
                 )}
-                <Row label="Records" value={database.records_total ?? '—'} />
-                <Row label="Tables" value={database.tables_count ?? '—'} />
+                <Row label="Records" value={localNum(database.records_total)} />
+                <Row label="Tables" value={localNum(database.tables_count)} />
                 {database.largest_table?.name && (
                   <Row label="Largest table"
                     value={`${database.largest_table.name} · ${fmtBytes(database.largest_table.size_bytes)}`} />
@@ -206,7 +214,7 @@ export default function SystemPanel({ refreshKey = 0 }) {
                 <Row label="Personal backups"
                   value={`${fmtBytes(storage.backups_bytes)} · ${countText(storage.backups_count, 'backup')}`} />
                 <Row label="Last backup" value={storage.last_backup_at
-                  ? `${fmtDateTime(storage.last_backup_at)} (${relativeTime(storage.last_backup_at)})` : '—'} />
+                  ? `${fmtDateTimeYear(storage.last_backup_at)} (${relativeTime(storage.last_backup_at)})` : '—'} />
               </div>
             </div>
 
@@ -239,19 +247,19 @@ export default function SystemPanel({ refreshKey = 0 }) {
                     </div>
                   </React.Fragment>
                 ))}
-                <Row label="Backups kept" value={storage.backups_count ?? '—'} />
+                <Row label="Backups kept" value={localNum(storage.backups_count)} />
                 <Row label="Last backup" value={storage.last_backup_at
-                  ? `${fmtDateTime(storage.last_backup_at)} (${relativeTime(storage.last_backup_at)})` : '—'} />
+                  ? `${fmtDateTimeYear(storage.last_backup_at)} (${relativeTime(storage.last_backup_at)})` : '—'} />
               </div>
             </div>
           </div>
 
           <SectionHead title="Users online"
-            sub={`${countLabel(users.total ?? perUser.length, 'account')} · ${users.approved ?? '—'} approved · ${users.pending ?? '—'} pending · ${users.blocked ?? '—'} blocked`} />
+            sub={`${countLabel(users.total ?? perUser.length, 'account')} · ${localNum(users.approved)} approved · ${localNum(users.pending)} pending · ${localNum(users.blocked)} blocked`} />
           <div className="card">
             <p style={{ marginBottom: 12 }}>
               <span className="online-dot" />{' '}
-              <strong>{users.online_count ?? online.length} online now</strong>
+              <strong>{`${localNum(users.online_count ?? online.length)} online now`}</strong>
               <span className="muted small"> — active in the last few minutes</span>
             </p>
             {online.length ? (
@@ -259,9 +267,9 @@ export default function SystemPanel({ refreshKey = 0 }) {
                 {online.map((u) => (
                   <div className="list-item" key={u.id ?? u.email}>
                     <span style={{ minWidth: 0 }}>
-                      <strong>{u.name || u.email}</strong>
-                      {u.name && <span className="muted small"> · {u.email}</span>}
-                      {u.role && u.role !== 'user' && <span className="badge" style={{ marginLeft: 8 }}>{u.role}</span>}
+                      <strong data-no-translate>{u.name || u.email}</strong>
+                      {u.name && <span className="muted small"> · <span data-no-translate>{u.email}</span></span>}
+                      {u.role && u.role !== 'user' && <span className="badge" style={{ marginInlineStart: 8 }}>{u.role}</span>}
                     </span>
                     <span className="muted small">
                       {u.last_page ? `${u.last_page} · ` : ''}seen {relativeTime(u.last_seen_at)}
@@ -284,13 +292,13 @@ export default function SystemPanel({ refreshKey = 0 }) {
                 {perUser.map((u) => (
                   <tr key={u.id ?? u.email}>
                     <td data-label="User">
-                      <strong>{u.name || '—'}</strong>
+                      <strong data-no-translate>{u.name || '—'}</strong>
                       <div className="muted small" data-no-translate>{u.email}</div>
                     </td>
                     <td className="amount-cell" data-label="Attachments">{fmtBytes(u.attachments_bytes)}
                       <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>
-                    <td className="amount-cell" data-label="Records">{u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : '—')}
-                      <div className="muted small">{u.trades ?? '—'} trades · {u.transactions ?? '—'} transactions</div></td>
+                    <td className="amount-cell" data-label="Records">{localNum(u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : null))}
+                      <div className="muted small">{`${localNum(u.trades)} trades · ${localNum(u.transactions)} transactions`}</div></td>
                     <td className="amount-cell" data-label="Database (estimate)">{fmtBytes(u.db_estimate_bytes)}</td>
                     <td className="amount-cell" data-label="Total (estimate)"><strong>{fmtBytes(u.total_estimate_bytes)}</strong></td>
                     <td data-label="Share">
@@ -311,14 +319,14 @@ export default function SystemPanel({ refreshKey = 0 }) {
           {Array.isArray(data.notes) && data.notes.length > 0 && (
             <div className="card" style={{ marginTop: 12 }}>
               <h3>Notes</h3>
-              <ul className="system-notes" style={{ margin: 0, paddingLeft: 20 }}>
+              <ul className="system-notes" style={{ margin: 0, paddingInlineStart: 20 }}>
                 {data.notes.map((n, i) => <li key={i}>{String(n)}</li>)}
               </ul>
             </div>
           )}
           {data.generated_at && (
             <p className="system-updated" style={{ marginTop: 12 }}>
-              Project report generated {fmtDateTime(data.generated_at)}.
+              Project report generated {fmtDateTimeYear(data.generated_at)}.
             </p>
           )}
         </>

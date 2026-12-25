@@ -4,7 +4,7 @@ import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, mo
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
-import { translateText } from '../lib/i18n.js';
+import { getLocale, isRtl, translateText } from '../lib/i18n.js';
 
 const PATHS = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -65,10 +65,18 @@ const PATHS = {
  * one stroke width, round caps/joins, currentColor. Decorative by
  * default — the control around it carries the accessible name.
  */
+const warnedIcons = new Set();
+const UNKNOWN_ICON_PATH = 'M12 21a9 9 0 110-18 9 9 0 010 18zM12 12h.01';
 export function Icon({ name, size = 16, className }) {
+  const known = Boolean(PATHS[name]);
+  if (!known && !warnedIcons.has(name)) {
+    warnedIcons.add(name);
+    console.warn(`[FinJournal OS] Unknown icon "${name}" — showing a neutral placeholder.`);
+  }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className={className}>
-      <path d={PATHS[name] || PATHS.dashboard} />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"
+      data-icon={name} className={`${className || ''}${known ? '' : ' icon-unknown'}`.trim() || undefined}>
+      <path d={PATHS[name] || UNKNOWN_ICON_PATH} />
     </svg>
   );
 }
@@ -351,12 +359,10 @@ export function NumericInput({
     </span>
   );
 }
-export function Empty({ title, hint, action, icon }) {
+export function Empty({ title, hint, action, icon = 'info' }) {
   return (
     <div className="empty">
-      {icon
-        ? <div className="empty-art" aria-hidden="true"><Icon name={icon} size={18} /></div>
-        : <div className="empty-art" aria-hidden="true"><span /><span /><span /><span /></div>}
+      <div className="empty-art empty-art-icon" aria-hidden="true"><Icon name={icon || 'info'} size={18} /></div>
       <p className="empty-title">{title}</p>
       {hint && <p className="muted">{hint}</p>}
       {action && <div className="row" style={{ justifyContent: 'center', marginTop: 16 }}>{action}</div>}
@@ -381,14 +387,13 @@ export function Loading({ label = 'Loading…' }) {
   if (!show) return <div role="status" aria-label={label} aria-busy="true" className="loading-pending" />;
   return (
     <div role="status" aria-label={label} aria-busy="true">
-      <div className="skeleton" aria-hidden="true">
-        {[0, 1, 2, 3].map((i) => (
-          <div className="skeleton-block" key={i}>
-            <div className="skeleton-line mid" /><div className="skeleton-line big" /><div className="skeleton-line" />
-          </div>
-        ))}
+      <div className="skeleton skeleton-single" aria-hidden="true">
+        <div className="skeleton-block skeleton-panel">
+          <div className="skeleton-line mid" /><div className="skeleton-line big" />
+          <div className="skeleton-line" /><div className="skeleton-line mid" />
+        </div>
       </div>
-      <p className="muted small" style={{ textAlign: 'center', marginTop: 8 }}>{label}</p>
+      <p className="muted small loading-label" style={{ textAlign: 'center', marginTop: 8 }}>{label}</p>
     </div>
   );
 }
@@ -398,12 +403,14 @@ export function Skeleton({ rows = 3, label = 'Loading…' }) {
   if (!show) return <div role="status" aria-label={label} aria-busy="true" className="loading-pending" />;
   return (
     <div role="status" aria-label={label} aria-busy="true">
-      <div className="skeleton" aria-hidden="true">
-        {Array.from({ length: rows }, (_, i) => (
-          <div className="skeleton-block" key={i}>
-            <div className="skeleton-line mid" /><div className="skeleton-line" />
-          </div>
-        ))}
+      <div className="skeleton skeleton-single" aria-hidden="true">
+        <div className="skeleton-block skeleton-panel">
+          {Array.from({ length: rows }, (_, i) => (
+            <React.Fragment key={i}>
+              <div className="skeleton-line mid" /><div className="skeleton-line" />
+            </React.Fragment>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -441,13 +448,13 @@ export function Stat({ label, value, sub, tone, accent, semantic }) {
   return (
     <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
-      <p className={`stat-value ${tone || ''}`} title={text(value)}>{value}</p>
-      {sub && <p className="muted small stat-sub" title={text(sub)}>{sub}</p>}
+      <p className={`stat-value kpi-value-wrap ${tone || ''}`} title={text(value)}>{value}</p>
+      <p className="muted small stat-sub" title={text(sub)} aria-hidden={sub ? undefined : true}>{sub || '\u00a0'}</p>
     </div>
   );
 }
 export function SectionHead({ title, sub, action }) {
-  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted">{sub}</p>}</div>{action}</div>;
+  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted section-head-sub intro-text">{sub}</p>}</div>{action}</div>;
 }
 export const toneOf = (n) => (Number(n) > 0 ? 'pos' : Number(n) < 0 ? 'neg' : '');
 export function Progress({ value, max, tone, label }) {
@@ -501,8 +508,17 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
 /* picker: iOS/Android hide or break it inside modals and filters).   */
 /* Values stay ISO (yyyy-mm-dd / yyyy-mm / HH:mm / yyyy-mm-ddTHH:mm). */
 /* ------------------------------------------------------------------ */
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-const MONTH_SHORT = MONTH_NAMES.map((m) => m.slice(0, 3));
+const localeMonthNames = (style) => Array.from({ length: 12 }, (_, i) => (
+  new Date(2024, i, 1).toLocaleDateString(getLocale(), { month: style })
+));
+// Monday-first weekday names in the UI language (2024-01-01 was a Monday).
+const localeWeekdayNames = () => Array.from({ length: 7 }, (_, i) => (
+  new Date(2024, 0, 1 + i).toLocaleDateString(getLocale(), { weekday: 'short' })
+));
+// Previous/next chevrons point the way time flows in the UI direction.
+const pickerChevrons = () => (isRtl()
+  ? { prev: 'chevronRight', next: 'chevronLeft' }
+  : { prev: 'chevronLeft', next: 'chevronRight' });
 const pad2 = (n) => String(n).padStart(2, '0');
 const isoOf = (y, m, d) => `${y}-${pad2(m)}-${pad2(d)}`;
 const parseIso = (v) => {
@@ -513,30 +529,59 @@ const parseIso = (v) => {
 /** Fixed popover in a portal; bottom sheet on phones (see styles.css). */
 function PickerPopover({ open, anchorRef, onClose, label, children }) {
   const [pos, setPos] = useState(null);
+  const popRef = useRef(null);
+  const closeAndRestore = useCallback(() => {
+    onClose();
+    window.requestAnimationFrame(() => {
+      anchorRef.current?.focus({ preventScroll: true });
+    });
+  }, [anchorRef, onClose]);
   useEffect(() => {
     if (!open) return undefined;
     const rect = anchorRef.current?.getBoundingClientRect();
     if (rect) {
+      // Anchored to the field: same inline-start edge as the field
+      // (inline-end edge in RTL), flipped above it when there is no
+      // room below, always clamped inside the viewport.
       const width = Math.min(340, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const anchorLeft = isRtl() ? rect.right - width : rect.left;
+      const left = Math.max(8, Math.min(anchorLeft, window.innerWidth - width - 8));
       const estHeight = 440;
-      const top = rect.bottom + 6 + estHeight <= window.innerHeight
-        ? rect.bottom + 6 : Math.max(8, rect.top - estHeight - 6);
-      setPos({ left, top, width });
+      const below = rect.bottom + 6 + estHeight <= window.innerHeight;
+      const top = below ? rect.bottom + 6 : Math.max(8, rect.top - estHeight - 6);
+      setPos({
+        left, top, width,
+        minWidth: Math.min(Math.max(rect.width, 260), width),
+        placement: below ? 'below' : 'above',
+      });
     }
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); closeAndRestore(); }
+    };
     const onResize = () => onClose();
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
+    // Initial focus inside the popover (the selected day/month first),
+    // without scrolling the page behind it.
+    const focusTimer = window.setTimeout(() => {
+      const el = popRef.current;
+      const target = el?.querySelector(
+        '.picker-day.selected, .month-btn.selected, [aria-pressed="true"], '
+        + 'button:not([disabled]), select:not([disabled])');
+      target?.focus({ preventScroll: true });
+    }, 0);
     return () => {
+      window.clearTimeout(focusTimer);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, anchorRef, onClose]);
+  }, [open, anchorRef, onClose, closeAndRestore]);
   if (!open) return null;
+  const { placement, ...style } = pos || {};
   return createPortal(
-    <div className="picker-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="picker-popover" role="dialog" aria-label={label} style={pos || undefined}>
+    <div className="picker-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) closeAndRestore(); }}>
+      <div ref={popRef} className="picker-popover picker-popover-anchored" role="dialog" aria-modal="true"
+        aria-label={label} data-placement={placement || 'below'} style={pos ? style : undefined}>
         {children}
       </div>
     </div>,
@@ -561,9 +606,15 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
   const showPlaceholder = !value && Boolean(placeholder);
   const [viewYear, setViewYear] = useState(() => Number(shown.slice(0, 4)));
   const close = useCallback(() => setOpen(false), []);
-  const pick = (v) => { onChange(v); setOpen(false); };
+  const pick = (v) => {
+    onChange(v); setOpen(false);
+    window.requestAnimationFrame(() => btnRef.current?.focus({ preventScroll: true }));
+  };
+  const chevrons = pickerChevrons();
+  const monthShort = localeMonthNames('short');
+  const fullLabel = showPlaceholder ? placeholder : monthLabelLong(shown);
   return (
-    <span className={`month-picker ${value ? 'has-value' : showPlaceholder ? 'is-all-time' : 'is-placeholder'} ${className}`} style={style}>
+    <span className={`month-picker picker-anchor ${value ? 'has-value' : showPlaceholder ? 'is-all-time' : 'is-placeholder'} ${className}`} style={style}>
       <button type="button" ref={btnRef} className="month-picker-btn" disabled={disabled}
         aria-haspopup="dialog" aria-expanded={open} aria-required={required || undefined}
         aria-label={value ? `${ariaLabel}: ${monthLabelLong(value)}`
@@ -571,7 +622,7 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
           : `${ariaLabel}: ${monthLabelLong(shown)}`}
         onClick={() => { setViewYear(Number(shown.slice(0, 4))); setOpen((o) => !o); }}>
         <Icon name="calendar" size={16} />
-        <span className="month-picker-text">{showPlaceholder ? placeholder : monthLabelLong(shown)}</span>
+        <span className="month-picker-text month-picker-text-full" title={fullLabel}>{fullLabel}</span>
         <Icon name="chevronDown" size={16} />
       </button>
       <PickerPopover open={open} anchorRef={btnRef} onClose={close} label={ariaLabel}>
@@ -580,14 +631,14 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
             className={`month-btn picker-all-time ${!value ? 'selected' : ''}`}>{placeholder}</button>
         )}
         <div className="picker-head">
-          <button type="button" className="picker-nav-btn" aria-label="Previous year"
-            onClick={() => setViewYear((y) => y - 1)}><Icon name="chevronLeft" size={18} /></button>
+          <button type="button" className="picker-nav-btn picker-nav-prev" aria-label="Previous year"
+            onClick={() => setViewYear((y) => y - 1)}><Icon name={chevrons.prev} size={18} /></button>
           <strong className="picker-title">{viewYear}</strong>
-          <button type="button" className="picker-nav-btn" aria-label="Next year"
-            onClick={() => setViewYear((y) => y + 1)}><Icon name="chevronRight" size={18} /></button>
+          <button type="button" className="picker-nav-btn picker-nav-next" aria-label="Next year"
+            onClick={() => setViewYear((y) => y + 1)}><Icon name={chevrons.next} size={18} /></button>
         </div>
         <div className="month-grid">
-          {MONTH_SHORT.map((name, i) => {
+          {monthShort.map((name, i) => {
             const v = `${viewYear}-${pad2(i + 1)}`;
             return (
               <button key={name} type="button"
@@ -646,7 +697,11 @@ export function DateInput({ value, onChange, required, ariaLabel = 'Date', min, 
     setText(isoToDmy(iso));
     onChange(iso);
     setOpen(false);
+    window.requestAnimationFrame(() => btnRef.current?.focus({ preventScroll: true }));
   };
+  const chevrons = pickerChevrons();
+  const monthNames = localeMonthNames('long');
+  const weekdayNames = localeWeekdayNames();
   const moveMonth = (delta) => setView(({ y, m }) => {
     const d = new Date(y, m - 1 + delta, 1);
     return { y: d.getFullYear(), m: d.getMonth() + 1 };
@@ -658,7 +713,7 @@ export function DateInput({ value, onChange, required, ariaLabel = 'Date', min, 
   const years = Array.from({ length: maxYear - minYear + 1 }, (_, i) => minYear + i);
   const viewMonthKey = `${view.y}-${pad2(view.m)}`;
   return (
-    <span className="date-input">
+    <span className="date-input picker-anchor">
       <input type="text" inputMode="text" autoComplete="off" placeholder="dd/mmm/yyyy"
         aria-label={`${ariaLabel} (dd/mmm/yyyy)`} required={required} disabled={disabled} value={text}
         aria-invalid={invalid || undefined}
@@ -684,32 +739,32 @@ export function DateInput({ value, onChange, required, ariaLabel = 'Date', min, 
       </button>
       <PickerPopover open={open} anchorRef={btnRef} onClose={close} label={`${ariaLabel} calendar`}>
         <div className="picker-head">
-          <button type="button" className="picker-nav-btn" aria-label="Previous month"
+          <button type="button" className="picker-nav-btn picker-nav-prev" aria-label="Previous month"
             disabled={Boolean(min) && viewMonthKey <= min.slice(0, 7)}
             onMouseDown={(e) => e.preventDefault()} onClick={() => moveMonth(-1)}>
-            <Icon name="chevronLeft" size={18} />
+            <Icon name={chevrons.prev} size={18} />
           </button>
           <span className="picker-selects">
             <select aria-label="Month" value={view.m}
               onChange={(e) => setView((v) => ({ ...v, m: Number(e.target.value) }))}>
-              {MONTH_NAMES.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+              {monthNames.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
             </select>
             <select aria-label="Year" value={view.y}
               onChange={(e) => setView((v) => ({ ...v, y: Number(e.target.value) }))}>
               {years.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </span>
-          <button type="button" className="picker-nav-btn" aria-label="Next month"
+          <button type="button" className="picker-nav-btn picker-nav-next" aria-label="Next month"
             disabled={Boolean(max) && viewMonthKey >= max.slice(0, 7)}
             onMouseDown={(e) => e.preventDefault()} onClick={() => moveMonth(1)}>
-            <Icon name="chevronRight" size={18} />
+            <Icon name={chevrons.next} size={18} />
           </button>
         </div>
         <div className="picker-weekdays" aria-hidden="true">
-          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <span key={d}>{d}</span>)}
+          {weekdayNames.map((d) => <span key={d} className="picker-weekday">{d}</span>)}
         </div>
         <div className="picker-days">
-          {Array.from({ length: firstOffset }, (_, i) => <span key={`b${i}`} className="picker-day blank" />)}
+          {Array.from({ length: firstOffset }, (_, i) => <span key={`b${i}`} className="picker-day blank picker-day-blank" aria-hidden="true" />)}
           {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
             const iso = isoOf(view.y, view.m, day);
             return (
@@ -882,23 +937,29 @@ export function Scrollable({ className = '', innerClassName = '', children, labe
  * group and scrolls to it — it never touches location.hash (the hash
  * belongs to the router), so back/refresh keep working.
  */
-export function SectionNav({ sections, activeId, onSelect, search, onSearch, searchLabel = 'Search' }) {
+export function SectionNav({ sections, activeId, onSelect, search, onSearch, searchLabel = 'Search', matchingIds }) {
+  const searching = Boolean(search?.trim());
   return (
-    <div className="section-nav-wrap no-print">
+    <div className={`section-nav-wrap no-print${searching ? ' is-searching' : ''}`}>
       <Scrollable innerClassName="section-nav" label="Sections on this page">
-        {sections.map((s) => (
-          <button key={s.id} type="button"
-            className={`section-nav-chip ${activeId === s.id ? 'active' : ''}`}
-            aria-current={activeId === s.id ? 'true' : undefined}
-            onClick={() => onSelect(s.id)}>
-            {s.label}
-          </button>
-        ))}
+        {sections.map((s) => {
+          const dimmed = searching && Array.isArray(matchingIds) && !matchingIds.includes(s.id);
+          return (
+            <button key={s.id} type="button"
+              className={`section-nav-chip ${activeId === s.id ? 'active' : ''}${dimmed ? ' is-dimmed' : ''}`}
+              aria-current={activeId === s.id ? 'true' : undefined}
+              aria-disabled={dimmed || undefined}
+              title={dimmed ? `${s.label} — no match for this search` : undefined}
+              onClick={() => onSelect(s.id)}>
+              {s.label}
+            </button>
+          );
+        })}
       </Scrollable>
       {onSearch && (
-        <label className="section-search">
+        <label className="section-search section-search-focusable">
           <Icon name="search" size={16} />
-          <input type="search" value={search} placeholder={searchLabel}
+          <input type="search" className="section-search-input" value={search} placeholder={searchLabel}
             aria-label={searchLabel} onChange={(e) => onSearch(e.target.value)} />
           {search && (
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => onSearch('')}>Clear</button>
@@ -917,7 +978,7 @@ export function SectionNav({ sections, activeId, onSelect, search, onSearch, sea
 export function CollapsibleSection({ id, title, sub, open, onToggle, hidden, children, action }) {
   if (hidden) return null;
   return (
-    <section className={`page-section section-box page-section-box ${open ? 'is-open' : 'is-closed'}`} id={`section-${id}`}
+    <section className={`page-section section-box page-section-box section-anchor ${open ? 'is-open' : 'is-closed'}`} id={`section-${id}`}
       aria-labelledby={`section-${id}-title`}>
       <div className="page-section-head">
         <button type="button" className="page-section-toggle" aria-expanded={open}
@@ -939,16 +1000,22 @@ export function CollapsibleSection({ id, title, sub, open, onToggle, hidden, chi
   );
 }
 
-/** Shared open/search state for Settings/Admin section pages. */
+/** Shared open/search state for Settings/Admin section pages.
+ * Accordion behaviour: opening one section (chip, heading toggle or
+ * deep link) collapses every other, so expanded sections never
+ * accumulate into an endless page. While searching, only the
+ * matching section(s) are shown, expanded; clearing the search
+ * returns to the single section that was open before. */
 export function useSections(sections, { defaultOpen = [], activeId = '', onActiveChange } = {}) {
-  const [openIds, setOpenIds] = useState(() => new Set(defaultOpen));
+  const [openIds, setOpenIds] = useState(() => new Set(defaultOpen.slice(0, 1)));
   const [search, setSearch] = useState('');
   const [active, setActive] = useState(activeId || sections[0]?.id || '');
-  // Deep link (#/settings/types): open + scroll to that group.
+  // Deep link (#/settings/types): open only that group + scroll to it.
   useEffect(() => {
     if (!activeId) return;
+    setSearch('');
     setActive(activeId);
-    setOpenIds((prev) => new Set(prev).add(activeId));
+    setOpenIds(new Set([activeId]));
     // The section may mount after the lazy chunk + data load (Admin
     // gates on users, Settings on profile), and App scrolls to top on
     // view change — so keep retrying until it exists (up to ~15s on a
@@ -967,16 +1034,15 @@ export function useSections(sections, { defaultOpen = [], activeId = '', onActiv
     return () => window.clearInterval(timer);
   }, [activeId]);
   const toggle = useCallback((id) => {
-    setOpenIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
-      return next;
-    });
+    setSearch('');
+    setOpenIds((prev) => (prev.has(id) ? new Set() : new Set([id])));
     setActive(id);
   }, []);
   const select = useCallback((id) => {
+    // A chip tap leaves search mode and opens exactly that section.
+    setSearch('');
     setActive(id);
-    setOpenIds((prev) => new Set(prev).add(id));
+    setOpenIds(new Set([id]));
     onActiveChange?.(id);
     window.setTimeout(() => {
       document.getElementById(`section-${id}`)
@@ -988,9 +1054,26 @@ export function useSections(sections, { defaultOpen = [], activeId = '', onActiv
     || `${section.label} ${section.keywords || ''} ${translateText(section.label)}`
       .toLowerCase().includes(q), [q]);
   const visibleSections = sections.filter(matches);
+  // While searching, bring the first match under the sticky chip bar
+  // (scroll-margin in styles.css keeps its title clear of the bar)
+  // instead of leaving a sliver of the previous section on screen.
+  const firstMatchId = q ? visibleSections[0]?.id : null;
+  const lastScrolledMatchRef = useRef(null);
+  useEffect(() => {
+    if (!firstMatchId) { lastScrolledMatchRef.current = null; return undefined; }
+    if (lastScrolledMatchRef.current === firstMatchId) return undefined;
+    lastScrolledMatchRef.current = firstMatchId;
+    const t = window.setTimeout(() => {
+      document.getElementById(`section-${firstMatchId}`)
+        ?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [firstMatchId]);
   return {
     openIds, toggle, select, active, search, setSearch,
-    isOpen: (id) => openIds.has(id) || Boolean(q),
+    isOpen: (id) => (q
+      ? visibleSections.some((s) => s.id === id)
+      : openIds.has(id)),
     isHidden: (id) => !visibleSections.some((s) => s.id === id),
     visibleSections,
   };

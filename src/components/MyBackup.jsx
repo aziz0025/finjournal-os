@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob, apiUpload, describeError, saveBlob, setToken } from '../api.js';
-import { countLabel, fmtBytes, fmtDateTime } from '../utils.js';
+import { countLabel, fmtBytes } from '../utils.js';
 import { validateBackupFilename } from '../lib/adapter-backup.js';
 import { ConfirmDelete, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionHead, useNotice } from './ui.jsx';
-import { getNumberLocale } from '../lib/i18n.js';
+import { fmtDateTimeYear, getNumberLocale } from '../lib/i18n.js';
 
 /* ------------------------------------------------------------------ *
  * My backup & restore — Supabase edition.
@@ -243,7 +243,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
     <Modal wide onClose={close} dismissible={!restoring}
       title="Restore my backup">
       {targetLabel && phase !== 'success' && (
-        <p className="muted small backup-target" title={targetLabel}>{targetLabel}</p>
+        <p className="muted small backup-target" title={targetLabel} data-no-translate>{targetLabel}</p>
       )}
 
       {phase === 'previewing' && <Loading label="Checking this backup…" />}
@@ -278,11 +278,11 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
           </div>
 
           <div className="backup-preview-meta">
-            {preview.filename && <div><span>Backup file</span><strong className="backup-filename">{preview.filename}</strong></div>}
-            {preview.created_at && <div><span>Created</span><strong>{fmtDateTime(preview.created_at)}</strong></div>}
+            {preview.filename && <div><span>Backup file</span><strong className="backup-filename" data-no-translate>{preview.filename}</strong></div>}
+            {preview.created_at && <div><span>Created</span><strong>{fmtDateTimeYear(preview.created_at)}</strong></div>}
             {preview.size_bytes != null && <div><span>Size</span><strong>{fmtBytes(preview.size_bytes)}</strong></div>}
             {(preview.owner_name || preview.owner_email) && (
-              <div><span>Owner</span><strong>{preview.owner_name || preview.owner_email}
+              <div><span>Owner</span><strong data-no-translate>{preview.owner_name || preview.owner_email}
                 {preview.owner_name && preview.owner_email ? ` (${preview.owner_email})` : ''}</strong></div>
             )}
             <div><span>App version</span><strong>{versionLabel(preview.app_version) || 'Not recorded'}</strong></div>
@@ -305,7 +305,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
               <div className="alert alert-error" role="alert" style={{ marginTop: 16 }}>
                 <span>
                   <strong>This backup belongs to a different account</strong>
-                  {preview.owner_email ? <> ({preview.owner_email})</> : null}, so it cannot be
+                  {preview.owner_email ? <> (<span data-no-translate>{preview.owner_email}</span>)</> : null}, so it cannot be
                   restored into your account. Sign in with the account that created it, or
                   choose one of your own backups. Nothing has been changed.
                 </span>
@@ -320,7 +320,7 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
               <p><strong>Restoring… do not close this window.</strong></p>
               <p className="muted small">
                 {progress != null && progress < 100
-                  ? `Uploading the backup file — ${progress}%`
+                  ? `Uploading the backup file — ${progress.toLocaleString(getNumberLocale())}%`
                   : 'Replacing your data. This can take a few moments.'}
               </p>
               {progress != null && (
@@ -371,8 +371,8 @@ export function RestoreFlowModal({ targetLabel, onPreview, onRestore, onDone, on
           {safety && (safety.filename || safety.label) && (
             <p style={{ lineHeight: 1.6, marginTop: 16 }}>
               A safety backup of the data from before this restore was saved
-              {safety.label ? <> as <strong>{safety.label}</strong></> : null}
-              {safety.filename ? <> (<span className="backup-filename">{safety.filename}</span>)</> : null}.
+              {safety.label ? <> as <strong data-no-translate>{safety.label}</strong></> : null}
+              {safety.filename ? <> (<span className="backup-filename" data-no-translate>{safety.filename}</span>)</> : null}.
               {' You can restore it from “My backup” below if you need to undo this.'}
             </p>
           )}
@@ -486,9 +486,9 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
           <div style={{ minWidth: 0 }}>
             <h3 style={{ marginBottom: 4 }}>My backup</h3>
             <p className="card-sub" style={{ marginBottom: 0 }}>
-              Only your data{user?.email ? <> ({user.email})</> : null}, as a downloadable
+              Only your data{user?.email ? <> (<span data-no-translate>{user.email}</span>)</> : null}, as a downloadable
               .tar.gz file. This is separate from the Supabase project backups, which cover
-              everyone and are managed by the platform. The latest {retention} of your
+              everyone and are managed by the platform. The latest {retention.toLocaleString(getNumberLocale())} of your
               backups are kept for your account; older ones are removed automatically —
               download any backup you want to keep for longer. Attachment files
               (trade photos) are inside the .tar.gz backup.
@@ -526,14 +526,14 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
                 <div className="list-item" key={b.filename}>
                   <span style={{ minWidth: 0, flex: '1 1 260px' }}>
                     <span className="row" style={{ gap: 8 }}>
-                      <strong className="small">{b.label || 'My backup'}</strong>
+                      <strong className="small" {...(b.label ? { 'data-no-translate': '' } : {})}>{b.label || 'My backup'}</strong>
                       <SourceBadge source={b.source} />
                     </span>
                     <span className="muted small" style={{ display: 'block', marginTop: 4, lineHeight: 1.5 }}>
-                      {fmtDateTime(b.created_at)} · {fmtBytes(b.size_bytes)}
+                      {fmtDateTimeYear(b.created_at)} · {fmtBytes(b.size_bytes)}
                       {versionLabel(b.app_version) ? ` · app ${versionLabel(b.app_version)}` : ''}
                       {countsSummary(b.counts) ? <><br />{countsSummary(b.counts)}</> : <><br />Contents not recorded</>}
-                      <br /><span className="backup-filename">{b.filename}</span>
+                      <br /><span className="backup-filename" data-no-translate>{b.filename}</span>
                     </span>
                   </span>
                   <span className="row backup-item-actions">
@@ -567,7 +567,7 @@ export default function MyBackup({ user, onLogout, embedded = false }) {
 
       {deleting && (
         <ConfirmDelete busy={deleteBusy}
-          name={`the backup “${deleting.label || deleting.filename}” from ${fmtDateTime(deleting.created_at)}`}
+          name={`the backup “${deleting.label || deleting.filename}” from ${fmtDateTimeYear(deleting.created_at)}`}
           onCancel={() => setDeleting(null)} onConfirm={doDelete} />
       )}
 

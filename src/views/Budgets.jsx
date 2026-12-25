@@ -13,11 +13,11 @@ export const BUDGET_KINDS = [
   { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'A spending limit to stay under.' },
   { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Expected income to reach.' },
   { id: 'saving', label: 'Saving', icon: 'target', color: '#35a2f5', hint: 'Money to set aside.' },
-  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#94a3b8', hint: 'Money to invest.' },
-  { id: 'debt_repayment', label: 'Debt repayment', icon: 'refresh', color: '#64748b', hint: 'Repayments to make — shown as a positive amount.' },
-  { id: 'trading', label: 'Trading', icon: 'trading', color: '#a7b6ca', hint: 'Trading capital with risk limits.' },
-  { id: 'category', label: 'Category', icon: 'finance', color: '#64748b', hint: 'A limit for one category.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#a7b6ca', hint: 'An overall monthly budget.' },
+  { id: 'investment', label: 'Investment', icon: 'analytics', color: '#a78bfa', hint: 'Money to invest.' },
+  { id: 'debt_repayment', label: 'Debt repayment', icon: 'refresh', color: '#df8f20', hint: 'Repayments to make — shown as a positive amount.' },
+  { id: 'trading', label: 'Trading', icon: 'trading', color: '#8ea3c0', hint: 'Trading capital with risk limits.' },
+  { id: 'category', label: 'Category', icon: 'finance', color: '#38b2ac', hint: 'A limit for one category.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#35a2f5', hint: 'An overall monthly budget.' },
   { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly budget.' },
 ];
 const kindOf = (id) => BUDGET_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Budget'), icon: 'budget', color: '#94a3b8' };
@@ -167,9 +167,9 @@ export default function Budgets({ user }) {
           <p>Expense, income, saving, investment, debt, trading, category, monthly and yearly budgets — planned against actual, in {base}.</p>
         </div>
         <span className="spacer" />
-        <div className="month-nav no-print">
+        <div className="month-nav no-print" title={monthLabel(month)}>
           <button className="icon-btn" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}><Icon name="chevronLeft" size={18} /></button>
-          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Budget month" />
+          <MonthPicker value={month} onChange={(v) => v && setMonth(v)} ariaLabel="Budget month" className="month-picker-wide" />
           <button className="icon-btn" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}><Icon name="chevronRight" size={18} /></button>
           {month !== currentMonth() && <button className="btn btn-ghost btn-sm" onClick={() => setMonth(currentMonth())}>This month</button>}
         </div>
@@ -181,7 +181,7 @@ export default function Budgets({ user }) {
           <button className="btn btn-ghost btn-sm" onClick={() => setNotice('')}>Dismiss</button></div>
       )}
       {fxMissing.length > 0 && (
-        <div className="alert alert-warn" role="alert">
+        <div className="alert alert-warn alert-borderless" role="alert">
           <span><strong>Exchange rate missing</strong> for {fxMissing.join(', ')} — those budgets cannot be converted to {base} yet.
             Add a dated exchange rate in Settings so totals are exact.</span>
         </div>
@@ -189,7 +189,7 @@ export default function Budgets({ user }) {
       {alerts.length > 0 && (
         <div className="alert-stack" role="alert">
           {alerts.slice(0, 5).map((a, i) => (
-            <div key={i} className={`alert ${a.level === 'danger' || a.level === 'error' ? 'alert-error' : a.level === 'warning' ? 'alert-warn' : 'alert-info'}`}>
+            <div key={i} className={`alert ${a.level === 'danger' || a.level === 'error' ? 'alert-error' : a.level === 'warning' ? 'alert-warn alert-borderless' : 'alert-info'}`}>
               <span>{a.message}</span>
             </div>
           ))}
@@ -212,12 +212,15 @@ export default function Budgets({ user }) {
         <section className="section-box page-section-box" aria-label="Budgets">
           <div className="kpi-grid kpi-cards">
             <div className="card stat kpi-card kpi-ring-card">
-              <div>
+              <div className="kpi-ring-text">
                 <p className="stat-label">Overall progress · {monthLabel(month)}</p>
                 <p className="stat-value">{Math.round(totals.progress)}%</p>
-                <p className="muted small">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
+                <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
               </div>
-              <ProgressRing percent={totals.progress} size={82} sub="of plan" />
+              <div className="kpi-ring-side">
+                <ProgressRing percent={totals.progress} size={82} sub="of plan" label={`${Math.round(totals.progress)}%`} />
+                <span className="kpi-ring-caption">of plan</span>
+              </div>
             </div>
             <Stat label="Total planned" value={fmtMoney(totals.planned, base)}
               sub={totals.overall ? 'Detail budgets only — overall budget shown separately below' : 'Across all active budgets shown'} />
@@ -229,6 +232,13 @@ export default function Budgets({ user }) {
               sub={differenceLabel(-totals.remaining, { ahead: 'Over plan overall', behind: 'Still available against plan', exact: 'Exactly on plan' })} />
           </div>
 
+          {!(adherence.best || adherence.worst) && budgets.length > 0 && (
+            <div className="card adherence-empty-panel" style={{ marginTop: 16 }}>
+              <h3>Adherence</h3>
+              <Empty icon="budget" title="No adherence data yet"
+                hint="Record activity against your budgets and adherence will appear here." />
+            </div>
+          )}
           {(adherence.best || adherence.worst) && (
             <div className="card" style={{ marginTop: 16 }}>
               <h3>Adherence</h3>
@@ -269,7 +279,7 @@ export default function Budgets({ user }) {
 
           {!visible.length ? (
             <div className="card" style={{ marginTop: 20 }}>
-              <Empty title={budgets.length ? 'No budgets match this filter' : `No budgets for ${monthLabel(month)} yet`}
+              <Empty icon="budget" title={budgets.length ? 'No budgets match this filter' : `No budgets for ${monthLabel(month)} yet`}
                 hint={budgets.length ? 'Try another kind, or show archived budgets.' : 'Create your first budget, or copy last month’s budgets with one click.'} />
               {!budgets.length && (
                 <div className="row" style={{ justifyContent: 'center' }}>
@@ -281,7 +291,7 @@ export default function Budgets({ user }) {
           ) : BUDGET_KINDS.filter((k) => visible.some((b) => b.kind === k.id)).map((kind) => (
             <React.Fragment key={kind.id}>
               <SectionHead title={`${kind.label} budgets`} sub={kind.hint} />
-              <div className="grid grid-3 plan-card-grid">
+              <div className="grid grid-3 plan-card-grid plan-card-grid-equal">
                 {visible.filter((b) => b.kind === kind.id).map((b) => {
                   const st = statusOf(b);
                   const pct = Number(b.progress_percent ?? (Number(b.planned_base || b.planned_amount) > 0
@@ -296,19 +306,20 @@ export default function Budgets({ user }) {
                     b.debt_id ? `Debt: ${nameOf(pickers.debts, b.debt_id) || 'linked'}` : null,
                   ].filter(Boolean).join(' · ');
                   return (
-                    <article className={`card budget-card ${b.archived ? 'is-archived' : ''}`} key={b.id}>
+                    <article className={`card budget-card plan-card-equal ${b.archived ? 'is-archived' : ''}`} key={b.id}>
+                      <div className="archived-content plan-card-content">
                       <div className="plan-card-top">
-                        <span className="plan-kind-icon"><Icon name={kind.icon} size={18} /></span>
+                        <span className="plan-kind-icon plan-kind-icon-colored" style={{ '--kind-color': kind.color }}><Icon name={kind.icon} size={18} /></span>
                         <div className="plan-card-title">
                           <strong>{b.name}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
-                        <ProgressRing percent={pct} size={68} stroke={8}
+                        <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
                           tone={st.cls === 'status-exceeded' ? 'over' : st.cls === 'status-near' ? 'near' : st.cls === 'status-done' ? 'done' : undefined} />
                       </div>
                       <div className="row" style={{ gap: 8 }}>
                         <span className={`status-chip ${st.cls}`}>{st.label}</span>
-                        <span className="badge">{kind.label}</span>
+                        <span className="badge kind-badge" style={{ '--kind-color': kind.color }}>{kind.label}</span>
                         {b.archived && <span className="badge badge-archived">Archived</span>}
                       </div>
                       <div className="plan-figures kpi-cards">
@@ -337,9 +348,10 @@ export default function Budgets({ user }) {
                         </div>
                       )}
                       {(b.alerts || []).map((a, i) => (
-                        <p key={i} className="plan-alert">{typeof a === 'string' ? a : a.message}</p>
+                        <p key={i} className="plan-alert plan-alert-borderless">{typeof a === 'string' ? a : a.message}</p>
                       ))}
                       {b.notes && <p className="muted small plan-notes">{b.notes}</p>}
+                      </div>
                       <div className="plan-card-actions no-print">
                         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(b)}>Edit</button>
                         <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => toggleArchive(b)}>
@@ -420,7 +432,7 @@ function BudgetForm({ item, month, base, pickers, onClose, onSaved }) {
     <Modal wide title={item ? `Edit budget — ${item.name}` : 'New budget'} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
-        <div className="form-grid">
+        <div className="form-grid budget-form-grid">
           <Field label="Name" span>
             <input required value={form.name} onChange={set('name')} placeholder="e.g. Groceries, Salary, Emergency saving" />
           </Field>
@@ -430,7 +442,7 @@ function BudgetForm({ item, month, base, pickers, onClose, onSaved }) {
             </select>
           </Field>
           <Field label="Period">
-            <div className="segmented" role="group" aria-label="Period type">
+            <div className="segmented period-segmented" role="group" aria-label="Period type">
               {[['month', 'Month'], ['year', 'Year'], ['custom', 'Custom']].map(([id, label]) => (
                 <button type="button" key={id} className={form.period_type === id ? 'active' : ''}
                   onClick={() => setForm({ ...form, period_type: id })}>{label}</button>
@@ -491,7 +503,7 @@ function BudgetForm({ item, month, base, pickers, onClose, onSaved }) {
             <textarea value={form.notes || ''} onChange={set('notes')} placeholder={kind.hint} />
           </Field>
           {item && (
-            <label className="check-row field-span">
+            <label className="check-row field-span archived-check-row">
               <input type="checkbox" checked={!!form.archived} onChange={set('archived')} /> Archived (hidden from active budgets)
             </label>
           )}

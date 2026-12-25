@@ -52,7 +52,7 @@ export default function AiAssistant() {
     <div>
       <div className="page-head">
         <h2>AI Assistant</h2>
-        <p>Ask about your finances and trading. Answers are worked out from your own FinJournal OS data only — an offline summary of your figures, or your configured AI provider if one is set up.</p>
+        <p className="page-intro intro-text">Ask about your finances and trading. Answers are worked out from your own FinJournal OS data only — an offline summary of your figures, or your configured AI provider if one is set up.</p>
       </div>
       <ErrorBox message={error} />
       <div className="card section-box ai-section-box">
@@ -72,11 +72,14 @@ export default function AiAssistant() {
                 you always make the final decision.
               </p>
               <p className="muted" style={{ marginBottom: 12 }}>No conversation yet. Try one of these:</p>
-              <div className="row">{SUGGESTIONS.map((s) => <button key={s} className="btn btn-ghost btn-sm" onClick={() => send(translateText(s))}>{s}</button>)}</div>
+              <div className="row ai-suggestions">{SUGGESTIONS.map((s) => (
+                <button key={s} type="button" className="btn btn-ghost btn-sm ai-suggestion-btn"
+                  disabled={busy} onClick={() => send(translateText(s))}>{s}</button>
+              ))}</div>
             </div>
           )}
           {messages.map((m, i) => (
-            <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}`}
+            <div key={i} className={`msg chat-bubble ${m.role === 'user' ? 'msg-user chat-bubble-user' : 'msg-ai chat-bubble-ai'}`}
               {...(m.role === 'user' ? { 'data-no-translate': true } : {})}>
               {m.role === 'ai' ? <AiText text={m.text} /> : m.text}
               {m.role === 'ai' && m.source && (
@@ -86,12 +89,14 @@ export default function AiAssistant() {
               )}
             </div>
           ))}
-          {busy && <div className="msg msg-ai"><span className="muted">Thinking…</span></div>}
+          {busy && <div className="msg msg-ai chat-bubble chat-bubble-ai"><span className="muted">Thinking…</span></div>}
         </div>
         <div className="chat-input">
           <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask a question"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Message" />
-          <button className="btn btn-gold" disabled={busy || !input.trim()} onClick={() => send()}>Send</button>
+          <button type="button" className={`btn btn-gold ai-send-btn${busy || !input.trim() ? ' is-disabled' : ''}`}
+            disabled={busy || !input.trim()} aria-disabled={busy || !input.trim() || undefined}
+            onClick={() => send()}>Send</button>
         </div>
         {messages.length > 0 && <button className="btn btn-ghost btn-sm" style={{ marginTop: 12 }} onClick={() => setMessages([])}>Clear conversation</button>}
       </div>

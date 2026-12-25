@@ -101,7 +101,7 @@ function Result({ label, value, sub, tone, hero }) {
   return (
     <div className={`tool-result ${hero ? 'tool-result-hero' : ''}`}>
       <span className="tool-result-label">{label}</span>
-      <strong className={tone || ''}>{value}</strong>
+      <strong className={`tool-result-value kpi-value-wrap ${tone || ''}`}>{value}</strong>
       {sub && <span className="tool-result-sub">{sub}</span>}
     </div>
   );
@@ -437,8 +437,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   }
 
   return (
-    <div className="tools">
-      <div className="card section-box tools-hero">
+    <div className="tools section-box tools-section-box">
+      <div className="card tools-hero tools-hero-flat">
         <div>
           <h3>Trading tools</h3>
           <p className="card-sub" style={{ marginBottom: 0 }}>
@@ -451,14 +451,14 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </div>
 
       {/* ---------- instrument + position size ---------- */}
-      <div className="grid grid-2">
-        <section className="card tool-card section-box tool-section-box">
+      <div className="grid grid-2 tools-grid">
+        <section className="card tool-card tool-card-flat">
           <SectionHead title="Position size calculator"
             sub="Size from account risk. Lots round down so risk never exceeds your target." />
           <div className="tool-chips" role="group" aria-label="Instrument preset">
             {instruments.map((p) => (
               <button key={p.symbol} type="button"
-                className={`tool-chip ${form.symbol === p.symbol ? 'active' : ''}`}
+                className={`tool-chip ${form.symbol === p.symbol ? 'active is-selected' : ''}`}
                 aria-pressed={form.symbol === p.symbol}
                 onClick={() => chooseInstrument(p.symbol)}>{p.symbol}</button>
             ))}
@@ -492,9 +492,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label={`Account balance (${quote})`} value={form.balance} onChange={set('balance')} min="0" />
             <Field label="Risk — how much of the balance">
               <div className="segmented" role="group" aria-label="Risk mode">
-                <button type="button" className={form.riskMode === 'pct' ? 'active' : ''}
+                <button type="button" aria-pressed={form.riskMode === 'pct'} className={`segmented-btn${form.riskMode === 'pct' ? ' active is-selected' : ''}`}
                   onClick={() => set('riskMode')('pct')}>% of balance</button>
-                <button type="button" className={form.riskMode === 'amount' ? 'active' : ''}
+                <button type="button" aria-pressed={form.riskMode === 'amount'} className={`segmented-btn${form.riskMode === 'amount' ? ' active is-selected' : ''}`}
                   onClick={() => set('riskMode')('amount')}>Fixed amount</button>
               </div>
             </Field>
@@ -535,7 +535,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           ))}
         </section>
 
-        <section className="card tool-card section-box tool-section-box" aria-live="polite">
+        <section className="card tool-card tool-card-flat" aria-live="polite">
           <SectionHead title="Your position"
             sub={`${preset.symbol} · ${sizing.direction === 'sell' ? 'Short' : sizing.direction === 'buy' ? 'Long' : 'Direction from stop'} · amounts in ${quote}`} />
           <div className="tool-results kpi-cards">
@@ -561,8 +561,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </div>
 
       {/* ---------- RR + pip/margin ---------- */}
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
-        <section className="card tool-card section-box tool-section-box">
+      <div className="grid grid-2 tools-grid" style={{ marginTop: 16 }}>
+        <section className="card tool-card tool-card-flat">
           <SectionHead title="Risk : reward & partial closes"
             sub="Up to three targets. Close % plans scale-outs; the rest can run." />
           <div className="form-grid">
@@ -607,7 +607,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           )}
         </section>
 
-        <section className="card tool-card section-box tool-section-box">
+        <section className="card tool-card tool-card-flat">
           <SectionHead title="Pip value & margin"
             sub={`Quick check for ${preset.symbol} at your entry price.`} />
           <div className="form-grid">
@@ -630,8 +630,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </div>
 
       {/* ---------- drawdown + expectancy ---------- */}
-      <div className="grid grid-2" style={{ marginTop: 16 }}>
-        <section className="card tool-card section-box tool-section-box">
+      <div className="grid grid-2 tools-grid" style={{ marginTop: 16 }}>
+        <section className="card tool-card tool-card-flat">
           <SectionHead title="Drawdown recovery"
             sub="Losses are asymmetric: the deeper the hole, the bigger the climb." />
           <div className="form-grid">
@@ -663,7 +663,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           </p>
         </section>
 
-        <section className="card tool-card section-box tool-section-box">
+        <section className="card tool-card tool-card-flat">
           <SectionHead title="Expectancy & Kelly"
             sub="Does your edge survive its win rate? Kelly is capped at 25%." />
           {journalStats && (
@@ -701,10 +701,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </div>
 
       {/* ---------- compound growth ---------- */}
-      <section className="card tool-card section-box tool-section-box" style={{ marginTop: 16 }}>
+      <section className="card tool-card tool-card-flat" style={{ marginTop: 16 }}>
         <SectionHead title="Compound growth projector"
           sub="Hypothetical monthly compounding with deposits — a planning sketch, not a promise." />
-        <div className="grid grid-2">
+        <div className="grid grid-2 tools-grid">
           <div>
             <div className="form-grid">
               <NumField label={`Starting balance (${baseCurrency})`} value={form.growthBalance} onChange={set('growthBalance')} min="0" />
@@ -729,7 +729,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       </section>
 
       {/* ---------- trade planner ---------- */}
-      <section className="card tool-card section-box tool-section-box tools-planner" style={{ marginTop: 16 }}>
+      <section className="card tool-card tool-card-flat tools-planner" style={{ marginTop: 16 }}>
         <SectionHead title="Trade planner"
           sub="Plan before you click: bias, levels, size and an SMC confluence check. Save it as a pending order in your journal." />
         <ErrorBox message={planError} />
@@ -739,7 +739,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPlanNotice('')}>Dismiss</button>
           </div>
         )}
-        <div className="grid grid-2">
+        <div className="grid grid-2 tools-grid">
           <div>
             <div className="form-grid">
               <Field label="Instrument">

@@ -14,7 +14,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '13.18.4');
+  assert.equal(APP_VERSION, '13.19.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -23,9 +23,9 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.18\.[1234]/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.0)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.match(read('index.html'), /name="app-version" content="13.18.4"/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.0"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.18.1 — market-prices (single-file paste bundle)'));
 });
@@ -44,7 +44,7 @@ test('Stat still renders label/value/sub; ring stats preserved', () => {
 test('every KPI present, now inside one shared section box', () => {
   const fin = read('src/views/FinanceAnalytics.jsx');
   assert.match(fin, /className="section-box analytics-section-box"/);
-  assert.match(fin, /className="kpi-grid kpi-cards"/);
+  assert.match(fin, /className="kpi-grid kpi-cards[ "]/);
   for (const label of ['Income ·', 'Expenses ·', 'Net ·',
     'Saving movement', 'Debt movement']) {
     assert.ok(fin.includes(label), `FinanceAnalytics ${label}`);
@@ -57,10 +57,10 @@ test('every KPI present, now inside one shared section box', () => {
     assert.ok(trading.includes(label), `TradingAnalytics ${label}`);
   }
   const reports = read('src/views/Reports.jsx');
-  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 4);
-  assert.match(reports, /className="report-kpis print-block kpi-cards"/);
+  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 5);
+  assert.match(reports, /className="report-kpis print-block kpi-cards[ "]/);
   assert.match(reports,
-    /className="grid grid-4 print-block report-kpis-trading kpi-cards"/);
+    /className="grid grid-4 print-block report-kpis-trading kpi-cards[ "]/);
   for (const label of ["label: 'Income'", "label: 'Expenses'",
     "label: 'Net'", "label: 'Saving movement'",
     "label: 'Debt movement'", "label: 'Transactions'",
@@ -74,9 +74,9 @@ test('every KPI present, now inside one shared section box', () => {
   const dash = read('src/views/Dashboard.jsx');
   assert.match(dash, /Finance analytics — last 12 months/);
   assert.match(dash, /Trading Journal analytics/);
-  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 6);
+  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 7);
   assert.match(read('src/views/Finance.jsx'),
-    /className="kpi-grid kpi-cards"/);
+    /className="kpi-grid kpi-cards[ "]/);
 });
 
 test('individual-card layer removed; shared box layer in place', () => {

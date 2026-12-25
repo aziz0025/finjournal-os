@@ -112,7 +112,7 @@ export default function FinanceAnalytics({
               ))}
             </div>
             {range === 'custom' && (
-              <div className="analytics-custom-range">
+              <div className="analytics-custom-range analytics-custom-range-aligned">
                 <label className="analytics-custom-field">
                   <span>From</span>
                   <DateInput required value={customFrom} max={customTo || undefined}
@@ -146,14 +146,14 @@ export default function FinanceAnalytics({
         </div>
       )}
       {loading ? <Loading label="Loading analytics…" /> : !data ? null : !hasAny ? (
-        <div className="card"><Empty
+        <div className="card"><Empty icon="analytics"
           title={activeFilterCount ? 'No analytics match these filters' : 'No analytics yet'}
           hint={activeFilterCount
             ? 'No filtered transactions or transfers inside the selected range — widen the range or clear a filter to see more.'
             : 'Add accounts and record income or expenses — cash flow, category spending, budgets and your balance trend will chart here.'} /></div>
       ) : (
         <>
-          <div className="kpi-grid kpi-cards">
+          <div className="kpi-grid kpi-cards analytics-kpis-reserve">
             <Stat accent="income" label={`Income · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.income, base)} tone="pos" />
             <Stat accent="expense" label={`Expenses · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.expense, base)} tone="neg" />
             <Stat accent="trading" label={`Net · ${rangeLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(totals.net, base)} tone={toneOf(totals.net)} sub="Income minus expenses — transfers are never income or expenses" />
@@ -210,7 +210,7 @@ export default function FinanceAnalytics({
             );
           })()}
 
-          <div className="chart-pair" style={{ marginTop: 16 }}>
+          <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
             <CompositionChart rows={monthly} base={base}
               title="Money composition"
               sub={`How each month is made up in ${base} — saving and debt are positive movements, separate from income and expenses.`} />
@@ -220,7 +220,7 @@ export default function FinanceAnalytics({
               emptyHint="Categorise your expenses and the ranking will appear here." />
           </div>
 
-          <div className="chart-pair" style={{ marginTop: 16 }}>
+          <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
             <NetAreaChart rows={monthly} base={base} />
             <NetAreaChart
               rows={[...balance.reduce((acc, pt) => {
@@ -237,7 +237,7 @@ export default function FinanceAnalytics({
               minPoints={2} valueName={filterActive ? 'Filtered net movement' : 'Balance'} />
           </div>
 
-          <div className="chart-pair" style={{ marginTop: 16 }}>
+          <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
             <PlannedActualChart rows={budget} base={base} title={filterActive ? 'Budget vs filtered actual' : 'Budget vs actual'}
               sub={filterActive
                 ? 'Budgets overlapping the selected range and matching the filters; filtered actual from filtered transactions inside the range only (trading PnL excluded), planned is the budget setting. Full budget management lives in the Budgets view.'
@@ -260,7 +260,7 @@ export default function FinanceAnalytics({
           </div>
 
           {(data.by_type || data.by_subtype || data.by_direction) && (
-            <div className="grid grid-3" style={{ marginTop: 16 }}>
+            <div className="grid grid-3 breakdown-grid" style={{ marginTop: 16 }}>
               {[[filterActive ? 'By type — filtered' : 'By type', data.by_type],
                 [filterActive ? 'By subtype — filtered' : 'By subtype', data.by_subtype],
                 [filterActive ? 'By direction — filtered' : 'By direction', data.by_direction]]
@@ -269,7 +269,7 @@ export default function FinanceAnalytics({
                   const list = Array.isArray(rows) ? rows : Object.entries(rows).map(([name, v]) =>
                     (v && typeof v === 'object' ? { name, ...v } : { name, amount: v }));
                   return (
-                    <div className="card" key={title}><h3>{title}</h3>
+                    <div className="card breakdown-card" key={title}><h3>{title}</h3>
                       {list.map((r, i) => {
                         const label = r.direction ? directionLabel(r.direction)
                           : (r.type_name || r.subtype_name || r.name
@@ -278,9 +278,9 @@ export default function FinanceAnalytics({
                         // Debt (and saving) rows are movements: show the magnitude, not a negative.
                         const isMovement = /debt|saving/i.test(String(label));
                         return (
-                          <div className="list-item" key={`${label}-${i}`}>
-                            <span>{label}</span>
-                            <strong>{fmtMoney(isMovement ? Math.abs(raw) : raw, base)}</strong>
+                          <div className="list-item breakdown-list-item" key={`${label}-${i}`}>
+                            <span title={label}>{label}</span>
+                            <strong className="amount-nowrap">{fmtMoney(isMovement ? Math.abs(raw) : raw, base)}</strong>
                           </div>
                         );
                       })}
@@ -296,7 +296,7 @@ export default function FinanceAnalytics({
                 sub={filterActive
                   ? `Filtered amounts only in ${base}; net movement includes transfer sides, opening excluded.`
                   : `All amounts in ${base}; net movement includes transfer sides, opening excluded.`} />
-              <div className="table-wrap card-table-wrap card-table-wrap-wide"><table className="monthly-table card-table card-table-wide">
+              <div className="table-wrap card-table-wrap card-table-wrap-wide analytics-monthly-scroll"><table className="monthly-table card-table card-table-wide analytics-monthly-table">
                 <thead><tr>
                   <th>Month</th><th>Income</th><th>Expenses</th>
                   {monthlyHasSaving && <th>Saving</th>}

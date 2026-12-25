@@ -268,7 +268,9 @@ export function invariantReason(s) {
   if (/^[a-z][a-z0-9_-]*$/.test(s)) return 'single lowercase token (key/enum/parser alias)';
   if (/^[a-z]+([A-Z][a-z]+)+$/.test(s)) return 'camelCase identifier';
   if (/^[a-z0-9]+([._:/-][a-z0-9]+)+$/.test(s)) return 'dotted/slashed key';
-  if (/^(\/|\.|#|https?:|data:|blob:|mailto:)/.test(s)) return 'path / URL / selector';
+  // A leading ". " is a sentence fragment (". Saving and Debt …"),
+  // not a path: only ./ ../ .class{ .ext, forms are exempt.
+  if (/^(\/|\.\.?\/|\.[a-z][\w-]*(\{|,|\.)|#[a-zA-Z/]|https?:|data:|blob:|mailto:)/.test(s)) return 'path / URL / selector';
   if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return 'colour';
   if (/\.(js|jsx|css|json|csv|pdf|png|jpe?g|svg|zip|html|txt|tsv|webmanifest)$/i.test(s)
     && !s.includes(' ')) return 'file name';
@@ -328,11 +330,13 @@ export function invariantReason(s) {
   if (/^(card|badge|cal-day|cat-row|drop-zone|filter-btn|heat-cell|statement-preview|table-wrap)\b.*\{\d+\}/.test(s)) return 'CSS class template';
   if (/^input, textarea,/.test(s)) return 'CSS selector';
   if (/^\[aria-selected="true"\], \.section-nav-chip\.active$/.test(s)) return 'CSS selector';
-  if (/^\[placeholder\], \[title\], \[aria-label\], \[alt\], optgroup\[label\]$/.test(s)) return 'CSS selector';
+  if (/^\[placeholder\], \[title\], \[aria-label\], \[alt\], \[data-label\], optgroup\[label\]$/.test(s)) return 'CSS selector';
   if (/^\[contenteditable="true"\], \[data-no-translate\], \.no-translate, script, style, code, pre$/.test(s)) return 'CSS selector';
   if (/^\((min|max)-width: \d+px\)( and \(pointer: (fine|coarse)\))?$/.test(s)) return 'CSS media query';
   if (/^\(prefers-reduced-motion: (reduce|no-preference)\)$/.test(s)) return 'CSS media query';
   if (/^[a-z][a-z0-9-]*([ ][a-z][a-z0-9-]*)* (is-)?\{\d+\}$/.test(s)) return 'CSS class template';
+  if (/^([a-z][a-z0-9-]* )*[a-z][a-z0-9-]*\{\d+\}(\{\d+\})?$/.test(s)) return 'CSS class template';
+  if (/^[a-z][a-z0-9-]*([ ][a-z][a-z0-9-]*)*( ?\{\d+\})+$/.test(s)) return 'CSS class template';
   if (/^[\w./-]+\?url$/.test(s)) return 'bundler import path';
   if (/^rgba?\([\d., ]+\)$/.test(s)) return 'colour';
   if (/^[\d.]+(px)?( [\d.]+(px)?){1,3}$/.test(s)) return 'CSS box value';

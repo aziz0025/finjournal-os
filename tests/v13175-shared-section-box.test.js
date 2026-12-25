@@ -23,7 +23,7 @@ const layerCode = css.slice(css.indexOf(':root{--fj-css-version:13.18.2}'))
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('v13.18.1 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.18.4');
+  assert.equal(APP_VERSION, '13.19.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -32,11 +32,11 @@ test('v13.18.1 version in every copy', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.18\.[1234]/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.0)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.18.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.18.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13.18.4"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.0'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.0"/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.18.1 — market-prices (single-file paste bundle)'));
@@ -45,9 +45,9 @@ test('v13.18.1 version in every copy', () => {
 test('Reports: Finance/Trading/Budgets/Planning/Work/Shopping each one box', () => {
   const reports = read('src/views/Reports.jsx');
   // Finance + Trading wrappers, ModuleSection (Budgets, Planning,
-  // Work hours) and ShoppingReportSection: four section-box
-  // elements in source, six rendered sections.
-  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 4);
+  // Work hours), ShoppingReportSection and the trade-photos
+  // appendix: five section-box elements in source.
+  assert.equal((reports.match(/section-box report-section-box/g) || []).length, 5);
   assert.match(reports, /<section className="section-box report-section-box" aria-label="Finance">/);
   assert.match(reports, /<section className="section-box report-section-box" aria-label="Trading">/);
   assert.match(reports, /<section className="section-box report-section-box" aria-label=\{title\}>/);
@@ -79,7 +79,7 @@ test('Finance Analytics, Trading Analytics, Home panels each one box', () => {
   const fin = read('src/views/FinanceAnalytics.jsx');
   assert.equal((fin.match(/section-box analytics-section-box/g) || []).length, 1);
   assert.match(fin, /aria-label="Finance analytics"/);
-  assert.match(fin, /className="kpi-grid kpi-cards"/);
+  assert.match(fin, /className="kpi-grid kpi-cards[ "]/);
   assert.match(fin, /<CashFlowChart/);
   assert.match(fin, /Month by month/);
 
@@ -95,7 +95,7 @@ test('Finance Analytics, Trading Analytics, Home panels each one box', () => {
 
   const dash = read('src/views/Dashboard.jsx');
   // Balances, Cash flow, Finance panel, widgets panel, Trading panel.
-  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 6);
+  assert.equal((dash.match(/section-box home-section-box/g) || []).length, 7);
   for (const label of ['aria-label="Balances"', 'aria-label="Cash flow"',
     'aria-label="Finance analytics"',
     'aria-label="Budgets, planning, work and shopping"',

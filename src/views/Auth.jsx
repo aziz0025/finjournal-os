@@ -4,7 +4,7 @@ import { Field, ErrorBox, Icon } from '../components/ui.jsx';
 import { APP_VERSION } from '../utils.js';
 import LanguageSelector from '../components/LanguageSelector.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
-import { getLanguage } from '../lib/i18n.js';
+import { getLanguage, getNumberLocale } from '../lib/i18n.js';
 
 const RESEND_COOLDOWN = 60; // seconds between verification-code emails
 
@@ -181,7 +181,7 @@ export default function Auth({ onLogin }) {
     : mode === 'forgot' ? 'Email me a recovery code'
     : 'Reset password';
   const resendLabel = cooldown > 0
-    ? `Resend code in ${cooldown}s`
+    ? `Resend code in ${cooldown.toLocaleString(getNumberLocale())}s`
     : 'Didn’t get the code? Resend it';
 
   return (
@@ -202,7 +202,7 @@ export default function Auth({ onLogin }) {
         <div className="auth-language"><LanguageSelector compact /></div>
         <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
         <h2>{title}</h2>
-        <p className="muted">{sub}</p>
+        <p className="muted auth-intro intro-text">{sub}</p>
         {(mode === 'register' || mode === 'verify') && (
           <>
             <div className="auth-steps" aria-hidden="true">
@@ -229,7 +229,7 @@ export default function Auth({ onLogin }) {
               placeholder="you@example.com" readOnly={mode === 'reset' || mode === 'verify'} />
           </Field>
           {(mode === 'login' || mode === 'register') && (
-            <Field label="Password"><input required type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} placeholder="••••••••" /></Field>
+            <Field label="Password" hint={mode === 'register' ? 'At least 8 characters' : undefined}><input required type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={form.password} onChange={set('password')} placeholder={mode === 'register' ? 'At least 8 characters' : '••••••••'} /></Field>
           )}
           {mode === 'verify' && (
             <>
@@ -261,36 +261,36 @@ export default function Auth({ onLogin }) {
               <Field label="Confirm new password"><input required type="password" autoComplete="new-password" value={reset.confirm} onChange={setR('confirm')} placeholder="Repeat the new password" /></Field>
             </>
           )}
-          <button className="btn btn-gold" disabled={busy}>{submitLabel}</button>
+          <button className="btn btn-gold auth-submit-btn" disabled={busy}>{submitLabel}</button>
           {mode === 'login' && unverified && (
             <div className="auth-verify-actions">
-              <button type="button" className="btn" disabled={busy}
+              <button type="button" className="btn auth-secondary-btn" disabled={busy}
                 onClick={() => { setMode('verify'); setError(''); setNotice(''); }}>
                 Enter verification code
               </button>
-              <button type="button" className="link-btn" disabled={busy || cooldown > 0} onClick={resendVerification}>
+              <button type="button" className="link-btn auth-link-btn" disabled={busy || cooldown > 0} onClick={resendVerification}>
                 {resendLabel}
               </button>
             </div>
           )}
           {mode === 'login' && !unverified && (
-            <button type="button" className="link-btn" onClick={() => go('forgot')}>Forgot your password?</button>
+            <button type="button" className="link-btn auth-link-btn" onClick={() => go('forgot')}>Forgot your password?</button>
           )}
           {mode === 'verify' && (
-            <button type="button" className="link-btn" disabled={busy || cooldown > 0} onClick={resendVerification}>
+            <button type="button" className="link-btn auth-link-btn" disabled={busy || cooldown > 0} onClick={resendVerification}>
               {resendLabel}
             </button>
           )}
           {mode === 'reset' && (
-            <button type="button" className="link-btn" disabled={busy} onClick={resendRecoveryCode}>Didn’t get the code? Send a new one</button>
+            <button type="button" className="link-btn auth-link-btn" disabled={busy} onClick={resendRecoveryCode}>Didn’t get the code? Send a new one</button>
           )}
         </form>
         <p className="auth-version">FinJournal OS {APP_VERSION}</p>
         <p className="auth-switch">
-          {mode === 'login' && <>New here? <button className="link-btn" disabled={busy} onClick={() => go('register')}>Create an account</button></>}
-          {mode === 'register' && <>Already registered? <button className="link-btn" disabled={busy} onClick={() => go('login')}>Sign in</button></>}
-          {mode === 'verify' && <>Wrong email address? <button className="link-btn" disabled={busy} onClick={() => go('register')}>Register again</button>{' · '}<button className="link-btn" disabled={busy} onClick={() => go('login')}>Back to sign in</button></>}
-          {(mode === 'forgot' || mode === 'reset') && <>Remembered it? <button className="link-btn" disabled={busy} onClick={() => go('login')}>Back to sign in</button></>}
+          {mode === 'login' && <>New here? <button className="link-btn auth-link-btn" disabled={busy} onClick={() => go('register')}>Create an account</button></>}
+          {mode === 'register' && <>Already registered? <button className="link-btn auth-link-btn" disabled={busy} onClick={() => go('login')}>Sign in</button></>}
+          {mode === 'verify' && <>Wrong email address? <button className="link-btn auth-link-btn" disabled={busy} onClick={() => go('register')}>Register again</button>{' · '}<button className="link-btn auth-link-btn" disabled={busy} onClick={() => go('login')}>Back to sign in</button></>}
+          {(mode === 'forgot' || mode === 'reset') && <>Remembered it? <button className="link-btn auth-link-btn" disabled={busy} onClick={() => go('login')}>Back to sign in</button></>}
         </p>
       </div>
       </div>

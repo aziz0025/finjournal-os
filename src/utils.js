@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.18.4';
+export const APP_VERSION = '13.19.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -298,7 +298,7 @@ export const fmtDate = (v) => {
 export const fmtDateTime = (v) => {
   if (!v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 };
 export const toLocalInput = (v) => {
   if (!v) return '';

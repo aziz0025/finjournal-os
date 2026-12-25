@@ -5,6 +5,7 @@ import { CollapsibleSection, Empty, ErrorBox, Field, Icon, Loading, Modal, Secti
 import SystemPanel from '../components/SystemPanel.jsx';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES, assignableRoles, canDeleteTarget, canManageTarget, canSetModules, canSetRole, canViewAudit, isAdminLevel } from '../roles.js';
 import { AuditLogCard, BackupsCard, EmailSettingsCard } from '../components/AdminTools.jsx';
+import { sectionSearchKeywords } from '../lib/i18n.js';
 
 const MODULES = [
   ['finance', 'Finance'], ['budget', 'Budgets'], ['planning', 'Planning'],
@@ -97,8 +98,13 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   const sections = allSections.filter((secDef) => (
     (secDef.id !== 'email' && secDef.id !== 'backups' || isAdminLevel(actorRole))
     && (secDef.id !== 'audit' || canViewAudit(actorRole))));
-  const sec = useSections(sections, {
-    defaultOpen: ['overview', 'users'], activeId: sub, onActiveChange: onSubChange,
+  // Search matches the current language too (رمز عبور / Passwort /
+  // پشتیبان), not only the English keywords above.
+  const searchableSections = sections.map((s) => ({
+    ...s, keywords: sectionSearchKeywords(s),
+  }));
+  const sec = useSections(searchableSections, {
+    defaultOpen: ['overview'], activeId: sub, onActiveChange: onSubChange,
   });
   const sectionProps = (id) => ({
     id, open: sec.isOpen(id), hidden: sec.isHidden(id), onToggle: sec.toggle,
@@ -106,8 +112,9 @@ export default function Admin({ currentUser, sub, onSubChange }) {
 
   return (
     <div>
-      <div className="page-head"><h2>Admin</h2><p>Approve users and control which modules each person can use. You never see other users&apos; financial data here. Your role: <strong>{ROLE_LABELS[actorRole] || actorRole}</strong> — {ROLE_DESCRIPTIONS[actorRole]}</p></div>
-      <SectionNav sections={sections} activeId={sec.active} onSelect={sec.select}
+      <div className="page-head"><h2>Admin</h2><p className="page-intro intro-text">Approve users and control which modules each person can use. You never see other users&apos; financial data here. Your role: <strong>{ROLE_LABELS[actorRole] || actorRole}</strong> — {ROLE_DESCRIPTIONS[actorRole]}</p></div>
+      <SectionNav sections={searchableSections} activeId={sec.active} onSelect={sec.select}
+        matchingIds={sec.search.trim() ? sec.visibleSections.map((s) => s.id) : undefined}
         search={sec.search} onSearch={sec.setSearch} searchLabel="Search" />
       <ErrorBox message={error} onRetry={load} />
       {notice && <div className="alert alert-ok" role="status">{notice}</div>}
@@ -160,24 +167,26 @@ export default function Admin({ currentUser, sub, onSubChange }) {
             </div>
           </div>
           {users.length ? (
-            <div className="stack">
+            <div className="stack admin-user-list">
               {users.map((u) => {
                 const unverified = u.status === 'unverified' || u.email_verified === false;
                 const isSelf = String(u.id) === String(currentUser?.id);
                 return (
-                  <div className={`card ${unverified ? 'user-unverified' : ''}`} key={u.id}>
-                    <div className="row">
-                      <div>
-                        <strong>{u.full_name || '—'}</strong>
+                  <div className={`card admin-user-entry ${unverified ? 'user-unverified' : ''}`} key={u.id}>
+                    <div className="row admin-user-head">
+                      <div className="admin-user-identity">
+                        <strong data-no-translate>{u.full_name || '—'}</strong>
                         <div className="muted small" style={{ overflowWrap: 'anywhere' }}><span data-no-translate>{u.email}</span>{u.created_at ? ` · joined ${fmtDate(u.created_at)}` : ''}</div>
                       </div>
-                      <span className="badge">{ROLE_LABELS[u.role] || humanLabel(u.role || 'user')}</span>
-                      <span className={`badge badge-${u.status}`}>{statusLabel(u)}</span>
-                      {u.email_verified != null && (
-                        <span className={`badge ${u.email_verified ? 'badge-open' : 'badge-unverified'}`}>
-                          {u.email_verified ? <><Icon name="check" size={16} /> Email verified</> : <><Icon name="x" size={16} /> Email not verified</>}
-                        </span>
-                      )}
+                      <span className="admin-user-badges">
+                        <span className="badge badge-nowrap">{ROLE_LABELS[u.role] || humanLabel(u.role || 'user')}</span>
+                        <span className={`badge badge-nowrap badge-${u.status}`}>{statusLabel(u)}</span>
+                        {u.email_verified != null && (
+                          <span className={`badge badge-nowrap ${u.email_verified ? 'badge-open' : 'badge-unverified'}`}>
+                            {u.email_verified ? <><Icon name="check" size={16} /> Email verified</> : <><Icon name="x" size={16} /> Email not verified</>}
+                          </span>
+                        )}
+                      </span>
                       <span className="spacer" />
                       {u.status === 'pending' && !unverified && canManageTarget(actorRole, u.role || 'user') && (
                         <>
@@ -206,7 +215,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         If no email arrives, check Email settings above (Admin → Email settings) and send a test email.
                       </p>
                     )}
-                    <div className="module-toggle-grid">
+                    <div className="module-toggle-grid module-toggle-grid-4x2">
                       {MODULES.map(([key, label]) => (
                         <div className="switch-row" key={key}>
                           <span className="small">{label}</span>
@@ -219,7 +228,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                         </div>
                       ))}
                     </div>
-                    <div className="row" style={{ marginTop: 12 }}>
+                    <div className="row admin-user-role-row" style={{ marginTop: 12 }}>
                       <span className="muted small">Role:</span>
                       <select value={u.role || 'user'} disabled={busyId === u.id || isSelf || !assignableRoles(actorRole).length || u.role === 'owner' || (actorRole === 'admin' && u.role === 'admin')} aria-label={`Role for ${u.email}`}
                         onChange={(e) => { if (canSetRole(actorRole, u.role || 'user', e.target.value)) patch(u, { role: e.target.value }, `${u.email} is now ${ROLE_LABELS[e.target.value] || e.target.value}.`); }} style={{ width: 190, padding: '6px 10px' }}>
@@ -246,7 +255,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
                 );
               })}
             </div>
-          ) : <div className="card"><Empty title="No users yet" hint="Registered users awaiting approval will appear here." /></div>}
+          ) : <div className="card"><Empty icon="admin" title="No users yet" hint="Registered users awaiting approval will appear here." /></div>}
           </CollapsibleSection>
         </>
       )}
@@ -255,7 +264,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
         <Modal title="Transfer ownership" dismissible={busyId !== transferring.id}
           onClose={() => { if (busyId !== transferring.id) setTransferring(null); }}>
           <p style={{ lineHeight: 1.6 }}>
-            Make <strong>{transferring.full_name || transferring.email}</strong> ({transferring.email}) the
+            Make <strong data-no-translate>{transferring.full_name || transferring.email}</strong> (<span data-no-translate>{transferring.email}</span>) the
             new <strong>Owner</strong> of FinJournal OS? You will become an Admin and will no longer be
             able to manage Admins or transfer ownership back. Enter your password to confirm.
           </p>
@@ -279,7 +288,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
         <Modal title="Delete user permanently" dismissible={busyId !== deleting.id}
           onClose={() => { if (busyId !== deleting.id) setDeleting(null); }}>
           <p style={{ lineHeight: 1.6 }}>
-            Delete <strong>{deleting.full_name || deleting.email}</strong> ({deleting.email}) and
+            Delete <strong data-no-translate>{deleting.full_name || deleting.email}</strong> (<span data-no-translate>{deleting.email}</span>) and
             <strong> all of their data</strong> — accounts, transactions, trades and settings?
             This cannot be undone. Ask them to download their own “My backup” first if they might need their records.
           </p>

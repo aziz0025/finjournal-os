@@ -35,6 +35,12 @@ const TABS = [
 ];
 const ACCOUNT_TYPES = ['bank', 'cash', 'wallet', 'crypto', 'savings', 'other'];
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
+// Debt is never shown as a negative figure: net debt amounts display
+// as a positive magnitude with a caption naming the direction.
+// (Display only — no calculation changes.)
+const debtNetCaption = (net, receivedLabel, paidLabel) => (
+  Number(net) < 0 ? paidLabel : receivedLabel
+);
 
 export default function Finance({ user, modules, go, sub, onSubChange }) {
   const base = user?.base_currency || 'EUR';
@@ -439,7 +445,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       )}
 
       <Scrollable innerClassName="tabs" role="tablist" label="Finance sections">
-        {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>{label}</button>)}
+        {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab-btn${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}
       </Scrollable>
 
       {tab === 'analytics' ? (
@@ -524,7 +530,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         ? convertToBase(v, c, base, rates, today()) : null;
                       return (
                         <div className="list-item" key={c}>
-                          <span>{c}{filterActive ? ' filtered net' : ''}{fxMissing.includes(c) && <span className="badge badge-pending fx-warning" style={{ marginLeft: 8 }}>rate missing — excluded from {base} total</span>}</span>
+                          <span>{c}{filterActive ? ' filtered net' : ''}{fxMissing.includes(c) && <span className="badge badge-pending fx-warning" style={{ marginInlineStart: 8 }}>rate missing — excluded from {base} total</span>}</span>
                           <strong>{fmtMoney(v, c)}{converted !== null && <span className="muted small"> · ≈ {fmtMoney(converted, base)}</span>}</strong>
                         </div>
                       );
@@ -792,27 +798,27 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                 {/* Totals summary, both directions. Overall remaining
                     when unfiltered; filtered movement only while a
                     Finance top filter is active. */}
-                <div className="card debt-summary kpi-cards" aria-label="Debt totals">
+                <div className="card debt-summary kpi-cards debt-summary-figures" aria-label="Debt totals">
                   {filterActive ? (<>
                     <div className="debt-summary-item">
                       <p className="stat-label">Debt I Owe · filtered net · {periodLabel}</p>
-                      <p className={`stat-value ${toneOf(debtMovementSummary.owed_by_me.net)}`}>{fmtMoney(debtMovementSummary.owed_by_me.net, base)}</p>
-                      <p className="muted small">Received {fmtMoney(debtMovementSummary.owed_by_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_by_me.paid, base)} · {countLabel(debtMovementSummary.owed_by_me.count, 'debt')}</p>
+                      <p className="stat-value kpi-value-wrap debt-amount">{fmtMoney(Math.abs(debtMovementSummary.owed_by_me.net), base)}</p>
+                      <p className="muted small debt-net-caption">{debtNetCaption(debtMovementSummary.owed_by_me.net, 'Net received — still to repay', 'Net paid — repaid more than received')} · Received {fmtMoney(debtMovementSummary.owed_by_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_by_me.paid, base)} · {countLabel(debtMovementSummary.owed_by_me.count, 'debt')}</p>
                     </div>
                     <div className="debt-summary-item">
                       <p className="stat-label">Debt Owed To Me · filtered net · {periodLabel}</p>
-                      <p className={`stat-value ${toneOf(debtMovementSummary.owed_to_me.net)}`}>{fmtMoney(debtMovementSummary.owed_to_me.net, base)}</p>
-                      <p className="muted small">Received {fmtMoney(debtMovementSummary.owed_to_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_to_me.paid, base)} · {countLabel(debtMovementSummary.owed_to_me.count, 'debt')}</p>
+                      <p className="stat-value kpi-value-wrap debt-amount">{fmtMoney(Math.abs(debtMovementSummary.owed_to_me.net), base)}</p>
+                      <p className="muted small debt-net-caption">{debtNetCaption(debtMovementSummary.owed_to_me.net, 'Net received back', 'Net lent out')} · Received {fmtMoney(debtMovementSummary.owed_to_me.received, base)} · Paid {fmtMoney(debtMovementSummary.owed_to_me.paid, base)} · {countLabel(debtMovementSummary.owed_to_me.count, 'debt')}</p>
                     </div>
                     <div className="debt-summary-item">
                       <p className="stat-label">All debts · filtered net</p>
-                      <p className={`stat-value ${toneOf(debtMovementSummary.net)}`}>{fmtMoney(debtMovementSummary.net, base)}</p>
-                      <p className="muted small">Overall remaining excluded while filters are active</p>
+                      <p className="stat-value kpi-value-wrap debt-amount">{fmtMoney(Math.abs(debtMovementSummary.net), base)}</p>
+                      <p className="muted small debt-net-caption">{debtNetCaption(debtMovementSummary.net, 'Net received across all debts', 'Net paid across all debts')} · Overall remaining excluded while filters are active</p>
                     </div>
                   </>) : (<>
                     <div className="debt-summary-item">
                       <p className="stat-label">Remaining — Debt I Owe</p>
-                      <p className="stat-value">{fmtMoney(debtSummary.owed_by_me.remainingBase, base)}</p>
+                      <p className="stat-value kpi-value-wrap debt-amount">{fmtMoney(Math.abs(debtSummary.owed_by_me.remainingBase), base)}</p>
                       <p className="muted small">
                         {countLabel(debtSummary.owed_by_me.openCount, 'open debt')}
                         {debtSummary.owed_by_me.overdueCount ? ` · ${countLabel(debtSummary.owed_by_me.overdueCount, 'overdue debt')}` : ''}
@@ -823,7 +829,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     </div>
                     <div className="debt-summary-item">
                       <p className="stat-label">Remaining — Debt Owed To Me</p>
-                      <p className="stat-value">{fmtMoney(debtSummary.owed_to_me.remainingBase, base)}</p>
+                      <p className="stat-value kpi-value-wrap debt-amount">{fmtMoney(Math.abs(debtSummary.owed_to_me.remainingBase), base)}</p>
                       <p className="muted small">
                         {countLabel(debtSummary.owed_to_me.openCount, 'open debt')}
                         {debtSummary.owed_to_me.overdueCount ? ` · ${countLabel(debtSummary.owed_to_me.overdueCount, 'overdue debt')}` : ''}
@@ -834,8 +840,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     </div>
                     <div className="debt-summary-item">
                       <p className="stat-label">Net debt position</p>
-                      <p className={`stat-value ${toneOf(debtSummary.netRemainingBase)}`}>{fmtMoney(debtSummary.netRemainingBase, base)}</p>
-                      <p className="muted small">
+                      <p className={`stat-value kpi-value-wrap debt-amount ${toneOf(debtSummary.netRemainingBase)}`}>{fmtMoney(Math.abs(debtSummary.netRemainingBase), base)}</p>
+                      <p className="muted small debt-net-caption">
                         {debtSummary.netRemainingBase > 0
                           ? 'Owed to you, after what you owe'
                           : debtSummary.netRemainingBase < 0
@@ -881,7 +887,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     Showing {countLabel(visibleDebtRows.length, 'debt')}
                     {visibleDebtRows.length !== debtRows.length ? ` of ${debtRows.length}` : ''}
                     {debtLocalFilterActive && (
-                      <button type="button" className="link-btn" style={{ marginLeft: 8 }}
+                      <button type="button" className="link-btn" style={{ marginInlineStart: 8 }}
                         onClick={() => { setDebtQuery(''); setDebtDirectionFilter('all'); setDebtStatusFilter('all'); }}>
                         Clear search &amp; filters
                       </button>
@@ -903,8 +909,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                             <p className="muted small">
                               {countLabel(group.rows.length, 'debt')}
                               {filterActive
-                                ? ` · Filtered net ${fmtMoney(groupMovement.net, base)}`
-                                : ` · Remaining ${fmtMoney(groupTotals.remainingBase, base)}`}
+                                ? ` · Filtered net ${groupMovement.net < 0 ? 'paid' : 'received'} ${fmtMoney(Math.abs(groupMovement.net), base)}`
+                                : ` · Remaining ${fmtMoney(Math.abs(groupTotals.remainingBase), base)}`}
                             </p>
                           </div>
                           <button type="button" className="btn btn-gold btn-sm"
@@ -942,7 +948,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                     <div className="debt-figures kpi-cards">
                                       <div className="debt-figure"><div className="stat-label">Filtered received</div><strong>{fmtMoney(d.display_received ?? movement.received ?? 0, d.currency)}</strong></div>
                                       <div className="debt-figure"><div className="stat-label">Filtered paid</div><strong>{fmtMoney(d.display_paid ?? movement.paid ?? 0, d.currency)}</strong></div>
-                                      <div className="debt-figure"><div className="stat-label">Filtered net</div><strong className={toneOf(d.display_net ?? movement.net)}>{fmtMoney(d.display_net ?? movement.net ?? 0, d.currency)}</strong></div>
+                                      <div className="debt-figure"><div className="stat-label">Filtered net {(d.display_net ?? movement.net ?? 0) < 0 ? 'paid' : 'received'}</div><strong className="debt-amount kpi-value-wrap">{fmtMoney(Math.abs(d.display_net ?? movement.net ?? 0), d.currency)}</strong></div>
                                     </div>
                                     <p className="muted small">
                                       {countLabel(movement.count || 0, 'debt transaction')} matching the filters · {periodLabel}.
@@ -1403,7 +1409,7 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
           <tbody>{rows.map((row, i) => (
             <tr key={`${row.type_id || ''}-${row.subtype_id || ''}-${row.name}-${i}`}>
               <td data-label="Name">
-                <span className="filter-dot" style={{ background: row.color || '#35a2f5', display: 'inline-block', marginRight: 8 }} />
+                <span className="filter-dot" style={{ background: row.color || '#35a2f5', display: 'inline-block', marginInlineEnd: 8 }} />
                 <strong>{labelOf(row)}</strong>
               </td>
               <td data-label="Count">{countText(row)}</td>

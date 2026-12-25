@@ -32,36 +32,52 @@ export default function Guide({ go }) {
       <div className="page-head row">
         <div>
           <h2>Guide — how to use FinJournal OS</h2>
-          <p>Every section explained precisely: what it is for, the exact steps, and the rules that keep your numbers correct.</p>
+          <p className="page-intro intro-text">Every section explained precisely: what it is for, the exact steps, and the rules that keep your numbers correct.</p>
         </div>
         <span className="spacer" />
-        <label className="guide-search">
+        <label className="guide-search guide-search-focusable">
           <Icon name="search" size={16} />
           <input
             type="search"
+            className="guide-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search the guide…"
             aria-label="Search the guide"
           />
+          {query && (
+            <button type="button" className="btn btn-ghost btn-sm guide-search-clear"
+              onClick={() => setQuery('')}>Clear</button>
+          )}
         </label>
       </div>
 
-      <nav className="guide-toc card section-box guide-section-box" aria-label="Guide contents">
+      <nav className={`guide-toc card section-box guide-section-box${query.trim() ? ' guide-toc-filtered' : ''}`} aria-label="Guide contents">
         <h3>Contents</h3>
+        {query.trim() && (
+          <p className="muted small guide-toc-count" role="status">
+            {sections.length} of {GUIDE_SECTIONS.length} sections match your search.
+          </p>
+        )}
         <div className="guide-toc-grid">
-          {GUIDE_SECTIONS.map((s, i) => (
-            <button key={s.id} type="button" className="guide-toc-item"
-              onClick={() => jumpTo(s.id)}>
-              <span className="guide-toc-num">{i + 1}</span>{s.title}
-            </button>
-          ))}
+          {GUIDE_SECTIONS
+            .map((s, i) => ({ s, i }))
+            .filter(({ s }) => sections.some((match) => match.id === s.id))
+            .map(({ s, i }) => (
+              <button key={s.id} type="button" className="guide-toc-item"
+                onClick={() => jumpTo(s.id)}>
+                <span className="guide-toc-num">{i + 1}</span>{s.title}
+              </button>
+            ))}
         </div>
+        {query.trim() && sections.length === 0 && (
+          <p className="muted small guide-toc-empty">No contents match — clear the search to see every section.</p>
+        )}
       </nav>
 
       {sections.length === 0 ? (
         <div className="card" style={{ marginTop: 16 }}>
-          <Empty title="No guide section matches"
+          <Empty icon="guide" title="No guide section matches"
             hint="Try a shorter word — for example “debt”, “backup”, “market” or “exchange rate”." />
         </div>
       ) : sections.map((s) => (
@@ -77,14 +93,14 @@ export default function Guide({ go }) {
             ) : null}
           />
           <div className="card guide-card">
-            <div className="guide-cols">
-              <div>
+            <div className="guide-cols guide-cols-balanced">
+              <div className="guide-col guide-col-steps">
                 <h3>How to use it</h3>
                 <ol className="guide-steps">
                   {s.steps.map((step, i) => <li key={i}>{step}</li>)}
                 </ol>
               </div>
-              <div>
+              <div className="guide-col guide-col-rules">
                 <h3>Rules &amp; safety</h3>
                 <ul className="guide-rules">
                   {s.rules.map((rule, i) => <li key={i}>{rule}</li>)}

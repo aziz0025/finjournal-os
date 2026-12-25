@@ -4,7 +4,7 @@ import {
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, LabelList,
 } from 'recharts';
 import {
-  chartDateLabel, clampPercent, countLabel, fmtDate, fmtMoney,
+  chartDateLabel, countLabel, fmtDate, fmtMoney,
   fmtPct, monthLabel, normalizeZero,
 } from '../utils.js';
 import { Icon } from './ui.jsx';
@@ -35,33 +35,36 @@ export const SLATE = {
 export const POSITIVE = '#34c795';
 export const NEGATIVE = '#f26d85';
 /** Categorical scale: one blue lead, then neutral ink steps. */
+/* Every step is >=3:1 on Jet Black #0A0A0A (the old SLATE[600]
+   #475569 was 2.61:1 and SLATE[700] worse) and hues are distinct,
+   so series separate by eye, not only by legend. */
 export const BLUE_SCALE = [
-  '#35a2f5', SLATE[400], SLATE[600], SLATE[300], SLATE[500],
-  SLATE[700], '#8ea3c0', '#475569', '#a7b6ca', '#334155',
-  '#64748b', '#cbd5e1',
+  '#35a2f5', SLATE[400], '#38b2ac', SLATE[300], '#a78bfa',
+  '#7c8da6', '#8ea3c0', '#df8f20', '#a7b6ca', SLATE[500],
+  '#5fb4ad', '#c084fc',
 ];
 export const PALETTE = BLUE_SCALE;
 
 export const CH = {
   // primary series
-  blue: '#35a2f5', deepBlue: SLATE[600], sky: SLATE[400],
+  blue: '#35a2f5', deepBlue: '#7c8da6', sky: SLATE[400],
   // legacy aliases, remapped to neutral steps (one blue only)
-  turquoise: SLATE[500], cyan: SLATE[400], teal: SLATE[500], mint: SLATE[300],
-  indigo: SLATE[600], violet: SLATE[500], amber: SLATE[500],
+  turquoise: '#38b2ac', cyan: '#5fb4ad', teal: '#38b2ac', mint: SLATE[300],
+  indigo: '#a78bfa', violet: '#a78bfa', amber: '#e8ba57',
   // sign colours — the only green/red in the system
   green: POSITIVE, red: NEGATIVE, rose: NEGATIVE,
   // chrome (mid-tone neutrals, legible on light and dark cards)
   grid: 'rgba(127,146,171,.14)', axis: 'rgba(127,146,171,.42)',
   muted: '#7f92ab', text: '#edf2f9', track: 'rgba(127,146,171,.22)',
   // semantic series
-  planned: SLATE[400], actual: '#35a2f5', over: NEGATIVE, near: '#e8ba57',
-  income: POSITIVE, expense: NEGATIVE, saving: SLATE[300], debt: SLATE[600], net: '#35a2f5',
+  planned: '#e8ba57', actual: '#35a2f5', over: NEGATIVE, near: '#e8ba57',
+  income: POSITIVE, expense: NEGATIVE, saving: '#38b2ac', debt: '#df8f20', net: '#35a2f5',
 };
 export const CHART_COLORS = CH;
 export const tick = { fontSize: 12, fill: '#7f92ab', fontFamily: 'ui-monospace, Consolas, monospace' };
 export const tickSmall = { fontSize: 12, fill: '#7f92ab', fontFamily: 'ui-monospace, Consolas, monospace' };
 export const tooltipStyle = {
-  background: '#1a2942', border: '1px solid #2a3d5e',
+  background: '#0A0A0A', border: '0.5px solid rgba(53,162,245,.5)',
   borderRadius: 8, color: '#edf2f9', boxShadow: 'none', fontSize: 13,
 };
 
@@ -105,8 +108,8 @@ export function categoricalColor(color, index = 0) {
    low-alpha blue — never a large solid-blue arc. */
 export const DONUT_LEAD_QUIET = 'rgba(53,162,245,.55)';
 export const DONUT_NEUTRALS = [
-  SLATE[400], SLATE[600], SLATE[300], SLATE[500],
-  '#8ea3c0', SLATE[700], '#a7b6ca', '#5b6b82',
+  SLATE[400], '#38b2ac', SLATE[300], '#a78bfa',
+  '#8ea3c0', '#7c8da6', '#a7b6ca', '#df8f20',
 ];
 
 const REDUCED = typeof window !== 'undefined'
@@ -175,13 +178,13 @@ export function barGradient() { return null; }
 const barDefs = () => null;
 const FILL_COLORS = {
   income: CH.income, expense: CH.expense, saving: CH.saving, debt: CH.debt,
-  // Debt received is a distinct slate step from saving (SLATE[300])
-  // so report print CSS can recolour each series unambiguously:
-  // saving -> #2080DF at 40%, debt received/paid/movement ->
-  // #DF8F20 at 40% (report print palette, v13.3).
-  debtPaid: SLATE[600], debtReceived: SLATE[400],
+  // Distinct hues (all >=3:1 on #0A0A0A) so report print CSS can
+  // recolour each series unambiguously by fill: saving teal ->
+  // #2080DF at 40%, debt orange/violet -> #DF8F20 at 40%
+  // (report print palette, v13.3).
+  debtPaid: CH.debt, debtReceived: '#a78bfa',
   pos: CH.green, neg: CH.red, actual: CH.actual, over: CH.over, near: CH.near,
-  planned: CH.planned, under: CH.blue, regular: CH.blue, overtime: SLATE[400],
+  planned: CH.planned, under: CH.blue, regular: CH.blue, overtime: '#e8ba57',
 };
 const fillOf = (uid, key) => FILL_COLORS[key] || CH.blue;
 
@@ -198,14 +201,16 @@ export function ChartCard({ title, sub, children, empty, emptyHint, size = '', a
       </div>
       {empty
         ? (
-          <div className="chart-empty" role="status">
+          <div className={['chart-empty', 'chart-empty-box', size, height ? 'chart-box-dynamic' : ''].filter(Boolean).join(' ')}
+            style={height ? { '--chart-h': `${height}px` } : undefined} role="status">
             <div className="empty-art" aria-hidden="true"><Icon name="analytics" size={18} /></div>
             <p className="empty-title">{empty}</p>
             {emptyHint && <p className="muted">{emptyHint}</p>}
           </div>
         )
         : (
-          <div className={`chart-box ${size}`} style={height ? { height } : undefined} role="img" aria-label={sub ? `${title}. ${sub}` : title}>
+          <div className={['chart-box', 'chart-overflow-visible', size, height ? 'chart-box-dynamic' : ''].filter(Boolean).join(' ')}
+            style={height ? { '--chart-h': `${height}px` } : undefined} role="img" aria-label={sub ? `${title}. ${sub}` : title}>
             <ResponsiveContainer>{children}</ResponsiveContainer>
           </div>
         )}
@@ -232,6 +237,66 @@ const yProps = { tick, axisLine: false, tickLine: false, tickMargin: 6 };
 const cursorBar = { fill: 'rgba(53,162,245,.06)' };
 const cursorLine = { stroke: 'rgba(100,116,139,.45)', strokeDasharray: '4 4' };
 const padTop = (max) => (max > 0 ? Math.ceil(max * 1.14) : 1);
+/* Signed domains: negatives are inside the plot (never clipped
+   under the axis) and zero is always in range for bar charts. */
+export const signedDomain = ([min, max]) => [
+  Math.min(0, Math.floor(min * 1.12)),
+  Math.max(0, Math.ceil(max * 1.12) || 1),
+];
+/* Area/line domain: include zero when the series crosses or sits
+   below it; otherwise pad around the range so a high balance
+   trend is not flattened against a forced zero baseline. */
+export const areaDomain = ([min, max]) => {
+  const span = (max - min) || Math.abs(max) || 1;
+  const lo = min < 0 ? Math.floor(min - span * 0.12) : Math.floor(min - span * 0.1);
+  const hi = Math.ceil(max + span * 0.12) || 1;
+  return [min < 0 && max > 0 ? Math.min(0, lo) : lo, max < 0 ? 0 : hi];
+};
+/** Y-axis width from the widest formatted tick (compact k/M money),
+    so large currency labels are never cut by a fixed 76-78px axis. */
+export const moneyAxisWidth = (values, base) => {
+  const fmt = axisMoney(base);
+  const widest = Math.max(0, ...(values || []).map((v) => fmt(v).length));
+  return Math.min(104, Math.max(54, Math.ceil(widest * 7.4) + 14));
+};
+/* Category X axis: few labels sit flat and ALL show; many labels
+   angle instead of silently dropping the middle ones. */
+const xCatFor = (count) => (count > 8
+  ? { ...xProps, interval: 'preserveStartEnd', minTickGap: 14, padding: { left: 8, right: 20 },
+    angle: -28, textAnchor: 'end', height: 46, tickMargin: 4 }
+  : { ...xCatProps, interval: 0, minTickGap: 4 });
+/** Category tick with the full label in a <title> (hover/long-press)
+    even when the visible text is ellipsised to fit its column. */
+export function CategoryTick({ x, y, payload, maxChars = 30 }) {
+  const full = String(payload?.value ?? '');
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" className="chart-category-tick"
+      style={{ fontSize: 12, fill: '#a7b6ca' }}>
+      <title>{full}</title>
+      {truncate(full, maxChars)}
+    </text>
+  );
+}
+/* Rounded corner at the OUTER end of a signed bar only: positive
+   bars round top/right, negative bars round bottom/left — never
+   the zero end. Geometry is physical, so it stays correct in RTL
+   (charts render LTR; see .chart-box direction rule). */
+const roundedBarPath = (x, y, w, h, r, corners) => {
+  const rr = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  const [tl, tr, br, bl] = corners.map((c) => (c ? rr : 0));
+  return `M${x + tl},${y} h${w - tl - tr} q${tr},0 ${tr},${tr} v${h - tr - br}`
+    + ` q0,${br} ${-br},${br} h${-(w - br - bl)} q${-bl},0 ${-bl},${-bl}`
+    + ` v${-(h - bl - tl)} q0,${-tl} ${tl},${-tl} Z`;
+};
+export const signedBarShape = (orientation) => (props) => {
+  const { x, y, width, height, fill, value } = props;
+  const v = Array.isArray(value) ? value[1] : value;
+  const neg = Number(v) < 0;
+  const corners = orientation === 'horizontal'
+    ? (neg ? [true, false, false, true] : [false, true, true, false])
+    : (neg ? [false, false, true, true] : [true, true, false, false]);
+  return <path d={roundedBarPath(x, y, width, height, 4, corners)} fill={fill} />;
+};
 
 /**
  * Quiet tooltip: surface step + hairline, no shadow. Extra props (passed via Tooltip content):
@@ -304,7 +369,11 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
       label: shortMonthLabel(r.month),
       tooltipLabel: monthLabel(r.month),
       income, expense,
-      saving: num(r.saving ?? r.savings ?? 0),
+      // Saving is a positive movement in both cash-flow and
+      // money-mix; the signed raw value stays for the tooltip so
+      // a month of taking savings back is never hidden.
+      saving: Math.abs(num(r.saving ?? r.savings ?? 0)),
+      savingRaw: num(r.saving ?? r.savings ?? 0),
       debt: dp.gross, debtNet: dp.net,
       debt_paid: dp.paid,
       debt_received: dp.received,
@@ -316,22 +385,26 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
   const hasDebt = !hasSplitDebt && data.some((r) => r.debt !== 0);
   const hasAny = data.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received || r.net);
   const subtitle = sub ?? ((hasSaving || hasDebt || hasSplitDebt)
-    ? 'Income, expenses, saving and debt each month, with the net result as a line. Debt received and debt paid are separate positive bars — never below zero.'
+    ? 'Income, expenses, saving and debt each month, with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.'
     : 'Monthly income and expenses, with the net result as a line.');
   return (
     <ChartCard title={title} sub={subtitle} size="chart-box-lg"
       empty={!hasAny ? 'No cash-flow data yet' : null}
       emptyHint="Record income and expenses and your monthly cash flow will chart here.">
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="26%" barGap={4}>
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[400]]])}
+        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', CH.debt], ['debtReceived', '#a78bfa']])}
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="label" {...xCatProps} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} />
+        <XAxis dataKey="label" {...xCatFor(data.length)} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
+          width={moneyAxisWidth(data.flatMap((r) => [r.income, r.expense, r.saving, r.debt, r.net]), base)} />
         <Tooltip cursor={cursorBar} content={(
           <ChartTooltip base={base} rename={debtRename}
-            footer={(row) => (row.debtNet != null && (row.debt_paid || row.debt_received)
-              ? [['Debt net (received − paid)', `${row.debtNet > 0 ? '+' : row.debtNet < 0 ? '−' : ''}${fmtMoney(Math.abs(row.debtNet), base)}`]]
-              : null)} />
+            footer={(row) => [
+              ...(row.savingRaw < 0 ? [['Saving taken back', fmtMoney(Math.abs(row.savingRaw), base)]] : []),
+              ...(row.debtNet != null && (row.debt_paid || row.debt_received)
+                ? [['Debt net (received − paid)', `${row.debtNet > 0 ? '+' : row.debtNet < 0 ? '−' : ''}${fmtMoney(Math.abs(row.debtNet), base)}`]]
+                : []),
+            ]} />
         )} />
         <Legend {...legendProps} />
         <ReferenceLine y={0} stroke={CH.axis} />
@@ -360,6 +433,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
       income, expense,
       saving: Math.abs(num(r.saving ?? r.savings ?? 0)),
+      savingRaw: num(r.saving ?? r.savings ?? 0),
       debt: dp.hasSplit ? 0 : dp.gross, debtNet: dp.net,
       debt_paid: dp.paid, debt_received: dp.received,
       net: num(r.net ?? (income - expense)),
@@ -372,11 +446,16 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       empty={!hasAny ? 'No composition data yet' : null}
       emptyHint="Once transactions are recorded, each month’s make-up will stack up here.">
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="34%">
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', SLATE[600]], ['debtReceived', SLATE[400]]])}
+        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', CH.debt], ['debtReceived', '#a78bfa']])}
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="label" {...xCatProps} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} domain={[0, padTop]} />
-        <Tooltip cursor={cursorBar} content={<ChartTooltip base={base} rename={debtRename} hideZero />} />
+        <XAxis dataKey="label" {...xCatFor(data.length)} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={[0, padTop]}
+          width={moneyAxisWidth(data.map((r) => r.income + r.expense + r.saving + r.debt + r.debt_paid + r.debt_received), base)} />
+        <Tooltip cursor={cursorBar} content={(
+          <ChartTooltip base={base} rename={debtRename} hideZero
+            footer={(row) => (row.savingRaw < 0
+              ? [['Saving taken back', fmtMoney(Math.abs(row.savingRaw), base)]] : null)} />
+        )} />
         <Legend {...legendProps} />
         {has('income') && <Bar dataKey="income" name="Income" stackId="mix" fill={fillOf(uid, 'income')} maxBarSize={42} {...ANIM} />}
         {has('expense') && <Bar dataKey="expense" name="Expenses" stackId="mix" fill={fillOf(uid, 'expense')} maxBarSize={42} {...ANIM} />}
@@ -422,7 +501,8 @@ export function NetAreaChart({
           interval="preserveStartEnd" minTickGap={24} padding={{ left: 16, right: 16 }}
           angle={angled ? -28 : 0} textAnchor={angled ? 'end' : 'middle'}
           height={angled ? 48 : 30} tickMargin={6} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} domain={['auto', 'auto']} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={areaDomain}
+          width={moneyAxisWidth(data.map((r) => r.net), base)} />
         <Tooltip cursor={cursorLine} content={<ChartTooltip base={base} />} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Area type="monotone" dataKey="net" name={valueName} stroke={CH.blue} strokeWidth={2.6}
@@ -456,17 +536,19 @@ export function TrendArea({
         {areaGradient(`${uid}-actual`, CH.blue)}
         {areaGradient(`${uid}-planned`, CH.planned, 0.12)}
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="label" {...xCatProps} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} domain={[0, padTop]} />
+        <XAxis dataKey="label" {...xCatFor(data.length)} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={areaDomain}
+          width={moneyAxisWidth(data.flatMap((r) => [r.planned, r.actual]), base)} />
         <Tooltip cursor={cursorLine} content={(
           <ChartTooltip base={base} footer={(row) => [[
             'Difference', `${row.actual - row.planned >= 0 ? '+' : '−'}${fmtMoney(Math.abs(row.actual - row.planned), base)}`,
           ]]} />
         )} />
         <Legend {...legendProps} />
+        <ReferenceLine y={0} stroke={CH.axis} />
         {hasPlanned && (
           <Area type="monotone" dataKey="planned" name={plannedName} stroke={CH.planned} strokeWidth={2}
-            strokeDasharray="6 5" fill="rgba(148,163,184,.10)" dot={false}
+            strokeDasharray="6 5" fill="rgba(232,186,87,.10)" dot={false}
             activeDot={{ r: 4.5, fill: CH.planned, stroke: '#ffffff', strokeWidth: 1.4 }} {...ANIM} />
         )}
         <Area type="monotone" dataKey="actual" name={actualName} stroke={CH.blue} strokeWidth={2.7}
@@ -530,14 +612,14 @@ export function DonutChart({ rows, base, title, sub, emptyTitle = 'Nothing to ch
             </ResponsiveContainer></div>
             <div className="chart-donut-center" aria-hidden="true">
               <span>{centerLabel}</span>
-              <strong>{base ? axisMoney(base)(total) : fmtVal(total)}</strong>
+              <strong className="chart-donut-total" title={fmtVal(total)}>{fmtVal(total)}</strong>
             </div>
           </div>
           <div className="chart-legend chart-legend-rows">
             {data.map((r) => (
               <span key={r.name} className="chart-legend-row">
                 <i className="legend-dot" style={{ background: r.color }} />
-                <span className="chart-legend-name">{r.name}</span>
+                <span className="chart-legend-name" title={r.name}>{r.name}</span>
                 <span className="muted">{pctOf(r.value).toFixed(1)}%</span>
                 <strong>{fmtVal(r.value)}</strong>
               </span>
@@ -545,7 +627,7 @@ export function DonutChart({ rows, base, title, sub, emptyTitle = 'Nothing to ch
           </div>
         </>
       ) : (
-        <div className="chart-empty" role="status">
+        <div className="chart-empty chart-empty-box chart-box-sm" role="status">
           <div className="empty-art" aria-hidden="true"><Icon name="analytics" size={18} /></div>
           <p className="empty-title">{emptyTitle}</p>
           {emptyHint && <p className="muted">{emptyHint}</p>}
@@ -563,7 +645,7 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
     .map((r) => ({ ...r, name: r.name ?? '—', value: num(r.value ?? r.net_pnl ?? r.amount ?? 0) }))
     .sort((a, b) => b.value - a.value);
   const height = Math.max(150, Math.min(460, data.length * 42 + 56));
-  const labelW = Math.min(178, Math.max(76, ...data.map((r) => String(r.name).length * 7.4)));
+  const labelW = Math.min(220, Math.max(84, ...data.map((r) => String(r.name).length * 7.4 + 12)));
   return (
     <div className="card chart-card">
       <div className="chart-card-head"><div className="chart-card-titles">
@@ -571,13 +653,13 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
       </div></div>
       {data.length ? (
         <>
-          <div className="chart-box" style={{ height }}><ResponsiveContainer>
+          <div className="chart-box chart-overflow-visible chart-box-dynamic" style={{ '--chart-h': `${height}px` }}><ResponsiveContainer>
             <BarChart data={data} layout="vertical" margin={{ top: 4, right: 32, left: 4, bottom: 4 }} barCategoryGap="30%">
               {barDefs(uid, [['pos', CH.green], ['neg', CH.red]], { horizontal: true })}
               <CartesianGrid {...gridHProps} />
               <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)} />
-              <YAxis type="category" dataKey="name" width={labelW} tick={tickSmall} axisLine={false} tickLine={false}
-                tickFormatter={(v) => truncate(v, 26)} />
+              <YAxis type="category" dataKey="name" width={labelW} axisLine={false} tickLine={false}
+                tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
               <Tooltip cursor={cursorBar} content={(
                 <ChartTooltip base={base} rename={() => valueName}
                   footer={(row) => [
@@ -586,14 +668,14 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
                   ]} />
               )} />
               <ReferenceLine x={0} stroke={CH.axis} />
-              <Bar dataKey="value" name={valueName} radius={[0, 3, 3, 0]} maxBarSize={26} {...ANIM}>
+              <Bar dataKey="value" name={valueName} shape={signedBarShape('horizontal')} maxBarSize={26} {...ANIM}>
                 {data.map((r) => <Cell key={r.name} fill={fillOf(uid, r.value >= 0 ? 'pos' : 'neg')} />)}
               </Bar>
             </BarChart>
           </ResponsiveContainer></div>
           {data.map((r) => (
-            <div className="list-item" key={r.name}>
-              <span>{r.name}
+            <div className="list-item breakdown-list-item" key={r.name}>
+              <span title={r.name}>{r.name}
                 {r.trades != null && <span className="muted small"> · {countLabel(r.trades, 'trade')}</span>}
                 {r.win_rate != null && <span className="muted small"> · {fmtPct(r.win_rate)} win</span>}
               </span>
@@ -602,7 +684,7 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
           ))}
         </>
       ) : (
-        <div className="chart-empty" role="status">
+        <div className="chart-empty chart-empty-box" role="status">
           <div className="empty-art" aria-hidden="true"><Icon name="analytics" size={18} /></div>
           <p className="empty-title">No data yet</p><p className="muted">{emptyHint}</p>
         </div>
@@ -625,14 +707,15 @@ export function MonthlyBars({ rows, base, title = 'Monthly PnL', sub, valueKey =
       <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
         {barDefs(uid, [['pos', CH.green], ['neg', CH.red]])}
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="label" {...xCatProps} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78} />
+        <XAxis dataKey="label" {...xCatFor(data.length)} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
+          width={moneyAxisWidth(data.map((r) => r.value), base)} />
         <Tooltip cursor={cursorBar} content={(
           <ChartTooltip base={base} rename={() => valueName}
             footer={(row) => (row.trades != null ? [['Trades', countLabel(row.trades, 'trade')]] : null)} />
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="value" name={valueName} radius={[4, 4, 0, 0]} maxBarSize={42} {...ANIM}>
+        <Bar dataKey="value" name={valueName} shape={signedBarShape('vertical')} maxBarSize={42} {...ANIM}>
           {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.value >= 0 ? 'pos' : 'neg')} />)}
         </Bar>
       </BarChart>
@@ -654,8 +737,6 @@ const paRow = (r) => {
     difference: r.difference !== undefined && r.difference !== null ? num(r.difference) : actual - planned,
     progress: r.progress_percent !== undefined && r.progress_percent !== null
       ? num(r.progress_percent) : (planned > 0 ? (actual / planned) * 100 : 0),
-    progressClamped: clampPercent(r.progress_percent !== undefined && r.progress_percent !== null
-      ? num(r.progress_percent) : (planned > 0 ? (actual / planned) * 100 : 0)),
   };
 };
 const paFooter = (base) => (row) => [
@@ -671,29 +752,36 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'Actua
   const uid = useUid();
   const data = (rows || []).map(paRow).filter((r) => r.planned || r.actual);
   const height = Math.max(210, Math.min(520, data.length * 52 + 64));
-  const labelW = Math.min(108, Math.max(64, ...data.map((r) => String(r.label).length * 7.2)));
+  const labelW = Math.min(200, Math.max(76, ...data.map((r) => String(r.label).length * 7.2 + 12)));
   return (
     <ChartCard title={title} sub={sub} height={data.length ? height : undefined}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}>
-      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 32, left: 4, bottom: 4 }}
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, left: 4, bottom: 4 }}
         barCategoryGap="34%" barGap="-100%">
         {barDefs(uid, [['actual', CH.blue], ['over', CH.red], ['near', CH.near]], { horizontal: true })}
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)}
           domain={[(min) => Math.min(0, min), padTop]} />
-        <YAxis type="category" dataKey="label" width={labelW} tick={tick} axisLine={false} tickLine={false}
-          tickFormatter={(v) => truncate(v, 20)} />
+        <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
+          tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
         <Tooltip cursor={cursorBar} content={<ChartTooltip base={base} footer={paFooter(base)} />} />
         <Legend {...legendProps} />
-        <Bar dataKey="planned" name="Planned" fill="rgba(100,116,139,.18)" stroke="rgba(100,116,139,.45)"
+        <ReferenceLine x={0} stroke={CH.axis} />
+        <Bar dataKey="planned" name="Planned" fill="rgba(232,186,87,.16)" stroke="rgba(232,186,87,.55)"
           strokeWidth={1} radius={[0, 3, 3, 0]} maxBarSize={30} {...ANIM} />
-        <Bar dataKey="actual" name="Actual" radius={[0, 3, 3, 0]} maxBarSize={30} {...ANIM}>
+        <Bar dataKey="actual" name="Actual" fill={CH.blue} shape={signedBarShape('horizontal')} maxBarSize={30} {...ANIM}>
           {data.map((r, i) => (
             <Cell key={i} fill={fillOf(uid, r.actual < 0 || r.progress > 100 ? 'over' : r.progress >= 85 ? 'near' : 'actual')} />
           ))}
-          <LabelList dataKey="progressClamped" position="right" offset={8}
-            formatter={(v) => `${Math.round(num(v))}%`}
-            style={{ fill: '#7f92ab', fontSize: 12, fontWeight: 500 }} />
+          {/* True percent: >100% and negative actuals read as they
+              are; only the bar itself is bounded by the plot. */}
+          <LabelList dataKey="progress" content={({ x, y, width, height: h, value, index }) => (
+            <text x={data[index]?.actual < 0 ? x - 8 : x + width + 8} y={y + h / 2} dy={4}
+              textAnchor={data[index]?.actual < 0 ? 'end' : 'start'}
+              style={{ fill: '#a7b6ca', fontSize: 12, fontWeight: 500 }}>
+              {`${Math.round(num(value))}%`}
+            </text>
+          )} />
         </Bar>
       </BarChart>
     </ChartCard>
@@ -713,15 +801,15 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xProps} padding={{ left: 12, right: 8 }}
           interval={angled ? 'preserveStartEnd' : 0} minTickGap={angled ? 20 : 6}
-          tickFormatter={(v) => truncate(v, angled ? 10 : 18)}
+          tickFormatter={(v) => truncate(v, angled ? 14 : 22)}
           angle={angled ? -32 : 0} textAnchor={angled ? 'end' : 'middle'} height={angled ? 52 : 30} />
-        <YAxis {...yProps} tickFormatter={axisMoney(base)} width={78}
-          domain={[(min) => Math.min(0, min), padTop]} />
+        <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
+          width={moneyAxisWidth(data.flatMap((r) => [r.planned, r.actual]), base)} />
         <Tooltip cursor={cursorBar} content={<ChartTooltip base={base} footer={paFooter(base)} />} />
         <Legend {...legendProps} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Bar dataKey="planned" name="Planned" fill={fillOf(uid, 'planned')} radius={[4, 4, 0, 0]} maxBarSize={34} {...ANIM} />
-        <Bar dataKey="actual" name="Actual" radius={[4, 4, 0, 0]} maxBarSize={34} {...ANIM}>
+        <Bar dataKey="actual" name="Actual" fill={CH.blue} shape={signedBarShape('vertical')} maxBarSize={34} {...ANIM}>
           {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.actual > r.planned && r.planned > 0 ? 'over' : 'actual')} />)}
         </Bar>
       </BarChart>
@@ -734,7 +822,7 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
   const uid = useUid();
   const data = (rows || []).map(paRow).filter((r) => r.planned || r.actual);
   const height = Math.max(210, Math.min(520, data.length * 50 + 64));
-  const labelW = Math.min(108, Math.max(64, ...data.map((r) => String(r.label).length * 7.2)));
+  const labelW = Math.min(200, Math.max(76, ...data.map((r) => String(r.label).length * 7.2 + 12)));
   return (
     <ChartCard title={title} sub={sub} height={data.length ? height : undefined}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}>
@@ -742,8 +830,8 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
         {barDefs(uid, [['over', CH.red], ['under', CH.blue]], { horizontal: true })}
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)} domain={[(min) => Math.min(0, min), (max) => Math.max(0, max)]} />
-        <YAxis type="category" dataKey="label" width={labelW} tick={tick} axisLine={false} tickLine={false}
-          tickFormatter={(v) => truncate(v, 20)} />
+        <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
+          tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
         <Tooltip cursor={cursorBar} content={(
           <ChartTooltip base={base} rename={() => 'Variance'}
             formatValue={(v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtMoney(Math.abs(v), base)}`}
@@ -754,7 +842,7 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
             ]} />
         )} />
         <ReferenceLine x={0} stroke={CH.axis} />
-        <Bar dataKey="difference" name="Variance" radius={[0, 3, 3, 0]} maxBarSize={28} {...ANIM}>
+        <Bar dataKey="difference" name="Variance" shape={signedBarShape('horizontal')} maxBarSize={28} {...ANIM}>
           {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.difference >= 0 ? 'over' : 'under')} />)}
         </Bar>
       </BarChart>
@@ -766,27 +854,33 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
 export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 8, emptyTitle = 'Nothing to rank yet', emptyHint = 'Categorised activity will rank here, largest first.' }) {
   const uid = useUid();
   const all = (rows || [])
-    .map((r, i) => ({
+    .map((r) => ({
       label: r.label ?? r.name ?? r.category ?? r.category_name ?? '—',
       value: Math.abs(num(r.amount ?? r.value ?? r.total ?? 0)),
-      color: categoricalColor(r.color, i),
+      rawColor: r.color,
     }))
     .filter((r) => r.value > 0)
-    .sort((a, b) => b.value - a.value);
+    .sort((a, b) => b.value - a.value)
+    // Colour AFTER sorting: the leader always gets the lead blue
+    // (unless its colour is semantic green/red).
+    .map((r, i) => ({
+      ...r,
+      color: i === 0 && !semanticColor(r.rawColor) ? CH.blue : categoricalColor(r.rawColor, i),
+    }));
   const data = all.slice(0, limit);
   const total = all.reduce((s, r) => s + r.value, 0);
   const height = Math.max(200, Math.min(480, data.length * 46 + 58));
-  const labelW = Math.min(108, Math.max(64, ...data.map((r) => String(r.label).length * 7.2)));
+  const labelW = Math.min(200, Math.max(76, ...data.map((r) => String(r.label).length * 7.2 + 12)));
   return (
     <ChartCard title={title} sub={sub} height={data.length ? height : undefined}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
       footer={all.length > data.length
         ? <p className="muted small chart-foot-note">Showing top {data.length} of {all.length}.</p> : null}>
-      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, left: 4, bottom: 4 }} barCategoryGap="32%">
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 72, left: 4, bottom: 4 }} barCategoryGap="32%">
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)} domain={[0, padTop]} />
-        <YAxis type="category" dataKey="label" width={labelW} tick={tick} axisLine={false} tickLine={false}
-          tickFormatter={(v) => truncate(v, 20)} />
+        <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
+          tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
         <Tooltip cursor={cursorBar} content={(
           <ChartTooltip base={base} rename={() => 'Amount'}
             footer={(row) => [['Share', total ? `${((row.value / total) * 100).toFixed(1)}% of total` : '—']]} />
@@ -825,23 +919,31 @@ export function WorkHoursChart({
   });
   const hasAny = data.some((r) => r.hours > 0);
   const hasOvertime = data.some((r) => r.overtime > 0);
+  // Contract line always inside the plot: the domain covers it
+  // with headroom for its label, and Y ticks land on even hours.
+  const contract = num(contractHours);
+  const topRaw = Math.max(1, ...data.map((r) => r.hours), contract) * 1.14;
+  const tickStep = Math.max(2, Math.ceil(topRaw / 5 / 2) * 2);
+  const yTop = Math.ceil(topRaw / tickStep) * tickStep;
+  const yTicks = Array.from({ length: yTop / tickStep + 1 }, (_, i) => i * tickStep);
   const fmtH = (v) => `${num(v).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} h`;
   return (
     <ChartCard title={title} sub={sub}
       empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}>
-      <BarChart data={data} margin={{ top: 16, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
-        {barDefs(uid, [['regular', CH.blue], ['overtime', SLATE[400]]])}
+      <BarChart data={data} margin={{ top: 28, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
+        {barDefs(uid, [['regular', CH.blue], ['overtime', '#e8ba57']])}
         <CartesianGrid {...gridProps} />
-        <XAxis dataKey="label" {...xCatProps} />
-        <YAxis {...yProps} tickFormatter={axisHours} width={46} domain={[0, padTop]} />
+        <XAxis dataKey="label" {...xCatFor(data.length)} />
+        <YAxis {...yProps} tickFormatter={axisHours} width={46} domain={[0, yTop]}
+          ticks={yTicks} allowDecimals={false} />
         <Tooltip cursor={cursorBar} content={(
           <ChartTooltip formatValue={fmtH} hideZero
             footer={(row) => [['Total', fmtH(row.hours)]]} />
         )} />
         <Legend {...legendProps} />
-        {num(contractHours) > 0 && (
-          <ReferenceLine y={num(contractHours)} stroke={SLATE[500]} strokeDasharray="6 5" strokeWidth={1.6}
-            label={{ value: `Contract ${fmtH(contractHours)}`, position: 'insideTopRight', fill: '#7f92ab', fontSize: 12, fontWeight: 500 }} />
+        {contract > 0 && (
+          <ReferenceLine y={contract} stroke="#a7b6ca" strokeDasharray="6 5" strokeWidth={1.6}
+            label={{ value: `Contract ${fmtH(contract)}`, position: 'insideTopRight', offset: 6, fill: '#a7b6ca', fontSize: 12, fontWeight: 500 }} />
         )}
         <Bar dataKey="regular" name="Regular" stackId="hours" fill={fillOf(uid, 'regular')}
           radius={hasOvertime ? [0, 0, 0, 0] : [3, 3, 0, 0]} maxBarSize={44} {...ANIM} />

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, describeError } from '../api.js';
-import { countLabel, fmtBytes, fmtDateTime } from '../utils.js';
+import { countLabel, fmtBytes } from '../utils.js';
+import { fmtDateTimeYear, getNumberLocale } from '../lib/i18n.js';
 import {
   auditActor, auditEventType, auditEventTypesOf, auditFooter, auditLabel, auditRange,
   auditWhen, filterAuditItems, groupAuditItems, normalizeAuditResponse, paginate,
@@ -24,6 +25,9 @@ import { Empty, ErrorBox, Field, Icon, Loading, Scrollable } from './ui.jsx';
           last_backup_at|null },
           personal_backups: { total_backups, users_with_backups,
           total_users, total_bytes, last_backup_at } } */
+
+const localNum = (v) => (v == null || Number.isNaN(Number(v))
+  ? '—' : Number(v).toLocaleString(getNumberLocale()));
 
 /** Admin-only email settings summary + precise test-email result. */
 export function EmailSettingsCard({ adminEmail }) {
@@ -62,13 +66,13 @@ export function EmailSettingsCard({ adminEmail }) {
     ['Provider', provider === 'resend' ? 'Resend (HTTPS API)'
       : provider === 'smtp' ? 'SMTP'
       : settings.configured === null ? 'Unknown' : 'Not configured'],
-    ['From address', settings.from_address || '—'],
+    ['From address', settings.from_address || '—', true],
     ...(settings.host ? [['Server', settings.port
-      ? `${settings.host}:${settings.port}` : settings.host]] : []),
-    ...(settings.sender_name ? [['Sender name', settings.sender_name]] : []),
+      ? `${settings.host}:${settings.port}` : settings.host, true]] : []),
+    ...(settings.sender_name ? [['Sender name', settings.sender_name, true]] : []),
     ...(settings.last_test_at ? [[
       'Last test email',
-      `${fmtDateTime(settings.last_test_at)}${settings.last_test_ok === true
+      `${fmtDateTimeYear(settings.last_test_at)}${settings.last_test_ok === true
         ? ' · delivered' : settings.last_test_ok === false ? ' · failed' : ''}`,
     ]] : []),
   ] : [];
@@ -77,7 +81,6 @@ export function EmailSettingsCard({ adminEmail }) {
     <div className="card">
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div>
-          <h3 style={{ marginBottom: 4 }}>Email settings (admin)</h3>
           <p className="card-sub" style={{ marginBottom: 0 }}>
             Used for registration verification codes, password recovery, admin
             notifications and emailed PDF reports. Email is sent by a Supabase
@@ -99,9 +102,10 @@ export function EmailSettingsCard({ adminEmail }) {
           <ErrorBox message={error} onRetry={load} />
           {settings && (
             <div style={{ marginTop: 12 }}>
-              {rows.map(([k, v]) => (
+              {rows.map(([k, v, raw]) => (
                 <div className="list-item" key={k} style={{ padding: '9px 0' }}>
-                  <span className="muted small">{k}</span><strong className="small">{String(v)}</strong>
+                  <span className="muted small">{k}</span>
+                  <strong className="small" {...(raw ? { 'data-no-translate': '' } : {})}>{String(v)}</strong>
                 </div>
               ))}
             </div>
@@ -109,7 +113,7 @@ export function EmailSettingsCard({ adminEmail }) {
           {missing.length > 0 && (
             <div className="alert alert-error" role="alert" style={{ marginTop: 16, marginBottom: 0 }}>
               <span>
-                Missing in the Supabase project: <strong>{missing.join(', ')}</strong>. Add them
+                Missing in the Supabase project: <strong data-no-translate>{missing.join(', ')}</strong>. Add them
                 as Edge Function secrets (Supabase Dashboard → Edge Functions → Secrets),
                 then send a test email below — verification codes, recovery codes and
                 report emails cannot be sent until then.
@@ -168,7 +172,6 @@ export function BackupsCard() {
     <div className="card">
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div>
-          <h3 style={{ marginBottom: 4 }}>Project backups (admin)</h3>
           <p className="card-sub" style={{ marginBottom: 0 }}>
             Database backups for the whole project — <strong>every user’s data</strong> —
             are managed by Supabase and are viewed or restored in the Supabase
@@ -191,7 +194,7 @@ export function BackupsCard() {
             <div className="mini-stat">
               <p className="stat-label">Last platform backup</p>
               <p className="mini-stat-value">
-                {platform.last_backup_at ? fmtDateTime(platform.last_backup_at) : 'Not reported'}
+                {platform.last_backup_at ? fmtDateTimeYear(platform.last_backup_at) : 'Not reported'}
               </p>
               <p className="muted small">
                 {platform.plan ? `Supabase plan: ${platform.plan}. ` : ''}
@@ -212,9 +215,9 @@ export function BackupsCard() {
               <p className="stat-label">Personal backups</p>
               <p className="mini-stat-value">{personal.total_backups == null ? '—' : countLabel(personal.total_backups, 'backup')}</p>
               <p className="muted small">
-                {personal.users_with_backups ?? '—'} of {personal.total_users ?? '—'} users have a
+                {localNum(personal.users_with_backups)} of {localNum(personal.total_users)} users have a
                 “My backup”{personal.total_bytes != null ? ` · ${fmtBytes(personal.total_bytes)} stored` : ''}
-                {personal.last_backup_at ? ` · latest ${fmtDateTime(personal.last_backup_at)}` : ''}.
+                {personal.last_backup_at ? ` · latest ${fmtDateTimeYear(personal.last_backup_at)}` : ''}.
               </p>
             </div>
           </div>
@@ -325,24 +328,76 @@ export function AuditLogCard() {
   const rangeFrom = footer.from;
   const rangeTo = footer.to;
 
-  const detailsText = (details) => {
-    if (details == null || details === '') return '—';
-    if (typeof details === 'string') return details;
-    if (typeof details === 'object') {
-      const parts = Object.entries(details)
-        .filter(([, v]) => v !== null && v !== undefined && v !== '')
-        .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${typeof v === 'object' ? JSON.stringify(v) : v}`);
-      return parts.length ? parts.join(' · ') : '—';
+  // Details arrive as objects, JSON strings, or "key: value · key: value"
+  // text. Render every shape as readable label:value lines — never raw
+  // JSON wrapping mid-token.
+  const detailLines = (details) => {
+    if (details == null || details === '') return [];
+    let value = details;
+    if (typeof value === 'string') {
+      const text = value.trim();
+      if (/^[[{]/.test(text)) {
+        try { value = JSON.parse(text); } catch { value = text; }
+      }
+      if (typeof value === 'string') {
+        const pairs = text.split(/\s*[·;]\s*/).filter(Boolean);
+        const parsed = pairs.map((pair) => {
+          const m = /^([^:=]{1,60})[:=]\s*(.+)$/.exec(pair);
+          return m ? [m[1].trim(), m[2].trim()] : null;
+        });
+        if (parsed.length > 1 && parsed.every(Boolean)) value = Object.fromEntries(parsed);
+        else return [[null, text]];
+      }
     }
-    return String(details);
+    if (Array.isArray(value)) {
+      return value.length ? value.map((v, i) => [String(i + 1), formatDetailValue(v)]) : [];
+    }
+    if (typeof value === 'object') {
+      const lines = [];
+      const walk = (obj, prefix) => {
+        Object.entries(obj).forEach(([k, v]) => {
+          if (v === null || v === undefined || v === '') return;
+          const label = `${prefix}${k.replace(/_/g, ' ')}`;
+          if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, `${label} · `);
+          else lines.push([label, formatDetailValue(v)]);
+        });
+      };
+      walk(value, '');
+      return lines;
+    }
+    return [[null, String(value)]];
   };
-  const entryDetails = (e) => detailsText(e.details ?? e.detail ?? e.message ?? e.meta);
+  const formatDetailValue = (v) => {
+    if (Array.isArray(v)) return v.map(formatDetailValue).join(', ');
+    if (v && typeof v === 'object') {
+      return Object.entries(v)
+        .filter(([, x]) => x !== null && x !== undefined && x !== '')
+        .map(([k, x]) => `${k.replace(/_/g, ' ')}: ${formatDetailValue(x)}`).join(' · ');
+    }
+    return String(v);
+  };
+  const entryDetailLines = (e) => detailLines(e.details ?? e.detail ?? e.message ?? e.meta);
+  const renderDetails = (e) => {
+    const lines = entryDetailLines(e);
+    if (!lines.length) return '—';
+    if (lines.length === 1 && !lines[0][0]) {
+      return <span className="audit-detail-text" data-no-translate>{lines[0][1]}</span>;
+    }
+    return (
+      <dl className="audit-details">
+        {lines.map(([label, text], i) => (
+          <div className="audit-detail-line" key={`${label}-${i}`}>
+            <dt>{label}</dt><dd data-no-translate>{text}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  };
 
   return (
     <div className="card">
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div style={{ minWidth: 0 }}>
-          <h3 style={{ marginBottom: 4 }}>Audit log (admin)</h3>
           <p className="card-sub" style={{ marginBottom: 0 }}>
             Important actions in this project — backups, restores and account changes —
             with who did them and when. Repeated identical events are grouped together.
@@ -379,7 +434,11 @@ export function AuditLogCard() {
           {pageItems.length ? (
             <>
               <Scrollable innerClassName="table-wrap card-table-wrap" label="Audit log table">
-                <table className="audit-table card-table">
+                <table className="audit-table card-table audit-table-wide-who">
+                  <colgroup>
+                    <col className="audit-col-when" /><col className="audit-col-who" />
+                    <col className="audit-col-event" /><col className="audit-col-details" />
+                  </colgroup>
                   <thead><tr><th>When</th><th>Who</th><th>Event</th><th>Details</th></tr></thead>
                   <tbody>
                     {groups.map((group, gi) => {
@@ -391,20 +450,20 @@ export function AuditLogCard() {
                           <td className="audit-when" data-label="When">
                             {group.count > 1 ? (
                               <>
-                                {fmtDateTime(auditRange(group)[0])}
-                                <div className="muted small">{`to ${fmtDateTime(auditRange(group)[1])}`}</div>
+                                {fmtDateTimeYear(auditRange(group)[0])}
+                                <div className="muted small">{`to ${fmtDateTimeYear(auditRange(group)[1])}`}</div>
                               </>
-                            ) : fmtDateTime(auditWhen(entry))}
+                            ) : fmtDateTimeYear(auditWhen(entry))}
                           </td>
-                          <td className="audit-cell" data-label="Who">{auditActor(entry)}</td>
-                          <td className="audit-cell" data-label="Event">
-                            <span className="badge" title={auditEventType(entry)}>
+                          <td className="audit-cell audit-who" data-label="Who"><span data-no-translate>{auditActor(entry)}</span></td>
+                          <td className="audit-cell audit-event" data-label="Event">
+                            <span className="badge badge-nowrap audit-event-badge" title={auditEventType(entry)}>
                               {auditLabel(auditEventType(entry))}
                             </span>
                             {group.count > 1 && (
                               <>
-                                <span className="badge badge-pending" style={{ marginLeft: 8 }}>
-                                  ×{group.count} repeated
+                                <span className="badge badge-pending badge-nowrap" style={{ marginInlineStart: 8 }}>
+                                  ×{localNum(group.count)} repeated
                                 </span>
                                 <button type="button" className="btn btn-ghost btn-sm audit-expand"
                                   aria-expanded={isOpen}
@@ -413,26 +472,26 @@ export function AuditLogCard() {
                                     if (next.has(key)) next.delete(key); else next.add(key);
                                     return next;
                                   })}>
-                                  {isOpen ? 'Hide entries' : group.entries.length >= group.count ? `Show ${group.count} entries` : 'Show range'}
+                                  {isOpen ? 'Hide entries' : group.entries.length >= group.count ? `Show ${localNum(group.count)} entries` : 'Show range'}
                                 </button>
                               </>
                             )}
                           </td>
-                          <td className="audit-cell muted" data-label="Details">
-                            {entryDetails(entry)}
+                          <td className="audit-cell audit-details-cell muted" data-label="Details">
+                            {renderDetails(entry)}
                             {group.count > 1 && isOpen && (
                               <ul className="audit-group-entries">
                                 {group.entries.length >= group.count
                                   ? group.entries.map((e, i) => (
                                     <li key={e.id ?? i}>
-                                      {fmtDateTime(auditWhen(e))} — {entryDetails(e)}
+                                      {fmtDateTimeYear(auditWhen(e))} — {renderDetails(e)}
                                     </li>
                                   ))
                                   : (
                                     <>
-                                      <li>Newest: {fmtDateTime(auditRange(group)[1])} — {entryDetails(entry)}</li>
-                                      <li>Oldest: {fmtDateTime(auditRange(group)[0])}</li>
-                                      <li>{group.count} identical events in a row, grouped automatically.</li>
+                                      <li>Newest: {fmtDateTimeYear(auditRange(group)[1])} — {renderDetails(entry)}</li>
+                                      <li>Oldest: {fmtDateTimeYear(auditRange(group)[0])}</li>
+                                      <li>{`${localNum(group.count)} identical events in a row, grouped automatically.`}</li>
                                     </>
                                   )}
                               </ul>
@@ -446,9 +505,9 @@ export function AuditLogCard() {
               </Scrollable>
               <div className="audit-pager">
                 <span className="muted small">
-                  Showing {rangeFrom}–{rangeTo} of {countLabel(footer.total, 'row')}
+                  Showing {localNum(rangeFrom)}–{localNum(rangeTo)} of {countLabel(footer.total, 'row')}
                   {eventType ? ` · ${auditLabel(eventType)} only` : ''}
-                  {pages > 1 ? ` · page ${page + 1} of ${pages}` : ''}
+                  {pages > 1 ? ` · page ${localNum(page + 1)} of ${localNum(pages)}` : ''}
                 </span>
                 <span className="row">
                   <button type="button" className="btn btn-ghost btn-sm" disabled={page <= 0}

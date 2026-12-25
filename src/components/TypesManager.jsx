@@ -12,6 +12,17 @@ import { Empty, ErrorBox, Field, Icon, Loading, Modal, useNotice } from './ui.js
  * Used in Settings (primary home, as requested) and in the Finance Types tab.
  * CRUD against /finance/types, /finance/subtypes and /categories.
  */
+/* Canonical system type/subtype names translate (Income → درآمد);
+ * anything the user named themselves must not — a category called
+ * "Settings" or "Delete" is user content, not UI text. */
+const SYSTEM_NAMES = new Set([
+  'Income', 'Expenses', 'Saving', 'Debt', 'Transfer', 'Fixed',
+  'Variable', 'Needed', 'Wanted', 'Debt I Owe', 'Debt Owed To Me',
+  'Internal Transfer',
+]);
+const userNameProps = (name) => (SYSTEM_NAMES.has(name)
+  ? {} : { 'data-no-translate': '' });
+
 export default function TypesManager({ onChanged, compact = false }) {
   const [hierarchy, setHierarchy] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -170,7 +181,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                     {type.icon || type.name?.trim()?.[0]?.toUpperCase() || '?'}
                   </span>
                   <div style={{ minWidth: 0 }}>
-                    <strong style={{ fontSize: '1rem' }}>{type.name}</strong>
+                    <strong style={{ fontSize: '1rem' }} {...userNameProps(type.name)}>{type.name}</strong>
                     <div className="row" style={{ gap: 8, marginTop: 4 }}>
                       <span className="badge">{countLabel(subs.length, 'subtype')}{archivedSubs ? ` (${archivedSubs} archived)` : ''}</span>
                       <span className="badge">{countLabel(catCount, 'category', 'categories')}{archivedCats ? ` (${archivedCats} archived)` : ''}</span>
@@ -199,7 +210,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                             {sub.icon || sub.name?.trim()?.[0]?.toUpperCase() || '?'}
                           </span>
                           <div style={{ minWidth: 0 }}>
-                            <strong>{sub.name}</strong>
+                            <strong {...userNameProps(sub.name)}>{sub.name}</strong>
                             <div className="row" style={{ gap: 8, marginTop: 4 }}>
                               <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>
                                 {directionLabel(dir)} by default
@@ -217,14 +228,14 @@ export default function TypesManager({ onChanged, compact = false }) {
                                 style={c.color ? { background: c.color } : undefined} aria-hidden="true">
                                 {c.icon || c.name?.trim()?.[0]?.toUpperCase() || '?'}
                               </span>
-                              <strong>{c.name}</strong>
+                              <strong data-no-translate>{c.name}</strong>
                               {c.archived && <span className="badge badge-archived">archived</span>}
                             </span>
                             {actions('category', c, 'category')}
                           </div>
                         )) : (
                           <p className="muted small" style={{ margin: '8px 0 2px 46px' }}>
-                            No categories under {sub.name} yet.
+                            No categories under <span {...userNameProps(sub.name)}>{sub.name}</span> yet.
                           </p>
                         )}
                         <div style={{ margin: '8px 0 2px 46px' }}>
@@ -238,7 +249,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                   })}
                   {!subs.length && (
                     <p className="muted small" style={{ marginTop: 12 }}>
-                      No subtypes under {type.name} yet — add one, then categories under it.
+                      No subtypes under <span {...userNameProps(type.name)}>{type.name}</span> yet — add one, then categories under it.
                     </p>
                   )}
                   {unassigned.length > 0 && (
@@ -254,7 +265,7 @@ export default function TypesManager({ onChanged, compact = false }) {
                               style={c.color ? { background: c.color } : undefined} aria-hidden="true">
                               {c.icon || c.name?.trim()?.[0]?.toUpperCase() || '?'}
                             </span>
-                            <strong>{c.name}</strong>
+                            <strong data-no-translate>{c.name}</strong>
                             {c.archived && <span className="badge badge-archived">archived</span>}
                           </span>
                           {actions('category', c, 'category')}
@@ -294,7 +305,7 @@ export default function TypesManager({ onChanged, compact = false }) {
         <Modal title={`Delete ${deleting.label}`} dismissible={busyId !== `delete-${deleting.item.id}`}
           onClose={() => { if (busyId !== `delete-${deleting.item.id}`) setDeleting(null); }}>
           <p style={{ lineHeight: 1.6 }}>
-            Delete <strong>{deleting.item.name}</strong>? This cannot be undone.
+            Delete <strong {...userNameProps(deleting.item.name)}>{deleting.item.name}</strong>? This cannot be undone.
             {deleting.kind !== 'category' && ' Anything filed under it may block the deletion — archive it instead to keep history.'}
           </p>
           <ErrorBox message={deleteError} />
@@ -433,7 +444,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
           {kind === 'subtype' && (
             <Field label="Type">
               <select required value={form.type_id} onChange={(e) => changeType(e.target.value)}>
-                {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                {typeOptions.map((t) => <option key={t.id} value={t.id} {...userNameProps(t.name)}>{t.name}</option>)}
               </select>
             </Field>
           )}
@@ -441,13 +452,13 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
             <div className="form-grid">
               <Field label="Type">
                 <select required value={form.type_id} onChange={(e) => changeType(e.target.value)}>
-                  {typeOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  {typeOptions.map((t) => <option key={t.id} value={t.id} {...userNameProps(t.name)}>{t.name}</option>)}
                 </select>
               </Field>
               <Field label="Subtype">
                 <select value={form.subtype_id} onChange={(e) => setForm({ ...form, subtype_id: e.target.value })}>
                   {subtypeOptions.length
-                    ? subtypeOptions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)
+                    ? subtypeOptions.map((s) => <option key={s.id} value={s.id} {...userNameProps(s.name)}>{s.name}</option>)
                     : <option value="">No subtypes yet — add one first</option>}
                 </select>
               </Field>

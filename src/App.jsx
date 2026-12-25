@@ -5,7 +5,7 @@ import {
 } from './api.js';
 import { APP_VERSION, sectionErrorCopy } from './utils.js';
 import { isStaff } from './roles.js';
-import { Icon, Loading, Modal } from './components/ui.jsx';
+import { Empty, Icon, Loading, Modal } from './components/ui.jsx';
 import { createLazyView } from './components/lazyView.jsx';
 import Auth from './views/Auth.jsx';
 import BrandLogo from './components/BrandLogo.jsx';
@@ -382,9 +382,9 @@ export default function App() {
         onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>
         Skip to main content
       </a>
-      <aside className="sidebar">
+      <aside className="sidebar sidebar-shell">
         <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
-        <nav className="nav" aria-label="Main">
+        <nav className="nav sidebar-nav-scroll" aria-label="Main">
           {nav.map((n, i) => (
             <React.Fragment key={n.id}>
               {n.group && n.group !== nav[i - 1]?.group && (
@@ -398,10 +398,10 @@ export default function App() {
             </React.Fragment>
           ))}
         </nav>
-        <div className="sidebar-foot">
+        <div className="sidebar-foot sidebar-foot-sticky">
           <div className="user-chip" data-no-translate><span className="user-avatar" aria-hidden="true">{(user.full_name || user.email || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'}</span><span className="user-chip-text"><strong title={user.full_name || user.email}>{user.full_name || user.email}</strong><span title={user.email}>{user.email}</span></span></div>
-          <nav className="nav" aria-label="Account"><button type="button" onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
-          <p className="app-version">FinJournal OS {APP_VERSION}</p>
+          <nav className="nav" aria-label="Account"><button type="button" className="sidebar-signout" title="Sign out" aria-label="Sign out" onClick={logout}><Icon name="logout" /><span>Sign out</span></button></nav>
+          <p className="app-version sidebar-version">FinJournal OS {APP_VERSION}</p>
         </div>
       </aside>
 
@@ -433,6 +433,9 @@ export default function App() {
         const rest = nav.filter((n) => !primaryIds.includes(n.id));
         const left = primary.slice(0, 2);
         const right = primary.slice(2);
+        const slot = (n, key) => (n ? tab(n) : (
+          <span key={key} className="bottom-nav-slot" aria-hidden="true" />
+        ));
         const tab = (n) => (
           <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
             {...navIntent(n.id)}
@@ -458,18 +461,24 @@ export default function App() {
         ].filter(Boolean);
         return (
           <>
-            <nav className="bottom-nav" aria-label="Mobile">
-              {left.map(tab)}
+            <nav className="bottom-nav bottom-nav-slots" aria-label="Mobile">
+              {[0, 1].map((i) => slot(left[i], `left-${i}`))}
               <button className="nav-add" onClick={() => setSheet('add')} aria-label="Quick add" aria-haspopup="dialog">
                 <span className="nav-add-circle"><Icon name="plus" size={18} /></span><span>Add</span>
               </button>
-              {right.map(tab)}
+              {[0, 1].map((i) => slot(right[i], `right-${i}`))}
               <button className={rest.some((n) => n.id === view) ? 'active' : ''} onClick={() => setSheet('more')} aria-label="More sections" aria-haspopup="dialog">
                 <Icon name="more" size={18} /><span>More</span>
               </button>
             </nav>
             {sheet === 'add' && (
               <Modal title="Quick add" onClose={() => setSheet(null)}>
+                {addActions.length === 0 ? (
+                  <div className="quick-add-empty">
+                    <Empty icon="info" title="No quick actions available"
+                      hint="The modules that can be added from here are switched off for your account. An administrator can enable them in Admin → Users." />
+                  </div>
+                ) : (
                 <div className="sheet-actions">
                   {addActions.map((a) => (
                     <button key={a.label} className="sheet-action" onClick={a.run}>
@@ -478,6 +487,7 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                )}
               </Modal>
             )}
             {sheet === 'more' && (
@@ -493,7 +503,7 @@ export default function App() {
                   <button className="more-item more-item-wide" onClick={() => { setSheet(null); logout(); }}>
                     <span className="qa-icon"><Icon name="logout" size={18} /></span>Sign out
                   </button>
-                  <p className="app-version" style={{ textAlign: 'center' }}>FinJournal OS {APP_VERSION}</p>
+                  <p className="app-version more-version" style={{ textAlign: 'center' }}>FinJournal OS {APP_VERSION}</p>
                 </div>
               </Modal>
             )}

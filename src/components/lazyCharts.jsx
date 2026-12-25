@@ -39,7 +39,7 @@ function useCharts() {
 /** Same card chrome + chart-box height as the real ChartCard. */
 function ChartPlaceholder({ title, sub, size = '', legendRows = 0, foot = false }) {
   return (
-    <div className="card chart-card" aria-hidden="true">
+    <div className="card chart-card chart-placeholder" aria-hidden="true">
       <div className="row chart-card-head">
         <div className="chart-card-titles">
           <h3>{title}</h3>
@@ -47,7 +47,7 @@ function ChartPlaceholder({ title, sub, size = '', legendRows = 0, foot = false 
         </div>
         <span className="spacer" />
       </div>
-      <div className={`chart-box ${size}`} />
+      <div className={`chart-box chart-placeholder-box ${size}`} />
       {legendRows > 0 && (
         <div className="chart-legend chart-legend-rows">
           {Array.from({ length: legendRows }, (_, i) => (

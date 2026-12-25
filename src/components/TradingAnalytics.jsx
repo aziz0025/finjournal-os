@@ -7,7 +7,7 @@ import {
 import { Stat, toneOf } from './ui.jsx';
 import { CLOSE_REASONS, closeReasonCountsOf, resultOf, tradeStatusOf } from '../tradingMeta.js';
 import {
-  CH, tick, tooltipStyle, axisMoney, ChartCard, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars, areaGradient,
+  CH, tick, tooltipStyle, axisMoney, moneyAxisWidth, signedDomain, ChartCard, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars, areaGradient,
   AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from './charts.jsx';
 
@@ -26,16 +26,16 @@ const isClosed = (t) => tradeStatusOf(t) === 'closed';
 function MiniBars({ title, sub, rows, base, emptyHint }) {
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
   return (
-    <div className="card">
+    <div className="card mini-bars-card">
       <h3>{title}</h3>
       <p className="card-sub">{sub}</p>
       {rows.length ? (
         <div className="mini-bars">
           {rows.map((r) => (
             <div className="mini-bar-row" key={r.label}>
-              <span className="mini-bar-label">{r.label}</span>
+              <span className="mini-bar-label" title={r.label}>{r.label}</span>
               <span className="mini-bar-track">
-                <span className={`mini-bar-fill ${r.value < 0 ? 'neg-fill' : ''}`}
+                <span className={`mini-bar-fill ${r.value < 0 ? 'neg-fill' : r.value > 0 ? 'pos-fill' : 'zero-fill'}`}
                   style={{ width: `${r.value === 0 ? 0 : Math.max(2, clampPercent(Math.abs(r.value) / max * 100))}%` }} />
               </span>
               <span className={`mini-bar-value ${toneOf(r.value)}`}>
@@ -73,7 +73,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
   const winLossRows = [
     { name: 'Wins', amount: Number(winLoss.wins || 0), color: CH.green },
     { name: 'Losses', amount: Number(winLoss.losses || 0), color: CH.red },
-    { name: 'Breakeven', amount: Number(winLoss.breakeven || 0), color: CH.blue },
+    { name: 'Breakeven', amount: Number(winLoss.breakeven || 0), color: '#94a3b8' },
   ].filter((r) => r.amount > 0);
   const pnlSummary = payloadNetPnlBase(analytics);
   const netPnl = pnlSummary.value;
@@ -244,7 +244,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         </div>
       )}
       {analytics && (
-        <div className="grid grid-4 analytics-kpis kpi-cards">
+        <div className="grid grid-4 analytics-kpis kpi-cards analytics-kpis-reserve">
           <Stat accent="trading" label="Total trades" value={analytics.total_trades ?? trades.length}
             sub={`${countLabel(analytics.closed_trades ?? extra.closedCount, 'closed trade')} · ${openCount} open · ${pendingCount} pending · ${cancelledCount} cancelled`} />
           <Stat accent="saving" label="Win rate (excl. cancelled)" value={fmtPct(analytics.win_rate)}
@@ -264,7 +264,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         </div>
       )}
 
-      <div className="grid grid-3 close-reason-stats analytics-kpis kpi-cards" style={{ marginTop: 16 }}>
+      <div className="grid grid-3 close-reason-stats analytics-kpis kpi-cards analytics-kpis-reserve" style={{ marginTop: 16 }}>
         {CLOSE_REASONS.map(([value, label]) => (
           <Stat key={value}
             accent={value === 'take_profit' ? 'income' : value === 'stop_loss' ? 'expense' : 'trading'}
@@ -277,7 +277,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       </div>
 
       {analytics && (
-        <div className="grid grid-4 analytics-kpis kpi-cards" style={{ marginTop: 16 }}>
+        <div className="grid grid-4 analytics-kpis kpi-cards analytics-kpis-reserve" style={{ marginTop: 16 }}>
           <Stat accent="trading" label="Expectancy / trade"
             value={extra.expectancyValue == null ? '—' : fmtMoney(extra.expectancyValue, base)}
             tone={toneOf(extra.expectancyValue)} sub="Average closed-trade result" />
@@ -300,15 +300,16 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           sub={`Cumulative profit and loss from closed trades, in ${base}.`} />
       </div>
 
-      <div className="chart-pair" style={{ marginTop: 16 }}>
+      <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
         <ChartCard title="Drawdown" sub="How far below the equity peak you were, trade by trade."
           empty={!drawdown.length ? 'No drawdown data yet' : null}
           emptyHint="Drawdown appears once you have closed trades with a peak to fall from.">
           <AreaChart data={drawdown} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
             <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
             <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
-              interval="preserveStartEnd" minTickGap={16} padding={{ left: 16, right: 16 }} />
-            <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={axisMoney(base)} width={76} />
+              interval="preserveStartEnd" minTickGap={36} padding={{ left: 16, right: 16 }} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={axisMoney(base)}
+              domain={signedDomain} width={moneyAxisWidth(drawdown.map((r) => r.value), base)} />
             <Tooltip contentStyle={tooltipStyle}
               labelFormatter={(v, payload) => payload?.[0]?.payload?.tooltipLabel || v}
               formatter={(v) => [fmtMoney(Math.abs(v), base), 'Drawdown']} />
@@ -320,7 +321,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           sub="Net profit or loss per month, with trade counts." />
       </div>
 
-      <div className="chart-pair" style={{ marginTop: 16 }}>
+      <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
         <div>
           <DonutChart rows={winLossRows} base="" title="Wins, losses & breakeven"
             sub="Share of closed trades by outcome — cancelled trades are excluded from win rate."
@@ -338,8 +339,12 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           <BarChart data={extra.rrRows} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
             <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
             <XAxis dataKey="bucket" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
-              interval="preserveStartEnd" minTickGap={16} padding={{ left: 8, right: 8 }} />
-            <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={44} />
+              interval={0} minTickGap={4} padding={{ left: 8, right: 8 }}
+              angle={extra.rrRows.length > 5 ? -24 : 0}
+              textAnchor={extra.rrRows.length > 5 ? 'end' : 'middle'}
+              height={extra.rrRows.length > 5 ? 44 : 30} />
+            <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={40}
+              domain={[0, (max) => Math.max(1, Math.ceil(max * 1.15))]} />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,99,235,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
             <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]} maxBarSize={44}>
               {extra.rrRows.map((r, i) => <Cell key={i} fill={String(r.bucket).trim().startsWith('-') || String(r.bucket).includes('−') || String(r.bucket).includes('<') ? CH.red : CH.green} />)}
@@ -348,13 +353,13 @@ export default function TradingAnalytics({ analytics, trades, base }) {
         </ChartCard>
       </div>
 
-      <div className="grid grid-3" style={{ marginTop: 16 }}>
+      <div className="grid grid-3 breakdown-grid" style={{ marginTop: 16 }}>
         <BreakdownChart title="PnL by instrument" rows={normalizeBreakdown(analytics?.by_instrument)} base={base} />
         <BreakdownChart title="PnL by strategy" rows={normalizeBreakdown(analytics?.by_strategy)} base={base} />
         <BreakdownChart title="PnL by session" rows={normalizeBreakdown(analytics?.by_session)} base={base} />
       </div>
 
-      <div className="chart-pair" style={{ marginTop: 16 }}>
+      <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
         <MiniBars title="PnL by hour" sub="When you open trades — spot your best and worst hours."
           rows={extra.byHour} base={base}
           emptyHint="Close trades to see performance by hour of day." />

@@ -207,6 +207,7 @@ export function AttachmentStrip({ trade, onOpen }) {
         <StripThumb key={a.id} tradeId={trade.id} att={a} onOpen={() => onOpen(trade, a.id)} />
       ))}
       <button type="button" className="attach-count" onClick={() => onOpen(trade)}
+        aria-label={`${count} attachment${count === 1 ? '' : 's'} — open gallery`}
         title={`${count} attachment${count === 1 ? '' : 's'} — open gallery`}>
         <Icon name="paperclip" size={16} />{count}
       </button>
@@ -217,13 +218,19 @@ function StripThumb({ tradeId, att, onOpen }) {
   const url = useAttachmentUrl(tradeId, att);
   if (isPdf(att) || !url) {
     return (
-      <button type="button" className="attach-count" onClick={onOpen} title={att.filename || 'PDF attachment'}>
+      <button type="button" className="attach-count" onClick={onOpen}
+        aria-label={`Open ${att.filename || 'attachment'}`} title={att.filename || 'PDF attachment'}>
         <Icon name="file" size={16} />{isPdf(att) ? 'PDF' : '…'}
       </button>
     );
   }
-  return <img className="thumb" src={url} alt={att.caption || att.filename || 'Trade attachment'}
-    loading="lazy" decoding="async" title={att.caption || att.filename || ''} onClick={onOpen} />;
+  return (
+    <button type="button" className="attach-thumb-btn attach-strip-thumb-btn" onClick={onOpen}
+      aria-label={`Open ${att.caption || att.filename || 'attachment'}`}
+      title={att.caption || att.filename || ''}>
+      <img className="thumb" src={url} alt="" loading="lazy" decoding="async" />
+    </button>
+  );
 }
 
 /* ---------------- lightbox ---------------- */
@@ -266,7 +273,7 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
   return createPortal(
     <div className="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="Attachment viewer"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="lightbox-head">
+      <div className="lightbox-head lightbox-head-actions">
         <div className="lightbox-title">
           <strong title={att.filename}>{att.filename || 'Attachment'}</strong>
           <span className="muted small">
@@ -275,7 +282,8 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
             {items.length > 1 ? ` · ${index + 1} of ${items.length}` : ''}
           </span>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
+        <span className="lightbox-actions">
+        <button type="button" className="btn btn-ghost btn-sm lightbox-action-btn" disabled={busy}
           onClick={async () => { setBusy(true); try { await downloadAttachment(tradeId, att); } catch (e) { setError(describeError(e)); } finally { setBusy(false); } }}>
           <Icon name="download" size={16} />Download
         </button>
@@ -301,24 +309,25 @@ export function AttachmentLightbox({ tradeId, items, index, onIndex, onClose, on
             </button>
           </>
         )}
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close viewer">
+        <button type="button" className="icon-btn lightbox-action-btn lightbox-close-btn" onClick={onClose} aria-label="Close viewer">
           <Icon name="x" size={18} />
         </button>
+        </span>
       </div>
       {error && <div className="alert alert-error" role="alert" style={{ maxWidth: 1100, margin: '12px auto 0', width: '100%' }}>{error}</div>}
-      <div className="lightbox-stage">
+      <div className="lightbox-stage lightbox-stage-reserved" aria-busy={!url && !pdfUrl && !imgError && !error || undefined}>
         <button type="button" className="lightbox-nav" aria-label="Previous attachment"
           disabled={index <= 0} onClick={() => onIndex(index - 1)}><Icon name="chevronLeft" size={18} /></button>
         {isPdf(att)
           ? (pdfUrl
-            ? <iframe className="lightbox-pdf" src={pdfUrl} title={att.filename || 'PDF attachment'} />
-            : <p className="muted">Loading PDF…</p>)
+            ? <iframe className="lightbox-pdf lightbox-media-reserved" src={pdfUrl} title={att.filename || 'PDF attachment'} />
+            : <p className="muted lightbox-loading" role="status">Loading PDF…</p>)
           : (url && !imgError
-            ? <img className="lightbox-img" src={url} alt={att.caption || att.filename || 'Trade attachment'}
+            ? <img className="lightbox-img lightbox-media-reserved" src={url} alt={att.caption || att.filename || 'Trade attachment'}
                 onError={() => setImgError(true)} />
             : imgError
-              ? <p className="muted">This image could not be loaded. Try Download above, or close and reopen the viewer.</p>
-              : <p className="muted">Loading image…</p>)}
+              ? <p className="muted lightbox-error">This image could not be loaded. Try Download above, or close and reopen the viewer.</p>
+              : <p className="muted lightbox-loading" role="status">Loading image…</p>)}
         <button type="button" className="lightbox-nav" aria-label="Next attachment"
           disabled={index >= items.length - 1} onClick={() => onIndex(index + 1)}><Icon name="chevronRight" size={18} /></button>
       </div>
@@ -501,7 +510,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
                   <span className="attach-size">{fmtBytes(att.size_bytes)}{att.created_at ? ` · ${fmtDateTime(att.created_at)}` : ''}</span>
                   <CaptionPicker choice={edit.choice} custom={edit.custom}
                     onChange={(v) => setCaptionEdits((m) => ({ ...m, [att.id]: v }))} />
-                  <div className="attach-actions">
+                  <div className="attach-actions attach-actions-row">
                     {dirty && (
                       <button type="button" className="btn btn-gold" disabled={busyAttId === att.id}
                         onClick={() => saveCaption(att)}>
@@ -560,7 +569,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
                   disabled={item.status === 'uploading'}
                   onChange={({ choice, custom }) => patchQueue(item.key, { captionChoice: choice, customCaption: custom })} />
                 {item.error && <p className="attach-error" role="alert">{item.error}</p>}
-                <div className="attach-actions">
+                <div className="attach-actions attach-actions-row">
                   {item.status === 'error' && tradeId && (
                     <button type="button" className="btn btn-gold"
                       onClick={() => {

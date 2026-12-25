@@ -20,8 +20,8 @@ import {
  * user-entered names are the user's own text and never translate.
  */
 function ShoppingName({ row }) {
-  if (isUnrenamedShoppingPreset(row)) return <>{row.name}</>;
-  return <span data-no-translate="">{row.name}</span>;
+  if (isUnrenamedShoppingPreset(row)) return <bdi className="shopping-name-bidi">{row.name}</bdi>;
+  return <bdi className="shopping-name-bidi" data-no-translate="">{row.name}</bdi>;
 }
 const noTranslateProps = (row) => (isUnrenamedShoppingPreset(row)
   ? {} : { 'data-no-translate': '' });
@@ -616,7 +616,7 @@ export default function Shopping() {
         <span className="shopping-list-name">
           {list.name}
           {isTemplateList(list) && (
-            <span className="badge badge-pending" style={{ marginLeft: 8 }}>Template</span>
+            <span className="badge badge-pending" style={{ marginInlineStart: 8 }}>Template</span>
           )}
         </span>
         <span className="muted small">
@@ -643,7 +643,7 @@ export default function Shopping() {
       <div className="page-head row">
         <div>
           <h2>Shopping</h2>
-          <p>Shopping lists, checklists and reusable templates — every item is its Type and Category (for example Fruits, then Apple), grouped under its type and checked off as you shop.</p>
+          <p className="page-intro intro-text">Shopping lists, checklists and reusable templates — every item is its Type and Category (for example Fruits, then Apple), grouped under its type and checked off as you shop.</p>
         </div>
         <span className="spacer" />
         <button className="btn btn-gold" onClick={() => setListForm({
@@ -723,7 +723,7 @@ export default function Shopping() {
                     <h3 style={{ overflowWrap: 'anywhere' }}>
                       {selected.name}
                       {isTemplateList(selected) && (
-                        <span className="badge badge-pending" style={{ marginLeft: 8 }}>Template</span>
+                        <span className="badge badge-pending" style={{ marginInlineStart: 8 }}>Template</span>
                       )}
                     </h3>
                     <p className="muted small" style={{ marginTop: 4 }}>
@@ -758,7 +758,7 @@ export default function Shopping() {
                   </p>
                 </div>
 
-                <div className="row shopping-actions" style={{ marginTop: 14 }}>
+                <div className="row shopping-actions shopping-toolbar" role="group" aria-label="List actions" style={{ marginTop: 14 }}>
                   <button className="btn btn-sm" disabled={busy} onClick={() => setListForm({
                     id: selected.id, name: selected.name,
                     date: selected.date || '', store: selected.store || '',
@@ -815,7 +815,7 @@ export default function Shopping() {
                   </button>
                 </div>
 
-                <form className="shopping-quick-add" onSubmit={quickAdd}>
+                <form className="shopping-quick-add shopping-toolbar shopping-quick-add-toolbar" onSubmit={quickAdd}>
                   {classificationFields(quick, setQuick, 'quick', true)}
                   <Field label="Quantity">
                     <QuantityStepper
@@ -871,12 +871,12 @@ export default function Shopping() {
                   {SHOPPING_UNITS.map((unit) => <option key={unit} value={unit} />)}
                 </datalist>
 
-                <div className="row shopping-filters" style={{ marginTop: 16 }}>
-                  <div className="segmented" role="group" aria-label="Show items">
+                <div className="row shopping-filters shopping-toolbar shopping-filter-toolbar" style={{ marginTop: 16 }}>
+                  <div className="segmented shopping-filter-group" role="group" aria-label="Show items">
                     {[['all', 'All'], ['remaining', 'Remaining'], ['checked', 'Checked']]
                       .map(([id, label]) => (
-                        <button key={id} type="button"
-                          className={filter === id ? 'active' : ''}
+                        <button key={id} type="button" aria-pressed={filter === id}
+                          className={`segmented-btn${filter === id ? ' active' : ''}`}
                           onClick={() => setFilter(id)}>{label}</button>
                       ))}
                   </div>
@@ -895,7 +895,7 @@ export default function Shopping() {
                   )}
                   <span className="spacer" />
                   <input
-                    className="shopping-search"
+                    className="shopping-search shopping-search-input"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search items…"
@@ -926,11 +926,13 @@ export default function Shopping() {
                         aria-label={group.name}
                       >
                         <h4 className="shopping-group-heading">
-                          {group.unclassified ? 'Unclassified'
-                            : group.typeRow
-                              ? <ShoppingName row={group.typeRow} />
-                              : <span data-no-translate="">{group.name}</span>}
-                          <span className="muted small">
+                          <bdi className="shopping-group-name">
+                            {group.unclassified ? 'Unclassified'
+                              : group.typeRow
+                                ? <ShoppingName row={group.typeRow} />
+                                : <span data-no-translate="">{group.name}</span>}
+                          </bdi>
+                          <span className="muted small shopping-group-count" dir="auto">
                             {' · '}
                             {`${group.checked_items}/${group.total_items} checked`}
                           </span>
@@ -941,15 +943,19 @@ export default function Shopping() {
                             return (
                               <li key={item.id}
                                 className={`shopping-item${item.checked ? ' checked' : ''}`}>
-                                <label className="shopping-check">
+                                <label className={`shopping-check shopping-toggle ${item.checked ? 'is-checked' : 'is-unchecked'}`}
+                                  title={item.checked ? 'Bought' : 'Not bought yet'}>
                                   <input
-                                    type="checkbox"
-                                    checked={item.checked}
+                                    type="checkbox" role="switch"
+                                    checked={item.checked} aria-checked={Boolean(item.checked)}
                                     onChange={() => toggleItem(item)}
                                     aria-label={`Mark ${display.name} as ${item.checked ? 'not bought' : 'bought'}`}
                                   />
                                   <span className="shopping-check-box" aria-hidden="true">
                                     {item.checked && <Icon name="check" size={16} />}
+                                  </span>
+                                  <span className="shopping-check-state" aria-hidden="true">
+                                    {item.checked ? 'Bought' : 'To buy'}
                                   </span>
                                 </label>
                                 <span className="shopping-item-main">
@@ -1236,15 +1242,16 @@ export default function Shopping() {
                 />
               </Field>
               <Field label="Reusable template" span>
-                <span className="switch-row" style={{ padding: 0 }}>
-                  <span className="small">
+                <span className={`switch-row shopping-switch-row ${listForm.is_template ? 'is-on' : 'is-off'}`} style={{ padding: 0 }}>
+                  <span className="small switch-state-label">
                     {listForm.is_template
                       ? 'Template — create fresh lists from it'
                       : 'Regular shopping list'}
                   </span>
                   <span className="switch">
                     <input
-                      type="checkbox" checked={Boolean(listForm.is_template)}
+                      type="checkbox" role="switch" aria-checked={Boolean(listForm.is_template)}
+                      checked={Boolean(listForm.is_template)}
                       aria-label="Reusable template"
                       onChange={(e) => setListForm({
                         ...listForm, is_template: e.target.checked,
@@ -1317,11 +1324,12 @@ export default function Shopping() {
                 />
               </Field>
               <Field label="Checked">
-                <span className="switch-row" style={{ padding: 0 }}>
-                  <span className="small">{itemForm.checked ? 'Bought' : 'Not bought yet'}</span>
+                <span className={`switch-row shopping-switch-row ${itemForm.checked ? 'is-on' : 'is-off'}`} style={{ padding: 0 }}>
+                  <span className="small switch-state-label">{itemForm.checked ? 'Bought' : 'Not bought yet'}</span>
                   <span className="switch">
                     <input
-                      type="checkbox" checked={itemForm.checked}
+                      type="checkbox" role="switch" aria-checked={Boolean(itemForm.checked)}
+                      checked={itemForm.checked}
                       aria-label="Item checked"
                       onChange={(e) => setItemForm({ ...itemForm, checked: e.target.checked })}
                     />
