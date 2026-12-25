@@ -1859,6 +1859,37 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.1 (Live-verification fixes, frontend only)
+
+Visual/session-fix release only — no calculation, data, SQL,
+Edge Function or secret change (schema_version stays
+13.18.1), and the approved 1px box-border look is unchanged:
+
+- Trading journal desktop table: the Actions column now
+  contains Reopen/Edit/Delete (and the four pending-state
+  buttons) on one line with nothing clipped at the table's
+  right edge, and the Strategy / Session heading and text
+  stay inside their column. Column shares sum to 100% at a
+  1500px table minimum; narrower widths scroll inside the box.
+- Budgets, Planning and Work Hours month picker shows the
+  full month label (for example "December 2026") without
+  ellipsis truncation.
+- Market no longer shows "Please sign in again." to a
+  signed-in user with a valid session: it sends an explicit
+  fresh access token (refreshing first when the cached one is
+  stale) and retries once after a forced refresh on 401.
+  Only a truly expired session reports the app's usual
+  session-expired message. Market stays light and read-only
+  with exactly 10 symbols; no IG secret or endpoint change.
+- Desktop layout: the phone bottom navigation no longer
+  appears beside the sidebar at desktop widths (a stage-2
+  rule had overridden its hiding), and content uses up to
+  1680px instead of stopping at 1440px with a wide empty band.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.1.txt` and wait
+for Pages. No SQL to run, no Edge Function redeploy. Open the
+app: it updates itself, starts on Home, shows 13.19.1.
+
 ## Upgrade to v13.19.0 (Stage 2 consistency unification, frontend only)
 
 Visual-consistency release only — no calculation, data, SQL,

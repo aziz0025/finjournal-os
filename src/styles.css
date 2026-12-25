@@ -5035,3 +5035,70 @@ tbody tr:hover{background:var(--surface-2)}
   .fj-doc th,.fj-doc td{font-size:8.5pt}
   .fj-doc .stat-label{font-size:7.5pt}
 }
+
+/* ============================================================
+   v13.19.1 — Live-verification fixes (screen only).
+   Journal Actions/Strategy columns contained, month picker
+   full label, bottom nav phone-only, desktop content width.
+   Approved 1px box border and design identity unchanged.
+   ============================================================ */
+:root{--fj-css-version:13.19.1}
+@media screen{
+  /* Bottom/mobile nav is phone-only. The v13.19.0
+     .bottom-nav-slots{display:grid} rule was unconditional and
+     overrode the base .bottom-nav{display:none} at desktop,
+     showing mobile navigation beside the sidebar. */
+  @media(min-width:641px){
+    .bottom-nav,.bottom-nav-slots{display:none!important}
+  }
+  @media(max-width:640px){
+    .bottom-nav-slots{display:grid}
+  }
+  /* Desktop content uses the available width sensibly instead
+     of stopping at 1440px and leaving a wide empty band (which
+     also squeezed the journal table at 1920px). */
+  .main{max-width:1680px}
+  /* Month picker: full "December 2026" label, never ellipsis.
+     Root causes were the fixed 190px .month-nav width and an
+     earlier higher-specificity overflow:hidden on the text. */
+  .month-nav .month-picker{width:228px;flex:0 0 auto}
+  .month-picker-wide{min-width:228px}
+  .month-picker-btn .month-picker-text{flex:1 1 auto;min-width:0;
+    overflow:visible;text-overflow:clip;white-space:nowrap}
+  @media(max-width:640px){
+    .month-nav .month-picker{flex:1 1 auto;width:auto;min-width:0}
+    .month-picker-wide{min-width:0}
+  }
+  /* Trading journal: Actions column wide enough for
+     Reopen/Edit/Delete on one line with no clipped text, and
+     Strategy/Session heading + text fully inside its column.
+     Percentages sum to 100; at the 1500px table minimum the
+     Actions column is ~240px (four pending-state buttons fit) and Strategy ~172px. Below that
+     the wrap scrolls horizontally inside its box. */
+  .journal-table{table-layout:fixed;width:100%;min-width:1500px}
+  .journal-table th:nth-child(1),.journal-table td:nth-child(1){width:10.5%}
+  .journal-table th:nth-child(2),.journal-table td:nth-child(2){width:8.5%}
+  .journal-table th:nth-child(3),.journal-table td:nth-child(3){width:7.5%}
+  .journal-table th:nth-child(4),.journal-table td:nth-child(4){width:6.5%}
+  .journal-table th:nth-child(5),.journal-table td:nth-child(5){width:8%}
+  .journal-table th:nth-child(6),.journal-table td:nth-child(6){width:3.5%}
+  .journal-table th:nth-child(7),.journal-table td:nth-child(7){width:8%}
+  .journal-table th:nth-child(8),.journal-table td:nth-child(8){width:5%}
+  .journal-table th:nth-child(9),.journal-table td:nth-child(9){width:7%}
+  .journal-table th:nth-child(10),.journal-table td:nth-child(10){width:11.5%}
+  .journal-table th:nth-child(11),.journal-table td:nth-child(11){width:4.5%}
+  .journal-table th:nth-child(12),.journal-table td:nth-child(12){width:3.5%}
+  .journal-table th:nth-child(13),.journal-table td:nth-child(13){width:16%}
+  .journal-table th:nth-child(10),.journal-table th:nth-child(13){
+    white-space:nowrap;overflow:visible;text-overflow:clip}
+  .journal-actions{display:flex;flex-wrap:nowrap;gap:6px;
+    min-width:0;justify-content:flex-end}
+  .journal-actions .btn{flex:0 1 auto;min-width:0;padding:4px 8px;
+    font-size:.75rem;white-space:nowrap;overflow:visible;
+    text-overflow:clip}
+  .journal-strategy-name{display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;overflow-wrap:anywhere;line-height:1.35}
+  .journal-session{white-space:normal;overflow:hidden;
+    overflow-wrap:anywhere;text-overflow:clip}
+}

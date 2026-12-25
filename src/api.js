@@ -472,7 +472,7 @@ async function deleteRows(table, build, { expect = 1 } = {}) {
   if (expect >= 1 && count === 0) notFound();
   return count;
 }
-async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
+async function invokeEdge(name, body, { timeoutMs = 30_000, headers } = {}) {
   requireConfigured();
   // Bounded wait: a hung Edge Function must surface as an error the
   // page can retry, not spin forever (v13.14.5 Market timeouts).
@@ -481,7 +481,7 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
   let data; let error;
   try {
     ({ data, error } = await supabase.functions.invoke(name, {
-      body, signal: controller.signal,
+      body, signal: controller.signal, ...(headers ? { headers } : {}),
     }));
   } catch (err) {
     if (controller.signal.aborted) {
@@ -507,8 +507,49 @@ async function invokeEdge(name, body, { timeoutMs = 30_000 } = {}) {
  *  slowed the app). Body: {action:'snapshot'} only.
  *  Resolves {configured:false,...} (HTTP 200) when IG secrets are
  *  not set yet, so the Market page can show setup instructions. */
+/* A signed-in user must never see Market's "Please sign in
+ * again." while the rest of the app works: functions.invoke
+ * would otherwise send whatever access token the client has
+ * cached, which can be stale/expired (auto-refresh timer paused
+ * in a hidden tab, another tab rotated the refresh token, …)
+ * even though the session itself is still valid. So Market
+ * always sends an explicit fresh token: refresh first when the
+ * stored one is expired or about to expire, and on a 401
+ * refresh once and retry once. Only when there is truly no
+ * refreshable session does it report the same session-expired
+ * message as the rest of the app. */
+async function freshSessionToken({ forceRefresh = false } = {}) {
+  requireConfigured();
+  let session = await currentSession().catch(() => null);
+  const expiresAtMs = Number(session?.expires_at || 0) * 1000;
+  const stale = !session?.access_token
+    || (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000);
+  if (forceRefresh || stale) {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (!error && data?.session?.access_token) session = data.session;
+    else if (forceRefresh || !session?.access_token
+      || (expiresAtMs > 0 && expiresAtMs <= Date.now())) {
+      session = null;
+    }
+  }
+  if (!session?.access_token) fail(401, STATUS_MESSAGES[401], 'unauthorized');
+  storeSessionToken(session);
+  return session.access_token;
+}
 export async function fetchMarketPrices(body = { action: 'snapshot' }) {
-  return invokeEdge('market-prices', body, { timeoutMs: 25_000 });
+  const call = async (forceRefresh) => invokeEdge('market-prices', body, {
+    timeoutMs: 25_000,
+    headers: { Authorization: `Bearer ${await freshSessionToken({ forceRefresh })}` },
+  });
+  try {
+    return await call(false);
+  } catch (err) {
+    if (err?.status !== 401) throw err;
+    // Stale cached token: one forced refresh + one retry. If the
+    // session is truly gone, freshSessionToken throws the app's
+    // consistent session-expired message instead.
+    return call(true);
+  }
 }
 async function audit(action, details = {}) {
   try { await supabase.rpc('log_audit', { p_action: action, p_details: details }); } catch { /* best-effort */ }
