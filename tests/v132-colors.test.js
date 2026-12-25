@@ -48,7 +48,7 @@ const report = {
 };
 
 test('v13.14.5 version (v13.2 palette superseded)', () => {
-  assert.equal(APP_VERSION, '13.18.2');
+  assert.equal(APP_VERSION, '13.18.3');
 });
 
 test('v13.2 solid/50% fills are gone from PDF, print and email', async () => {

@@ -129,7 +129,7 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
         </DetailRow>
         <DetailRow label="High">{formatMarketPrice(clean?.high, def.symbol)}</DetailRow>
         <DetailRow label="Low">{formatMarketPrice(clean?.low, def.symbol)}</DetailRow>
-        <DetailRow label="Status">{status}</DetailRow>
+        <DetailRow label="Status">{stale && clean?.mid !== null ? 'Stale' : status}</DetailRow>
         <DetailRow label="Updated">
           {updated ? formatMarketDateTime(updated, timeZone) : '—'}
         </DetailRow>
@@ -255,7 +255,8 @@ export default function Market({ user }) {
 
   // Header and every card share the user's Settings timezone.
   const timeZone = user?.timezone || undefined;
-  const configured = snapshot?.configured !== false;
+  const configured = Boolean(snapshot) && snapshot.configured !== false;
+  const hasQuotes = Array.isArray(snapshot?.quotes) && snapshot.quotes.length > 0;
   const stale = snapshot ? isSnapshotStale(snapshot.fetched_at, nowMs) : false;
   const environment = snapshot?.environment;
 
@@ -267,9 +268,11 @@ export default function Market({ user }) {
             <h2>
               Market{' '}
               {snapshot && configured ? (
-                stale
-                  ? <span className="market-stale-badge">Stale</span>
-                  : <span className="market-live-badge">Live</span>
+                !autoRefresh
+                  ? <span className="market-stale-badge">Paused</span>
+                  : stale
+                    ? <span className="market-stale-badge">Stale</span>
+                    : <span className="market-live-badge">Live</span>
               ) : null}
             </h2>
             <p className="muted">
@@ -324,7 +327,7 @@ export default function Market({ user }) {
           />
         ) : null}
 
-        {configured ? (
+        {configured && hasQuotes ? (
           <div className="market-quotes">
             {MARKET_SYMBOLS.map((def) => (
               <QuoteCard

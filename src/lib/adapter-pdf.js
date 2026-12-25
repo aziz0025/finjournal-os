@@ -1992,7 +1992,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
       ops.push(`BT /${font} 7.5 Tf 0 Tc ${rgb(color)} rg ${drawX.toFixed(1)} 26 Td `
         + `${pdfString(clean)} Tj ET`);
     };
-    footerText('FinJournal OS | Confidential Financial Report', MARGIN, 'left', 0);
+    footerText('FinJournal OS | Confidential Financial Report |', MARGIN, 'left', 0);
     footerText(`Page ${index + 1} of ${totalPages}`,
       MARGIN + CONTENT_W - 120, 'right', 120, NAVY, 'F2');
     if (index > 0) { // running head

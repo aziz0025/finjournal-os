@@ -69,7 +69,7 @@ const pdfText = (raw) => raw.replace(/\\([0-7]{3})/g, (m, oct) => String.fromCha
   .replace(/\\([()\\])/g, '$1');
 
 test('v12.9 version', () => {
-  assert.equal(APP_VERSION, '13.18.2');
+  assert.equal(APP_VERSION, '13.18.3');
 });
 
 test('v13.3 PDF: 40% main/semantic palette, KPI cards, charts, footer', async () => {

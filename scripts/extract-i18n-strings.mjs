@@ -272,6 +272,15 @@ export function invariantReason(s) {
   if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return 'colour';
   if (/\.(js|jsx|css|json|csv|pdf|png|jpe?g|svg|zip|html|txt|tsv|webmanifest)$/i.test(s)
     && !s.includes(' ')) return 'file name';
+  // Real SQL only: UI copy such as "Delete all transactions",
+  // "Create your account" or "Select all" is translatable text,
+  // never SQL, and must reach the dictionaries.
+  if (/^select\s+[\s\S]+\sfrom\s/i.test(s)
+    || /^insert\s+into\s/i.test(s)
+    || /^update\s+\S+\s+set\s/i.test(s)
+    || /^delete\s+from\s/i.test(s)
+    || /^(create|alter|drop)\s+(or\s+replace\s+)?(unique\s+)?(table|index|policy|function|trigger|view|schema|type|extension|sequence|role)\b/i.test(s)
+    || /^(grant|revoke)\s+[\s\S]+\s(on|to|from)\s/i.test(s)) return 'SQL';
   if (/^[a-z][a-z0-9-]*([ ][a-z][a-z0-9-]*)+$/.test(s)) return 'CSS class list';
   if (/^[MLHVCSQTAZmlhvcsqtaz0-9 .,-]+$/.test(s) && /\d/.test(s)
     && /[MLHVCSQTAZ]/.test(s)) return 'SVG path data';
@@ -279,7 +288,6 @@ export function invariantReason(s) {
   if (/^[a-z]+\/[a-z0-9.+-]+$/i.test(s)) return 'MIME type';
   if (/^&?[a-z_]+=[^ ]*$/.test(s)) return 'query string';
   if (/\\[dwsb]|\[\^|\.\*|\(\?/.test(s)) return 'regular expression';
-  if (/^(select|insert|update|delete|create|alter|drop|grant|revoke)\s/i.test(s)) return 'SQL';
   if (/^[A-Za-z]+\/[A-Za-z_]+$/.test(s) && s.includes('_')) return 'timezone id';
 
   if (/^__[a-z]+__$/.test(s)) return 'sentinel value';

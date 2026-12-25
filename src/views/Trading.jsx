@@ -412,7 +412,7 @@ export default function Trading({ user, sub, onSubChange }) {
                 const pnl = pnlOfTrade(t, status);
                 return (
                 <tr key={t.id}>
-                  <td>{fmtDateTime(t.opened_at)}{t.closed_at && <div className="muted small">closed {fmtDateTime(t.closed_at)}</div>}</td>
+                  <td className="journal-when">{fmtDateTime(t.opened_at)}{t.closed_at && <div className="muted small">closed {fmtDateTime(t.closed_at)}</div>}</td>
                   <td>
                     <strong>{t.instrument}</strong>
                     <span className="journal-badges">
@@ -421,17 +421,17 @@ export default function Trading({ user, sub, onSubChange }) {
                     </span>
                     {t.notes && <div className="muted small journal-notes" data-no-translate>{t.notes}</div>}
                   </td>
-                  <td className="small">{accountNameOf(t)}</td>
+                  <td className="small journal-account">{accountNameOf(t)}</td>
                   <td><span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span></td>
-                  <td>{fmtNum(t.entry_price, 5)}{t.exit_price != null && status === 'closed'
+                  <td className="num-cell journal-entry">{fmtNum(t.entry_price, 5)}{t.exit_price != null && status === 'closed'
                     ? ` → ${fmtNum(t.exit_price, 5)}`
                     : status === 'pending' ? ' → pending'
                       : status === 'cancelled' ? ' → cancelled' : ' → open'}</td>
-                  <td>{t.lot_size ?? '—'}</td>
-                  <td className="small">{t.stop_loss ?? '—'} / {t.take_profit ?? '—'}</td>
-                  <td>{t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`}
+                  <td className="num-cell">{t.lot_size ?? '—'}</td>
+                  <td className="small num-cell">{t.stop_loss ?? '—'} / {t.take_profit ?? '—'}</td>
+                  <td className="num-cell">{t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`}
                     {(t.mae != null || t.mfe != null) && <div className="muted small">MAE {t.mae ?? '—'} · MFE {t.mfe ?? '—'}</div>}</td>
-                  <td className={toneOf(pnl)}>
+                  <td className={`num-cell ${toneOf(pnl)}`}>
                     <strong>{pnl == null ? '—' : fmtMoney(pnl, t.currency || base)}</strong>
                     {status === 'open' && pnl != null && <div className="muted small">floating</div>}
                     {status === 'closed' && pnl != null && (t.currency || base) !== base && (
@@ -442,7 +442,7 @@ export default function Trading({ user, sub, onSubChange }) {
                           : null
                     )}
                   </td>
-                  <td className="small">{t.strategy || '—'}
+                  <td className="small journal-strategy">{t.strategy || '—'}
                     <div className="muted">{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
                   </td>
                   <td className="small">{t.emotions || '—'}</td>

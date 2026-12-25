@@ -9,7 +9,7 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 const RING = {
-  blue: '#35a2f5', red: '#f26d85', near: '#e8ba57',
+  blue: '#35a2f5', red: '#f26d85', near: '#e8ba57', green: '#34c795',
   track: 'rgba(127,146,171,.22)',
 };
 
@@ -25,7 +25,7 @@ export function ProgressRing({
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const auto = pct > 100 ? RING.red : pct >= 85 ? RING.near : RING.blue;
-  const ringColor = color || (tone === 'over' ? RING.red : tone === 'near' ? RING.near : tone === 'done' ? CH.green : auto);
+  const ringColor = color || (tone === 'over' ? RING.red : tone === 'near' ? RING.near : tone === 'done' ? RING.green : auto);
   return (
     <div className="progress-ring" style={{ width: size, height: size }} role="img"
       aria-label={`${Math.round(pct)} percent${sub ? ` — ${sub}` : ''}`}>

@@ -853,7 +853,7 @@ export default function Reports({ user, modules }) {
           )}
 
           <div className="fj-doc-footer">
-            <span>FinJournal OS | Confidential Financial Report</span>
+            <span>FinJournal OS | Confidential Financial Report |</span>
             <span>Generated {report.generated_at_label || fmtDate(today())}</span>
           </div>
         </div>

@@ -10,7 +10,7 @@ import { offlineAnswer } from '../src/lib/offlineAi.js';
 import { parseNumber } from '../src/lib/numeric.js';
 
 test('v13.11.1 parity: version, exact types, hash routing', () => {
-  assert.equal(APP_VERSION, '13.18.2');
+  assert.equal(APP_VERSION, '13.18.3');
   assert.deepEqual(SEEDED_STRUCTURE, [
     ['Income', ['Fixed', 'Variable']],
     ['Expenses', ['Needed', 'Wanted']],

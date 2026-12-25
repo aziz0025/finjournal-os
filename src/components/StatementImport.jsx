@@ -730,7 +730,8 @@ export default function StatementImport({
                                 aria-label={`Include ${row.description}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
-                            <td className="date-cell" data-label="Date">{fmtDate(row.date)} && row.toDate !== row.date && (
+                            <td className="date-cell" data-label="Date">{fmtDate(row.date)}
+                              {row.toDate && row.toDate !== row.date && (
                                 <div className="muted small">→ {fmtDate(row.toDate)}</div>
                               )}
                             </td>
@@ -800,7 +801,8 @@ export default function StatementImport({
                                 aria-label={`Include ${row.description}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
-                            <td className="date-cell" data-label="Date">{fmtDate(row.date)}</td> && (
+                            <td className="date-cell" data-label="Date">{fmtDate(row.date)}</td>
+                            {isRobotTx && (
                               <td data-label="Bank"><strong>{row.bankLabel}</strong>
                                 {row.accountHint && (
                                   <div className="muted small">{row.accountHint}</div>

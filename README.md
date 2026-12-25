@@ -1859,6 +1859,38 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.18.3 (Stage 1 visual fixes, frontend only)
+
+Visual-fix release only — no calculation, data, SQL, Edge
+Function or secret change (schema_version stays 13.18.1), and
+the approved box-border look is unchanged:
+
+- Fixed: a budget/plan that reached its goal no longer breaks
+  the Budgets/Planning section (progress-ring colour), and the
+  statement-import preview no longer prints raw code text or
+  shifts the Bank column.
+- Dialogs are Jet Black with a blue border and their sticky
+  footer no longer clips the last field; every select shows a
+  chevron again (right side, left side in Persian RTL).
+- Delete/create/select wording is now translated in Deutsch
+  and فارسی (the coverage extractor no longer mistakes it
+  for SQL).
+- Market shows no empty "Unknown" cards before data or after
+  an error, Paused/Stale labels agree, and card heights in a
+  row are equal. Trading journal rows are compact with
+  right-aligned numbers and one-line actions.
+- Desktop report print keeps content blocks whole on one page
+  and the footer reads "FinJournal OS | Confidential
+  Financial Report | Page X of Y" (PDF too); report colours
+  and calculations are untouched.
+- Phone: trading-account movement notes stay visible, the
+  Shopping quantity stepper fits its column, and Finance
+  calendar day amounts are readable instead of cut off.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.18.3.txt` and wait
+for Pages. No SQL to run, no Edge Function redeploy. Open the
+app: it updates itself, starts on Home, shows 13.18.3.
+
 ## Upgrade to v13.18.2 (load speed, frontend only)
 
 Speed release only — no calculation, data, design, SQL, Edge
