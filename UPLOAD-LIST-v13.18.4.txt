@@ -1,0 +1,29 @@
+FinJournal OS SITE edition v13.18.4 — GitHub upload list
+Trading journal desktop table overflow fix, FRONTEND ONLY.
+No calculation, data, SQL, Edge Function or secret change;
+schema_version stays 13.18.1 and market-prices is not
+redeployed. Approved box border look unchanged. Entry/exit
+stack on two right-aligned lines, Opened/closed wraps in a
+widened column, Strategy clamped to two lines, cells contain
+overflow, table scrolls inside its box below 1280px.
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: it updates itself, starts on Home, shows
+13.18.4. No SQL, no Edge redeploy, no secret changes.
+
+Changed runtime files (text-only, UTF-8):
+README.md
+UPLOAD-LIST-v13.18.4.txt
+index.html
+package-lock.json
+package.json
+public/sw.js
+public/version.json
+src/lib/compute.js
+src/lib/money.js
+src/styles.css
+src/utils.js
+src/views/Trading.jsx
+
+Test files: tests/v13184-journal-table-overflow.test.js plus
+version-string updates in other tests/*.test.js.

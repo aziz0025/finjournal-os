@@ -1859,6 +1859,27 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.18.4 (Trading journal table overflow fix, frontend only)
+
+Visual-fix release only — no calculation, data, SQL, Edge
+Function or secret change (schema_version stays 13.18.1), and
+the approved box-border look is unchanged:
+
+- Trading journal desktop table: the Opened/closed line no
+  longer runs under the Instrument badge, Entry and Exit stack
+  on two right-aligned lines instead of overflowing into Lot,
+  and Strategy is bounded to two lines (full text on hover)
+  with the session on one line. Column shares were
+  redistributed (Opened and Strategy wider); below the
+  table's 1280px minimum it scrolls horizontally inside its
+  box rather than squeezing or overlapping columns. Numeric
+  right alignment and one-line Edit/Delete actions are kept;
+  phone trade cards are unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.18.4.txt` and wait
+for Pages. No SQL to run, no Edge Function redeploy. Open the
+app: it updates itself, starts on Home, shows 13.18.4.
+
 ## Upgrade to v13.18.3 (Stage 1 visual fixes, frontend only)
 
 Visual-fix release only — no calculation, data, SQL, Edge

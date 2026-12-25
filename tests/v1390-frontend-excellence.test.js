@@ -5,7 +5,7 @@ import { APP_VERSION } from '../src/utils.js';
 const read=(f)=>readFileSync(new URL(`../${f}`,import.meta.url),'utf8');
 const css=read('src/styles.css');
 const layer=css.slice(css.indexOf('v13.9.0 — frontend excellence'), css.indexOf('/* v13.17.3 — trilingual UI'));
-test('v13.14.5 version',()=>{assert.equal(APP_VERSION,'13.18.3');assert.ok(read('package.json').includes('13.18.3'))});
+test('v13.14.5 version',()=>{assert.equal(APP_VERSION,'13.18.4');assert.ok(read('package.json').includes('13.18.4'))});
 test('v13.11.0 screen-only formal identity preserved',()=>{
   assert.ok(layer.includes('@media screen{'));assert.ok(!layer.includes('@media print'));
   assert.ok(!/linear-gradient|radial-gradient|backdrop-filter/.test(layer));});

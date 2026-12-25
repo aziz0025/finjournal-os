@@ -423,10 +423,13 @@ export default function Trading({ user, sub, onSubChange }) {
                   </td>
                   <td className="small journal-account">{accountNameOf(t)}</td>
                   <td><span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span></td>
-                  <td className="num-cell journal-entry">{fmtNum(t.entry_price, 5)}{t.exit_price != null && status === 'closed'
-                    ? ` → ${fmtNum(t.exit_price, 5)}`
-                    : status === 'pending' ? ' → pending'
-                      : status === 'cancelled' ? ' → cancelled' : ' → open'}</td>
+                  <td className="num-cell journal-entry">
+                    <span className="journal-entry-line">{fmtNum(t.entry_price, 5)}</span>
+                    <span className="journal-entry-line muted">{t.exit_price != null && status === 'closed'
+                      ? `→ ${fmtNum(t.exit_price, 5)}`
+                      : status === 'pending' ? '→ pending'
+                        : status === 'cancelled' ? '→ cancelled' : '→ open'}</span>
+                  </td>
                   <td className="num-cell">{t.lot_size ?? '—'}</td>
                   <td className="small num-cell">{t.stop_loss ?? '—'} / {t.take_profit ?? '—'}</td>
                   <td className="num-cell">{t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`}
@@ -442,8 +445,9 @@ export default function Trading({ user, sub, onSubChange }) {
                           : null
                     )}
                   </td>
-                  <td className="small journal-strategy">{t.strategy || '—'}
-                    <div className="muted">{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
+                  <td className="small journal-strategy">
+                    <span className="journal-strategy-name" title={t.strategy || undefined}>{t.strategy || '—'}</span>
+                    <div className="muted journal-session" title={`${t.session || ''}${t.close_session ? ` → ${t.close_session}` : ''}` || undefined}>{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
                   </td>
                   <td className="small">{t.emotions || '—'}</td>
                   <td>{tradeFiles(t)}</td>

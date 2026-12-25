@@ -4657,3 +4657,58 @@ tbody tr:hover{background:var(--surface-2)}
   .fj-doc tr{break-inside:avoid!important;
     page-break-inside:avoid!important}
 }
+
+/* ============================================================
+   v13.18.4 — Trading journal desktop table overflow fix.
+   The v13.18.3 nowrap Opened/Entry cells were wider than
+   their fixed-layout columns, so text spilled over the
+   neighbouring Instrument/Lot columns. Entry and exit now
+   stack on two right-aligned lines, Opened/closed may wrap
+   inside its widened column, Strategy is clamped to two
+   lines (full text in title), and every cell contains its
+   own overflow so nothing can superimpose. Below the
+   table's 1280px minimum the wrap scrolls horizontally
+   inside its box instead of squeezing columns. Mobile
+   cards are untouched; box border look unchanged.
+   ============================================================ */
+:root{--fj-css-version:13.18.4}
+@media screen{
+  .journal-table{table-layout:fixed;width:100%;min-width:1280px}
+  .journal-table th:nth-child(1),.journal-table td:nth-child(1){width:12%}
+  .journal-table th:nth-child(2),.journal-table td:nth-child(2){width:9.5%}
+  .journal-table th:nth-child(3),.journal-table td:nth-child(3){width:7.5%}
+  .journal-table th:nth-child(4),.journal-table td:nth-child(4){width:6.5%}
+  .journal-table th:nth-child(5),.journal-table td:nth-child(5){width:9%}
+  .journal-table th:nth-child(6),.journal-table td:nth-child(6){width:3.5%}
+  .journal-table th:nth-child(7),.journal-table td:nth-child(7){width:8.5%}
+  .journal-table th:nth-child(8),.journal-table td:nth-child(8){width:5%}
+  .journal-table th:nth-child(9),.journal-table td:nth-child(9){width:7.5%}
+  .journal-table th:nth-child(10),.journal-table td:nth-child(10){width:13%}
+  .journal-table th:nth-child(11),.journal-table td:nth-child(11){width:5%}
+  .journal-table th:nth-child(12),.journal-table td:nth-child(12){width:4%}
+  .journal-table th:nth-child(13),.journal-table td:nth-child(13){width:9%}
+  .journal-table th,.journal-table td{padding:8px 6px;min-width:0}
+  .journal-table td{overflow:hidden;vertical-align:top;
+    overflow-wrap:anywhere}
+  .journal-when{white-space:normal;overflow-wrap:anywhere;
+    font-size:.8125rem;line-height:1.35}
+  .journal-when .small{display:block;white-space:normal;
+    overflow-wrap:anywhere;font-size:.75rem}
+  .journal-entry{white-space:normal}
+  .journal-entry-line{display:block;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;text-align:right;
+    font-variant-numeric:tabular-nums}
+  .journal-account{overflow-wrap:anywhere}
+  .journal-strategy-name{display:-webkit-box;
+    -webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden;overflow-wrap:anywhere;line-height:1.35}
+  .journal-session{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .journal-table .num-cell{text-align:right;
+    font-variant-numeric:tabular-nums}
+  .journal-actions{display:flex;flex-wrap:nowrap;gap:6px;
+    min-width:0;justify-content:flex-end}
+  .journal-actions .btn{flex:1 1 0;min-width:0;padding:4px 2px;
+    font-size:.75rem;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+}
