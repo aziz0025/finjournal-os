@@ -251,6 +251,11 @@ export default function Market({ user }) {
   const timeZone = user?.timezone || undefined;
   const configured = Boolean(snapshot) && snapshot.configured !== false;
   const hasQuotes = Array.isArray(snapshot?.quotes) && snapshot.quotes.length > 0;
+  // v13.19.2: IG itself unavailable (e.g. API-key allowance
+  // exhausted) — the Edge Function serves an all-symbols
+  // labelled public-fallback snapshot instead of an error.
+  // Never label that Live IG.
+  const publicFallback = Boolean(snapshot?.fallback);
   const stale = snapshot ? isSnapshotStale(snapshot.fetched_at, nowMs) : false;
   const environment = snapshot?.environment;
 
@@ -262,11 +267,13 @@ export default function Market({ user }) {
             <h2>
               Market{' '}
               {snapshot && configured ? (
-                !autoRefresh
-                  ? <span className="market-stale-badge">Paused</span>
-                  : stale
-                    ? <span className="market-stale-badge">Stale</span>
-                    : <span className="market-live-badge">Live</span>
+                publicFallback
+                  ? <span className="market-stale-badge">Public</span>
+                  : !autoRefresh
+                    ? <span className="market-stale-badge">Paused</span>
+                    : stale
+                      ? <span className="market-stale-badge">Stale</span>
+                      : <span className="market-live-badge">Live</span>
               ) : null}
             </h2>
             <p className="muted page-intro intro-text">
@@ -312,6 +319,12 @@ export default function Market({ user }) {
 
         {loading && !snapshot ? <Loading label="Loading market prices…" /> : null}
         {error ? <ErrorBox message={error} onRetry={() => loadSnapshot()} /> : null}
+        {publicFallback && hasQuotes ? (
+          <p className="muted small market-fallback-banner" role="status">
+            IG is unavailable right now — showing labelled public quotes.
+            Bid, ask and spread stay empty; they are never invented.
+          </p>
+        ) : null}
 
         {snapshot && !configured ? (
           <SetupInstructions

@@ -23,7 +23,7 @@ import {
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.16.0 features at current version, README, upload list, SQL', () => {
-  assert.equal(APP_VERSION, '13.19.1');
+  assert.equal(APP_VERSION, '13.19.2');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'src/lib/queryCache.js',
     'src/lib/recovery.js', 'src/lib/homeAnalytics.js',
@@ -33,7 +33,7 @@ test('v13.16.0 features at current version, README, upload list, SQL', () => {
     'src/main.jsx', 'src/api.js', 'src/styles.css', 'public/sw.js',
     'public/version.json', 'index.html', '.env.example',
     'edge-functions/market-prices.ts', 'setup.sql', 'upgrade.sql']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.1)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
   // The v13.16.0 delta files themselves stay stamped 13.16.0.
   for (const f of ['upgrade-v13.16.0.sql',
@@ -41,7 +41,7 @@ test('v13.16.0 features at current version, README, upload list, SQL', () => {
     'UPLOAD-LIST-v13.16.0.txt']) {
     assert.ok(read(f).includes('13.16.0'), f);
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.1');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.2');
   assert.ok(read('README.md').includes(
     '## Upgrade to v13.16.0 (Home analytics, Guide, instant navigation, auto-recovery)'));
   const upload = read('UPLOAD-LIST-v13.16.0.txt');
@@ -198,7 +198,7 @@ test('user id from JWT sub claim only', () => {
 
 test('service worker: safe cache contract, data never cached', () => {
   const sw = read('public/sw.js');
-  assert.ok(sw.includes("SW_VERSION = '13.19.1'"));
+  assert.ok(sw.includes("SW_VERSION = '13.19.2'"));
   assert.ok(sw.includes('finjournal-assets-v'));
   assert.ok(sw.includes('skipWaiting'));
   assert.ok(sw.includes('clients.claim'));

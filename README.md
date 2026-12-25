@@ -1859,6 +1859,39 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.2 (Market public fallback on IG outage)
+
+Market fix only — no calculation, data, SQL or secret change
+(schema_version stays 13.18.1). This release DOES change the
+`market-prices` Edge Function, so that one function must be
+redeployed (see below); no other function changes.
+
+- Root cause: the labelled public fallback only filled a
+  symbol IG was not quoting after a successful bulk snapshot.
+  When IG itself rejected the login/bulk call (for example
+  HTTP 403 `error.public-api.exceeded-api-key-allowance` when
+  the API-key allowance is exhausted), the function returned
+  502 with no quotes and Market showed only an error, no cards.
+- Now an IG upstream failure serves the same labelled public
+  fallback for all 10 symbols: real public price, bid/ask/
+  spread stay empty — never fabricated. The snapshot is
+  marked fallback with the sanitized IG error, cached 60s and
+  browsers poll after 60s, so an exhausted allowance is not
+  retried on 2s polling. If every public source also fails,
+  the original IG error + Retry is shown instead of empty
+  cards. Auth is unchanged: signed-in approved users only.
+- Frontend: Market shows a "Public" badge and an
+  "IG is unavailable right now" banner for a fallback
+  snapshot instead of claiming Live IG (fa/de translated).
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.2.txt`, wait
+for Pages, then redeploy ONLY `market-prices`: Supabase
+Dashboard → Edge Functions → market-prices → paste the whole
+`edge-functions/market-prices.ts` file → Deploy (Verify JWT
+stays OFF for market-prices only, ON for every other
+function; no secret changes). Open the app: it updates
+itself, starts on Home, shows 13.19.2.
+
 ## Upgrade to v13.19.1 (Live-verification fixes, frontend only)
 
 Visual/session-fix release only — no calculation, data, SQL,

@@ -26,12 +26,12 @@ const mixHex = (fg, bg, p) => '#' + rgb(fg)
     .toString(16).padStart(2, '0')).join('');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.1');
+  assert.equal(APP_VERSION, '13.19.2');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',
     'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.1)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.11.2'), `${f} has no stale 13.11.2`);
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));

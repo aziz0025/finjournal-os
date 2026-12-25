@@ -1,0 +1,43 @@
+FinJournal OS SITE edition v13.19.2 — GitHub upload list
+Market public fallback on IG outage. No calculation, data,
+SQL or secret change; schema_version stays 13.18.1. This
+release DOES change the market-prices Edge Function: after
+the GitHub upload, redeploy ONLY market-prices in Supabase
+(paste edge-functions/market-prices.ts, Verify JWT stays OFF
+for market-prices only, ON for every other function).
+
+Root cause: the labelled public fallback only filled a
+symbol IG was not quoting after a successful bulk snapshot.
+An IG upstream failure (e.g. HTTP 403
+error.public-api.exceeded-api-key-allowance) returned 502
+with no quotes, so Market showed only an error and no cards.
+Now it serves all 10 symbols as labelled public quotes
+(bid/ask/spread empty, never fabricated), cached/polled at
+60s so an exhausted IG allowance is not hammered. Frontend
+shows a Public badge + IG-unavailable banner (fa/de too).
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: it updates itself, starts on Home, shows
+13.19.2. Then the one Edge redeploy above. No SQL, no secret
+changes. Market is NOT fixed live until that redeploy.
+
+Changed runtime files (text-only, UTF-8):
+README.md
+UPLOAD-LIST-v13.19.2.txt
+edge-functions/market-prices.ts
+index.html
+package-lock.json
+package.json
+public/sw.js
+public/version.json
+src/lib/compute.js
+src/lib/i18n-de.js
+src/lib/i18n-fa.js
+src/lib/money.js
+src/styles.css
+src/utils.js
+src/views/Market.jsx
+supabase/functions/market-prices/index.ts
+
+Test files: tests/v13192-market-public-fallback.test.js
+plus version/assertion updates in other tests/*.test.js.

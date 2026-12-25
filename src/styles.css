@@ -5037,12 +5037,12 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.1 — Live-verification fixes (screen only).
+   v13.19.2 — Live-verification fixes (screen only).
    Journal Actions/Strategy columns contained, month picker
    full label, bottom nav phone-only, desktop content width.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.1}
+:root{--fj-css-version:13.19.2}
 @media screen{
   /* Bottom/mobile nav is phone-only. The v13.19.0
      .bottom-nav-slots{display:grid} rule was unconditional and
