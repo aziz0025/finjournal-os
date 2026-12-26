@@ -1,4 +1,4 @@
-// FinJournal OS v13.20.3 — pure black background and big box,
+// FinJournal OS v13.21.0 — pure black background and big box,
 // only inner boxes at 5% accent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,12 +6,12 @@ import { readFileSync } from 'node:fs';
 import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.20.3 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.20.3');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.3');
-  assert.equal(JSON.parse(read('package.json')).version, '13.20.3');
-  assert.match(read('index.html'), /name="app-version" content="13.20.3"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.20\.3/);
+test('v13.21.0 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.21.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.0');
+  assert.equal(JSON.parse(read('package.json')).version, '13.21.0');
+  assert.match(read('index.html'), /name="app-version" content="13.21.0"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.21\.0/);
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
 });
 

@@ -28,7 +28,7 @@ export const SUB_SECTIONS = {
   finance: ['accounts', 'transactions', 'transfers', 'types', 'budgets', 'goals', 'debts', 'calendar', 'analytics'],
   trading: ['accounts', 'analytics', 'journal', 'tools'],
   settings: ['profile', 'exchange-rates', 'types', 'symbols', 'email', 'my-backup', 'modules', 'about', 'danger'],
-  admin: ['overview', 'email', 'backups', 'audit', 'users'],
+  admin: ['overview', 'ai-usage', 'email', 'backups', 'audit', 'users'],
 };
 
 export const DEFAULT_SUB = { trading: 'accounts', finance: 'accounts' };

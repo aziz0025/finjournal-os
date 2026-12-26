@@ -37,7 +37,7 @@
 
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '13.20.3';
+export const APP_VERSION = '13.21.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -2214,7 +2214,7 @@ export function resolveReportPeriod(params, today) {
   return { error: 'Period must be month, year or custom.' };
 }
 
-/* ---------------- AI offline summary ---------------- */
+/* ---------------- AI data summary ---------------- */
 
 export function formatMoney(value, currency) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'not available';
@@ -2263,34 +2263,4 @@ export function buildAiSummary(data) {
       .map((s) => `${s.name} ${formatMoney(s.net_pnl, data.base_currency)}`).join(', ')}.`);
   }
   return lines.join('\n');
-}
-
-export function buildOfflineAiReply(data, question) {
-  const text = String(question || '').toLowerCase();
-  const wantsNumbered = /numbered|ordered list/.test(text);
-  const wantsBullets = wantsNumbered || /bullet|list|listed/.test(text);
-  const items = [
-    `This month (${data.month}): income ${formatMoney(data.income, data.base_currency)}, `
-      + `expenses ${formatMoney(data.expenses, data.base_currency)}, `
-      + `net ${formatMoney(data.net, data.base_currency)}.`,
-    `Total balance: ${formatMoney(data.total_balance_base, data.base_currency)} `
-      + `across ${data.accounts_count} account(s).`,
-    `Trading: ${data.closed_trades} closed trade(s), win rate ${data.win_rate}%, `
-      + `net profit/loss ${formatMoney(data.net_pnl, data.base_currency)}, `
-      + `profit factor ${data.profit_factor ?? 'not available'}, `
-      + `maximum drawdown ${formatMoney(data.max_drawdown, data.base_currency)}.`,
-  ];
-  if (data.fx_missing_currencies?.length) {
-    items.push(`Note: amounts in ${data.fx_missing_currencies.join(', ')} were excluded `
-      + 'from base-currency totals because no exchange rate is recorded for them. '
-      + 'Add a dated rate in Settings to include them.');
-  }
-  const intro = 'Here is a summary of your own data '
-    + '(the AI provider is not configured, so this offline summary was generated locally):';
-  const body = wantsBullets
-    ? items.map((item, index) => (wantsNumbered ? `${index + 1}. ${item}` : `- ${item}`)).join('\n')
-    : items.join(' ');
-  const outro = 'Configure an AI provider in the Supabase Edge Function secrets '
-    + 'to get conversational answers about these figures.';
-  return `${intro}\n${body}\n${outro}`;
 }

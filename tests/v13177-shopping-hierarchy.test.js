@@ -34,7 +34,7 @@ const byKey = Object.fromEntries(
 const catNames = (key) => byKey[key].categories.map((c) => c.name);
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(APP_VERSION, '13.21.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -43,10 +43,10 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.3');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.20.3'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.21.0'/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
 });
 

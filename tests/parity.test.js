@@ -6,11 +6,10 @@ import { sessionForDateTime } from '../src/lib/sessions.js';
 import { ORDER_TYPES, TRADE_STATUSES, directionOfOrderType, movementSignedAmount, matchesResultFilter } from '../src/lib/tradingMeta.js';
 import { autoRiskAmount, rewardRiskRatio, DEFAULT_SYMBOLS, findSymbol } from '../src/lib/symbols.js';
 import { positionSize } from '../src/lib/tradingTools.js';
-import { offlineAnswer } from '../src/lib/offlineAi.js';
 import { parseNumber } from '../src/lib/numeric.js';
 
 test('v13.11.1 parity: version, exact types, hash routing', () => {
-  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(APP_VERSION, '13.21.0');
   assert.deepEqual(SEEDED_STRUCTURE, [
     ['Income', ['Fixed', 'Variable']],
     ['Expenses', ['Needed', 'Wanted']],
@@ -56,7 +55,7 @@ test('FX missing rate is never silent 1:1; debt never negative', () => {
   assert.equal(rows[0].debt_received, 50);
 });
 
-test('spending heatmap, calculators, numeric parsing, offline AI list format', () => {
+test('spending heatmap, calculators, numeric parsing', () => {
   const types = [{ id: 'e', system_key: 'expenses', name: 'Expenses' }];
   const heat = dailySpending([
     { type_id: 'e', direction: 'payment', amount: 40, currency: 'EUR', occurred_on: '2026-12-05' },
@@ -67,9 +66,4 @@ test('spending heatmap, calculators, numeric parsing, offline AI list format', (
   const size = positionSize({ balance: 10000, riskPct: 1, entry: 2650, stopLoss: 2645, contractSize: 100, pipSize: 0.1 });
   assert.equal(size.lots, 0.2);
   assert.equal(parseNumber('1,5'), 1.5);
-  const answer = offlineAnswer('list my trading results', {
-    base_currency: 'EUR', latest_month: {},
-    trading: { closed: 3, win_rate: 66.7, net_pnl: 60, profit_factor: 2, max_drawdown: 15, by_strategy: [] },
-  });
-  assert.match(answer, /- Closed trades: 3/);
 });
