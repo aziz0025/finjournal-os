@@ -16,7 +16,7 @@ const layerCode = css.slice(css.indexOf(':root{--fj-css-version:13.18.2}'))
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -25,11 +25,11 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.6'/);
-  assert.match(read('index.html'), /name="app-version" content="13.19.6"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.7"/);
 });
 
 test('stylesheet stamps 13.18.1; JS/CSS mismatch self-recovers', () => {
@@ -67,10 +67,10 @@ test('every KPI/stat grid covered by the shared-box layer', () => {
   // The grid/section is the one Jet Black box; stats borderless.
   assert.match(layerCode, /\.section-box\{background:#0A0A0A!important;/);
   assert.match(layerCode,
-    /border:1px solid rgba\(53,162,245,\.6\)!important;/);
+    /border:1px solid rgba\(6,214,160,\.6\)!important;/);
   assert.match(layerCode,
     /\.strip>\*\{[^}]*background:transparent!important;border:0!important;/s);
-  assert.ok(!layerCode.includes('rgba(53,162,245,.65)'),
+  assert.ok(!layerCode.includes('rgba(6,214,160,.65)'),
     'no per-card border');
   assert.match(layerCode,
     /\.kpi-card::before,\.stat::before,\.hero::before\{\s*content:none!important;display:none!important\}/);

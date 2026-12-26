@@ -208,7 +208,7 @@ export default function FinanceAnalytics({
             return (
               <div className="card" style={{ marginTop: 16 }}>
                 <h3>Spending heatmap</h3>
-                <p className="card-sub">Monthly total in {base} — expenses + saving set aside + debt paid; darker blue means a heavier month. The percentage is that total as a share of the month's income, shown precisely.</p>
+                <p className="card-sub">Monthly total in {base} — expenses + saving set aside + debt paid; darker green means a heavier month. The percentage is that total as a share of the month's income, shown precisely.</p>
                 <div className="heatmap" role="img" aria-label={`Spending heatmap: heaviest month ${fmtMoney(maxTotal, base)}`}>
                   {cells.map((c) => (
                     <div className={`heat-cell heat-${step(c.total)}`} key={c.month}

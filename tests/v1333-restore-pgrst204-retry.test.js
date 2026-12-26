@@ -12,12 +12,12 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.3.2'), `${f} has no stale version`);
   }
 });
@@ -236,17 +236,17 @@ function backupRow(collection, i) {
   const set = (values) => Object.assign(row, values);
   switch (collection.key) {
     case 'transaction_types':
-      set({ name: `Type ${i}`, key: TYPE_KEYS[i], color: '#35a2f5', icon: '',
+      set({ name: `Type ${i}`, key: TYPE_KEYS[i], color: '#06d6a0', icon: '',
         archived: false, sort_order: i, is_system: true });
       break;
     case 'subtypes':
       set({ type_id: `old-transaction_types-${i % 5}`, name: `Subtype ${i}`,
-        key: SUBTYPE_KEYS[i], color: '#35a2f5', icon: '', archived: false,
+        key: SUBTYPE_KEYS[i], color: '#06d6a0', icon: '', archived: false,
         sort_order: i, is_system: true, default_direction: 'payment' });
       break;
     case 'accounts':
       set({ name: `Account ${i}`, type: 'bank', currency: 'EUR',
-        opening_balance: 100 + i, archived: false, color: '#35a2f5',
+        opening_balance: 100 + i, archived: false, color: '#06d6a0',
         icon: '', notes: '', sort_order: i, is_default: i === 0 });
       break;
     case 'debts':
@@ -257,7 +257,7 @@ function backupRow(collection, i) {
       break;
     case 'categories':
       set({ name: `Category ${i}`, type: 'expense',
-        subtype_id: `old-subtypes-${i % 9}`, color: '#35a2f5', icon: '',
+        subtype_id: `old-subtypes-${i % 9}`, color: '#06d6a0', icon: '',
         archived: false, sort_order: i });
       break;
     case 'transactions':

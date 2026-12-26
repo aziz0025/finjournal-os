@@ -9,7 +9,7 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 const RING = {
-  blue: '#35a2f5', red: '#f26d85', near: '#e8ba57', green: '#34c795',
+  blue: '#06d6a0', red: '#f26d85', near: '#e8ba57', green: '#34c795',
   track: 'rgba(127,146,171,.22)',
 };
 

@@ -26,12 +26,12 @@ const mixHex = (fg, bg, p) => '#' + rgb(fg)
     .toString(16).padStart(2, '0')).join('');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',
     'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.11.2'), `${f} has no stale 13.11.2`);
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
@@ -39,58 +39,58 @@ test('v13.14.5 version in every copy', () => {
   assert.ok(read('UPLOAD-LIST-v13.11.3.txt').includes('tests/v13113-jet-black.test.js'));
 });
 
-test('v13.14.5 Jet Black boxes: #000000 page, #0A0A0A inside, no #0F172A left', () => {
+test('v13.14.5 Jet Black boxes: #000000 page, #0A0A0A inside, no #0f2a21 left', () => {
   assert.ok(start > 0, 'v13.14.5 layer exists at end of styles.css');
-  assert.ok(!layer.includes('#0F172A'), 'no v13.11.2 box colour remains in the layer');
+  assert.ok(!layer.includes('#0f2a21'), 'no v13.11.2 box colour remains in the layer');
   for (const token of [
-    '--fj-page:#000000', '--fj-box:#0A0A0A', '--fj-border:#35A2F5',
+    '--fj-page:#000000', '--fj-box:#0A0A0A', '--fj-border:#06d6a0',
     '--bg:#000000', '--bg-raised:#0A0A0A', '--surface:#0A0A0A',
     '--surface-2:#0A0A0A', '--surface-3:#0A0A0A', '--inset:#0A0A0A',
     'html,body,.shell,.main,.auth-wrap,.auth-shell{background:#000000}',
     '.sidebar{background:#000000',
     '.bottom-nav{background:#000000',
-    'background:#0A0A0A;\n    border:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)',
+    'background:#0A0A0A;\n    border:0.5px solid color-mix(in srgb,#06d6a0 50%,transparent)',
     '.chart-tooltip{background:#0A0A0A!important',
     'thead th{background:#0A0A0A}',
     '.card .card,.debt-group .debt-card{background:#0A0A0A}',
-    'background:color-mix(in srgb,#35A2F5 16%,#0A0A0A)',
-    'background:color-mix(in srgb,#35A2F5 10%,#0A0A0A)',
+    'background:color-mix(in srgb,#06d6a0 16%,#0A0A0A)',
+    'background:color-mix(in srgb,#06d6a0 10%,#0A0A0A)',
   ]) {
     assert.ok(layer.includes(token), `layer wires ${token}`);
   }
 });
 
-test('v13.14.5 borders even thinner: 0.5px #35A2F5 at 50/60/35/20%', () => {
+test('v13.14.5 borders even thinner: 0.5px #06d6a0 at 50/60/35/20%', () => {
   for (const token of [
-    '--border:color-mix(in srgb,#35A2F5 35%,transparent)',
-    '--border-strong:color-mix(in srgb,#35A2F5 60%,transparent)',
-    '--blue-line:color-mix(in srgb,#35A2F5 50%,transparent)',
-    'border-right:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)',
-    'border-top:0.5px solid color-mix(in srgb,#35A2F5 50%,transparent)',
-    'border-top:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent)',
-    'border:0.5px solid color-mix(in srgb,#35A2F5 60%,transparent)',
-    'border-bottom:0.5px solid color-mix(in srgb,#35A2F5 20%,transparent)',
-    'border-bottom:0.5px solid color-mix(in srgb,#35A2F5 35%,transparent)',
+    '--border:color-mix(in srgb,#06d6a0 35%,transparent)',
+    '--border-strong:color-mix(in srgb,#06d6a0 60%,transparent)',
+    '--blue-line:color-mix(in srgb,#06d6a0 50%,transparent)',
+    'border-right:0.5px solid color-mix(in srgb,#06d6a0 50%,transparent)',
+    'border-top:0.5px solid color-mix(in srgb,#06d6a0 50%,transparent)',
+    'border-top:0.5px solid color-mix(in srgb,#06d6a0 35%,transparent)',
+    'border:0.5px solid color-mix(in srgb,#06d6a0 60%,transparent)',
+    'border-bottom:0.5px solid color-mix(in srgb,#06d6a0 20%,transparent)',
+    'border-bottom:0.5px solid color-mix(in srgb,#06d6a0 35%,transparent)',
     '.alert{border-left-width:0.5px}',
-    '.fx-warning{border-color:color-mix(in srgb,#35A2F5 50%,transparent)!important}',
+    '.fx-warning{border-color:color-mix(in srgb,#06d6a0 50%,transparent)!important}',
   ]) {
     assert.ok(layer.includes(token), `layer wires ${token}`);
   }
   // No v13.11.2 border opacity survives.
-  for (const stale of ['#35A2F5 65%', '#35A2F5 75%', '#35A2F5 45%', '#35A2F5 28%']) {
+  for (const stale of ['#06d6a0 65%', '#06d6a0 75%', '#06d6a0 45%', '#06d6a0 28%']) {
     assert.ok(!layer.includes(stale), `no stale ${stale}`);
   }
   // Every border is a 0.5px hairline, except the forced-colors 1px.
   for (const m of layer.matchAll(/(?<![-\w])border(?:-(?:top|right|bottom|left))?:\s*([^;{}]+);/g)) {
     assert.ok(m[1].startsWith('0.5px solid') || m[1] === '1px solid ButtonText'
       || m[1] === '0' || m[1] === '0!important'
-      || m[1].startsWith('color-mix') || m[1] === '#35A2F5' || m[1] === 'transparent',
+      || m[1].startsWith('color-mix') || m[1] === '#06d6a0' || m[1] === 'transparent',
     `hairline only: ${m[0]}`);
   }
   assert.ok(!/border-left:\s*[1-9]/.test(layer), 'no thick side line');
-  // Focus/active keep full-strength #35A2F5; forced colours keep 1px.
-  assert.ok(layer.includes('input:focus,select:focus,textarea:focus{border-color:#35A2F5}'));
-  assert.ok(layer.includes('border:0.5px solid #35A2F5'));
+  // Focus/active keep full-strength #06d6a0; forced colours keep 1px.
+  assert.ok(layer.includes('input:focus,select:focus,textarea:focus{border-color:#06d6a0}'));
+  assert.ok(layer.includes('border:0.5px solid #06d6a0'));
   assert.ok(layer.includes('@media(forced-colors:active)'));
   assert.ok(layer.includes('{border:1px solid ButtonText}'));
 });
@@ -100,7 +100,7 @@ test('v13.14.5 screen-only: print/PDF unchanged, no inner/side lines', () => {
   assert.ok(!layer.includes('@media print'), 'layer has no print rules');
   const before = css.slice(0, start);
   assert.ok(before.includes('@media print{'), 'print rules remain');
-  assert.ok(before.includes('th{background:rgba(2,247,247,.4)!important'),
+  assert.ok(before.includes('th{background:rgba(6,214,160,.4)!important'),
     'v13.3 print table headers unchanged');
   assert.ok(before.includes('.card,.table-wrap,.print-block,.stat,.mini-stat{background:#fff!important'),
     'print cards stay white');
@@ -120,16 +120,16 @@ test('v13.14.5 contrast: text/muted/faint and border on #0A0A0A and black', () =
     assert.ok(contrast('#a7b6ca', bg) >= 4.5, `muted on ${bg} ${contrast('#a7b6ca', bg).toFixed(2)}:1`);
     assert.ok(contrast('#7f92ab', bg) >= 4.5, `faint on ${bg} ${contrast('#7f92ab', bg).toFixed(2)}:1`);
     // Full-strength border blue (focus/active) clears 3:1 on both.
-    assert.ok(contrast('#35A2F5', bg) >= 3, `border on ${bg} ${contrast('#35A2F5', bg).toFixed(2)}:1`);
+    assert.ok(contrast('#06d6a0', bg) >= 3, `border on ${bg} ${contrast('#06d6a0', bg).toFixed(2)}:1`);
     // Blended hairlines stay visible: inputs 60% clear 3:1, outer 50%
     // stays above 2.4:1, quiet 35% and table 20% remain perceptible.
-    assert.ok(contrast(mixHex('#35A2F5', bg, 0.60), bg) >= 3,
-      `input border 60% on ${bg} ${contrast(mixHex('#35A2F5', bg, 0.60), bg).toFixed(2)}:1`);
-    assert.ok(contrast(mixHex('#35A2F5', bg, 0.50), bg) >= 2.4,
-      `outer border 50% on ${bg} ${contrast(mixHex('#35A2F5', bg, 0.50), bg).toFixed(2)}:1`);
-    assert.ok(contrast(mixHex('#35A2F5', bg, 0.35), bg) >= 1.7,
-      `quiet border 35% on ${bg} ${contrast(mixHex('#35A2F5', bg, 0.35), bg).toFixed(2)}:1`);
-    assert.ok(contrast(mixHex('#35A2F5', bg, 0.20), bg) >= 1.25,
-      `table rule 20% on ${bg} ${contrast(mixHex('#35A2F5', bg, 0.20), bg).toFixed(2)}:1`);
+    assert.ok(contrast(mixHex('#06d6a0', bg, 0.60), bg) >= 3,
+      `input border 60% on ${bg} ${contrast(mixHex('#06d6a0', bg, 0.60), bg).toFixed(2)}:1`);
+    assert.ok(contrast(mixHex('#06d6a0', bg, 0.50), bg) >= 2.4,
+      `outer border 50% on ${bg} ${contrast(mixHex('#06d6a0', bg, 0.50), bg).toFixed(2)}:1`);
+    assert.ok(contrast(mixHex('#06d6a0', bg, 0.35), bg) >= 1.7,
+      `quiet border 35% on ${bg} ${contrast(mixHex('#06d6a0', bg, 0.35), bg).toFixed(2)}:1`);
+    assert.ok(contrast(mixHex('#06d6a0', bg, 0.20), bg) >= 1.25,
+      `table rule 20% on ${bg} ${contrast(mixHex('#06d6a0', bg, 0.20), bg).toFixed(2)}:1`);
   }
 });

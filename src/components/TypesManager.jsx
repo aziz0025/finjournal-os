@@ -74,7 +74,7 @@ export default function TypesManager({ onChanged, compact = false }) {
           method: 'PUT',
           body: {
             name: item.name, type: item.type || 'expense', subtype_id: item.subtype_id ?? null,
-            parent_id: item.parent_id ?? null, color: item.color || '#35a2f5', icon: item.icon || '',
+            parent_id: item.parent_id ?? null, color: item.color || '#06d6a0', icon: item.icon || '',
             archived: !item.archived,
           },
         });
@@ -332,7 +332,7 @@ function ColourIconFields({ form, setForm }) {
               className={`swatch ${form.color === c ? 'active' : ''}`}
               style={{ background: c }} onClick={() => setForm({ ...form, color: c })} />
           ))}
-          <input type="color" value={form.color || '#35a2f5'} aria-label="Custom colour"
+          <input type="color" value={form.color || '#06d6a0'} aria-label="Custom colour"
             onChange={(e) => setForm({ ...form, color: e.target.value })}
             style={{ width: 44, height: 34, padding: 3 }} />
         </div>
@@ -370,7 +370,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
       name: item?.name || '',
       type_id: typeId,
       subtype_id: subtypeId,
-      color: item?.color || parentSub?.color || parentType?.color || '#35a2f5',
+      color: item?.color || parentSub?.color || parentType?.color || '#06d6a0',
       icon: item?.icon || '',
       archived: Boolean(item?.archived),
       default_direction: normalizeDirection(item?.default_direction ?? item?.direction)
@@ -403,13 +403,13 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
     setBusy(true); setError('');
     try {
       if (kind === 'type') {
-        const body = { name: form.name.trim(), color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived };
+        const body = { name: form.name.trim(), color: form.color || '#06d6a0', icon: form.icon.trim(), archived: form.archived };
         if (isEdit) await api(`/finance/types/${item.id}`, { method: 'PATCH', body });
         else await api('/finance/types', { method: 'POST', body });
       } else if (kind === 'subtype') {
         const body = {
           name: form.name.trim(), type_id: Number(form.type_id) || form.type_id,
-          color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived,
+          color: form.color || '#06d6a0', icon: form.icon.trim(), archived: form.archived,
           default_direction: form.default_direction, direction: form.default_direction,
         };
         if (isEdit) await api(`/finance/subtypes/${item.id}`, { method: 'PATCH', body });
@@ -421,7 +421,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
           type: legacyTypeOf(typeKeyOf(type)) || 'expense',
           subtype_id: form.subtype_id ? (Number(form.subtype_id) || form.subtype_id) : null,
           parent_id: item?.parent_id ?? null,
-          color: form.color || '#35a2f5', icon: form.icon.trim(), archived: form.archived,
+          color: form.color || '#06d6a0', icon: form.icon.trim(), archived: form.archived,
         };
         if (isEdit) await api(`/categories/${item.id}`, { method: 'PUT', body });
         else await api('/categories', { method: 'POST', body });

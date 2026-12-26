@@ -2,8 +2,8 @@
 // 1+2 Alignment rule: side-by-side boxes equal width, same top,
 //     same bottom/height (Budget vs actual / Budget trend pair was
 //     misaligned on iPad: 2-line vs 1-line subtitle).
-// 3   Mother candles: v13.19.6 framed style (user's chosen
-//     first sample) — blue frame = largest, bars side by side inside.
+// 3   Mother candles: v13.19.7 framed style (user's chosen
+//     first sample) — borderless teal frame = largest, bars side by side inside.
 // 4   Top spending categories split Needed (pale) / Wanted (bold).
 // 5   Heatmap total = expenses + saving set aside + debt paid,
 //     percent of income precise to 2 decimals.
@@ -18,11 +18,11 @@ const layer = css.slice(css.indexOf('v13.19.3 — Screenshot fixes'));
 const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
-test('v13.19.6 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.6');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.6');
-  assert.match(read('index.html'), /name="app-version" content="13.19.6"/);
+test('v13.19.7 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.7');
+  assert.match(read('index.html'), /name="app-version" content="13.19.7"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -54,7 +54,7 @@ test('mother candles: framed, bars side by side inside', () => {
   assert.deepEqual(
     [layout.frame.x, layout.frame.y, layout.frame.width, layout.frame.height],
     [10, 20, 120, 200]);
-  assert.equal(layout.frame.radius, 0, 'sharp corners (v13.19.6)');
+  assert.equal(layout.frame.radius, 0, 'sharp corners (v13.19.7)');
   // Inner bars in series order, zero skipped, side by side inside.
   assert.deepEqual(layout.bars.map((b) => b.key), ['income', 'expense', 'debt']);
   for (let i = 1; i < layout.bars.length; i += 1) {
@@ -71,8 +71,8 @@ test('mother candles: framed, bars side by side inside', () => {
   // Heights proportional to values.
   assert.ok(Math.abs(layout.bars[1].height / layout.bars[0].height - 0.6) < 1e-9);
   assert.ok(Math.abs(layout.bars[2].height / layout.bars[0].height - 0.25) < 1e-9);
-  // Shape: blue frame, 15% blue fill, inner bars from layout.
-  assert.match(charts, /fill="rgba\(53,162,245,0\.15\)" stroke="#35A2F5" strokeWidth=\{1\.5\}/);
+  // Shape: borderless teal frame, 15% blue fill, inner bars from layout.
+  assert.match(charts, /fill="rgba\(6,214,160,0\.15\)" stroke="none"/);
   assert.match(charts, /framedCandleLayout\(series\.map/);
   assert.ok(!charts.includes('nestedCandleOrder'), 'nested style gone');
   // All multi-series vertical charts use mother candles; no stacks.
@@ -86,7 +86,7 @@ test('mother candles: framed, bars side by side inside', () => {
   }
   // Series identity colours: income green, expense red/pink,
   // saving blue, debt orange.
-  assert.match(charts, /income: POSITIVE, expense: NEGATIVE, saving: '#2080df', debt: '#df8f20'/);
+  assert.match(charts, /income: POSITIVE, expense: NEGATIVE, saving: '#20df9f', debt: '#df8f20'/);
   // Net line kept on cash flow.
   assert.match(charts, /<Line type="monotone" dataKey="net" name="Net"/);
 });

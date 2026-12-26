@@ -14,7 +14,7 @@ export { ProgressRing } from './progressRing.jsx';
 
 /* ------------------------------------------------------------------ *
  * FinJournal OS chart design system (v12.1)
- * One accent leads: the lively blue marks the main series or the
+ * One accent leads: the lively teal marks the main series or the
  * leading category; every other category is a neutral ink step.
  * Green/red/amber appear only where sign or status is the meaning
  * (income vs expense, profit vs loss, over/near plan).
@@ -26,30 +26,30 @@ export { ProgressRing } from './progressRing.jsx';
  * ------------------------------------------------------------------ */
 
 export const BLUE = {
-  900: '#123a5f', 800: '#1468b4', 700: '#1470bd', 600: '#1e8ae0',
-  500: '#35a2f5', 400: '#35a2f5', 300: '#8ea3c0', 200: '#a7b6ca', 100: '#cbd5e1',
+  900: '#125f45', 800: '#14b47f', 700: '#14bd85', 600: '#1ee09f',
+  500: '#06d6a0', 400: '#06d6a0', 300: '#8ea3c0', 200: '#a7b6ca', 100: '#cbd5e1',
 };
 export const SLATE = {
   700: '#334155', 600: '#475569', 500: '#64748b', 400: '#94a3b8', 300: '#cbd5e1',
 };
 export const POSITIVE = '#34c795';
 export const NEGATIVE = '#f26d85';
-/** Categorical scale: one blue lead, then neutral ink steps. */
+/** Categorical scale: one teal lead, then neutral ink steps. */
 /* Every step is >=3:1 on Jet Black #0A0A0A (the old SLATE[600]
    #475569 was 2.61:1 and SLATE[700] worse) and hues are distinct,
    so series separate by eye, not only by legend. */
 export const BLUE_SCALE = [
-  '#35a2f5', SLATE[400], '#38b2ac', SLATE[300], '#a78bfa',
+  '#06d6a0', SLATE[400], '#38b289', SLATE[300], '#a78bfa',
   '#7c8da6', '#8ea3c0', '#df8f20', '#a7b6ca', SLATE[500],
-  '#5fb4ad', '#c084fc',
+  '#5fb498', '#c084fc',
 ];
 export const PALETTE = BLUE_SCALE;
 
 export const CH = {
   // primary series
-  blue: '#35a2f5', deepBlue: '#7c8da6', sky: SLATE[400],
-  // legacy aliases, remapped to neutral steps (one blue only)
-  turquoise: '#38b2ac', cyan: '#5fb4ad', teal: '#38b2ac', mint: SLATE[300],
+  blue: '#06d6a0', deepBlue: '#7c8da6', sky: SLATE[400],
+  // legacy aliases, remapped to neutral steps (one teal only)
+  turquoise: '#38b289', cyan: '#5fb498', teal: '#38b289', mint: SLATE[300],
   indigo: '#a78bfa', violet: '#a78bfa', amber: '#e8ba57',
   // sign colours — the only green/red in the system
   green: POSITIVE, red: NEGATIVE, rose: NEGATIVE,
@@ -57,14 +57,14 @@ export const CH = {
   grid: 'rgba(127,146,171,.14)', axis: 'rgba(127,146,171,.42)',
   muted: '#7f92ab', text: '#edf2f9', track: 'rgba(127,146,171,.22)',
   // semantic series
-  planned: '#e8ba57', actual: '#35a2f5', over: NEGATIVE, near: '#e8ba57',
-  income: POSITIVE, expense: NEGATIVE, saving: '#2080df', debt: '#df8f20', net: '#35a2f5',
+  planned: '#e8ba57', actual: '#06d6a0', over: NEGATIVE, near: '#e8ba57',
+  income: POSITIVE, expense: NEGATIVE, saving: '#20df9f', debt: '#df8f20', net: '#06d6a0',
 };
 export const CHART_COLORS = CH;
 export const tick = { fontSize: 12, fill: '#7f92ab', fontFamily: 'ui-monospace, Consolas, monospace' };
 export const tickSmall = { fontSize: 12, fill: '#7f92ab', fontFamily: 'ui-monospace, Consolas, monospace' };
 export const tooltipStyle = {
-  background: '#0A0A0A', border: '0.5px solid rgba(53,162,245,.5)',
+  background: '#0A0A0A', border: '0.5px solid rgba(6,214,160,.5)',
   borderRadius: 8, color: '#edf2f9', boxShadow: 'none', fontSize: 13,
 };
 
@@ -106,9 +106,9 @@ export function categoricalColor(color, index = 0) {
 /* Donut palette: neutral ink steps with one quiet blue lead. The lead
    slice is often most of the ring (balance composition), so it is a
    low-alpha blue — never a large solid-blue arc. */
-export const DONUT_LEAD_QUIET = 'rgba(53,162,245,.55)';
+export const DONUT_LEAD_QUIET = 'rgba(6,214,160,.55)';
 export const DONUT_NEUTRALS = [
-  SLATE[400], '#38b2ac', SLATE[300], '#a78bfa',
+  SLATE[400], '#38b289', SLATE[300], '#a78bfa',
   '#8ea3c0', '#7c8da6', '#a7b6ca', '#df8f20',
 ];
 
@@ -180,7 +180,7 @@ const FILL_COLORS = {
   income: CH.income, expense: CH.expense, saving: CH.saving, debt: CH.debt,
   // Distinct hues (all >=3:1 on #0A0A0A) so report print CSS can
   // recolour each series unambiguously by fill: saving teal ->
-  // #2080DF at 40%, debt orange/violet -> #DF8F20 at 40%
+  // #20df9f at 40%, debt orange/violet -> #DF8F20 at 40%
   // (report print palette, v13.3).
   debtPaid: CH.debt, debtReceived: '#a78bfa',
   pos: CH.green, neg: CH.red, actual: CH.actual, over: CH.over, near: CH.near,
@@ -234,7 +234,7 @@ const xProps = { tick, axisLine: { stroke: CH.axis }, tickLine: false, tickMargi
    Money composition card before this. */
 const xCatProps = { ...xProps, interval: 'preserveStartEnd', minTickGap: 28, padding: { left: 4, right: 20 } };
 const yProps = { tick, axisLine: false, tickLine: false, tickMargin: 6 };
-const cursorBar = { fill: 'rgba(53,162,245,.06)' };
+const cursorBar = { fill: 'rgba(6,214,160,.06)' };
 const cursorLine = { stroke: 'rgba(100,116,139,.45)', strokeDasharray: '4 4' };
 const padTop = (max) => (max > 0 ? Math.ceil(max * 1.14) : 1);
 /* Signed domains: negatives are inside the plot (never clipped
@@ -301,7 +301,7 @@ export const signedBarShape = (orientation) => (props) => {
 /* ---------------- mother candles (v13.19.6, user's chosen sample) ----------------
  * Wherever several series share one category, each category gets
  * ONE big framed mother candle: a tall sharp-cornered rectangle
- * (bright blue #35A2F5 border, fill #35A2F5 at 15% transparency)
+ * (bright blue #06d6a0 border, fill #06d6a0 at 15% transparency)
  * whose height is the largest series value, with the series bars
  * side by side inside it in series order, bottom-aligned,
  * rounded tops, heights proportional to values. One dummy Bar
@@ -321,7 +321,7 @@ const motherCandleShape = (series) => (props) => {
     <g>
       <rect x={f.x} y={f.y} width={f.width} height={f.height}
         rx={0} ry={0}
-        fill="rgba(53,162,245,0.15)" stroke="#35A2F5" strokeWidth={1.5} />
+        fill="rgba(6,214,160,0.15)" stroke="none" />
       {layout.bars.map((b) => (
         <path key={b.key} fill={b.fill}
           d={roundedBarPath(b.x, b.y, b.width, b.height,
@@ -616,7 +616,7 @@ export function NetAreaChart({
         <Tooltip cursor={cursorLine} content={<ChartTooltip base={base} />} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Area type="monotone" dataKey="net" name={valueName} stroke={CH.blue} strokeWidth={2.6}
-          fill="rgba(53,162,245,.15)"
+          fill="rgba(6,214,160,.15)"
           dot={data.length <= 14 ? { r: 3.2, fill: '#ffffff', stroke: CH.blue, strokeWidth: 2 } : false}
           activeDot={{ r: 5.5, fill: CH.blue, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </AreaChart>
@@ -662,7 +662,7 @@ export function TrendArea({
             activeDot={{ r: 4.5, fill: CH.planned, stroke: '#ffffff', strokeWidth: 1.4 }} {...ANIM} />
         )}
         <Area type="monotone" dataKey="actual" name={actualName} stroke={CH.blue} strokeWidth={2.7}
-          fill="rgba(53,162,245,.15)"
+          fill="rgba(6,214,160,.15)"
           dot={data.length <= 14 ? { r: 3.2, fill: '#ffffff', stroke: CH.blue, strokeWidth: 2 } : false}
           activeDot={{ r: 5.5, fill: CH.blue, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </ComposedChart>

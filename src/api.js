@@ -1063,9 +1063,9 @@ function systemDisplay(key, color, icon, structure) {
   // Schema seeding may leave default color/icon; server parity expects
   // the structure colours/icons until the user customises them.
   const spec = structure?.find((entry) => entry.key === key);
-  if (!spec) return { color: color || '#6366f1', icon: icon || '' };
+  if (!spec) return { color: color || '#63f1c2', icon: icon || '' };
   return {
-    color: !color || color === '#6366f1' ? spec.color : color,
+    color: !color || color === '#63f1c2' ? spec.color : color,
     icon: icon || spec.icon,
   };
 }
@@ -1111,7 +1111,7 @@ function serializeCategory(category, hierarchy) {
     subtype_name: subtype?.name || null, subtype_key: subtype?.key || null,
     label: labelParts.join(' · '),
     parent_id: category.parent_id ?? null,
-    color: category.color || '#6366f1', colour: category.color || '#6366f1',
+    color: category.color || '#63f1c2', colour: category.color || '#63f1c2',
     icon: category.icon || '', archived: Boolean(category.archived),
     sort_order: num(category.sort_order),
   };
@@ -1435,7 +1435,7 @@ async function accountCreate(ctx, body) {
     currency: cleanCurrency(body?.currency, { fallback: ctx.baseCurrency }),
     opening_balance: cleanNumber(body?.opening_balance, { label: 'Opening balance' }) ?? 0,
     archived: truthy(body?.archived),
-    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    color: cleanText(body?.color, { max: 32 }) || '#63f1c2',
     icon: cleanText(body?.icon, { max: 64 }),
     notes: cleanText(body?.notes, { max: 10000 }),
     is_default: truthy(body?.is_default),
@@ -1460,7 +1460,7 @@ async function accountUpdate(ctx, id, body) {
     updates.opening_balance = cleanNumber(body.opening_balance, { label: 'Opening balance' }) ?? 0;
   }
   if (has(body, 'archived')) updates.archived = truthy(body.archived);
-  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#63f1c2';
   if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
   if (has(body, 'notes')) updates.notes = cleanText(body.notes, { max: 10000 });
   if (has(body, 'is_default')) updates.is_default = truthy(body.is_default);
@@ -1552,7 +1552,7 @@ async function typeCreate(ctx, body) {
   }
   const row = await insertRow('transaction_types', {
     user_id: ctx.user.id, name, system_key: null,
-    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    color: cleanText(body?.color, { max: 32 }) || '#63f1c2',
     icon: cleanText(body?.icon, { max: 64 }),
     archived: truthy(body?.archived),
     sort_order: has(body, 'sort_order') ? num(body.sort_order)
@@ -1574,7 +1574,7 @@ async function typeUpdate(ctx, id, body) {
     }
     updates.name = name;
   }
-  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#63f1c2';
   if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
   if (has(body, 'archived')) updates.archived = truthy(body.archived);
   if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
@@ -1620,7 +1620,7 @@ async function subtypeCreate(ctx, body) {
   }
   const row = await insertRow('subtypes', {
     user_id: ctx.user.id, type_id: type.id, name, system_key: null,
-    color: cleanText(body?.color, { max: 32 }) || type.color || '#6366f1',
+    color: cleanText(body?.color, { max: 32 }) || type.color || '#63f1c2',
     icon: cleanText(body?.icon, { max: 64 }),
     archived: truthy(body?.archived),
     sort_order: has(body, 'sort_order') ? num(body.sort_order)
@@ -1655,7 +1655,7 @@ async function subtypeUpdate(ctx, id, body) {
     if (!type) notFound();
     updates.type_id = type.id;
   }
-  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#63f1c2';
   if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
   if (has(body, 'archived')) updates.archived = truthy(body.archived);
   if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
@@ -1733,7 +1733,7 @@ async function categoryCreate(ctx, body) {
   const row = await insertRow('categories', {
     user_id: ctx.user.id, name, type_key: legacy,
     subtype_id: subtype?.id || null, parent_id: parentId,
-    color: cleanText(body?.color, { max: 32 }) || '#6366f1',
+    color: cleanText(body?.color, { max: 32 }) || '#63f1c2',
     icon: cleanText(body?.icon, { max: 64 }),
     archived: truthy(body?.archived),
     sort_order: has(body, 'sort_order') ? num(body.sort_order) : categories.length,
@@ -1787,7 +1787,7 @@ async function categoryUpdate(ctx, id, body) {
     validateCategoryParent(id, parentId, legacy, categories);
     updates.parent_id = parentId;
   }
-  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#6366f1';
+  if (has(body, 'color')) updates.color = cleanText(body.color, { max: 32 }) || '#63f1c2';
   if (has(body, 'icon')) updates.icon = cleanText(body.icon, { max: 64 });
   if (has(body, 'archived')) updates.archived = truthy(body.archived);
   if (has(body, 'sort_order')) updates.sort_order = num(body.sort_order);
@@ -2576,7 +2576,7 @@ function goalValues(ctx, body, existing = null) {
       ? cleanDate(body.target_date ?? body.deadline) : existing?.target_date ?? null,
     status: has(body, 'status') ? cleanText(body.status, { max: 32 }) || 'active' : existing?.status || 'active',
     notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing?.notes || '',
-    color: has(body, 'color') ? cleanText(body.color, { max: 32 }) || '#6366f1' : existing?.color || '#6366f1',
+    color: has(body, 'color') ? cleanText(body.color, { max: 32 }) || '#63f1c2' : existing?.color || '#63f1c2',
     icon: has(body, 'icon') ? cleanText(body.icon, { max: 64 }) : existing?.icon || '',
     archived: has(body, 'archived') ? truthy(body.archived) : Boolean(existing?.archived),
   };

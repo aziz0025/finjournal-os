@@ -69,19 +69,19 @@ const pdfText = (raw) => raw.replace(/\\([0-7]{3})/g, (m, oct) => String.fromCha
   .replace(/\\([()\\])/g, '$1');
 
 test('v12.9 version', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
 });
 
 test('v13.3 PDF: 40% main/semantic palette, KPI cards, charts, footer', async () => {
   const raw = await pdfRaw(buildReportPdfBlob(report, null));
   const text = pdfText(raw);
-  // Palette as PDF rgb operators (v13.3): navy #102B46, every
-  // report colour at 40% blended on white -- main #9AFCFC, Income
-  // #B8F5D1, Expenses #F2A6A6, Saving #A6CCF2, Debt #F2D2A6 --
+  // Palette as PDF rgb operators (v13.3): navy #104634, every
+  // report colour at 40% blended on white -- main #9befd9, Income
+  // #B8F5D1, Expenses #F2A6A6, Saving #a6f2d9, Debt #F2D2A6 --
   // darkened semantic text #2A7E4D / #C91D1D, surface #F0F4F7.
   // The v13.1 pale-turquoise and v13.2 solid/50% palettes are gone.
-  for (const rgb of ['0.063 0.169 0.275', '0.604 0.988 0.988',
-    '0.722 0.961 0.820', '0.949 0.651 0.651', '0.651 0.800 0.949',
+  for (const rgb of ['0.063 0.275 0.204', '0.608 0.937 0.851',
+    '0.722 0.961 0.820', '0.949 0.651 0.651', '0.651 0.949 0.851',
     '0.949 0.824 0.651', '0.165 0.494 0.302', '0.788 0.114 0.114',
     '0.941 0.957 0.969']) {
     assert.ok(raw.includes(rgb), `palette colour ${rgb} used`);
@@ -135,15 +135,15 @@ test('v12.8 PDF: empty appendix does not add a blank page', async () => {
 
 test('v13.3 email: 40% main/semantic palette, same attachment wording', () => {
   const { html, text } = buildReportEmail(report, 'Test User', 'report.pdf');
-  assert.ok(html.includes('background:rgba(2,247,247,.4);color:#102B46'),
+  assert.ok(html.includes('background:rgba(6,214,160,.4);color:#104634'),
     'main colour at 40% header band with navy text, no accent border');
   assert.ok(!html.includes('border-bottom:2px'), 'no email header accent line');
   for (const bg of ['rgba(77,229,140,.4)', 'rgba(223,32,32,.4)',
-    'rgba(32,128,223,.4)', 'rgba(223,143,32,.4)',
+    'rgba(32,223,159,.4)', 'rgba(223,143,32,.4)',
     '#F0F4F7', '#DCE5EC', '#202C39']) {
     assert.ok(html.includes(bg), `email uses ${bg}`);
   }
-  for (const hex of ['#4DE58C', '#DF2020', '#2080DF', '#DF8F20']) {
+  for (const hex of ['#4DE58C', '#DF2020', '#20df9f', '#DF8F20']) {
     assert.ok(!html.includes(`background:${hex}`),
       `email has no solid ${hex} fill`);
   }
@@ -164,9 +164,9 @@ test('v13.3 print CSS: @page footer, compact KPI/title, semantic charts', () => 
   assert.ok(reports.includes('padding:5px 7px!important'), 'compact KPI padding');
   assert.ok(reports.includes('.fj-print-title{font-size:14.5pt'), 'compact 14.5pt title');
   assert.ok(reports.includes('.fj-doc .stat-value{font-size:10.5pt'), 'KPI value not oversized');
-  assert.ok(reports.includes('background:rgba(2,247,247,.4)!important;color:#102B46!important'),
+  assert.ok(reports.includes('background:rgba(6,214,160,.4)!important;color:#104634!important'),
     'main colour at 40% table headers, navy text');
-  assert.ok(reports.includes('background:rgba(2,247,247,.4);color:#102B46'),
+  assert.ok(reports.includes('background:rgba(6,214,160,.4);color:#104634'),
     'main colour at 40% print header band, navy text');
   assert.ok(!reports.includes('#DCEEE9') && !styles.includes('#DCEEE9'),
     'no v13.1 turquoise in print styles');

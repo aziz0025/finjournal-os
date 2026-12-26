@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const charts = readFileSync(new URL('../src/components/charts.jsx', import.meta.url), 'utf8');
 
-/* v13.19.6 regression: the v13.19.3 alignment layer made paired
+/* v13.19.7 regression: the v13.19.3 alignment layer made paired
    chart cards flex columns and their chart boxes flex:1;height:auto.
    Empty/sm/lg/dynamic boxes got min-heights, the default-size
    .chart-box did not — ResponsiveContainer (height:100%) then
@@ -41,7 +41,7 @@ test('default-size chart components still use plain ChartCard', () => {
   for (const name of ['NetAreaChart', 'TrendArea', 'MonthlyBars', 'PlannedActualChart', 'WorkHoursChart']) {
     assert.match(charts, new RegExp(`export function ${name}\\(`), name);
   }
-  assert.match(css, /--fj-css-version:13\.19\.6/);
+  assert.match(css, /--fj-css-version:13\.19\.7/);
 });
 
 test('mother candles are wider (user request)', () => {

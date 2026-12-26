@@ -12,17 +12,17 @@ const charts = read('src/components/charts.jsx');
 const printCss = reports.slice(reports.indexOf('@media print{'));
 const genericPrint = styles.slice(styles.indexOf('v13.3 — report colours only'));
 
-// v13.3: every report colour at 40% -- main #02F7F7, Income
-// #4DE58C, Expenses #DF2020, Saving #2080DF, Debt #DF8F20.
+// v13.3: every report colour at 40% -- main #06d6a0, Income
+// #4DE58C, Expenses #DF2020, Saving #20df9f, Debt #DF8F20.
 // Print/email use rgba(..., .4); the PDF writer has no alpha, so
 // it uses the exact blends on white. Small text, chart lines and
 // progress indicators keep darkened readable variants.
 const PALETTE = [
   // [name, source, rgba, blend, pdf rgb operator]
-  ['main', '#02F7F7', 'rgba(2,247,247,.4)', '#9AFCFC', '0.604 0.988 0.988'],
+  ['main', '#06d6a0', 'rgba(6,214,160,.4)', '#9BEFD9', '0.608 0.937 0.851'],
   ['income', '#4DE58C', 'rgba(77,229,140,.4)', '#B8F5D1', '0.722 0.961 0.820'],
   ['expenses', '#DF2020', 'rgba(223,32,32,.4)', '#F2A6A6', '0.949 0.651 0.651'],
-  ['saving', '#2080DF', 'rgba(32,128,223,.4)', '#A6CCF2', '0.651 0.800 0.949'],
+  ['saving', '#20df9f', 'rgba(32,223,159,.4)', '#A6F2D9', '0.651 0.949 0.851'],
   ['debt', '#DF8F20', 'rgba(223,143,32,.4)', '#F2D2A6', '0.949 0.824 0.651'],
 ];
 
@@ -71,12 +71,12 @@ const report = {
 };
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.2.0'), `${f} has no stale version`);
   }
 });
@@ -91,9 +91,9 @@ test('v13.3 blends are the exact 40%-on-white values', () => {
 });
 
 test('v13.3 PDF: 40% blends in header, KPIs, charts and legends', async () => {
-  for (const [name, blend] of [['MAIN', '#9AFCFC'],
+  for (const [name, blend] of [['MAIN', '#9BEFD9'],
     ['FILL_INCOME', '#B8F5D1'], ['FILL_EXPENSES', '#F2A6A6'],
-    ['FILL_SAVING', '#A6CCF2'], ['FILL_DEBT', '#F2D2A6']]) {
+    ['FILL_SAVING', '#A6F2D9'], ['FILL_DEBT', '#F2D2A6']]) {
     assert.ok(pdf.includes(`const ${name} = hex('${blend}')`),
       `${name} is the 40% blend ${blend}`);
   }
@@ -118,36 +118,36 @@ test('v13.3 PDF: 40% blends in header, KPIs, charts and legends', async () => {
 });
 
 test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
-  assert.ok(printCss.includes('background:rgba(2,247,247,.4);color:#102B46'),
+  assert.ok(printCss.includes('background:rgba(6,214,160,.4);color:#104634'),
     'print header band main at 40%');
-  assert.ok(printCss.includes('background:rgba(2,247,247,.4)!important'),
+  assert.ok(printCss.includes('background:rgba(6,214,160,.4)!important'),
     'print table headers main at 40%');
-  assert.ok(genericPrint.includes('th{background:rgba(2,247,247,.4)!important'),
+  assert.ok(genericPrint.includes('th{background:rgba(6,214,160,.4)!important'),
     'generic print table headers main at 40%');
   for (const token of [
     '.stat-semantic-income{background:rgba(77,229,140,.4)!important;border-color:rgba(77,229,140,.4)!important}',
     '.stat-semantic-expenses{background:rgba(223,32,32,.4)!important;border-color:rgba(223,32,32,.4)!important}',
-    '.stat-semantic-saving{background:rgba(32,128,223,.4)!important;border-color:rgba(32,128,223,.4)!important}',
+    '.stat-semantic-saving{background:rgba(32,223,159,.4)!important;border-color:rgba(32,223,159,.4)!important}',
     '.stat-semantic-debt{background:rgba(223,143,32,.4)!important;border-color:rgba(223,143,32,.4)!important}',
     'path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}',
     'path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}',
-    'path[fill="#2080df"]{fill:rgba(32,128,223,.4)!important}',
+    'path[fill="#20df9f"]{fill:rgba(32,223,159,.4)!important}',
     'path[fill="#df8f20"]{fill:rgba(223,143,32,.4)!important}',
     'path[fill="#a78bfa"]{fill:rgba(223,143,32,.4)!important}',
-    '.recharts-pie-sector:nth-child(1) path{fill:rgba(2,247,247,.4)!important}',
+    '.recharts-pie-sector:nth-child(1) path{fill:rgba(6,214,160,.4)!important}',
     '.recharts-pie-sector:nth-child(2) path{fill:rgba(223,32,32,.4)!important}',
-    '.recharts-pie-sector:nth-child(3) path{fill:rgba(32,128,223,.4)!important}',
+    '.recharts-pie-sector:nth-child(3) path{fill:rgba(32,223,159,.4)!important}',
     '.recharts-pie-sector:nth-child(4) path{fill:rgba(223,143,32,.4)!important}',
     '.recharts-pie-sector:nth-child(5) path{fill:rgba(77,229,140,.4)!important}',
-    '.chart-legend-row:nth-child(1) .legend-dot{background:rgba(2,247,247,.4)!important}',
+    '.chart-legend-row:nth-child(1) .legend-dot{background:rgba(6,214,160,.4)!important}',
     '.chart-legend-row:nth-child(2) .legend-dot{background:rgba(223,32,32,.4)!important}',
-    '.chart-legend-row:nth-child(3) .legend-dot{background:rgba(32,128,223,.4)!important}',
+    '.chart-legend-row:nth-child(3) .legend-dot{background:rgba(32,223,159,.4)!important}',
     '.chart-legend-row:nth-child(4) .legend-dot{background:rgba(223,143,32,.4)!important}',
     '.chart-legend-row:nth-child(5) .legend-dot{background:rgba(77,229,140,.4)!important}',
-    '.badge-income{background:rgba(77,229,140,.4)!important;color:#102B46!important;border-color:rgba(77,229,140,.4)!important}',
-    '.badge-expenses,.fj-doc .badge-expense{background:rgba(223,32,32,.4)!important;color:#102B46!important;border-color:rgba(223,32,32,.4)!important}',
-    '.badge-saving{background:rgba(32,128,223,.4)!important;color:#102B46!important;border-color:rgba(32,128,223,.4)!important}',
-    '.badge-debt{background:rgba(223,143,32,.4)!important;color:#102B46!important;border-color:rgba(223,143,32,.4)!important}',
+    '.badge-income{background:rgba(77,229,140,.4)!important;color:#104634!important;border-color:rgba(77,229,140,.4)!important}',
+    '.badge-expenses,.fj-doc .badge-expense{background:rgba(223,32,32,.4)!important;color:#104634!important;border-color:rgba(223,32,32,.4)!important}',
+    '.badge-saving{background:rgba(32,223,159,.4)!important;color:#104634!important;border-color:rgba(32,223,159,.4)!important}',
+    '.badge-debt{background:rgba(223,143,32,.4)!important;color:#104634!important;border-color:rgba(223,143,32,.4)!important}',
     "semantic: 'income'", "semantic: 'expenses'",
     "semantic: 'saving'", "semantic: 'debt'"]) {
     assert.ok(reports.includes(token), `Reports print wires ${token}`);
@@ -155,26 +155,26 @@ test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
   // Navy text on every semantic KPI card (no white/near-black left).
   assert.ok(!printCss.includes('color:#FFFFFF!important'),
     'no white text on pale 40% fills');
-  assert.ok(!printCss.includes('#08131F'), 'no near-black saving text left');
+  assert.ok(!printCss.includes('#081f17'), 'no near-black saving text left');
   // Debt received keeps a distinct screen fill from saving, so the
   // print selectors above can tell the two series apart.
   assert.ok(charts.includes("debtReceived: '#a78bfa'"), 'debt received violet, distinct from saving blue');
-  assert.ok(charts.includes("saving: '#2080df'"), 'saving blue (user-approved mother-candle sample) >=3:1 on Jet Black');
+  assert.ok(charts.includes("saving: '#20df9f'"), 'saving blue (user-approved mother-candle sample) >=3:1 on Jet Black');
   assert.ok(charts.includes("debt: '#df8f20'"), 'debt orange >=3:1 on Jet Black');
   assert.ok(charts.includes('saving: CH.saving'));
   // Generic print chart/legend recolour at 40%; strokes and
   // progress indicators keep darkened readable variants.
   for (const token of [
-    'path[fill="#35a2f5"]{fill:rgba(2,247,247,.4)!important}',
+    'path[fill="#06d6a0"]{fill:rgba(6,214,160,.4)!important}',
     'path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}',
     'path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}',
     'path[fill="#e8ba57"]{fill:rgba(223,143,32,.4)!important}',
-    'path[fill="rgba(53,162,245,.55)"]{fill:rgba(2,247,247,.4)!important}',
+    'path[fill="rgba(6,214,160,.55)"]{fill:rgba(6,214,160,.4)!important}',
     '.legend-dot[style*="rgb(52, 199, 149)"]{background:rgba(77,229,140,.4)!important}',
     '.legend-dot[style*="rgb(242, 109, 133)"]{background:rgba(223,32,32,.4)!important}',
     '.legend-dot[style*="rgb(232, 186, 87)"]{background:rgba(223,143,32,.4)!important}',
     'path[stroke="#f26d85"]{stroke:#C91D1D!important}',
-    '.progress-fill{background:#017C7C!important',
+    '.progress-fill{background:#017c53!important',
     '.progress-fill.over,.progress-fill.danger{background:#C91D1D!important}',
     '.progress-fill.warn{background:#915D15!important}']) {
     assert.ok(genericPrint.includes(token), `generic print wires ${token}`);
@@ -183,13 +183,13 @@ test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
 
 test('v13.3 email: rgba .4 header and KPI rows, navy text', () => {
   const { html } = buildReportEmail(report, 'Test User', 'report.pdf');
-  assert.ok(html.includes('background:rgba(2,247,247,.4);color:#102B46'),
+  assert.ok(html.includes('background:rgba(6,214,160,.4);color:#104634'),
     'email header band main at 40%');
   for (const [, , rgba] of PALETTE.slice(1)) {
     assert.ok(html.includes(`background:${rgba}`), `email KPI fill ${rgba}`);
   }
   assert.ok(!html.includes('color:#FFFFFF'), 'no white text on pale fills');
-  assert.ok(!html.includes('#08131F'), 'no near-black saving text left');
+  assert.ok(!html.includes('#081f17'), 'no near-black saving text left');
 });
 
 test('v13.3 no top accent lines on boxes/cards, no heading underline accent', () => {
@@ -200,7 +200,7 @@ test('v13.3 no top accent lines on boxes/cards, no heading underline accent', ()
   assert.ok(pdf.includes('NO top accent'));
   assert.ok(printCss.includes('border-top:1.5px solid #DCE5EC!important'));
   assert.ok(printCss.includes('.fj-doc .section-head::after{display:none}'));
-  assert.ok(printCss.includes('border-bottom:1.5px solid rgba(2,247,247,.4)'),
+  assert.ok(printCss.includes('border-bottom:1.5px solid rgba(6,214,160,.4)'),
     'header band bottom border is the 40% band colour itself');
   assert.ok(genericPrint.includes('.stat::before,.hero::before{display:none!important}'));
   const { html } = buildReportEmail(report, 'Test User', 'report.pdf');
@@ -211,16 +211,16 @@ test('v13.3 report text contrast is readable (>= 4.5:1)', () => {
   const pairs = [
     // Navy on every 40% blend (header, table headers, KPI cards,
     // badges, email KPI rows).
-    ...PALETTE.map(([, , , blend]) => ['#102B46', blend]),
-    ['#015F5F', '#9AFCFC'], // main-dark label on header band
-    ['#1E527C', '#9AFCFC'], // blue sub-label on header band
+    ...PALETTE.map(([, , , blend]) => ['#104634', blend]),
+    ['#015f40', '#9BEFD9'], // main-dark label on header band
+    ['#145c44', '#9BEFD9'], // blue sub-label on header band
     ['#202C39', '#FFFFFF'], ['#202C39', '#F0F4F7'],
     ['#5D6B7A', '#FFFFFF'], ['#5D6B7A', '#F0F4F7'],
     ['#2A7E4D', '#FFFFFF'], ['#2A7E4D', '#F0F4F7'], // Income text
     ['#C91D1D', '#FFFFFF'], ['#C91D1D', '#F0F4F7'], // Expenses text
-    ['#1A66B2', '#FFFFFF'], ['#1A66B2', '#F0F4F7'], // Saving text
+    ['#0b6e4f', '#FFFFFF'], ['#0b6e4f', '#F0F4F7'], // Saving text
     ['#915D15', '#FFFFFF'], ['#915D15', '#F0F4F7'], // Debt text
-    ['#017C7C', '#FFFFFF'], // net line / main-colour text
+    ['#017c53', '#FFFFFF'], // net line / main-colour text
   ];
   for (const [fg, bg] of pairs) {
     assert.ok(contrast(fg, bg) >= 4.5,

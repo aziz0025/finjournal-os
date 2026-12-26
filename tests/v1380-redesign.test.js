@@ -18,12 +18,12 @@ function contrast(a, b) {
 }
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.7.6'), `${f} has no stale version`);
   }
 });
@@ -32,27 +32,27 @@ test('v13.11.0 redesign is screen-only (print/PDF unchanged)', () => {
   assert.ok(layer.includes('@media screen{'));
   assert.ok(!layer.includes('@media print'));
   // Report print palette selectors still keyed to the chart colours.
-  assert.ok(css.includes('path[fill="#35a2f5"]'));
+  assert.ok(css.includes('path[fill="#06d6a0"]'));
 });
 
 test('v13.11.0 formal blue identity: no gradients, glow, gold or glass', () => {
   assert.ok(!/linear-gradient|radial-gradient/.test(layer));
   assert.ok(!/backdrop-filter/.test(layer));
   assert.ok(!/#d4af37|#ffd700|gold/i.test(layer.replace(/no gold/gi, '').replace(/btn-gold/g, '')));
-  assert.ok(layer.includes('--blue:#35a2f5'));
-  assert.ok(layer.includes('--blue-strong:#1470bd'));
+  assert.ok(layer.includes('--blue:#06d6a0'));
+  assert.ok(layer.includes('--blue-strong:#14bd85'));
   assert.ok(layer.includes('color-scheme') || read('index.html').includes('content="dark"'));
 });
 
 test('v13.11.0 text and primary-button contrast meet WCAG AA', () => {
   // Normal text on the card surface.
-  assert.ok(contrast('#f2f6fc', '#12203a') >= 4.5, 'text');
-  assert.ok(contrast('#b3c2d8', '#12203a') >= 4.5, 'muted');
-  assert.ok(contrast('#97aac6', '#12203a') >= 4.5, 'faint');
-  assert.ok(contrast('#35a2f5', '#0c1424') >= 4.5, 'blue on bg');
-  // White label on the primary button (was 3.64:1 before v13.9.0).
-  assert.ok(contrast('#ffffff', '#1470bd') >= 4.5, 'primary button');
-  assert.ok(contrast('#ffffff', '#0f5f9f') >= 4.5, 'primary hover');
+  assert.ok(contrast('#f2f6fc', '#123a2d') >= 4.5, 'text');
+  assert.ok(contrast('#b3c2d8', '#123a2d') >= 4.5, 'muted');
+  assert.ok(contrast('#97aac6', '#123a2d') >= 4.5, 'faint');
+  assert.ok(contrast('#06d6a0', '#0c241c') >= 4.5, 'blue on bg');
+  // Dark label on the teal primary button (v13.19.7).
+  assert.ok(contrast('#043f2b', '#06d6a0') >= 4.5, 'primary button');
+  assert.ok(contrast('#043f2b', '#14bd85') >= 4.5, 'primary hover');
 });
 
 test('v13.11.0 navigation preserved: sidebar, icon rail, bottom nav', () => {

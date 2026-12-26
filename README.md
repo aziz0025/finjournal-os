@@ -1859,6 +1859,19 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.7 (Teal identity #06D6A0 everywhere, mother candle borderless, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. Every blue (borders,
+buttons, links, selected/focus states, chevrons, chart/heatmap/
+saving blues, report main accent) is now #06D6A0 or a tint/shade
+derived from it; the mother-candle box has no border, sharp
+corners, #06D6A0 fill at 15% transparency. Logo artwork unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.7.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.19.7.
+
 ## Upgrade to v13.19.6 (Sharp mother box, 15% fill, frontend only)
 
 Mother-candle box is now a sharp-cornered rectangle with its

@@ -131,8 +131,8 @@ function GrowthSparkline({ series, currency }) {
     <figure className="tool-spark">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" preserveAspectRatio="none"
         aria-label={`Projected balance from ${money(min, currency)} to ${money(max, currency)}`}>
-        <polygon points={area} fill="rgba(53,162,245,.16)" />
-        <polyline points={line} fill="none" stroke="#35a2f5" strokeWidth="2"
+        <polygon points={area} fill="rgba(6,214,160,.16)" />
+        <polyline points={line} fill="none" stroke="#06d6a0" strokeWidth="2"
           strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
       <figcaption className="muted small">

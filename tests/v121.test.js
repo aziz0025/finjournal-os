@@ -6,7 +6,7 @@ import { APP_VERSION, TYPE_STRUCTURE, DEFAULT_CATEGORIES } from '../src/lib/comp
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('version is 13.14.5', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
 });
 
 test('v12.1 seeds: glyphs and semantic palette, no emoji or rainbow', () => {
@@ -21,7 +21,7 @@ test('v12.1 seeds: glyphs and semantic palette, no emoji or rainbow', () => {
     assert.ok(![...icon].some((ch) => ch.codePointAt(0) >= 0x1f000), `emoji seed ${icon}`);
   }
   assert.deepEqual([...colors].sort(),
-    ['#34c795', '#35a2f5', '#64748b', '#94a3b8', '#f26d85']);
+    ['#06d6a0', '#34c795', '#64748b', '#94a3b8', '#f26d85']);
 });
 
 test('v12.1 shared UI guards match the Ubuntu edition', () => {
@@ -48,7 +48,7 @@ test('v12.1 partials: neutral headers/switches, quiet donut, tick/sidebar/journa
   assert.match(css, /@media \(min-width:861px\)\{[\s\S]*?\.nav-group-label\{padding:20px 12px 4px/);
   assert.match(css, /\.journal-table\{table-layout:fixed;width:100%;min-width:1080px\}/);
   const charts = read('../src/components/charts.jsx');
-  assert.match(charts, /DONUT_LEAD_QUIET = 'rgba\(53,162,245,\.55\)'/);
+  assert.match(charts, /DONUT_LEAD_QUIET = 'rgba\(6,214,160,\.55\)'/);
   assert.match(charts, /xCatProps = \{ \.\.\.xProps, interval: 'preserveStartEnd', minTickGap: 28, padding: \{ left: 4, right: 20 \} \}/);
   assert.doesNotMatch(charts, /interval=\{data\.length > (?:8|10) \? 'preserveStartEnd' : 0\}/);
   const analytics = read('../src/components/TradingAnalytics.jsx');

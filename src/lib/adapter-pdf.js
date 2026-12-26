@@ -3,7 +3,7 @@
  *
  * Formal bank-statement refinement matching the printed report and
  * the emailed PDF: every report colour at 40% transparency -- main
- * #02F7F7, Income #4DE58C, Expenses #DF2020, Saving #2080DF and
+ * #06d6a0, Income #4DE58C, Expenses #DF2020, Saving #20df9f and
  * Debt #DF8F20, blended on white in this PDF, which has no alpha,
  * compact main-colour header band with navy text,
  * modest title block, meta ledger (prepared for by name
@@ -44,17 +44,17 @@
  *
  * Palette (v13.3, colours only -- sizes/layout/pagination are
  * unchanged from v13.2.0): all report colours at 40% transparency
- * -- main #02F7F7, Income #4DE58C, Expenses #DF2020, Saving
- * #2080DF, Debt #DF8F20. This PDF writer has no alpha, so fills
- * are the exact blends on white: main #9AFCFC, Income #B8F5D1,
- * Expenses #F2A6A6, Saving #A6CCF2, Debt #F2D2A6 (print/email
+ * -- main #06d6a0, Income #4DE58C, Expenses #DF2020, Saving
+ * #20df9f, Debt #DF8F20. This PDF writer has no alpha, so fills
+ * are the exact blends on white: main #9befd9, Income #B8F5D1,
+ * Expenses #F2A6A6, Saving #a6f2d9, Debt #F2D2A6 (print/email
  * CSS uses rgba(..., .4) instead). KPI cards, chart bars/slices,
  * legend swatches and badges use those 40% fills.
  * Semantic text is darkened for print contrast (Income #2A7E4D,
- * Expenses #C91D1D, Saving #1A66B2, Debt #915D15, all >= 4.5:1
+ * Expenses #C91D1D, Saving #0b6e4f, Debt #915D15, all >= 4.5:1
  * on white and Light), and chart lines keep darkened variants.
  * Text on every 40% KPI fill is navy (>= 7.4:1 on each blend).
- * Navy #102B46, Blue #1E527C, background white / Light #F0F4F7,
+ * Navy #104634, Blue #145c44, background white / Light #F0F4F7,
  * Text #202C39, muted #5D6B7A, Border #DCE5EC.
  *
  * No external dependencies: a minimal PDF 1.4 writer. Text is encoded
@@ -94,8 +94,8 @@ function reportLogoJpegBytes() {
 }
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
-const NAVY = hex('#102B46');
-const SECONDARY = hex('#1E527C'); // Blue
+const NAVY = hex('#104634');
+const SECONDARY = hex('#145c44'); // dark teal (readable on main blend)
 const SURFACE = hex('#F0F4F7'); // Light
 const INK = hex('#202C39'); // Text
 const GREY = hex('#5D6B7A');
@@ -103,20 +103,20 @@ const BORDER = hex('#DCE5EC');
 /* All report colours at 40% transparency (v13.3). This PDF writer
  * emits no alpha, so fills use the exact blends on white below;
  * print/email CSS uses rgba(..., .4) instead. */
-const MAIN = hex('#9AFCFC'); // #02F7F7 at 40% over white
-const MAIN_DARK = hex('#015F5F'); // main-colour text on MAIN/white
-const MAIN_LINE = hex('#017C7C'); // net line (MAIN blend is 1.2:1 on white)
+const MAIN = hex('#9BEFD9'); // #06d6a0 at 40% over white
+const MAIN_DARK = hex('#015f40'); // main-colour text on MAIN/white
+const MAIN_LINE = hex('#017c53'); // net line (MAIN blend is 1.2:1 on white)
 const WHITE = [1, 1, 1];
 /* Semantic fills at 40% over white (KPI cards, charts, legends). */
 const FILL_INCOME = hex('#B8F5D1'); // #4DE58C at 40%
 const FILL_EXPENSES = hex('#F2A6A6'); // #DF2020 at 40%
-const FILL_SAVING = hex('#A6CCF2'); // #2080DF at 40%
+const FILL_SAVING = hex('#A6F2D9'); // #20df9f at 40%
 const FILL_DEBT = hex('#F2D2A6'); // #DF8F20 at 40%
 /* Darkened semantic text variants, >= 4.5:1 on white and Light. */
 const POS = hex('#2A7E4D'); // Income text
 const NEG = hex('#C91D1D'); // Expenses text
 const WARN = hex('#915D15'); // Debt / warning text
-const SAVING_TEXT = hex('#1A66B2');
+const SAVING_TEXT = hex('#0b6e4f');
 /* KPI card 40% fill + readable navy text on that blend. */
 const SEMANTIC_KPI = {
   income: { fill: FILL_INCOME, text: NAVY },
@@ -2161,10 +2161,10 @@ export function buildReportEmail(
   // Semantic KPI rows carry the fill at 40% with navy text on it
   // (same pairing as the PDF KPI cards); other rows stay zebra.
   const emailKpi = {
-    income: ['rgba(77,229,140,.4)', '#102B46'],
-    expenses: ['rgba(223,32,32,.4)', '#102B46'],
-    saving: ['rgba(32,128,223,.4)', '#102B46'],
-    debt: ['rgba(223,143,32,.4)', '#102B46'],
+    income: ['rgba(77,229,140,.4)', '#104634'],
+    expenses: ['rgba(223,32,32,.4)', '#104634'],
+    saving: ['rgba(32,223,159,.4)', '#104634'],
+    debt: ['rgba(223,143,32,.4)', '#104634'],
   };
   const tableRows = rows.map(([k, v, semantic], i) => {
     const [bg, fg] = emailKpi[semantic]
@@ -2173,7 +2173,7 @@ export function buildReportEmail(
       + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;`
       + `color:${fg || '#5D6B7A'};background:${bg}">${esc(k)}</td>`
       + `<td style="padding:4px 9px;border-bottom:1px solid #DCE5EC;text-align:${getDirection() === 'rtl' ? 'left' : 'right'};`
-      + `font-weight:600;color:${fg || '#102B46'};font-variant-numeric:tabular-nums;`
+      + `font-weight:600;color:${fg || '#104634'};font-variant-numeric:tabular-nums;`
       + `background:${bg}">${esc(v)}</td></tr>`;
   }).join('');
   // v13.17.9: logo badge in the header band when the caller passes
@@ -2190,12 +2190,12 @@ export function buildReportEmail(
     : '';
   const html = `<div dir="${getDirection()}" lang="${getLanguage()}" style="font-family:Arial,Helvetica,sans-serif;color:#202C39;`
     + 'max-width:640px;margin:0 auto;font-size:13px;line-height:1.42">'
-    + '<div style="background:rgba(2,247,247,.4);color:#102B46;padding:8px 13px">'
+    + '<div style="background:rgba(6,214,160,.4);color:#104634;padding:8px 13px">'
     + '<table role="presentation" cellpadding="0" cellspacing="0" '
     + 'style="border-collapse:collapse"><tr>' + logoCell
     + '<td style="vertical-align:middle">'
     + '<div style="font-size:14px;font-weight:700">FinJournal OS</div>'
-    + `<div style="font-size:12px;color:#015F5F">${esc(tr(`${scope} Report - ${label}`))}</div>`
+    + `<div style="font-size:12px;color:#015f40">${esc(tr(`${scope} Report - ${label}`))}</div>`
     + '</td></tr></table></div>'
     + `<p>${esc(greeting)}</p><p>${esc(intro)}</p>`
     + `<p>${esc(tr('Base currency:'))} <strong>${esc(base || '-')}</strong></p>`

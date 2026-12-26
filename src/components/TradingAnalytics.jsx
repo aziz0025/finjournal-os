@@ -345,7 +345,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
               height={extra.rrRows.length > 5 ? 44 : 30} />
             <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={40}
               domain={[0, (max) => Math.max(1, Math.ceil(max * 1.15))]} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,99,235,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
+            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,235,169,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
             <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]} maxBarSize={44}>
               {extra.rrRows.map((r, i) => <Cell key={i} fill={String(r.bucket).trim().startsWith('-') || String(r.bucket).includes('−') || String(r.bucket).includes('<') ? CH.red : CH.green} />)}
             </Bar>

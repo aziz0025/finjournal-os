@@ -26,9 +26,9 @@ const edge = read('supabase/functions/market-prices/index.ts');
 const bundle = read('edge-functions/market-prices.ts');
 const view = read('src/views/Market.jsx');
 
-test('v13.19.6 version stamps; market-prices bundle regenerated', () => {
-  assert.equal(APP_VERSION, '13.19.6');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
+test('v13.19.7 version stamps; market-prices bundle regenerated', () => {
+  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
   assert.ok(bundle.startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));

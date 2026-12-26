@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.19.6';
+export const APP_VERSION = '13.19.7';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -192,7 +192,7 @@ export function heatmapMonth(row) {
 }
 
 /**
- * Framed mother candle (v13.19.6, user's chosen sample): one tall
+ * Framed mother candle (v13.19.7, user's chosen sample): one tall
  * sharp-cornered rectangle frame per category whose height is the largest
  * series value, with every series bar side by side INSIDE it in
  * series order, bottom-aligned on a shared baseline, heights

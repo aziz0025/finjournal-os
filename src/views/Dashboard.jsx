@@ -219,10 +219,10 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 const zeroY = 50 - ((0 - min) / span) * 44;
                 return (
                   <svg className="hero-spark" viewBox="0 0 150 56" preserveAspectRatio="none" role="img" aria-label="Monthly net cash-flow trend">
-                    <polygon points={`0,${zeroY} ${pts} 150,${zeroY}`} fill="rgba(53,162,245,.14)" />
+                    <polygon points={`0,${zeroY} ${pts} 150,${zeroY}`} fill="rgba(6,214,160,.14)" />
                     <line x1="0" x2="150" y1={zeroY} y2={zeroY} stroke="rgba(127,146,171,.4)" strokeDasharray="3 4" />
-                    <polyline points={pts} fill="none" stroke="#35a2f5" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-                    <circle cx="150" cy={50 - ((vals[vals.length - 1] - min) / span) * 44} r="3" fill="#35a2f5" />
+                    <polyline points={pts} fill="none" stroke="#06d6a0" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                    <circle cx="150" cy={50 - ((vals[vals.length - 1] - min) / span) * 44} r="3" fill="#06d6a0" />
                   </svg>
                 );
               })()}

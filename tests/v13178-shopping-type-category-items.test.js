@@ -8,7 +8,7 @@
 // preserved; whole never below 1, fractional steps 0.5 never
 // below 0.5). Rows grouped under their Type heading,
 // unclassified last, checked/remaining filters preserved. No
-// price, shared-section-box Jet Black #0A0A0A / thin #35A2F5,
+// price, shared-section-box Jet Black #0A0A0A / thin #06d6a0,
 // no inner divider/coloured lines, trilingual EN/DE/FA RTL,
 // logo, Market details only (signals/background/Telegram
 // removed in v13.18.1) and cache self-update preserved.
@@ -31,7 +31,7 @@ const view = read('src/views/Shopping.jsx');
 const delta = read('upgrade-v13.17.8.sql');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -40,13 +40,13 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.6'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)]
     .map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.6');
+  assert.equal(stamps[stamps.length - 1], '13.19.7');
   // Cache self-update preserved.
   assert.match(read('src/lib/serviceWorker.js'), /fj-css-version/);
 });
@@ -228,7 +228,7 @@ test('no price anywhere in Shopping', () => {
 test('shared-box design, touch targets, no inner dividers', () => {
   const layer = css.slice(css.indexOf('v13.17.8 — Shopping'));
   assert.match(layer, /#0A0A0A/);
-  assert.match(layer, /#35A2F5/);
+  assert.match(layer, /#06d6a0/);
   assert.match(layer, /\.shopping-qty-btn\{[^}]*width:44px;height:44px/);
   assert.match(layer, /\.shopping-group-heading\{[^}]*border:0!important/);
   assert.match(layer, /\.shopping-item\{[^}]*border:0!important/);

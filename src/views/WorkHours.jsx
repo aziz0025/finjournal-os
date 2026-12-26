@@ -10,9 +10,9 @@ import { getNumberLocale } from '../lib/i18n.js';
    styles.css must use the same hue (see stage-2 CSS layer), so a
    legend dot connects to its chip by eye. All distinct. */
 export const ENTRY_TYPES = [
-  { id: 'work', label: 'Work', color: '#35a2f5', cls: 'entry-work' },
+  { id: 'work', label: 'Work', color: '#06d6a0', cls: 'entry-work' },
   { id: 'holiday_public', label: 'Public holiday', color: '#a78bfa', cls: 'entry-holiday-public' },
-  { id: 'holiday_personal', label: 'Personal holiday', color: '#38b2ac', cls: 'entry-holiday-personal' },
+  { id: 'holiday_personal', label: 'Personal holiday', color: '#38b289', cls: 'entry-holiday-personal' },
   { id: 'absence_sick', label: 'Sick leave', color: '#f26d85', cls: 'entry-sick' },
   { id: 'absence_vacation', label: 'Vacation', color: '#34c795', cls: 'entry-vacation' },
   { id: 'absence_unpaid', label: 'Unpaid leave', color: '#e8ba57', cls: 'entry-unpaid' },

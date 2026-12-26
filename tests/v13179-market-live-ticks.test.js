@@ -8,7 +8,7 @@
 // users, failure backoff (10s, 30s on IG 429), once-a-minute
 // epic probing, per-user polling bucket 180/min. Stale (>10s)
 // is labelled, never live. Trilingual EN/DE/FA RTL, logo,
-// shared-section-box Jet Black #0A0A0A / thin #35A2F5 and cache
+// shared-section-box Jet Black #0A0A0A / thin #06d6a0 and cache
 // self-update preserved.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +28,7 @@ const bundle = read('edge-functions/market-prices.ts');
 const delta = read('upgrade-v13.18.0.sql');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(APP_VERSION, '13.19.7');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -37,13 +37,13 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.6'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)]
     .map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.6');
+  assert.equal(stamps[stamps.length - 1], '13.19.7');
   assert.match(read('src/lib/serviceWorker.js'), /fj-css-version/);
 });
 
@@ -138,7 +138,7 @@ test('CSS: tick flash, live/stale badges, shared box preserved', () => {
   assert.doesNotMatch(layer, /market-chart|market-price-label/);
   const box = css.slice(css.indexOf('v13.18.1 — Market details only'));
   assert.match(box, /#0A0A0A/);
-  assert.match(box, /#35A2F5/);
+  assert.match(box, /#06d6a0/);
 });
 
 test('trilingual strings for the live-tick UI', () => {

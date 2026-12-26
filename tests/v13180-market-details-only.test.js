@@ -231,7 +231,7 @@ test('CSS: shared box, responsive grid, tick flash, no coloured side lines', () 
   const layer = css.slice(css.indexOf('v13.18.1 — Market details only'),
     css.indexOf('v13.17.3 — Guide'));
   assert.match(layer, /#0A0A0A/);
-  assert.match(layer, /#35A2F5/);
+  assert.match(layer, /#06d6a0/);
   assert.match(layer, /market-quotes/);
   assert.match(layer, /@media/);
   assert.doesNotMatch(layer, /border-(left|right):[1-9]/);

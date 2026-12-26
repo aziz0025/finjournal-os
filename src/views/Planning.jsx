@@ -13,11 +13,11 @@ import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../c
 export const PLAN_KINDS = [
   { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Income you expect to receive.' },
   { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'Spending you plan for.' },
-  { id: 'saving', label: 'Saving', icon: 'target', color: '#35a2f5', hint: 'Money you will set aside.' },
+  { id: 'saving', label: 'Saving', icon: 'target', color: '#06d6a0', hint: 'Money you will set aside.' },
   { id: 'investment', label: 'Investment', icon: 'analytics', color: '#94a3b8', hint: 'Money you will invest.' },
   { id: 'debt', label: 'Debt', icon: 'refresh', color: '#df8f20', hint: 'Debt paid or received — always a positive amount.' },
   { id: 'trading', label: 'Trading', icon: 'trading', color: '#8ea3c0', hint: 'Trading result you aim for.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#35a2f5', hint: 'An overall monthly plan.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#06d6a0', hint: 'An overall monthly plan.' },
   { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly plan.' },
 ];
 const kindOf = (id) => PLAN_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Plan'), icon: 'planning', color: '#94a3b8' };

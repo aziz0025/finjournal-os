@@ -26,9 +26,9 @@ test('ubuntu-shaped rows get schema defaults, never explicit null', () => {
   assert.equal(work.contract_hours_week, 40);
   assert.equal(work.currency, 'EUR');
   // Real values are preserved.
-  const kept = applyRestoreDefaults('accounts', { archived: true, color: '#123456' });
+  const kept = applyRestoreDefaults('accounts', { archived: true, color: '#12563f' });
   assert.equal(kept.archived, true);
-  assert.equal(kept.color, '#123456');
+  assert.equal(kept.color, '#12563f');
 });
 
 test('natural keys dedupe system types, symbols, fx and plan links', () => {
