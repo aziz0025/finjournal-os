@@ -513,7 +513,8 @@ Deno.serve(async (req: Request) => {
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          temperature: 0.3,
+          // Current Claude models reject any temperature below 1.
+          ...(/^claude-/i.test(model) ? {} : { temperature: 0.3 }),
         }),
       });
     } catch {
