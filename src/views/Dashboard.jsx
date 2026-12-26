@@ -1,7 +1,7 @@
 /* FinJournal OS v13.18.2 — staged Home load, lazy charts. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CashFlowChart, CompositionChart, DonutChart, NetAreaChart, TrendArea,
+  CashFlowChart, DonutChart, NetAreaChart, TrendArea,
 } from '../components/lazyCharts.jsx';
 import { ProgressRing } from '../components/progressRing.jsx';
 import { whenIdle } from '../lib/prefetch.js';
@@ -25,6 +25,61 @@ const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v))
 
 const asRows = (v) => (Array.isArray(v)
   ? v.filter((r) => r && typeof r === 'object') : []);
+
+/** Where this month's income went: expenses, saving, debt paid and
+ *  what is left, as one proportional bar. Uses the summary figures
+ *  as they are; nothing is recalculated except the remainder. */
+function IncomeFlow({ income, expense, saving, debtPaid, base }) {
+  const inflow = Math.max(0, Number(income) || 0);
+  const parts = [
+    { key: 'expense', label: 'Expenses', value: Math.max(0, Number(expense) || 0) },
+    { key: 'saving', label: 'Saving', value: Math.max(0, Number(saving) || 0) },
+    { key: 'debt', label: 'Debt paid', value: Math.max(0, Number(debtPaid) || 0) },
+  ].filter((part) => part.key === 'expense' || part.value > 0);
+  const used = parts.reduce((sum, part) => sum + part.value, 0);
+  const left = inflow - used;
+  const scale = Math.max(inflow, used);
+  return (
+    <div className="income-flow">
+      <p className="income-flow-head">
+        <span>Income</span><strong>{fmtMoney(income, base)}</strong>
+      </p>
+      <div className="income-flow-bar" aria-hidden="true">
+        {scale > 0 && parts.map((part) => (part.value > 0 ? (
+          <span key={part.key} className={`flow-${part.key}`}
+            style={{ width: `${(part.value / scale) * 100}%` }} />
+        ) : null))}
+      </div>
+      <dl className="income-flow-legend">
+        {parts.map((part) => (
+          <div key={part.key} className={`flow-${part.key}`}>
+            <dt>{part.label}</dt><dd>{fmtMoney(part.value, base)}</dd>
+          </div>
+        ))}
+        <div className={left < 0 ? 'flow-over' : 'flow-left'}>
+          <dt>{left < 0 ? 'Over income' : 'Left over'}</dt>
+          <dd>{fmtMoney(Math.abs(left), base)}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
+/** Secondary figures: open on computers, one tap away on phone/iPad. */
+function HomeDetails({ id, children }) {
+  const [open, setOpen] = useState(
+    () => !globalThis.matchMedia?.('(max-width: 1279px)')?.matches);
+  return (
+    <>
+      <button type="button" className="btn btn-ghost home-details-toggle"
+        aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+        <span>{open ? 'Hide details' : 'Show details'}</span>
+        <Icon name={open ? 'chevronUp' : 'chevronDown'} size={16} />
+      </button>
+      <div id={id} className="home-details" hidden={!open}>{open ? children : null}</div>
+    </>
+  );
+}
 
 export default function Dashboard({ user, modules: modulesProp, go }) {
   const modules = modulesProp || {};
@@ -171,15 +226,13 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
 
   return (
     <div>
-      <div className="page-head row">
+      <div className="page-head row home-head">
         <BrandLogo className="home-logo" />
         <div><h2>Dashboard</h2><p className="page-intro intro-text">{`Your money and trading at a glance — totals in ${base}.`}</p></div>
         <span className="spacer" />
         {modules.finance && <MonthPicker value={month} onChange={(v) => v && setMonth(v)} style={{ width: 'min(210px, 100%)' }} ariaLabel="Dashboard month" />}
       </div>
 
-      <SessionStrip timezone={user?.timezone} />
-      <div style={{ height: 16 }} />
       <ErrorBox message={error} onRetry={load} />
       {fxMissing.length > 0 && (
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
@@ -193,6 +246,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
         </div>
       )}
       {loading && <Loading />}
+      {!(modules.finance && summary) && !loading && <SessionStrip timezone={user?.timezone} />}
 
       {!modules.finance && !modules.trading && !hasWidgets && !loading && (
         <div className="card"><Empty icon="info" title="No modules enabled" hint="An administrator has not enabled finance or trading for your account yet." /></div>
@@ -227,14 +281,9 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 );
               })()}
             </div>
-            <div className="hero-chips">
-              <span className="hero-chip income"><i />Income {fmtMoney(summary.income, base)}</span>
-              <span className="hero-chip expense"><i />Expenses {fmtMoney(summary.expense, base)}</span>
-              <span className="hero-chip net"><i />Net {fmtMoney(summary.net, base)}</span>
-              {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
-                <span className="hero-chip saving"><i />Saving {fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}</span>
-              )}
-            </div>
+            <IncomeFlow income={summary.income} expense={summary.expense}
+              saving={summary.saving ?? summary.savings ?? summary.saving_net}
+              debtPaid={summary.debt_paid} base={base} />
           </div>
           <div className="quick-actions">
             <button className="quick-action" onClick={() => go('finance')}>
@@ -259,16 +308,13 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               <span className="qa-icon"><Icon name="guide" size={18} /></span>Guide</button>
           </div>
           </section>
+          <SessionStrip timezone={user?.timezone} />
           <section className="section-box home-section-box" aria-label="Balances">
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
           {balances.length || totalBase !== null ? (
-            <>
+            <div className="home-balance-grid">
               <div className="kpi-grid kpi-cards">
-                {totalBase !== null && (
-                  <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBase, base)} tone={toneOf(totalBase)}
-                    sub={fxMissing.length ? `Excludes unconverted ${fxMissing.join(', ')}` : 'All accounts converted to base currency'} />
-                )}
                 {balances.map(([cur, amt]) => {
                   const converted = cur === base ? null : convertToBase(amt, cur, base, rates, today());
                   const excluded = cur !== base && (fxMissing.includes(cur) || converted === null);
@@ -280,7 +326,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 })}
               </div>
               {(compositionBase.length > 1 || compositionRows.length > 1) && (
-                <div style={{ marginTop: 16 }}>
+                <div>
                   <DonutChart
                     rows={compositionBase.length ? compositionBase : compositionRows}
                     base={base}
@@ -289,33 +335,16 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                     emptyTitle="No balances to chart yet" />
                 </div>
               )}
-            </>
+            </div>
           ) : <div className="card"><Empty icon="wallet" title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
           </section>
 
           <section className="section-box home-section-box" aria-label="Cash flow">
           <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
-          <div className="kpi-grid kpi-cards">
-            <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
-            <Stat accent="expense" label="Expenses" value={fmtMoney(summary.expense, base)} tone="neg" />
-            <Stat accent="trading" label="Net" value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
-            {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
-              <Stat accent="saving" label="Saving movement" value={fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}
-                sub="Set aside — not an expense" />
-            )}
-            {debtTotal !== undefined && (
-              <Stat accent="debt" label="Debt movement" value={fmtMoney(debtTotal, base)}
-                sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive'} />
-            )}
-          </div>
-          <div className="dash-main-grid" style={{ marginTop: 16 }}>
+          <div className="dash-main-grid home-cash-grid">
             <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
-            <CompositionChart rows={normalizeDebtRows(summary.cashflow || [])} base={base}
-              title="Money composition"
-              sub="How each month is made up — saving and debt are positive movements, separate from income and expenses." />
-          </div>
           {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).length > 0 && (
-            <div className="card" style={{ marginTop: 16 }}>
+            <div className="card">
               <h3>Spending by category — {monthLabel(month)}</h3>
               {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).slice(0, 8).map((c) => {
                 const path = [c.raw?.type_name || c.type, c.raw?.subtype_name,
@@ -329,7 +358,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               })}
             </div>
           )}
-
+          </div>
           </section>
 
           {homeFinance && (
@@ -363,13 +392,8 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                     sub={homeFinance.transferNet === null ? 'Between your own accounts'
                       : `Net ${fmtMoney(homeFinance.transferNet, homeFinance.baseCurrency || base)} · between your own accounts`} />
                 )}
-                {homeFinance.balance !== null && (
-                  <Stat accent="saving" label={`Current balance · ${homeFinance.baseCurrency || base}`}
-                    value={fmtMoney(homeFinance.balance, homeFinance.baseCurrency || base)}
-                    tone={toneOf(homeFinance.balance)}
-                    sub="Overall, opening balances included" />
-                )}
               </div>
+              <HomeDetails id="home-finance-details">
               {(homeFinance.spending.length > 0 || homeFinance.balanceTrend.length > 1) && (
                 <div className="dash-main-grid" style={{ marginTop: 16 }}>
                   {homeFinance.spending.length > 0 && (
@@ -396,6 +420,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                   )}
                 </div>
               )}
+              </HomeDetails>
             </section>
           )}
         </>
@@ -501,7 +526,8 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       {(() => {
         const trendRows = planOverview?.monthly || planOverview?.trend
           || budgetOverview?.monthly || budgetOverview?.trend || [];
-        return trendRows.length > 1 ? (
+        return trendRows.length > 1
+          && trendRows.some((r) => Number(r?.planned) || Number(r?.actual)) ? (
           <section className="section-box home-section-box trend-section-box" aria-label="Planned vs actual trend">
             <TrendArea rows={trendRows} base={base}
               title="Planned vs actual trend" sub="Your plan against reality, month by month." />
@@ -540,6 +566,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 Add a dated rate in Settings → Exchange rates.</span>
             </div>
           )}
+          <HomeDetails id="home-trading-details">
           {homeTrading && (
             <>
               <div className="kpi-grid kpi-cards" style={{ marginTop: 16 }}>
@@ -588,7 +615,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               </div>
               {(homeTrading.byStrategy.length > 0 || homeTrading.byInstrument.length > 0
                 || homeTrading.bySession.length > 0) && (
-                <div className="dash-widgets" style={{ marginTop: 16 }}>
+                <div className="dash-widgets home-breakdowns" style={{ marginTop: 16 }}>
                   {[['By strategy', homeTrading.byStrategy],
                     ['By instrument', homeTrading.byInstrument],
                     ['By session', homeTrading.bySession]]
@@ -623,6 +650,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               emptyHint="Close a trade and your cumulative PnL curve will draw itself here."
               minPoints={1} valueName="Cumulative PnL" />
           </div>
+          </HomeDetails>
         </section>
       )}
     </div>

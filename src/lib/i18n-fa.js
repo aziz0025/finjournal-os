@@ -4744,4 +4744,8 @@ export const I18N_ENTRIES_FA = [
   ["Tokens written by the AI", "توکن نوشته‌شده توسط هوش مصنوعی"],
   ["Usage", "مصرف"],
   ["Usage per user", "مصرف هر کاربر"],
+  ["Left over", "باقی‌مانده"],
+  ["Over income", "بیشتر از درآمد"],
+  ["Show details", "نمایش جزئیات"],
+  ["Hide details", "پنهان کردن جزئیات"],
 ];

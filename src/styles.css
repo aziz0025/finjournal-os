@@ -6086,3 +6086,257 @@ tbody tr:hover{background:var(--surface-2)}
     padding-inline:16px}
   .work-chart-toggle button{min-width:88px}
 }
+
+/* ============================================================
+   Home redesign + phone layout repair (screen only).
+   Identity unchanged: pure black, #00CDC6 at 5%, 0.5px lines.
+   1. The v13.19.0 .sidebar{display:flex} rule was unconditional
+      and brought the icon rail back on phones next to the bottom
+      nav, taking 80px of a 390px screen.
+   2. Filter label and button shared a 3-column grid, so their
+      text overlapped. The label now sits above its button.
+   3. Figures scale to their box instead of breaking mid-number.
+   4. Home: one balance, one income bar, details on demand.
+   ============================================================ */
+@media screen{
+  @media(max-width:640px){
+    .sidebar.sidebar-shell{display:none}
+    .bottom-nav .nav-add>span:last-child{white-space:nowrap;overflow:visible}
+  }
+
+  .filter-bar-row .filter-group{display:flex;flex-direction:column;gap:6px}
+  .filter-bar-row .filter-period{display:block}
+  .filter-bar-row .filter-btn{justify-content:space-between;min-width:0;padding-inline:14px}
+  .filter-bar-row{grid-template-columns:repeat(5,minmax(0,1fr))}
+  @media(max-width:1100px){
+    .filter-bar-row{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .filter-bar-row .filter-group{grid-column:span 2}
+    .filter-bar-row .filter-group:nth-child(n+4){grid-column:span 3}
+  }
+  @media(max-width:640px){
+    .filter-bar-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .filter-bar-row .filter-group,
+    .filter-bar-row .filter-group:nth-child(n+4){grid-column:auto}
+    .filter-bar-row .filter-group:first-child{grid-column:1/-1}
+  }
+
+  .kpi-cards>.stat{container-type:inline-size}
+  .kpi-cards>.stat .stat-value{font-size:clamp(.875rem,12.2cqi,1.5rem);
+    overflow-wrap:break-word!important;word-break:normal}
+
+  /* Home */
+  .home-head{flex-wrap:nowrap}
+  .home-hero-box .hero-balance{font-variant-numeric:tabular-nums}
+  .income-flow{margin-top:22px}
+  .income-flow p,.income-flow dl,.income-flow dd{margin:0}
+  .income-flow-head{display:flex;justify-content:space-between;gap:12px;
+    color:var(--muted);font-size:.875rem}
+  .income-flow-head strong{color:var(--green);font-weight:600;
+    font-variant-numeric:tabular-nums}
+  .income-flow-bar{display:flex;gap:2px;height:14px;margin:8px 0 14px;
+    border-radius:4px;overflow:hidden;background:rgba(0,205,198,.14)}
+  .income-flow-bar>span{min-width:2px}
+  .income-flow-bar .flow-expense{background:#f26d85}
+  .income-flow-bar .flow-saving{background:#00cdc6}
+  .income-flow-bar .flow-debt{background:#e8ba57}
+  .income-flow-legend{display:grid;gap:12px 20px;
+    grid-template-columns:repeat(4,minmax(0,1fr))}
+  .income-flow-legend>div{min-width:0}
+  .income-flow-legend dt::before{content:"";display:inline-block;
+    width:9px;height:9px;margin-inline-end:7px;border-radius:3px;
+    background:rgba(0,205,198,.3)}
+  .income-flow-legend .flow-expense dt::before,
+  .income-flow-legend .flow-over dt::before{background:#f26d85}
+  .income-flow-legend .flow-saving dt::before{background:#00cdc6}
+  .income-flow-legend .flow-debt dt::before{background:#e8ba57}
+  .income-flow-legend dt{color:var(--muted);font-size:.8125rem;line-height:1.4}
+  .income-flow-legend dd{font-weight:600;font-variant-numeric:tabular-nums}
+  .income-flow-legend .flow-over dd{color:var(--red)}
+
+  .home-hero-box .quick-action{min-height:52px;padding:8px 12px}
+  .home-hero-box~.strip{margin-top:16px}
+  .home-cash-grid{align-items:start}
+  .home-cash-grid>.card{height:auto}
+  .home-details-toggle{width:100%;margin-top:14px;gap:8px;justify-content:center}
+  .home-section-box .list-item{gap:12px}
+  .home-section-box .list-item>strong{white-space:nowrap}
+  @media(min-width:641px){.home-details-toggle{width:auto}}
+
+  .chart-donut-center .chart-donut-total{font-size:.9375rem;max-width:none;
+    white-space:nowrap;overflow-wrap:normal!important}
+
+  @media(max-width:760px){
+    .dash-widgets.home-breakdowns{grid-template-columns:minmax(0,1fr)!important}
+  }
+  @media(max-width:640px){
+    .home-head{gap:10px;align-items:center}
+    .home-head .page-intro,.home-head .spacer{display:none}
+    .home-head>div:first-of-type{flex:1 1 auto;min-width:0}
+    .home-head .month-picker{flex:0 0 auto;width:auto!important}
+    .home-section-box .section-head{flex-wrap:nowrap}
+    .home-section-box .section-head .btn{flex:none}
+    .section-box.home-hero-box .hero{padding:4px 2px!important}
+    .income-flow-legend{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .home-hero-box .quick-actions{gap:8px;
+      grid-template-columns:repeat(3,minmax(0,1fr))!important}
+    .home-hero-box .quick-action{flex-direction:column;gap:4px;
+      min-height:64px;padding:8px 4px;font-size:.8125rem;text-align:center}
+    .home-hero-box .quick-action .qa-icon{width:auto;height:22px;
+      background:transparent;border:0}
+  }
+}
+
+/* ============================================================
+   Three screen sizes (screen only). Every page is laid out for
+     phone     up to 640px      bottom bar
+     iPad      641 to 1279px    labelled icon rail, both ways up
+     computer  1280px and wider full sidebar
+   Identity unchanged. Put new size rules here, not above.
+   ============================================================ */
+@media screen{
+  /* ---- All sizes ---- */
+  .cal-grid,.work-cal-grid{grid-template-rows:auto} /* weekday row is not a day row */
+  .fit-table{table-layout:auto;width:100%}
+  .table-wrap:has(>.fit-table){overflow-x:auto}
+  .fit-table th,.fit-table td,.fit-table td *,.fit-table .badge{
+    white-space:nowrap;overflow-wrap:normal;hyphens:none}
+  .fit-table th:first-child,.fit-table td:first-child{
+    position:sticky;inset-inline-start:0;z-index:1;background:#000a0a}
+  .work-day-chip{display:flex;flex-wrap:wrap;gap:0 6px;white-space:normal;
+    overflow:visible;line-height:1.35}
+  .work-day-chip .chip-shift{font-weight:600;color:var(--text)}
+  .work-day-chip .chip-time{white-space:nowrap}
+  .shopping-toggle .shopping-check-state{display:none} /* the tick box says it */
+  .work-today-tag{display:none} /* the filled cell already marks today */
+
+  /* ---- iPad and computer ---- */
+  @media(min-width:641px){
+    .page-head.row{flex-wrap:nowrap;align-items:center}
+    .page-head.row>div:first-of-type{flex:1 1 0;min-width:0}
+    .page-head.row>.spacer{display:none}
+    .page-head.row>.btn,.page-head.row>.month-nav,
+    .page-head.row>.guide-search{flex:0 0 auto;margin-inline-start:auto}
+    .section-head{flex-wrap:nowrap}
+    .section-head>.btn{flex:none}
+
+    .home-hero-box .quick-actions{display:grid;grid-template-columns:none!important;
+      grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+    .strip.kpi-cards{display:grid;gap:12px;
+      grid-template-columns:repeat(4,minmax(0,1fr))}
+    .strip.kpi-cards>.strip-item{display:grid;align-items:center;
+      grid-template-columns:auto minmax(0,1fr);gap:2px 8px;padding:8px 4px}
+    .strip.kpi-cards>.strip-item>.muted{grid-column:2;font-size:.8125rem}
+    .home-balance-grid{display:grid;gap:16px;align-items:stretch;
+      grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+    .home-balance-grid:not(:has(>:nth-child(2))){grid-template-columns:minmax(0,1fr)}
+    .home-balance-grid:has(>:nth-child(2))>.kpi-grid{
+      grid-template-columns:minmax(0,1fr)!important}
+
+    /* No single card left alone on a row */
+    .kpi-grid.kpi-cards:has(>:nth-child(4):last-child),
+    .shopping-stats:has(>:nth-child(4):last-child),
+    .dash-trading-stats.kpi-cards{
+      grid-template-columns:repeat(4,minmax(0,1fr))!important}
+    .kpi-grid.kpi-cards:has(>:nth-child(6):last-child){
+      grid-template-columns:repeat(3,minmax(0,1fr))!important}
+    .kpi-grid.kpi-cards:has(>:nth-child(8):last-child){
+      grid-template-columns:repeat(4,minmax(0,1fr))!important}
+
+    .shopping-quick-add.shopping-quick-add-toolbar{
+      grid-template-columns:auto minmax(72px,1fr) auto auto;gap:12px}
+    .shopping-quick-add-toolbar>:nth-child(1){grid-column:1/3}
+    .shopping-quick-add-toolbar>:nth-child(2){grid-column:3/5}
+    .shopping-quick-add-toolbar>.btn{white-space:nowrap}
+    .shopping-quick-add-toolbar .field>*{width:100%;max-width:none}
+    .shopping-quick-add-toolbar .field .shopping-qty-stepper{width:auto}
+    .report-actions:not(.work-report-actions){grid-template-columns:repeat(3,minmax(0,1fr))}
+
+    .report-control-row .field:has(>.segmented),
+    .report-control-row .field:has(.segmented){flex:0 1 auto;min-width:max-content}
+    .report-control-row .segmented{overflow:visible}
+    .report-control-row .segmented-btn{padding-inline:14px}
+    .acct-grid>.acct-card:only-child{grid-column:1/-1}
+  }
+
+  /* ---- iPad ---- */
+  @media(min-width:641px) and (max-width:1279px){
+    .sidebar.sidebar-shell{width:92px;flex-basis:92px;padding:16px 5px 12px}
+    .sidebar .brand h1,.sidebar .brand p,.sidebar .app-version,
+    .nav-group-label,.sidebar .user-chip-text{display:none}
+    .sidebar .brand{justify-content:center;padding:0 0 12px}
+    .sidebar .user-chip{display:flex;justify-content:center;padding:4px 0 6px}
+    .sidebar .nav{gap:2px}
+    .sidebar .nav button{flex-direction:column;justify-content:center;
+      gap:3px;min-height:48px;padding:6px 2px}
+    .sidebar .nav button span{display:block;max-width:100%;overflow:hidden;
+      font-size:.6875rem;line-height:1.2;letter-spacing:-.01em;text-align:center;
+      white-space:normal;overflow-wrap:normal}
+    .main{padding:24px 22px 52px}
+    .work-table th{white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:none}
+    .home-hero-box .quick-action{flex-direction:column;gap:4px;
+      min-height:68px;padding:8px 4px;text-align:center;font-size:.8125rem}
+    .home-hero-box .quick-action .qa-icon{width:auto;height:24px;
+      background:transparent;border:0}
+    .work-table{table-layout:auto;font-size:.8125rem}
+    .work-table.card-table th,.work-table.card-table td{width:auto;padding:8px 6px}
+    .work-table td,.work-table .badge,.work-table .status-chip{white-space:nowrap}
+    .work-table .row-actions{flex-wrap:nowrap;gap:2px}
+    .work-table .row-actions .btn{padding-inline:8px}
+    .table-wrap:has(>.work-table){overflow-x:auto}
+  }
+  /* iPad upright: day cells are about 90px, so hours only; times are in the history */
+  @media(min-width:641px) and (max-width:1000px){
+    .work-day-chip .chip-time{display:none}
+  }
+  /* iPad on its side and small laptops: use the height that is there */
+  @media(min-width:641px) and (max-width:1279px) and (max-height:900px){
+    .sidebar.sidebar-shell .nav button{min-height:43px;padding:4px 2px;gap:2px}
+    .sidebar.sidebar-shell .brand{padding-bottom:6px}
+  }
+
+  /* ---- Computer: every page visible in the sidebar on a laptop ---- */
+  @media(min-width:1280px) and (max-height:1000px){
+    .sidebar.sidebar-shell{padding:14px 14px 10px}
+    .sidebar.sidebar-shell .brand{padding-bottom:8px}
+    .sidebar.sidebar-shell .nav{gap:1px}
+    .sidebar.sidebar-shell .nav button{min-height:34px;padding:5px 12px}
+    .sidebar.sidebar-shell .nav-group-label{margin:7px 0 2px;padding-block:0}
+    .sidebar.sidebar-shell .sidebar-foot{padding-top:8px}
+    .sidebar.sidebar-shell .user-chip{padding-bottom:4px}
+    .sidebar.sidebar-shell .sidebar-version{margin-top:2px;padding-top:2px}
+  }
+
+  /* ---- Phone ---- */
+  @media(max-width:640px){
+    .section-nav-wrap{margin-inline:0;padding-inline:0}
+    .home-balance-grid{display:grid;gap:14px}
+    .fit-table{font-size:.8125rem}
+    .report-controls .segmented:has(>:nth-child(4)){display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr))}
+    .cal-grid>.work-day{padding:6px 4px;align-items:center}
+    .work-day-chip{justify-content:center;padding:3px 4px}
+    .work-day-chip .chip-time,
+    .work-day-chip .chip-shift+.chip-hours{display:none}
+
+    /* Shift history: one short card per shift instead of nine rows */
+    .work-table.card-table tbody tr{display:grid!important;gap:4px 10px;
+      grid-template-columns:auto minmax(0,1fr) auto;padding:12px 14px!important}
+    .work-table.card-table tbody td{display:block!important;width:auto!important;
+      padding:0!important;border:0!important;min-height:0;text-align:start}
+    .work-table.card-table tbody td::before{display:none!important}
+    .work-table.card-table td:nth-child(1){grid-area:1/1/2/3}
+    .work-table.card-table td:nth-child(2){grid-area:1/3;justify-self:end}
+    .work-table.card-table td:nth-child(3){grid-area:2/1;font-weight:600}
+    .work-table.card-table td:nth-child(4){grid-area:2/2}
+    .work-table.card-table td:nth-child(6){grid-area:2/3;justify-self:end}
+    .work-table.card-table td:nth-child(5){grid-area:3/1/4/3;color:var(--muted)}
+    .work-table.card-table td:nth-child(5)::before,
+    .work-table.card-table td:nth-child(7)::before{
+      display:inline!important;content:attr(data-label) " "!important;
+      color:var(--muted);font-size:.8125rem}
+    .work-table.card-table td:nth-child(7){grid-area:3/3;justify-self:end}
+    .work-table.card-table td:nth-child(8){grid-area:4/1/5/3;align-self:center}
+    .work-table.card-table td:nth-child(9){grid-area:4/3;justify-self:end}
+    .work-table.card-table .row-actions{flex-wrap:nowrap;gap:2px}
+  }
+}

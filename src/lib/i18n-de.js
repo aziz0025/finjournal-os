@@ -4744,4 +4744,8 @@ export const I18N_ENTRIES_DE = [
   ["Tokens written by the AI", "Von der KI geschriebene Tokens"],
   ["Usage", "Nutzung"],
   ["Usage per user", "Nutzung pro Benutzer"],
+  ["Left over", "Übrig"],
+  ["Over income", "Über dem Einkommen"],
+  ["Show details", "Details anzeigen"],
+  ["Hide details", "Details ausblenden"],
 ];

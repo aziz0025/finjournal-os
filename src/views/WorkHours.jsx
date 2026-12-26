@@ -283,7 +283,13 @@ export default function WorkHours({ user }) {
                       return (
                         <span key={e.id} className={`work-chip work-day-chip ${t.cls}`} title={t.label}>
                           {e.entry_type === 'work'
-                            ? `${fmtHours(e.total_hours)}${e.start_time ? ` · ${timeOf(e.start_time)}–${timeOf(e.end_time)}` : ''}`
+                            ? (
+                              <>
+                                {e.shift_name && <b className="chip-shift" data-no-translate>{e.shift_name}</b>}
+                                <span className="chip-hours">{fmtHours(e.total_hours)}</span>
+                                {e.start_time && <span className="chip-time">{`${timeOf(e.start_time)}–${timeOf(e.end_time)}`}</span>}
+                              </>
+                            )
                             : t.label}
                           {Number(e.overtime_minutes || 0) > 0 && (
                             <em className="work-overtime-tag">+{fmtHours(Number(e.overtime_minutes) / 60)} OT</em>
