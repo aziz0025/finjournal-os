@@ -1012,8 +1012,11 @@ const FJ_REPORT_CSS = `
   .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#20dfcc"]{fill:rgba(32,223,204,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#3d8fe8"]{fill:rgba(32,223,204,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#df8f20"]{fill:rgba(223,143,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#a78bfa"]{fill:rgba(223,143,32,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[stroke="#e6edf5"],
+  .fj-doc .report-charts .chart-card:first-child circle[stroke="#e6edf5"],
   .fj-doc .report-charts .chart-card:first-child path[stroke="#00cdc6"],
   .fj-doc .report-charts .chart-card:first-child circle[stroke="#00cdc6"]{stroke:#017c70!important}
   /* Spending donut (second chart card): same series palette as the

@@ -393,7 +393,7 @@ export default function App() {
               <button type="button" className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
                 {...navIntent(n.id)}
                 aria-current={view === n.id ? 'page' : undefined} title={n.label}>
-                <Icon name={n.icon} /><span>{n.label}</span>
+                <Icon name={n.icon} /><span className="nav-full">{n.label}</span><span className="nav-short" aria-hidden="true">{n.short || n.label}</span>
               </button>
             </React.Fragment>
           ))}

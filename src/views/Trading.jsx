@@ -44,6 +44,9 @@ const AttachmentLightbox = createLazyView(
 const SESSIONS = SESSION_NAMES;
 const EMOTIONS = ['Calm', 'Confident', 'Fearful', 'Greedy', 'Frustrated', 'Impatient', 'Disciplined', 'Revenge trading', 'Neutral'];
 /** Back-compat export; canonical helper lives in tradingMeta.js. */
+/* Opening session, then the closing one only when it differs. */
+const sessionRoute = (t) => [...new Set([t.session, t.close_session].filter(Boolean))].join(' → ');
+
 export const tradeStatus = tradeStatusOf;
 
 /**
@@ -448,7 +451,7 @@ export default function Trading({ user, sub, onSubChange }) {
                   </td>
                   <td className="small journal-strategy">
                     <span className="journal-strategy-name" title={userText(t.strategy) || undefined}>{userText(t.strategy) || '—'}</span>
-                    <div className="muted journal-session" title={`${t.session || ''}${t.close_session ? ` → ${t.close_session}` : ''}` || undefined}>{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
+                    <div className="muted journal-session" title={sessionRoute(t) || undefined}>{sessionRoute(t)}</div>
                   </td>
                   <td className="small">{t.emotions || '—'}</td>
                   <td>{tradeFiles(t)}</td>
@@ -510,7 +513,7 @@ export default function Trading({ user, sub, onSubChange }) {
                       {field('Opened', fmtDateTime(t.opened_at))}
                       {field('Closed', t.closed_at ? fmtDateTime(t.closed_at) : '—')}
                       {field('Strategy', t.strategy || '—',
-                        [t.session, t.close_session ? `→ ${t.close_session}` : null].filter(Boolean).join(' ') || null)}
+                        sessionRoute(t) || null)}
                       {field('Emotions', t.emotions || '—')}
                     </div>
                     {t.notes && (

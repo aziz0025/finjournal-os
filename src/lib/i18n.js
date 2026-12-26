@@ -126,11 +126,11 @@ export function setDictionaryEntries(entries, lang = 'fa') {
       const order = [];
       let source = '^';
       let staticLength = 0;
-      for (const part of parts) {
+      for (const [at, part] of parts.entries()) {
         const m = /^\{(\d+)\}$/.exec(part);
         if (m) {
           order.push(Number(m[1]));
-          source += '(.+?)';
+          source += slotSource(parts, at);
         } else {
           source += escapeRegExp(part);
           staticLength += part.length;
@@ -190,7 +190,27 @@ const CAPTURE_LABELS = new Set([
   'Break even', 'Break-even', 'Sydney', 'Tokyo', 'London', 'New York',
   'Overlap', 'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
+  'All time', '6 months', '12 months', '24 months', 'Overall',
+  'Filtered', 'All accounts', 'all accounts', 'Expense', 'expense',
+  'Fixed', 'Variable', 'Needed', 'Wanted', 'London–New York',
+  'Tokyo–London', 'Sydney–Tokyo',
 ]);
+
+/* Two slots side by side ("Income · {0}{1}"): the first is the
+ * content, the second an optional suffix. */
+function slotSource(parts, at) {
+  if (parts[at + 1] === '' && parts[at + 2]) return parts[at - 1] === '' && at > 1 ? '(.*?)' : '(.+)';
+  if (parts[at - 1] === '' && at > 1) return '(.*?)';
+  return glued(parts, at) ? '(.*?)' : '(.+?)';
+}
+/* A slot that touches a word ("win{1}", "included{0}",
+ * "{0}expense") is an optional suffix/prefix and may be empty. */
+function glued(parts, at) {
+  const before = parts[at - 1] || '';
+  const after = parts[at + 1] || '';
+  return before.length + after.length >= 4
+    && (/[A-Za-z]$/.test(before) || (/^[A-Za-z]/.test(after) && /(^|\s)$/.test(before)));
+}
 
 const MONTH_NAME_SET = new Set([
   'January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -206,6 +226,17 @@ function translateCapture(value, lang) {
     return String(value).replace(clean,
       MONTH_NAME_SET.has(clean) ? firstThreeLetters(translated) : translated);
   }
+  // Joined system labels ("Overall · All accounts") and counted
+  // nouns ("22 wins", "3 h ago"): never a user's own name, those
+  // arrive marked and are masked before patterns run.
+  if (lang === 'fa' && PLAIN_FIGURE.test(clean)) return toPersianDigits(value);
+  if (clean.startsWith('· ')) return String(value).replace(clean, `· ${translateCapture(clean.slice(2), lang)}`);
+  if (clean.includes(' · ')) {
+    return clean.split(' · ').map((part) => translateCapture(part, lang)).join(' · ');
+  }
+  if (/^(Received|Paid|Net|Net movement) [+−-]?[\d\u06F0-\u06F9]/.test(clean)
+    || /^[\d\u06F0-\u06F9]+ [a-z]/.test(clean)
+    || /^(\w+) \d{4}$/.test(clean) && MONTH_WORDS.includes(clean.split(' ')[0])) return translateText(clean, lang);
   return value;
 }
 
@@ -219,6 +250,15 @@ function fillPattern(template, captures, lang) {
     return translateCapture(value, lang);
   });
 }
+
+/* A bare figure ("46", "1.45", "192%", "2.00R"): Persian pages show
+ * one kind of digit. Up to three whole digits, so years, account
+ * numbers and prices are left as they are. */
+const PLAIN_FIGURE = /^[+−-]?\d{1,3}(?:\.\d+)?(?:%|R)?$/;
+const toPersianDigits = (text) => String(text)
+  .replace(/(\d)\.(\d)/g, '$1٫$2')
+  .replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d])
+  .replace('%', '٪');
 
 const MONTH_WORDS = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -245,6 +285,7 @@ export function translateText(text, lang = current) {
   const core = text.slice(lead.length, text.length - trail.length || undefined);
   if (!core) return text;
   const wrap = (s) => `${lead}${s}${trail}`;
+  if (code === 'fa' && PLAIN_FIGURE.test(core)) return wrap(toPersianDigits(core));
 
   // Text the user typed (lib/userText.js) is set aside, the rest is
   // translated, and it goes back exactly as it was.
@@ -278,6 +319,11 @@ export function translateText(text, lang = current) {
     return remember(MONTH_NAME_SET.has(core) ? firstThreeLetters(hit[code]) : hit[code]);
   }
 
+  // "London → New York": two known labels joined by an arrow.
+  const legs = core.split(' → ');
+  if (legs.length === 2 && legs.every((leg) => exact.has(leg))) {
+    return remember(legs.map((leg) => translateText(leg, code)).join(' → '));
+  }
   for (const p of patterns) {
     if (p.required && !core.includes(p.required)) continue;
     const m = p.regex.exec(core);
@@ -305,6 +351,12 @@ export function translateText(text, lang = current) {
   const counted = /^([+-]?[\d.,\u0660-\u0669\u06F0-\u06F9\u066B\u066C]+[%\u066A]?)\s+(.+)$/.exec(core);
   if (counted && exact.has(counted[2])) {
     return remember(`${counted[1]} ${exact.get(counted[2])[code] || counted[2]}`);
+  }
+  // Lead-in mark before a known phrase: "· 19 work days", "→ London".
+  const marked = /^([·→≈]\s+)(.+)$/s.exec(core);
+  if (marked) {
+    const rest = translateText(marked[2], code);
+    if (rest !== marked[2]) return remember(marked[1] + rest);
   }
   // Month / weekday words inside an otherwise invariant date label
   // ("December 2026", "18 December 2026, 02:03 CET").

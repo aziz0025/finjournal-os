@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.21.1';
+export const APP_VERSION = '14.0.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -207,8 +207,10 @@ export function framedCandleLayout(entries, box) {
   const max = Math.max(0, ...list.map((e) => Math.abs(Number(e.value) || 0)));
   if (!width || !height || !max || !list.length) return null;
   const padX = Math.min(10, Math.max(3, width * 0.08));
-  const padTop = Math.min(10, Math.max(3, height * 0.05));
-  const padBottom = Math.min(10, Math.max(3, height * 0.05));
+  // flush: no inner top/bottom padding, so a bar in a chart starts
+  // on the axis and its height reads true against the ticks.
+  const padTop = box.flush ? 0 : Math.min(10, Math.max(3, height * 0.05));
+  const padBottom = padTop;
   const gap = Math.min(7, Math.max(2, width * 0.05));
   const innerW = Math.max(0, width - padX * 2);
   const barW = Math.max(2, (innerW - gap * (list.length - 1)) / list.length);

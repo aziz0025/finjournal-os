@@ -3,7 +3,7 @@ import { api, describeError } from '../api.js';
 import { browserTimezone } from '../utils.js';
 import { ErrorBox, Loading, SectionHead } from '../components/ui.jsx';
 import { SESSION_DEFS, sessionsAt } from '../sessions.js';
-import { getLocale, shortMonthName } from '../lib/i18n.js';
+import { getLanguage, getLocale, shortMonthName } from '../lib/i18n.js';
 
 /** Fetches market clock once a minute; ticks locally every second. */
 export function useMarketClock(timezone) {
@@ -54,6 +54,10 @@ export function countdown(targetIso, now) {
   if (diff <= 0) return 'now';
   const s = Math.floor(diff / 1000);
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (getLanguage() === 'fa') {
+    const fa = (n, pad = 1) => n.toLocaleString('fa-IR', { minimumIntegerDigits: pad });
+    return d > 0 ? `${fa(d)} روز و ${fa(h)} ساعت` : `${fa(h, 2)}:${fa(m, 2)}:${fa(sec, 2)}`;
+  }
   if (d > 0) return `${d}d ${h}h ${m}m`;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }

@@ -1858,6 +1858,23 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.0.0 (new look for phone, tablet and computer)
+
+No SQL and no Edge Function change. The fonts are new packages, so
+upload `package.json` and `package-lock.json` too.
+
+1. One design layer (`src/design.css`) sets text sizes, spacing,
+   lines, buttons, cards and tables for three widths: phone up to
+   640, tablet up to 1100, computer above.
+2. Text uses Inter and Vazirmatn, served with the app itself.
+3. Charts: bars stand on the axis, round axis steps, currency shown
+   once, colours that stay apart for colour-blind readers. Saving is
+   now blue, so it no longer looks like income.
+4. Phone: filters and totals swipe sideways, shorter pages, compact
+   calendars. Tablet: slim menu with labels under the icons.
+5. Persian and German: many labels that stayed English are now
+   translated, and Persian pages show Persian digits.
+
 ## Upgrade to v13.21.1 (names stay yours, faster, complete lists)
 
 No SQL and no Edge Function change; upload the files only.

@@ -203,11 +203,11 @@ export default function Planning({ user }) {
             <div className="card stat kpi-card kpi-ring-card">
               <div className="kpi-ring-text">
                 <p className="stat-label">Plan adherence · {monthLabel(month)}</p>
-                <p className="stat-value">{Math.round(totals.progress)}%</p>
+                <p className="stat-value">{`${Math.round(totals.progress)}%`}</p>
                 <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
               </div>
               <div className="kpi-ring-side">
-                <ProgressRing percent={totals.progress} size={82} sub="of plan" label={`${Math.round(totals.progress)}%`} />
+                <ProgressRing percent={totals.progress} size={82} sub="of plan" />
                 <span className="kpi-ring-caption">of plan</span>
               </div>
             </div>
@@ -258,7 +258,7 @@ export default function Planning({ user }) {
                             <td className="amount-cell adherence-amount" data-label="Planned">{fmtMoney(r.planned, base)}</td>
                             <td className="amount-cell adherence-amount" data-label="Actual">{fmtMoney(r.actual, base)}</td>
                             <td className={`amount-cell adherence-amount ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}`} data-label="Difference">{signed(diff, base)}</td>
-                            <td className="amount-cell adherence-amount" data-label="Progress">{Math.round(pct)}%</td>
+                            <td className="amount-cell adherence-amount" data-label="Progress">{`${Math.round(pct)}%`}</td>
                           </tr>
                         );
                       })}
@@ -314,7 +314,7 @@ export default function Planning({ user }) {
                           <strong>{userText(p.title)}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
-                        <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
+                        <ProgressRing percent={pct} size={68} stroke={8}
                           tone={st.cls === 'status-exceeded' || st.cls === 'status-missed' ? 'over' : st.cls === 'status-done' ? 'done' : undefined} />
                       </div>
                       <div className="row" style={{ gap: 8 }}>

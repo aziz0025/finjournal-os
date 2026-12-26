@@ -19,10 +19,10 @@ const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
 test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.21.1');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.1');
-  assert.equal(JSON.parse(read('package.json')).version, '13.21.1');
-  assert.match(read('index.html'), /name="app-version" content="13.21.1"/);
+  assert.equal(APP_VERSION, '14.0.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.0.0');
+  assert.match(read('index.html'), /name="app-version" content="14.0.0"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -73,7 +73,7 @@ test('mother candles: framed, bars side by side inside', () => {
   assert.ok(Math.abs(layout.bars[2].height / layout.bars[0].height - 0.25) < 1e-9);
   // Shape: borderless teal frame, 15% blue fill, inner bars from layout.
   assert.match(charts, /fill="rgba\(0,205,198,0\.15\)" stroke="none"/);
-  assert.match(charts, /framedCandleLayout\(series\.map/);
+  assert.match(charts, /framedCandleLayout\(shown\.map/);
   assert.ok(!charts.includes('nestedCandleOrder'), 'nested style gone');
   // All multi-series vertical charts use mother candles; no stacks.
   assert.ok(!charts.includes('stackId="mix"'), 'composition no longer stacked');
@@ -86,7 +86,7 @@ test('mother candles: framed, bars side by side inside', () => {
   }
   // Series identity colours: income green, expense red/pink,
   // saving blue, debt orange.
-  assert.match(charts, /income: POSITIVE, expense: NEGATIVE, saving: '#20dfcc', debt: '#df8f20'/);
+  assert.match(charts, /income: POSITIVE, expense: NEGATIVE, saving: '#3d8fe8', debt: '#df8f20'/);
   // Net line kept on cash flow.
   assert.match(charts, /<Line type="monotone" dataKey="net" name="Net"/);
 });
