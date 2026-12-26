@@ -37,7 +37,7 @@
 
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '13.19.7';
+export const APP_VERSION = '13.19.8';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -243,10 +243,10 @@ export const TYPE_STRUCTURE = [
     ],
   },
   {
-    name: 'Saving', key: 'saving', color: '#06d6a0', icon: 'S',
+    name: 'Saving', key: 'saving', color: '#00cdc6', icon: 'S',
     subtypes: [
-      { name: 'Fixed', key: 'fixed', color: '#06d6a0', icon: 'S', default_direction: 'payment' },
-      { name: 'Variable', key: 'variable', color: '#06d6a0', icon: 'S', default_direction: 'payment' },
+      { name: 'Fixed', key: 'fixed', color: '#00cdc6', icon: 'S', default_direction: 'payment' },
+      { name: 'Variable', key: 'variable', color: '#00cdc6', icon: 'S', default_direction: 'payment' },
     ],
   },
   {
@@ -604,7 +604,7 @@ export function financeBreakdowns(transactions, typesById, subtypesById, fx) {
     const typeKey = type ? String(type.id) : `legacy:${tx.type || 'custom'}`;
     if (!byType.has(typeKey)) {
       byType.set(typeKey, breakdownEntry(type?.name || tx.type || 'Other', {
-        type_id: type?.id ?? null, key: type?.key ?? null, color: type?.color || '#63f1c2',
+        type_id: type?.id ?? null, key: type?.key ?? null, color: type?.color || '#63f1e3',
       }));
     }
     addToBreakdown(byType.get(typeKey), tx, baseAmount);
@@ -614,7 +614,7 @@ export function financeBreakdowns(transactions, typesById, subtypesById, fx) {
         subtype?.name || `${type?.name || tx.type || 'Other'} (no subtype)`,
         {
           subtype_id: subtype?.id ?? null, type_id: type?.id ?? null,
-          key: subtype?.key ?? null, color: subtype?.color || type?.color || '#63f1c2',
+          key: subtype?.key ?? null, color: subtype?.color || type?.color || '#63f1e3',
         },
       ));
     }
@@ -657,7 +657,7 @@ export function categoryBreakdown(transactions, context, fx) {
         type_name: type?.name || null,
         type_key: type?.key || kind,
         kind,
-        color: category?.color || subtype?.color || type?.color || '#63f1c2',
+        color: category?.color || subtype?.color || type?.color || '#63f1e3',
         receive: 0, payment: 0, net: 0, count: 0, fx_excluded_count: 0,
       });
     }
@@ -753,7 +753,7 @@ export function serializeAccount(account, transactions, transfers, fx, today) {
       ...(balanceBase === null ? [account.currency] : []),
     ])].sort(),
     archived: Boolean(account.archived),
-    color: account.color || '#63f1c2',
+    color: account.color || '#63f1e3',
     icon: account.icon || '',
     is_default: Boolean(account.is_default),
     sort_order: num(account.sort_order),
@@ -800,7 +800,7 @@ export function serializeGoal(goal, fx, today) {
     target_date: goal.target_date || null,
     status: goal.status || 'active',
     notes: goal.notes || '',
-    color: goal.color || '#63f1c2',
+    color: goal.color || '#63f1e3',
     icon: goal.icon || '',
     archived: Boolean(goal.archived),
   };

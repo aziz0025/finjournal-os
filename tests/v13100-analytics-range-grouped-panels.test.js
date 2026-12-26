@@ -13,12 +13,12 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.9.0'), `${f} has no stale version`);
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
@@ -265,8 +265,8 @@ test('grouped panels: screen-only hairline layer, formal identity', () => {
     assert.ok(layer.includes(selector), selector);
     assert.ok(layer.includes(`${selector}>*`), `${selector} cells`);
   }
-  assert.ok(layer.includes('background:var(--surface);gap:0'));assert.ok(layer.includes('border-right:1px solid var(--border)'));assert.ok(layer.includes('.grouped-stats'));
-  assert.ok(layer.includes('border:1px solid var(--border)'));
+  assert.ok(layer.includes('background:var(--surface);gap:0'));assert.ok(layer.includes('border-right:0.5px solid var(--border)'));assert.ok(layer.includes('.grouped-stats'));
+  assert.ok(layer.includes('border:0.5px solid var(--border)'));
   assert.ok(layer.includes('border-radius:var(--radius);overflow:hidden'));
   assert.ok(layer.includes(
     'background:var(--surface);border:0;border-radius:0;box-shadow:none'));

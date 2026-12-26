@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { buildReportEmail, buildReportPdfBlob } from '../src/lib/adapter-pdf.js';
 import { APP_VERSION } from '../src/utils.js';
 
-// v13.2 report palette (main #06d6a0 at 50% + solid semantic
+// v13.2 report palette (main #00cdc6 at 50% + solid semantic
 // fills) was superseded in v13.3.0 by every report colour at 40%
 // (see tests/v133-colors.test.js). This file now only guards that
 // the v13.2 solid/50% fills do not return on any report surface.
@@ -48,16 +48,16 @@ const report = {
 };
 
 test('v13.14.5 version (v13.2 palette superseded)', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
 });
 
 test('v13.2 solid/50% fills are gone from PDF, print and email', async () => {
   for (const [name, surface] of [['adapter-pdf', pdf],
     ['Reports print CSS', printCss], ['generic print CSS', genericPrint]]) {
-    assert.ok(!surface.includes('#81fbd2'), `${name} drops 50% main blend`);
-    assert.ok(!surface.includes('rgba(6,214,160,.5)'),
+    assert.ok(!surface.includes('#81fbee'), `${name} drops 50% main blend`);
+    assert.ok(!surface.includes('rgba(0,205,198,.5)'),
       `${name} drops main at 50%`);
-    for (const hex of ['#4DE58C', '#DF2020', '#20df9f', '#DF8F20']) {
+    for (const hex of ['#4DE58C', '#DF2020', '#20dfcc', '#DF8F20']) {
       assert.ok(!surface.includes(`background:${hex}`),
         `${name} has no solid ${hex} background`);
       assert.ok(!surface.includes(`fill:${hex}`),
@@ -67,11 +67,11 @@ test('v13.2 solid/50% fills are gone from PDF, print and email', async () => {
     }
   }
   assert.ok(!pdf.includes("hex('#4DE58C')") && !pdf.includes("hex('#DF2020')")
-    && !pdf.includes("hex('#20df9f')") && !pdf.includes("hex('#DF8F20')"),
+    && !pdf.includes("hex('#20dfcc')") && !pdf.includes("hex('#DF8F20')"),
   'PDF fill constants are blends, not solid semantic colours');
   const { html } = buildReportEmail(report, 'Test User', 'report.pdf');
-  assert.ok(!html.includes('rgba(6,214,160,.5)'), 'email drops main at 50%');
-  for (const hex of ['#4DE58C', '#DF2020', '#20df9f', '#DF8F20']) {
+  assert.ok(!html.includes('rgba(0,205,198,.5)'), 'email drops main at 50%');
+  for (const hex of ['#4DE58C', '#DF2020', '#20dfcc', '#DF8F20']) {
     assert.ok(!html.includes(`background:${hex}`),
       `email has no solid ${hex} KPI row`);
   }

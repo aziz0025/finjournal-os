@@ -12,12 +12,12 @@ import { BudgetBars, ProgressRing, TrendArea } from '../components/charts.jsx';
 export const BUDGET_KINDS = [
   { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'A spending limit to stay under.' },
   { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Expected income to reach.' },
-  { id: 'saving', label: 'Saving', icon: 'target', color: '#06d6a0', hint: 'Money to set aside.' },
+  { id: 'saving', label: 'Saving', icon: 'target', color: '#00cdc6', hint: 'Money to set aside.' },
   { id: 'investment', label: 'Investment', icon: 'analytics', color: '#a78bfa', hint: 'Money to invest.' },
   { id: 'debt_repayment', label: 'Debt repayment', icon: 'refresh', color: '#df8f20', hint: 'Repayments to make — shown as a positive amount.' },
   { id: 'trading', label: 'Trading', icon: 'trading', color: '#8ea3c0', hint: 'Trading capital with risk limits.' },
-  { id: 'category', label: 'Category', icon: 'finance', color: '#38b289', hint: 'A limit for one category.' },
-  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#06d6a0', hint: 'An overall monthly budget.' },
+  { id: 'category', label: 'Category', icon: 'finance', color: '#38b2a5', hint: 'A limit for one category.' },
+  { id: 'monthly', label: 'Monthly', icon: 'calendar', color: '#00cdc6', hint: 'An overall monthly budget.' },
   { id: 'yearly', label: 'Yearly', icon: 'reports', color: '#cbd5e1', hint: 'An overall yearly budget.' },
 ];
 const kindOf = (id) => BUDGET_KINDS.find((k) => k.id === id) || { id, label: humanLabel(id, 'Budget'), icon: 'budget', color: '#94a3b8' };

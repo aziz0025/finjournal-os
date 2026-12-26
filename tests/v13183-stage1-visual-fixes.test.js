@@ -15,15 +15,15 @@ import { I18N_ENTRIES_FA } from '../src/lib/i18n-fa.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.19.7 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.7');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.7');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.7'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.7"/);
+test('v13.19.8 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.8');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.8'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.8"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.7');
+  assert.equal(stamps[stamps.length - 1], '13.19.8');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -96,11 +96,11 @@ test('i18n: delete/create/select UI copy is not exempted as SQL', () => {
 test('stage-1 CSS layer: dialog, chevron, market, journal, mobile, print', () => {
   const css = read('src/styles.css');
   const layer = css.slice(css.indexOf(':root{--fj-css-version:13.18.3}'),
-    css.indexOf(':root{--fj-css-version:13.19.7}'));
+    css.indexOf(':root{--fj-css-version:13.19.8}'));
   assert.ok(layer.includes('.modal{background:#0A0A0A!important'));
   assert.ok(layer.includes('.modal-body:has(.form-actions){padding-bottom:0}'));
   assert.ok(layer.includes('scroll-padding-bottom:104px'));
-  assert.ok(layer.includes("stroke='%2306d6a0'"), 'select chevron');
+  assert.ok(layer.includes("stroke='%2300cdc6'"), 'select chevron');
   assert.ok(layer.includes('[dir="rtl"] select{background-position:left 12px'));
   assert.ok(layer.includes('.market-quote{height:100%}'));
   assert.ok(layer.includes('.market-detail strong{white-space:nowrap'));
@@ -111,8 +111,8 @@ test('stage-1 CSS layer: dialog, chevron, market, journal, mobile, print', () =>
   assert.ok(layer.includes('.cal-day .amt{white-space:normal'));
   assert.ok(layer.includes('@bottom-left{content:"FinJournal OS | Confidential Financial Report |"}'));
   assert.ok(layer.includes('break-inside:avoid!important'));
-  // Approved 1px box border look is NOT changed to 0.5px here.
-  assert.ok(!layer.includes('border:0.5px'));
+  // v13.19.8: hairline 0.5px borders at 40% (user request).
+  assert.ok(layer.includes('border:0.5px solid rgba(0,205,198,0.4)'));
 });
 
 test('market: no Unknown cards before data; paused/stale labels consistent', () => {
@@ -127,5 +127,5 @@ test('report footer second separator in PDF; colours untouched', () => {
   assert.ok(read('src/lib/adapter-pdf.js')
     .includes("footerText('FinJournal OS | Confidential Financial Report |'"));
   assert.ok(read('src/views/Reports.jsx')
-    .includes('rgba(6,214,160,.4)') || read('src/views/Reports.jsx').includes('.4)'));
+    .includes('rgba(0,205,198,.4)') || read('src/views/Reports.jsx').includes('.4)'));
 });

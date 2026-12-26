@@ -1,4 +1,4 @@
-// FinJournal OS v13.19.7 — framed mother candles (user replied
+// FinJournal OS v13.19.8 — framed mother candles (user replied
 // «بنظرم این بهتر است» to the first sample): one tall rounded
 // rectangle frame per category (bright blue border, 15%
 // blue fill, sharp corners, height = largest series value) with the series bars
@@ -11,12 +11,12 @@ import { APP_VERSION, framedCandleLayout } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const charts = read('src/components/charts.jsx');
 
-test('v13.19.7 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.7');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.7');
-  assert.match(read('index.html'), /name="app-version" content="13.19.7"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.7/);
+test('v13.19.8 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.8');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
+  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.8/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -56,7 +56,7 @@ test('framed layout: frame + inner bars count, order, geometry', () => {
 
 test('shape renders borderless teal frame + inner bars on all four charts', () => {
   assert.match(charts, /<rect x=\{f\.x\} y=\{f\.y\} width=\{f\.width\} height=\{f\.height\}/);
-  assert.match(charts, /fill="rgba\(6,214,160,0\.15\)" stroke="none"/);
+  assert.match(charts, /fill="rgba\(0,205,198,0\.15\)" stroke="none"/);
   assert.match(charts, /layout\.bars\.map/);
   assert.ok(!charts.includes('nestedCandleOrder'));
   assert.ok(!charts.includes('nested candles'), 'subtitle wording updated');

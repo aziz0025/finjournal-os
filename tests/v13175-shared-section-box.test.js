@@ -6,7 +6,7 @@
 // Trading Analytics and the Home Finance/Trading panels each
 // one shared box. Inside: no separate KPI card borders, clean
 // spacing, no inner divider/coloured side lines, Jet Black
-// #0A0A0A box with a thin #06d6a0 border; charts/tables are
+// #0A0A0A box with a thin #00cdc6 border; charts/tables are
 // quiet borderless inner panels. A standalone KPI/stat grid
 // is itself the one shared box. Calculations, trilingual
 // EN/DE/FA RTL, logo, cache self-recovery and strict M5
@@ -23,7 +23,7 @@ const layerCode = css.slice(css.indexOf(':root{--fj-css-version:13.18.2}'))
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('v13.18.1 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -32,11 +32,11 @@ test('v13.18.1 version in every copy', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
-  assert.match(read('index.html'), /name="app-version" content="13.19.7"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.8'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
@@ -111,7 +111,7 @@ test('shared box styling: one Jet Black box, borderless stats inside', () => {
   // The section box itself.
   assert.match(layerCode, /\.section-box\{background:#0A0A0A!important;/);
   assert.match(layerCode,
-    /border:1px solid rgba\(6,214,160,\.6\)!important;/);
+    /border:0.5px solid rgba\(0,205,198,0\.4\)!important;/);
   assert.match(layerCode, /border-radius:var\(--radius\)/);
   // A standalone KPI/stat grid is itself the shared box.
   for (const sel of ['.kpi-cards', '.kpi-grid', '.analytics-kpis',
@@ -139,7 +139,7 @@ test('shared box styling: one Jet Black box, borderless stats inside', () => {
   // The v13.17.3/v13.17.4 individual-card layers are gone.
   assert.ok(!css.includes('individual KPI/stat cards (screen only)'));
   assert.ok(!css.includes('individual KPI/stat cards, enforced'));
-  assert.ok(!layerCode.includes('border:1px solid rgba(6,214,160,.65)'),
+  assert.ok(!layerCode.includes('border:1px solid rgba(0,205,198,.65)'),
     'no per-card border');
   assert.ok(!/linear-gradient|radial-gradient|backdrop-filter/.test(layerCode));
   // Safari-safe: plain rgba, flat media queries.

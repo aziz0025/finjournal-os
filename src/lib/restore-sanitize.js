@@ -9,12 +9,12 @@
 // remapping later references to the kept row.
 
 export const RESTORE_DEFAULTS = {
-  transaction_types: { archived: false, sort_order: 0, color: '#06d6a0', icon: '', is_system: false },
-  subtypes: { archived: false, sort_order: 0, color: '#06d6a0', icon: '', is_system: false },
-  accounts: { currency: 'EUR', opening_balance: 0, archived: false, color: '#06d6a0', icon: '', notes: '', sort_order: 0, is_default: false },
-  goals: { currency: 'EUR', status: 'active', current_amount: 0, notes: '', color: '#06d6a0', icon: '', archived: false },
+  transaction_types: { archived: false, sort_order: 0, color: '#00cdc6', icon: '', is_system: false },
+  subtypes: { archived: false, sort_order: 0, color: '#00cdc6', icon: '', is_system: false },
+  accounts: { currency: 'EUR', opening_balance: 0, archived: false, color: '#00cdc6', icon: '', notes: '', sort_order: 0, is_default: false },
+  goals: { currency: 'EUR', status: 'active', current_amount: 0, notes: '', color: '#00cdc6', icon: '', archived: false },
   debts: { currency: 'EUR', status: 'open', paid_amount: 0, notes: '', record_only: false },
-  categories: { archived: false, color: '#06d6a0', icon: '', sort_order: 0 },
+  categories: { archived: false, color: '#00cdc6', icon: '', sort_order: 0 },
   transactions: { currency: 'EUR', direction: 'payment', description: '', notes: '', note: '', debt_event: '' },
   transfers: { fee: 0, description: '', note: '' },
   budgets: { currency: 'EUR', alert_threshold: 80, archived: false, notes: '' },

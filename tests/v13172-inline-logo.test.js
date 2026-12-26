@@ -34,7 +34,7 @@ const report = {
 };
 
 test('v13.18.1 version in every copy (logo preserved)', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -42,10 +42,10 @@ test('v13.18.1 version in every copy (logo preserved)', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.8'/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
 });
@@ -107,7 +107,7 @@ test('v13.17.2 manifest + index.html icon wiring', () => {
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
   assert.doesNotMatch(html, /favicon-32\.png|favicon\.ico/);
   assert.match(html, /rel="apple-touch-icon" href="\.\/favicon\.svg"/);
-  assert.match(html, /name="app-version" content="13.19.7"/);
+  assert.match(html, /name="app-version" content="13.19.8"/);
 });
 
 test('v13.17.2 logo in sidebar/header, sign-in/register and Home', () => {
@@ -134,7 +134,7 @@ test('v13.17.2 logo in sidebar/header, sign-in/register and Home', () => {
   // Design identity preserved.
   assert.match(css, /#000000/);
   assert.match(css, /#0A0A0A/i);
-  assert.match(css, /#06d6a0/i);
+  assert.match(css, /#00cdc6/i);
   assert.match(css, /\[dir="rtl"\]/);
   // Notifications use the new logo too.
   // Push notifications removed in v13.18.1: no notification icon wiring.
@@ -148,7 +148,7 @@ test('v13.17.2 report header: print, PDF and email logo', async () => {
   assert.doesNotMatch(reports, /logo-report\.png/);
   assert.match(reports, /\.fj-print-logo\{width:30px;height:30px/);
   // Formal layout/colours unchanged around it.
-  assert.match(reports, /background:rgba\(6,214,160,\.4\)/);
+  assert.match(reports, /background:rgba\(0,205,198,\.4\)/);
   assert.match(reports, /\.fj-print-wordmark\{font-size:12pt/);
   assert.match(reports, /\.fj-print-title\{font-size:14\.5pt/);
 
@@ -164,7 +164,7 @@ test('v13.17.2 report header: print, PDF and email logo', async () => {
     'https://aziz0025.github.io/finjournal-os/logo-report.png');
   assert.match(withLogo.html,
     /<img src="https:\/\/aziz0025\.github\.io\/finjournal-os\/logo-report\.png" alt="" width="40" height="40"/);
-  assert.match(withLogo.html, /background:rgba\(6,214,160,\.4\)/);
+  assert.match(withLogo.html, /background:rgba\(0,205,198,\.4\)/);
   const noLogo = buildReportEmail(report, 'Test User', 'report.pdf');
   assert.doesNotMatch(noLogo.html, /<img/);
   assert.match(noLogo.html, /FinJournal OS/);

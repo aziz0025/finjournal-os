@@ -1409,7 +1409,7 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
           <tbody>{rows.map((row, i) => (
             <tr key={`${row.type_id || ''}-${row.subtype_id || ''}-${row.name}-${i}`}>
               <td data-label="Name">
-                <span className="filter-dot" style={{ background: row.color || '#06d6a0', display: 'inline-block', marginInlineEnd: 8 }} />
+                <span className="filter-dot" style={{ background: row.color || '#00cdc6', display: 'inline-block', marginInlineEnd: 8 }} />
                 <strong>{labelOf(row)}</strong>
               </td>
               <td data-label="Count">{countText(row)}</td>

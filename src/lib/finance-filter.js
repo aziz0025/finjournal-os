@@ -765,7 +765,7 @@ export function typeTotalsWithTransfers(transactions, transfers, filter, index, 
     if (!byType.has(key)) {
       byType.set(key, breakdownRow(type?.name || fallbackName || 'Other', {
         type_id: type?.id ?? null, key: type ? keyOf(type) || null : null,
-        color: type?.color || '#63f1c2',
+        color: type?.color || '#63f1e3',
       }));
     }
     return byType.get(key);
@@ -777,7 +777,7 @@ export function typeTotalsWithTransfers(transactions, transfers, filter, index, 
         subtype?.name || `${type?.name || fallbackName || 'Other'} (no subtype)`, {
           subtype_id: subtype?.id ?? null, type_id: type?.id ?? null,
           key: subtype ? keyOf(subtype) || null : null,
-          color: subtype?.color || type?.color || '#63f1c2',
+          color: subtype?.color || type?.color || '#63f1e3',
         }));
     }
     return bySubtype.get(key);

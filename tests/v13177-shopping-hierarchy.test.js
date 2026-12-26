@@ -9,7 +9,7 @@
 // anywhere, owner-only RLS, backup/restore carries the
 // hierarchy, trilingual EN/DE/FA preset labels (user-entered
 // names unchanged), one shared large box per section (Jet
-// Black #0A0A0A, thin #06d6a0, no inner divider/coloured
+// Black #0A0A0A, thin #00cdc6, no inner divider/coloured
 // lines), logo and strict M5 XAUUSD/EURUSD RR>=1:3 signals /
 // background evaluator / Telegram / cache self-update
 // preserved.
@@ -34,7 +34,7 @@ const byKey = Object.fromEntries(
 const catNames = (key) => byKey[key].categories.map((c) => c.name);
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -43,10 +43,10 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.8'/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
 });
 
@@ -275,7 +275,7 @@ test('manage UI: one shared box, add/edit/delete/reorder', () => {
   assert.ok(layer.length > 0);
   const layerCode = layer.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(layerCode, /\.shopping-hierarchy-row\{/);
-  assert.match(layerCode, /background:rgba\(6,214,160,\.05\)/);
+  assert.match(layerCode, /background:rgba\(0,205,198,\.05\)/);
   assert.match(layerCode, /border:0/);
   assert.doesNotMatch(layerCode, /border-left|border-inline-start/);
   assert.match(layerCode, /--fj-css-version:13.18.2/);

@@ -9,14 +9,14 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.19.0 — Stage 2'));
 
-test('v13.19.7 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.7');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.7');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.7'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.7"/);
+test('v13.19.8 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.8');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.8'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.8"/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.7');
+  assert.equal(stamps[stamps.length - 1], '13.19.8');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -24,15 +24,15 @@ test('no 2px accent lines; active is tint + border', () => {
   assert.ok(layer.includes('.nav button.active,.bottom-nav button.active'));
   assert.ok(layer.includes('box-shadow:none!important'));
   assert.ok(!/inset 2px 0 0|inset 0 -2px 0|inset 0 2px 0/.test(layer));
-  assert.ok(layer.includes('border:1px solid #06d6a0!important'));
+  assert.ok(layer.includes('border:0.5px solid rgba(0,205,198,0.4)!important'));
 });
 
 test('bright primary buttons with dark text; selected day contrast', () => {
   assert.ok(layer.includes('.btn-primary,.btn-gold,.debt-add-action'));
-  assert.ok(layer.includes('background:#06d6a0!important'));
-  assert.ok(layer.includes('color:#043f2b!important'));
+  assert.ok(layer.includes('background:#00cdc6!important'));
+  assert.ok(layer.includes('color:#043f39!important'));
   assert.ok(layer.includes('.picker-day.is-selected'));
-  // Contrast of #043f2b on #06d6a0 is > 4.5:1 (computed in audit).
+  // Contrast of #043f39 on #00cdc6 is > 4.5:1 (computed in audit).
 });
 
 test('semantic badges restored incl. sell symmetry', () => {

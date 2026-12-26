@@ -1,6 +1,6 @@
 // FinJournal OS v13.18.1 — approved Reports design on EVERY
 // page: each major section ONE shared large Jet Black
-// #0A0A0A box, thin #06d6a0 border, containing heading,
+// #0A0A0A box, thin #00cdc6 border, containing heading,
 // figures, charts and tables; no separate KPI boxes, no
 // inner divider lines, no coloured side lines, subtle
 // borderless inner panels only. Dashboard/Home, Finance all
@@ -20,7 +20,7 @@ const layer = css.slice(css.indexOf('v13.17.6 — approved Reports design'));
 const layerCode = layer.replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.19.7');
+  assert.equal(APP_VERSION, '13.19.8');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -29,11 +29,11 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234567])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.7');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.7'/);
-  assert.match(read('index.html'), /name="app-version" content="13.19.7"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.8'/);
+  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
   assert.match(css, /:root\{--fj-css-version:13.18.2\}/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
@@ -159,7 +159,7 @@ test('CSS: one Jet Black box, thin blue border, everywhere', () => {
   assert.match(layerCode, /\.section-box,\.card,\.hero,\.auth-card/);
   assert.match(layerCode, /background:#0A0A0A!important;/);
   assert.match(layerCode,
-    /border:1px solid rgba\(6,214,160,\.6\)!important;/);
+    /border:0.5px solid rgba\(0,205,198,0\.4\)!important;/);
   // Card grids are themselves the one shared box.
   for (const sel of ['.grid:not(.kpi-cards)', '.chart-pair',
     '.dash-widgets', '.dash-main-grid', '.guide-cols',
@@ -197,14 +197,14 @@ test('CSS: no inner dividers, no coloured side lines', () => {
     /\.stat::before,\.hero::before,\.kpi-card::before/);
   assert.match(layerCode, /content:none!important;display:none!important/);
   assert.match(layerCode,
-    /\.danger-card\{border-color:rgba\(6,214,160,\.6\)!important\}/);
+    /\.danger-card\{border-color:rgba\(0,205,198,0\.4\)!important\}/);
   // Subtle borderless inner panels for tappable items.
   assert.match(layerCode,
     /\.market-quote,\.shopping-list-card,\.quick-action/);
-  assert.match(layerCode, /background:rgba\(6,214,160,\.05\)!important;/);
+  assert.match(layerCode, /background:rgba\(0,205,198,\.05\)!important;/);
   assert.match(layerCode,
     /\.shopping-list-card\.active/);
-  assert.match(layerCode, /background:rgba\(6,214,160,\.16\)!important/);
+  assert.match(layerCode, /background:rgba\(0,205,198,\.16\)!important/);
   // KPI figures never draw their own box, even as .card stats.
   assert.match(layerCode, /\.kpi-cards>\*,\.kpi-grid>\*/);
   // Tabs/segmented are controls, not separate boxes.

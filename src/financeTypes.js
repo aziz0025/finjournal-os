@@ -18,7 +18,7 @@ export const SEEDED_TYPES = [
     subtypes: [{ key: 'fixed', name: 'Fixed', direction: 'receive' }, { key: 'variable', name: 'Variable', direction: 'receive' }] },
   { key: 'expenses', name: 'Expenses', color: '#f26d85', icon: '−', hint: 'Money going out — rent, food, bills…',
     subtypes: [{ key: 'needed', name: 'Needed', direction: 'payment' }, { key: 'wanted', name: 'Wanted', direction: 'payment' }] },
-  { key: 'saving', name: 'Saving', color: '#06d6a0', icon: 'S', hint: 'Money set aside toward goals — shown separately, never as an expense.',
+  { key: 'saving', name: 'Saving', color: '#00cdc6', icon: 'S', hint: 'Money set aside toward goals — shown separately, never as an expense.',
     subtypes: [{ key: 'fixed', name: 'Fixed', direction: 'payment' }, { key: 'variable', name: 'Variable', direction: 'payment' }] },
   { key: 'debt', name: 'Debt', color: '#64748b', icon: 'D', hint: 'Borrowing, lending and repayments — shown separately from income and expenses.',
     subtypes: [{ key: 'debt-i-owe', name: 'Debt I Owe', direction: 'receive' }, { key: 'debt-owed-to-me', name: 'Debt Owed To Me', direction: 'payment' }] },
@@ -170,11 +170,11 @@ export function describeTransaction(t, hierarchy) {
 /** Colour for a type key/name (seeded palette, turquoise family). */
 export function typeColor(type) {
   if (type && typeof type === 'object' && type.color) return type.color;
-  return SEEDED_TYPES.find((t) => t.key === typeKeyOf(type))?.color || '#06d6a0';
+  return SEEDED_TYPES.find((t) => t.key === typeKeyOf(type))?.color || '#00cdc6';
 }
 
 export const COLOR_SWATCHES = [
-  '#06d6a0', '#1ee09f', '#34c795', '#f26d85',
+  '#00cdc6', '#1ee0cc', '#34c795', '#f26d85',
   '#e8ba57', '#64748b', '#94a3b8', '#334155',
 ];
 export const ICON_CHOICES = ['+', '−', '€', '$', '£', '%', 'S', 'D', '⇄'];
