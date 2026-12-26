@@ -59,3 +59,9 @@ test('CSS: phones hide the side menu; filter group is not a grid', () => {
   assert.doesNotMatch(css, /\.filter-bar-row,\.filter-group\{display:grid/);
   assert.match(css, /\.filter-bar-row\{display:grid;\s*grid-template-columns:repeat\(3/);
 });
+
+test('AI: no temperature is sent to Claude models', () => {
+  for (const f of ['supabase/functions/ai-assistant/index.ts', 'edge-functions/ai-assistant.ts']) {
+    assert.match(read(f), /\^claude-\/i\.test\(model\) \? \{\} : \{ temperature: 0\.3 \}/, f);
+  }
+});
