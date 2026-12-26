@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, apiBlob, asList, describeError, saveBlob } from '../api.js';
 import { LOGO_REPORT_DATA_URI } from '../lib/logo-data.js';
-import { directionLabel, normalizeDirection, typeKeyOf } from '../financeTypes.js';
+import { directionLabel, normalizeDirection, typeColor, typeKeyOf } from '../financeTypes.js';
 import {
   countLabel, currentMonth, debtMagnitude, debtMovement, debtSplitLabel, downloadCsv,
   fmtDate, fmtDebtNet, fmtHours,
@@ -92,7 +92,8 @@ function BreakdownTable({ title, rows, base, signed = false }) {
               <td className="pos">{r.received !== undefined ? fmtSignedMoney(r.received, base, 'receive') : '—'}</td>
               <td className="neg">{r.paid !== undefined ? fmtSignedMoney(r.paid, base, 'payment') : '—'}</td>
             </>}
-            <td className={signed || r.direction ? (r.direction === 'receive' || r.amount > 0 ? 'pos' : r.amount < 0 ? 'neg' : '') : ''}>
+            <td className={title === 'By type' ? '' : signed || r.direction ? (r.direction === 'receive' || r.amount > 0 ? 'pos' : r.amount < 0 ? 'neg' : '') : ''}
+              style={title === 'By type' ? { color: typeColor(r.name) } : undefined}>
               <strong>{r.direction
                 ? fmtSignedMoney(r.amount, base, r.direction)
                 : fmtMoney(/debt|saving/i.test(String(r.name)) ? Math.abs(r.amount) : r.amount, base)}</strong>
@@ -611,8 +612,8 @@ export default function Reports({ user, modules }) {
                               <td><span className={`badge badge-${typeKeyOf(typeName)}`}>{typeName}</span></td>
                               <td>{c.subtype_name || c.subtype || '—'}</td>
                               <td>{dir ? <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(dir)}</span> : '—'}</td>
-                              <td className={typeKeyOf(typeName) === 'saving' ? 'saving-text' : typeKeyOf(typeName) === 'debt' ? 'debt-text' : dir === 'receive' || typeKeyOf(typeName) === 'income' ? 'pos' : typeKeyOf(typeName) === 'expenses' || dir === 'payment' ? 'neg' : ''}>
-                                {dir ? fmtSignedMoney(c.amount, base, dir) : fmtMoney(c.amount, base)}
+                              <td style={{ color: typeColor(typeName) }}>
+                                <strong>{dir ? fmtSignedMoney(c.amount, base, dir) : fmtMoney(c.amount, base)}</strong>
                               </td>
                             </tr>
                           );

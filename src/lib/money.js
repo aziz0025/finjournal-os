@@ -10,10 +10,10 @@
    profile) are also understood when a profile base is supplied. */
 
 import {
-  getLanguage, getLocale, getNumberLocale,
+  getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear,
 } from './i18n.js';
 
-export const APP_VERSION = '13.19.8';
+export const APP_VERSION = '13.19.9';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -100,11 +100,12 @@ export function monthEnd(month) {
   const [y, m] = String(month).split('-').map(Number);
   return toISODate(new Date(y, m, 0));
 }
+/** '2026-12' -> 'Dec 2026' (month = first three letters, v13.19.9). */
 export function monthLabel(m) {
   if (!m) return '';
   const [y, mo] = String(m).slice(0, 7).split('-').map(Number);
   if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'long', year: 'numeric' });
+  return shortMonthYear(y, mo);
 }
 export const fmtDate = (v) => {
   if (!v) return '—';
@@ -113,26 +114,31 @@ export const fmtDate = (v) => {
   const lang = getLanguage();
   if (m && lang === 'de') return `${m[3]}.${m[2]}.${m[1]}`;
   if (m && lang === 'fa') {
-    return new Intl.DateTimeFormat(getLocale(), {
-      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
-    }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+    const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit', timeZone: 'UTC' })
+      .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
+    return `${day} ${shortMonthYear(+m[1], +m[2])}`;
   }
   if (m && MONTHS[Number(m[2]) - 1]) return `${m[3]}/${MONTHS[Number(m[2]) - 1]}/${m[1]}`;
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return String(v);
+  if (lang === 'de') {
+    return d.toLocaleDateString(getLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
   if (lang !== 'en') {
-    return d.toLocaleDateString(getLocale(), {
-      day: '2-digit', month: lang === 'de' ? '2-digit' : 'short', year: 'numeric',
-    });
+    const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit' }).format(d);
+    return `${day} ${shortMonthYear(d.getFullYear(), d.getMonth() + 1)}`;
   }
   return `${String(d.getDate()).padStart(2, '0')}/${MONTHS[d.getMonth()]}/${d.getFullYear()}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v)
-    : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  if (Number.isNaN(d.getTime())) return String(v);
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit' }).format(d);
+  const time = d.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day} ${shortMonthYear(d.getFullYear(), d.getMonth() + 1)}, ${time}`;
 };
+export { shortMonthName };
 export const toLocalInput = (v) => {
   if (!v) return '';
   const d = new Date(v);

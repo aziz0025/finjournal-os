@@ -1,4 +1,4 @@
-// FinJournal OS v13.19.8 — teal identity: user asked to replace
+// FinJournal OS v13.19.9 — teal identity: user asked to replace
 // the blue colour everywhere (every border included) with
 // #00CDC6, and the mother candle to have no border.
 import test from 'node:test';
@@ -16,12 +16,12 @@ const walk = (dir) => readdirSync(new URL(`../${dir}`, import.meta.url))
 const frontend = [...walk('src').filter((p) => /\.(css|js|jsx)$/.test(p)),
   'index.html'];
 
-test('v13.19.8 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.8');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
-  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.8/);
+test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.9');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.9');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.9');
+  assert.match(read('index.html'), /name="app-version" content="13.19.9"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.9/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.8.txt').includes('13.19.8'));

@@ -1,9 +1,9 @@
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 import {
-  getLanguage, getLocale, getNumberLocale, translateText,
+  getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.19.8';
+export const APP_VERSION = '13.19.9';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -287,19 +287,18 @@ export const today = () => {
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+/** '2026-12' -> 'Dec 2026': month names are always their first
+ * three letters (v13.19.9), in every language and every place —
+ * chart axes, tooltips, pickers, heatmap, captions, reports. */
 export const monthLabel = (m) => {
   if (!m) return '';
   const [y, mo] = String(m).split('-').map(Number);
   if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'short', year: 'numeric' });
+  return shortMonthYear(y, mo);
 };
-/** '2026-12' -> 'December 2026' (month pickers always show a real label). */
-export const monthLabelLong = (m) => {
-  if (!m) return '';
-  const [y, mo] = String(m).split('-').map(Number);
-  if (!y || !mo) return String(m);
-  return new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'long', year: 'numeric' });
-};
+/** Kept for picker callers; same three-letter label as monthLabel. */
+export const monthLabelLong = monthLabel;
+export { shortMonthName };
 const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 /** ISO yyyy-mm-dd -> dd/mmm/yyyy (e.g. 01/Jul/2025). */
 export const isoToDmy = (v) => {
@@ -344,10 +343,10 @@ export const fmtDate = (v) => {
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v));
   if (lang === 'de' && iso) return `${iso[3]}.${iso[2]}.${iso[1]}`;
   if (lang === 'fa' && iso) {
-    // Gregorian date, Dari/Persian month name + Persian digits.
-    return new Intl.DateTimeFormat(getLocale(), {
-      day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
-    }).format(new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])));
+    // Gregorian date, Dari/Persian month (first three letters) + digits.
+    const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit', timeZone: 'UTC' })
+      .format(new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3])));
+    return `${day} ${shortMonthYear(+iso[1], +iso[2])}`;
   }
   const dmy = isoToDmy(v);
   if (dmy && lang === 'en') return dmy;
@@ -356,14 +355,19 @@ export const fmtDate = (v) => {
   if (lang === 'en') {
     return `${String(d.getDate()).padStart(2, '0')}/${MONTH_ABBR[d.getMonth()]}/${d.getFullYear()}`;
   }
-  return d.toLocaleDateString(getLocale(), {
-    day: '2-digit', month: lang === 'de' ? '2-digit' : 'short', year: 'numeric',
-  });
+  if (lang === 'de') {
+    return d.toLocaleDateString(getLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit' }).format(d);
+  return `${day} ${shortMonthYear(d.getFullYear(), d.getMonth() + 1)}`;
 };
 export const fmtDateTime = (v) => {
   if (!v) return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString(getLocale(), { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  if (Number.isNaN(d.getTime())) return String(v);
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit' }).format(d);
+  const time = d.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${day} ${shortMonthYear(d.getFullYear(), d.getMonth() + 1)}, ${time}`;
 };
 export const toLocalInput = (v) => {
   if (!v) return '';
@@ -957,11 +961,14 @@ export function chartTickInterval(count, maxTicks = 6) {
 export function chartDateLabel(value) {
   if (!value) return '';
   const s = String(value).slice(0, 10);
-  // "Sept" -> "Sep" so axis ticks keep one width (see shortMonthLabel).
-  if (/^\d{4}-\d{2}$/.test(s)) return monthLabel(s).replace('Sept', 'Sep').replace(/ (\d{4})$/, (_, y) => ` ’${y.slice(2)}`);
+  if (/^\d{4}-\d{2}$/.test(s)) {
+    const [y, mo] = s.split('-').map(Number);
+    return `${shortMonthName(new Date(y, mo - 1, 1))} ’${String(y).slice(2)}`;
+  }
   const d = new Date(`${s}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? s
-    : d.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' }).replace('Sept', 'Sep');
+  if (Number.isNaN(d.getTime())) return s;
+  const day = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).format(d);
+  return `${day} ${shortMonthName(d)}`;
 }
 /** Equity-curve rows for NetAreaChart: keep real dates, not month slices. */
 export function equityChartRows(curve = []) {

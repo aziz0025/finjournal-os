@@ -37,7 +37,7 @@
 
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '13.19.8';
+export const APP_VERSION = '13.19.9';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -121,8 +121,9 @@ export function daysBetween(start, end) {
   const b = Date.parse(`${end}T00:00:00Z`);
   return Math.round((b - a) / 86400000);
 }
-export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'];
+/* Month names are always their first three letters (v13.19.9). */
+export const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function monthLabel(month) {
   const parsed = parseMonth(month);
   return parsed ? `${MONTH_NAMES[parsed.month - 1]} ${parsed.year}` : String(month || '');

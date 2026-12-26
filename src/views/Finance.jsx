@@ -573,8 +573,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                               <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${t.category_name || categoryName(t.category_id)}` : ''}</div></td>
                             <td data-label="Account">{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
                             <td data-label="Direction"><span className="badge">Transfer</span></td>
-                            <td className="amount-cell" data-label="Amount"><strong>{fmtMoney(t.amount, fromCur)}</strong>
-                              {t.to_amount != null && <div className="muted small">→ {fmtMoney(t.to_amount, toCur)}</div>}
+                            <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, fromCur)}</strong>
+                              {t.to_amount != null && <div className="small">→ {fmtMoney(t.to_amount, toCur)}</div>}
                               {Number(t.fee) > 0 && <div className="muted small">Fee {fmtMoney(t.fee, fromCur)}</div>}</td>
                             <td className="actions-cell" data-label="">{rowActions('transactions', t)}</td>
                           </tr>
@@ -598,7 +598,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           </td>
                           <td data-label="Account">{t.account_name || accountName(t.account_id)}</td>
                           <td data-label="Direction"><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
-                          <td className={`amount-cell ${d.direction === 'receive' ? 'pos' : 'neg'}`} data-label="Amount">
+                          {/* Amount in its TYPE colour (v13.19.9), sign kept. */}
+                          <td className="amount-cell" data-label="Amount" style={{ color: typeColor(d.type || d.typeName) }}>
                             <strong>{fmtSignedMoney(t.amount, t.currency || base, d.direction)}</strong>
                             {(t.currency || base) !== base && (() => {
                               const converted = convertedToBase({
@@ -608,7 +609,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 rates, date: t.date,
                               });
                               return converted !== null
-                                ? <div className="muted small">≈ {fmtSignedMoney(converted, base, d.direction)}</div>
+                                ? <div className="small">≈ {fmtSignedMoney(converted, base, d.direction)}</div>
                                 : <div><span className="badge badge-pending fx-warning">no rate for {t.currency} — excluded from {base} totals</span></div>;
                             })()}
                           </td>
@@ -640,7 +641,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     <tbody>{filteredTransfers.map((t) => (
                       <tr key={t.id} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{t.from_account_name || accountName(t.from_account_id)}</td><td data-label="To">{t.to_account_name || accountName(t.to_account_id)}</td>
                         <td data-label="Category">{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
-                        <td className="amount-cell" data-label="Amount">{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}
+                        <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}</strong>
                           {t.to_amount != null && (
                             <div className="muted small">→ {fmtMoney(t.to_amount, t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base)}
                               {t.exchange_rate != null ? ` · rate ${fmtRate(t.exchange_rate)}` : ''}</div>

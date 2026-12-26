@@ -2,7 +2,7 @@
 // 1+2 Alignment rule: side-by-side boxes equal width, same top,
 //     same bottom/height (Budget vs actual / Budget trend pair was
 //     misaligned on iPad: 2-line vs 1-line subtitle).
-// 3   Mother candles: v13.19.8 framed style (user's chosen
+// 3   Mother candles: v13.19.9 framed style (user's chosen
 //     first sample) — borderless teal frame = largest, bars side by side inside.
 // 4   Top spending categories split Needed (pale) / Wanted (bold).
 // 5   Heatmap total = expenses + saving set aside + debt paid,
@@ -18,11 +18,11 @@ const layer = css.slice(css.indexOf('v13.19.3 — Screenshot fixes'));
 const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
-test('v13.19.8 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.8');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
-  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
+test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.9');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.9');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.9');
+  assert.match(read('index.html'), /name="app-version" content="13.19.9"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -54,7 +54,7 @@ test('mother candles: framed, bars side by side inside', () => {
   assert.deepEqual(
     [layout.frame.x, layout.frame.y, layout.frame.width, layout.frame.height],
     [10, 20, 120, 200]);
-  assert.equal(layout.frame.radius, 0, 'sharp corners (v13.19.8)');
+  assert.equal(layout.frame.radius, 0, 'sharp corners (v13.19.9)');
   // Inner bars in series order, zero skipped, side by side inside.
   assert.deepEqual(layout.bars.map((b) => b.key), ['income', 'expense', 'debt']);
   for (let i = 1; i < layout.bars.length; i += 1) {

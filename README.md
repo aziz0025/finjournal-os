@@ -1859,6 +1859,24 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.9 (Three-letter months, amount type colours, 10% box fill, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. Month names show as
+their first three letters everywhere (Jan, Feb, Dec; locale-aware
+in English/Deutsch/فارسی) — chart axes, tooltips, month pickers,
+heatmap, captions and on-screen reports. Transaction amounts
+are coloured by their type colour (sign kept). Inside every box
+(shared section boxes, cards, dialogs, empty-state boxes) the
+fill is #00CDC6 at 10% transparency instead of Jet Black;
+nested boxes stay transparent so it never stacks. Page stays
+#000000; mother candle stays borderless at 15%; print/PDF
+unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.9.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.19.9.
+
 ## Upgrade to v13.19.8 (Teal identity #00CDC6 everywhere, mother candle borderless, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle

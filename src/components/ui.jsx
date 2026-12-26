@@ -508,8 +508,10 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
 /* picker: iOS/Android hide or break it inside modals and filters).   */
 /* Values stay ISO (yyyy-mm-dd / yyyy-mm / HH:mm / yyyy-mm-ddTHH:mm). */
 /* ------------------------------------------------------------------ */
-const localeMonthNames = (style) => Array.from({ length: 12 }, (_, i) => (
-  new Date(2024, i, 1).toLocaleDateString(getLocale(), { month: style })
+/* Month names: first three letters only, every language (v13.19.9). */
+const localeMonthNames = () => Array.from({ length: 12 }, (_, i) => (
+  [...new Date(2024, i, 1).toLocaleDateString(getLocale(), { month: 'long' })
+    .replace(/[^\p{L}]/gu, '')].slice(0, 3).join('')
 ));
 // Monday-first weekday names in the UI language (2024-01-01 was a Monday).
 const localeWeekdayNames = () => Array.from({ length: 7 }, (_, i) => (
@@ -611,7 +613,7 @@ export function MonthPicker({ value, onChange, ariaLabel = 'Choose a month', req
     window.requestAnimationFrame(() => btnRef.current?.focus({ preventScroll: true }));
   };
   const chevrons = pickerChevrons();
-  const monthShort = localeMonthNames('short');
+  const monthShort = localeMonthNames();
   const fullLabel = showPlaceholder ? placeholder : monthLabelLong(shown);
   return (
     <span className={`month-picker picker-anchor ${value ? 'has-value' : showPlaceholder ? 'is-all-time' : 'is-placeholder'} ${className}`} style={style}>
@@ -700,7 +702,7 @@ export function DateInput({ value, onChange, required, ariaLabel = 'Date', min, 
     window.requestAnimationFrame(() => btnRef.current?.focus({ preventScroll: true }));
   };
   const chevrons = pickerChevrons();
-  const monthNames = localeMonthNames('long');
+  const monthNames = localeMonthNames();
   const weekdayNames = localeWeekdayNames();
   const moveMonth = (delta) => setView(({ y, m }) => {
     const d = new Date(y, m - 1 + delta, 1);

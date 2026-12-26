@@ -82,6 +82,25 @@ export const languageInfo = (code = current) =>
 export const getLocale = () => languageInfo().locale;
 export const getNumberLocale = () => languageInfo().numberLocale;
 export const getDirection = () => languageInfo().dir;
+
+/**
+ * Month name as its first three letters only (user rule, v13.19.9:
+ * wherever a month name appears, use the first three letters).
+ * Locale-aware: January->Jan, September->Sep, Januar->Jan,
+ * März->Mär, Dezember->Dez, جنوری->جنو, دسمبر->دسم.
+ */
+export function shortMonthName(date, timeZone) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return '';
+  const long = d.toLocaleDateString(getLocale(), { month: 'long', ...(timeZone ? { timeZone } : {}) });
+  return [...long.replace(/[^\p{L}]/gu, '')].slice(0, 3).join('');
+}
+/** '2026-12' -> 'Dec 2026' (first three letters, localised year). */
+export function shortMonthYear(year, month) {
+  const d = new Date(year, month - 1, 1);
+  const y = new Intl.DateTimeFormat(getLocale(), { year: 'numeric' }).format(d);
+  return `${shortMonthName(d)} ${y}`;
+}
 export const isRtl = () => getDirection() === 'rtl';
 
 /* ---------------- dictionary ---------------- */
@@ -173,10 +192,19 @@ const CAPTURE_LABELS = new Set([
   'July', 'August', 'September', 'October', 'November', 'December',
 ]);
 
+const MONTH_NAME_SET = new Set([
+  'January', 'February', 'March', 'April', 'May', 'June', 'July',
+  'August', 'September', 'October', 'November', 'December',
+]);
+/* Month names show as their first three letters in every language. */
+const firstThreeLetters = (s) => [...String(s).replace(/[^\p{L}]/gu, '')].slice(0, 3).join('');
+
 function translateCapture(value, lang) {
   const clean = String(value).trim();
   if (CAPTURE_LABELS.has(clean) && exact?.has(clean)) {
-    return String(value).replace(clean, exact.get(clean)[lang] || clean);
+    const translated = exact.get(clean)[lang] || clean;
+    return String(value).replace(clean,
+      MONTH_NAME_SET.has(clean) ? firstThreeLetters(translated) : translated);
   }
   return value;
 }
@@ -227,7 +255,9 @@ export function translateText(text, lang = current) {
   };
 
   const hit = exact.get(core);
-  if (hit && hit[code]) return remember(hit[code]);
+  if (hit && hit[code]) {
+    return remember(MONTH_NAME_SET.has(core) ? firstThreeLetters(hit[code]) : hit[code]);
+  }
 
   for (const p of patterns) {
     if (p.required && !core.includes(p.required)) continue;
@@ -262,8 +292,10 @@ export function translateText(text, lang = current) {
   let replaced = core;
   for (const word of MONTH_WORDS) {
     if (exact.has(word)) {
+      const translated = exact.get(word)[code] || word;
       replaced = replaced.replace(
-        new RegExp(`\\b${word}\\b`, 'g'), exact.get(word)[code] || word);
+        new RegExp(`\\b${word}\\b`, 'g'),
+        MONTH_NAME_SET.has(word) ? firstThreeLetters(translated) : translated);
     }
   }
   if (replaced !== core) return remember(replaced);
@@ -307,10 +339,12 @@ export function sectionSearchKeywords(section) {
 export function fmtDateTimeYear(value) {
   if (!value) return '—';
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString(getLocale(), {
-    day: '2-digit', month: 'short', year: 'numeric',
+  if (Number.isNaN(d.getTime())) return String(value);
+  const time = d.toLocaleTimeString(getLocale(), {
     hour: '2-digit', minute: '2-digit', hour12: false,
   });
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit' }).format(d);
+  return `${day} ${shortMonthYear(d.getFullYear(), d.getMonth() + 1)}, ${time}`;
 }
 
 /* ---------------- DOM translator ---------------- */

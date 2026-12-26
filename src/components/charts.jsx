@@ -8,7 +8,7 @@ import {
   fmtPct, framedCandleLayout, monthLabel, normalizeZero,
 } from '../utils.js';
 import { Icon } from './ui.jsx';
-import { getLocale, getNumberLocale } from '../lib/i18n.js';
+import { getLocale, getNumberLocale, shortMonthName, shortMonthYear } from '../lib/i18n.js';
 
 export { ProgressRing } from './progressRing.jsx';
 
@@ -151,22 +151,23 @@ export function shortMonthLabel(m) {
   if (!m) return '';
   const [y, mo] = String(m).split('-').map(Number);
   if (!y || !mo) return String(m);
-  // en-GB gives "Sept" (4 chars) — normalise so every month tick is
-  // the same width and neighbouring labels never touch.
-  const name = new Date(y, mo - 1, 1).toLocaleDateString(getLocale(), { month: 'short' }).replace('Sept', 'Sep');
-  return `${name} ’${String(y).slice(2)}`;
+  // First three letters only (v13.19.9), same width every tick.
+  return `${shortMonthName(new Date(y, mo - 1, 1))} ’${String(y).slice(2)}`;
 }
 const shortDate = (d) => {
   if (!d) return '';
   const dt = new Date(`${String(d).slice(0, 10)}T00:00:00`);
-  return Number.isNaN(dt.getTime()) ? String(d)
-    : dt.toLocaleDateString(getLocale(), { day: 'numeric', month: 'short' });
+  if (Number.isNaN(dt.getTime())) return String(d);
+  const day = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).format(dt);
+  return `${day} ${shortMonthName(dt)}`;
 };
 const fullDate = (d) => {
   if (!d) return '';
   const dt = new Date(`${String(d).slice(0, 10)}T00:00:00`);
-  return Number.isNaN(dt.getTime()) ? String(d)
-    : dt.toLocaleDateString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  if (Number.isNaN(dt.getTime())) return String(d);
+  const weekday = dt.toLocaleDateString(getLocale(), { weekday: 'short' });
+  const day = new Intl.DateTimeFormat(getLocale(), { day: 'numeric' }).format(dt);
+  return `${weekday}, ${day} ${shortMonthYear(dt.getFullYear(), dt.getMonth() + 1)}`;
 };
 
 /* ---------------- solid fills (v11: no gradients anywhere) ---------------- */

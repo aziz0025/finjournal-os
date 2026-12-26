@@ -9,6 +9,7 @@ import {
 import {
   CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../components/charts.jsx';
+import { typeColor } from '../financeTypes.js';
 
 export const PLAN_KINDS = [
   { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Income you expect to receive.' },
@@ -592,7 +593,8 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
                       {fmtDate(t.date)}{t.category_name ? ` · ${t.category_name}` : ''}{t.account_name ? ` · ${t.account_name}` : ''}
                     </span>
                   </span>
-                  <strong className={`amount-nowrap ${direction === 'receive' ? 'pos' : 'neg'}`}>
+                  <strong className="amount-nowrap"
+                    style={{ color: (t.type_name || t.type) ? typeColor(t.type_name || t.type) : undefined }}>
                     {fmtSignedMoney(t.amount, t.currency || base, direction)}
                   </strong>
                 </label>

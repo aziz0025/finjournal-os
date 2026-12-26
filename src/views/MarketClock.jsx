@@ -3,7 +3,7 @@ import { api, describeError } from '../api.js';
 import { browserTimezone } from '../utils.js';
 import { ErrorBox, Loading, SectionHead } from '../components/ui.jsx';
 import { SESSION_DEFS, sessionsAt } from '../sessions.js';
-import { getLocale } from '../lib/i18n.js';
+import { getLocale, shortMonthName } from '../lib/i18n.js';
 
 /** Fetches market clock once a minute; ticks locally every second. */
 export function useMarketClock(timezone) {
@@ -63,8 +63,11 @@ export const timeInZone = (date, tz) => {
   catch { return date.toLocaleTimeString('en-GB'); }
 };
 export const dateInZone = (date, tz) => {
-  try { return new Intl.DateTimeFormat(getLocale(), { timeZone: tz, weekday: 'short', day: '2-digit', month: 'short' }).format(date); }
-  catch { return ''; }
+  try {
+    const weekday = new Intl.DateTimeFormat(getLocale(), { timeZone: tz, weekday: 'short' }).format(date);
+    const day = new Intl.DateTimeFormat(getLocale(), { timeZone: tz, day: '2-digit' }).format(date);
+    return `${weekday} ${day} ${shortMonthName(date, tz)}`;
+  } catch { return ''; }
 };
 
 export function SessionStrip({ timezone }) {

@@ -5,7 +5,7 @@
    price / bid / ask / spread / daily change / high / low /
    updated time + status. Prices come only from the
    `market-prices` Edge Function, which holds the IG secrets. */
-import { getLocale, getNumberLocale } from './i18n.js';
+import { getLocale, getNumberLocale, shortMonthName } from './i18n.js';
 
 export const MARKET_SYMBOLS = [
   { symbol: 'XAUUSD', name: 'Gold / US Dollar', short: 'Gold', decimals: 2 },
@@ -225,11 +225,13 @@ export function formatMarketDateTime(value, timeZone) {
   if (!value) return '—';
   const date = parseMarketDateTime(value);
   if (!date) return String(value);
-  return date.toLocaleString(getLocale(), {
-    day: '2-digit', month: 'short', year: 'numeric',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    timeZone: validMarketTimeZone(timeZone),
+  const tz = validMarketTimeZone(timeZone);
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit', timeZone: tz }).format(date);
+  const year = new Intl.DateTimeFormat(getLocale(), { year: 'numeric', timeZone: tz }).format(date);
+  const time = date.toLocaleTimeString(getLocale(), {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: tz,
   });
+  return `${day} ${shortMonthName(date, tz)} ${year}, ${time}`;
 }
 
 /** True when the price is the labelled public fallback, not an IG

@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.8}
+:root{--fj-css-version:13.19.9}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5205,4 +5205,113 @@ tbody tr:hover{background:var(--surface-2)}
     .grid>.chart-card .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic){
       min-height:240px}
   }
+}
+
+/* ============================================================
+   v13.19.9 — Inside every box: accent #00CDC6 at 10%
+   transparency (user: «داخل باکس ها با شفافیت ۱۰ درصد باشه»).
+   Shared large boxes, cards, dialogs and empty-state boxes
+   fill rgba(0,205,198,0.10) instead of Jet Black #0A0A0A.
+   Nested boxes stay transparent so the 10% never stacks into
+   a darker double layer. Page background stays #000000,
+   hairline 0.5px borders at 40% and the borderless mother
+   candle at 15% are unchanged. Screen only; print/PDF
+   untouched. Solid #001514 (= 10% over black) is used only
+   where a sticky surface must mask scrolling content.
+   ============================================================ */
+:root{--fj-css-version:13.19.9}
+@media screen{
+  :root{
+    --fj-box:rgba(0,205,198,0.10);
+    --bg-raised:rgba(0,205,198,0.10);
+    --surface:rgba(0,205,198,0.10);
+    --surface-2:rgba(0,205,198,0.10);
+    --surface-3:rgba(0,205,198,0.10);
+    --inset:rgba(0,205,198,0.10);
+    --card:rgba(0,205,198,0.10);
+    --card-solid:rgba(0,205,198,0.10);
+    --card2:rgba(0,205,198,0.10);
+  }
+  /* Every box: 10% accent inside. */
+  .section-box,.card,.hero,.stat,.mini-stat,.table-wrap,
+  .auth-card,.modal,.picker-popover,.sheet-action,.more-item,
+  .quick-action,.strip-item,.session-card,.acct-card,
+  .budget-card,.plan-card,.shopping-list-card,.type-tab,
+  .tool-card,.system-card,.debt-card,.debt-group,.debt-summary,
+  .debt-toolbar,.debt-merge-option,.debt-group-empty,
+  .skeleton-block,.alert,.alert-info,.alert-warn,.alert-error,
+  .alert-ok,.danger-card,.msg-ai,.cal-day,.kpi-cards,.kpi-grid,
+  .analytics-kpis,.mini-stat-row,.shopping-stats,
+  .dash-trading-stats,.report-kpis,.report-kpis-trading,.strip,
+  .grouped-stats,.tabs,.segmented,.filter-bar,.section-nav,
+  .attach-panel,.statement-bank-group,.help-card,.guide-card,
+  .guide-toc,.chart-card,.chart-empty,.chart-empty-box,.empty,
+  .adherence-empty-panel,.market-quote,.report-appendix-box,
+  .report-footer-box,.admin-user-entry,.link-row,.cat-row,
+  .list-item,.work-day,.day-choice-row,.icon-choice,.tool-chip,
+  .attach-tile,.skeleton-panel{
+    background:rgba(0,205,198,0.10)!important}
+  /* Nested boxes: transparent, so 10% never stacks. */
+  .section-box .card,.section-box .chart-card,
+  .section-box .table-wrap,.section-box .empty,
+  .section-box .chart-empty,.section-box .chart-empty-box,
+  .section-box .kpi-cards,.section-box .kpi-grid,
+  .section-box .analytics-kpis,.section-box .report-kpis,
+  .section-box .report-kpis-trading,
+  .section-box .dash-trading-stats,.section-box .shopping-stats,
+  .section-box .mini-stat-row,.section-box .grouped-stats,
+  .section-box .debt-summary,.section-box .tool-results,
+  .section-box .plan-figures,.section-box .debt-figures,
+  .section-box .risk-grid,.section-box .acct-minis,
+  .section-box .strip,.section-box .stat,.section-box .mini-stat,
+  .section-box .list-item,.section-box .cat-row,
+  .section-box .link-row,.section-box .market-quote,
+  .card .card,.card .chart-card,.card .table-wrap,
+  .card .empty,.card .chart-empty,.card .kpi-cards,
+  .card .kpi-grid,.card .analytics-kpis,.card .report-kpis,
+  .card .mini-stat-row,.card .grouped-stats,.card .strip,
+  .debt-group .debt-card,.modal .card,.modal .table-wrap,
+  .kpi-cards>*,.kpi-grid>*,.analytics-kpis>*,
+  .report-kpis>*,.report-kpis-trading>*,.dash-trading-stats>*,
+  .shopping-stats>*,.mini-stat-row>*,.grouped-stats>*,
+  .debt-summary>*,.tool-results>*,.plan-figures>*,
+  .debt-figures>*,.risk-grid>*,.acct-minis>*,.strip>*{
+    background:transparent!important}
+  /* Controls inside a box let the box colour show through. */
+  input,select,textarea,.btn,.icon-btn,.badge,.filter-chip,
+  .filter-btn,.section-nav-chip,.numeric-sign,.date-input-btn,
+  .month-picker-btn,.picker-day,.switch-track{
+    background-color:transparent}
+  input[readonly]{background-color:transparent}
+  .btn-primary,.debt-add-action{background:var(--blue-strong)}
+  .nav button.active,.bottom-nav button.active,
+  .nav button:hover,.bottom-nav button:hover{
+    background:rgba(0,205,198,0.10)}
+  thead th{background:transparent}
+  tbody tr:hover{background:rgba(0,205,198,0.06)!important}
+  /* Sticky/masking surfaces: solid equivalent of 10% over black
+     so scrolling content never shows through. */
+  .modal .form-actions{background:#001514!important;
+    box-shadow:0 -14px 14px -10px #001514}
+  .modal thead th{background:#001514}
+  .chart-tooltip{background:#001514!important}
+  .picker-popover{background:#001514!important}
+}
+@media screen{
+  /* More nested boxes inside the shared section box: no stacking. */
+  .section-box .cal-day,.section-box .work-day,
+  .section-box .tabs,.section-box .segmented,
+  .section-box .filter-bar,.section-box .budget-card,
+  .section-box .plan-card,.section-box .acct-card,
+  .section-box .debt-card,.section-box .debt-group,
+  .section-box .shopping-list-card,.section-box .tool-card,
+  .section-box .system-card,.section-box .session-card,
+  .section-box .strip-item,.section-box .quick-action,
+  .section-box .hero,.section-box .alert,
+  .section-box .adherence-empty-panel,
+  .section-box .statement-bank-group,
+  .section-box .attach-panel,.section-box .help-card,
+  .modal .alert,.modal .empty,.modal .link-row{
+    background:transparent!important}
+  .tabs button,.segmented button{background:transparent}
 }

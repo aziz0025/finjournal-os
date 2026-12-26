@@ -1,4 +1,4 @@
-// FinJournal OS v13.19.8 — mother-candle box is a sharp-cornered
+// FinJournal OS v13.19.9 — mother-candle box is a sharp-cornered
 // rectangle with its colour at 15% transparency (user: «باکس مادر
 // یک مستطیل باشد با گوشه های تیز و رنگ آن با ۱۵ درصد شفافیت»).
 import test from 'node:test';
@@ -9,12 +9,12 @@ import { APP_VERSION, framedCandleLayout } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const charts = read('src/components/charts.jsx');
 
-test('v13.19.8 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.8');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.8');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.8');
-  assert.match(read('index.html'), /name="app-version" content="13.19.8"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.8/);
+test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.9');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.9');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.9');
+  assert.match(read('index.html'), /name="app-version" content="13.19.9"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.9/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));

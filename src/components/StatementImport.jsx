@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { api, asList, describeError } from '../api.js';
 import {
-  categoriesOf, idOrNull, subtypeKeyOf, subtypesOf, typeKeyOf,
+  categoriesOf, idOrNull, subtypeKeyOf, subtypesOf, typeColor, typeKeyOf,
 } from '../financeTypes.js';
 import { fmtDate, fmtMoney, fmtSignedMoney } from '../utils.js';
 import {
@@ -829,7 +829,8 @@ export default function StatementImport({
                                 </div>
                               )}
                             </td>
-                            <td className={`amount-cell ${direction === 'receive' ? 'pos' : 'neg'}`} data-label="Amount">
+                            <td className="amount-cell" data-label="Amount"
+                              style={{ color: typeColor(types.find((x) => String(x.id) === String(row.type_id))) }}>
                               <strong>{fmtSignedMoney(Math.abs(row.signedCents) / 100, rowCurrency, direction)}</strong>
                             </td>
                             <td data-label="Direction">

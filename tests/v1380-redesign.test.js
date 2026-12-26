@@ -18,12 +18,12 @@ function contrast(a, b) {
 }
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.8');
+  assert.equal(APP_VERSION, '13.19.9');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[12345678])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[123456789])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.7.6'), `${f} has no stale version`);
   }
 });
@@ -50,7 +50,7 @@ test('v13.11.0 text and primary-button contrast meet WCAG AA', () => {
   assert.ok(contrast('#b3c2d8', '#123a36') >= 4.5, 'muted');
   assert.ok(contrast('#97aac6', '#123a36') >= 4.5, 'faint');
   assert.ok(contrast('#00cdc6', '#0c2422') >= 4.5, 'blue on bg');
-  // Dark label on the teal primary button (v13.19.8).
+  // Dark label on the teal primary button (v13.19.9).
   assert.ok(contrast('#043f39', '#00cdc6') >= 4.5, 'primary button');
   assert.ok(contrast('#043f39', '#14bdac') >= 4.5, 'primary hover');
 });
