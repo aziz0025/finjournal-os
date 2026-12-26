@@ -85,7 +85,7 @@ async function pageTexts(blob) {
 const pageOf = (pages, needle) => pages.findIndex((t) => t.includes(needle));
 
 test('v13.0 version everywhere', () => {
-  assert.equal(APP_VERSION, '14.0.2');
+  assert.equal(APP_VERSION, '14.0.3');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'package.json']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), f);
   }

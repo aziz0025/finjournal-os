@@ -14,7 +14,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '14.0.2');
+  assert.equal(APP_VERSION, '14.0.3');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -25,7 +25,7 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.match(read('index.html'), /name="app-version" content="14.0.2"/);
+  assert.match(read('index.html'), /name="app-version" content="14.0.3"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
 });

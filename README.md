@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.0.3 (reports fit a phone and a tablet)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. Reports: on a phone or tablet every table row is a small card, so
+   numbers and words no longer sit on top of each other.
+2. Reports, By direction: payments are red, as everywhere else.
+
 ## Upgrade to v14.0.2 (crypto balances are shown)
 
 No SQL and no Edge Function change; upload the files only.
