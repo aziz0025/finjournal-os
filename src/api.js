@@ -329,6 +329,10 @@ function mapDbError(error, fallbackStatus = 500) {
   const code = error.code || '';
   const detail = sanitizedDbDetail(error);
   const suffix = detail ? ` (${detail})` : '';
+  if (/debt_overpaid/.test(message)) {
+    return new ApiError(409, 'This payment is more than the remaining amount. '
+      + 'Another payment may have just been saved — refresh and check the debt.', 'debt_overpaid', error);
+  }
   if (code === '23505' || /duplicate key|already exists/i.test(message)) {
     return new ApiError(409, `That already exists.${suffix}`, 'conflict', error);
   }
@@ -352,7 +356,7 @@ function mapDbError(error, fallbackStatus = 500) {
   if (code === 'PGRST116') return new ApiError(404, 'Not found.', 'not_found', error);
   if (code === 'PGRST205' || /could not find the table|relation .* does not exist/i.test(message)) {
     return new ApiError(503, 'This part of FinJournal OS needs the latest '
-      + 'database upgrade. The administrator needs to run upgrade-v13.18.1.sql '
+      + 'database upgrade. The administrator needs to run upgrade-v13.20.3.sql '
       + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required', error);
   }
   if (/jwt|session|token.*expired|not authenticated/i.test(message)) {
@@ -828,6 +832,9 @@ const mapTransaction = (row) => ({
   debt_event: row.debt_event || '', amount: num(row.amount), currency: row.currency,
   date: row.occurred_on, description: row.description || '',
   notes: row.notes ?? row.note ?? '', created_at: row.created_at,
+  // What this row already added to its goal/debt total; null = not
+  // recorded yet (schema 0034, see "atomic goal/debt totals").
+  goal_effect: row.goal_effect ?? null, debt_effect: row.debt_effect ?? null,
 });
 const mapTransfer = (row) => ({
   id: row.id, from_account_id: row.from_account_id, to_account_id: row.to_account_id,
@@ -1475,6 +1482,75 @@ async function accountUpdate(ctx, id, body) {
   ]);
   return serializeAccount(mapAccount(row), transactions, transfers, fx, ctx.today);
 }
+/* ---- atomic goal/debt totals (v13.20.3, schema 0034) ----
+ * A linked transaction stores its own goal_effect / debt_effect and
+ * a database trigger moves the goal/debt total in the same
+ * statement, so a failed or simultaneous save can never leave a
+ * wrong total and a later rate edit never changes what is reversed.
+ * Before upgrade-v13.20.3.sql runs, the old two-step path
+ * (adjustGoalDebtForTx) is used instead. */
+const EFFECTS_RECHECK_MS = 60_000;
+let effectsReady = false;
+let effectsCheckedAt = 0;
+async function effectsSupported() {
+  if (effectsReady) return true;
+  if (effectsCheckedAt && Date.now() - effectsCheckedAt < EFFECTS_RECHECK_MS) return false;
+  const { error } = await supabase.from('transactions')
+    .select('goal_effect,debt_effect').limit(1);
+  if (!error) {
+    effectsReady = true;
+    return true;
+  }
+  // Only a genuinely missing column means "old schema"; any other
+  // failure must surface, never silently pick the wrong path.
+  if (!/^(42703|PGRST204)$/.test(error.code || '')) throw mapDbError(error);
+  effectsCheckedAt = Date.now();
+  return false;
+}
+const hasLinks = (tx) => Boolean(tx?.goal_id || tx?.debt_id);
+/** The exact amounts `tx` adds to its goal / debt (null = no link). */
+async function linkedEffects(ctx, tx, fx = null) {
+  if (!hasLinks(tx)) return { goal_effect: null, debt_effect: null };
+  const rates = fx || await fxFor(ctx);
+  const [goal, debt] = await Promise.all([
+    tx.goal_id ? getOwnedOrNull(ctx, 'goals', tx.goal_id) : null,
+    tx.debt_id ? getOwnedOrNull(ctx, 'debts', tx.debt_id) : null,
+  ]);
+  return {
+    goal_effect: goal ? r8(goalContribution(tx, mapGoal(goal), rates)) : null,
+    debt_effect: debt ? r8(debtContribution(tx, mapDebt(debt), rates)) : null,
+  };
+}
+/**
+ * Make sure existing linked rows carry their recorded effect before
+ * they are edited or deleted (rows saved before 0034 do not).
+ * Returns false when the schema is older: use the legacy path.
+ */
+async function ensureEffectsRecorded(ctx, txs) {
+  const linked = txs.filter(hasLinks);
+  if (!linked.length) return true;
+  if (!(await effectsSupported())) return false;
+  const pending = linked.filter((tx) => (tx.goal_id && tx.goal_effect === null)
+    || (tx.debt_id && tx.debt_effect === null));
+  if (pending.length) {
+    const [fx, goals, debts] = await Promise.all([
+      fxFor(ctx), ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
+    ]);
+    const goalsById = new Map(goals.map((row) => [String(row.id), mapGoal(row)]));
+    const debtsById = new Map(debts.map((row) => [String(row.id), mapDebt(row)]));
+    const rows = pending.map((tx) => {
+      const goal = tx.goal_id ? goalsById.get(String(tx.goal_id)) : null;
+      const debt = tx.debt_id ? debtsById.get(String(tx.debt_id)) : null;
+      return {
+        id: tx.id,
+        goal_effect: goal ? r8(goalContribution(tx, goal, fx)) : null,
+        debt_effect: debt ? r8(debtContribution(tx, debt, fx)) : null,
+      };
+    });
+    await unwrap(supabase.rpc('record_transaction_effects', { p_rows: rows }));
+  }
+  return true;
+}
 async function adjustGoalDebtForTx(ctx, tx, sign) {
   // Reverse (sign=-1) or apply (sign=+1) a transaction's effect on
   // the stored goal current_amount / debt paid_amount.
@@ -1503,6 +1579,12 @@ async function adjustGoalDebtForTx(ctx, tx, sign) {
   }
 }
 async function deleteTransactionRow(ctx, tx) {
+  if (await ensureEffectsRecorded(ctx, [tx])) {
+    // One statement: the trigger reverses the goal/debt total and
+    // planning links go with the row (ON DELETE CASCADE).
+    await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
+    return;
+  }
   await adjustGoalDebtForTx(ctx, tx, -1);
   await deleteRows('plan_links', (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', tx.id), { expect: 0 });
   await deleteRows('transactions', (q) => q.eq('id', tx.id).eq('user_id', ctx.user.id));
@@ -1933,8 +2015,13 @@ async function transactionCreate(ctx, body, overrides = {}) {
   if (values.debt_event === 'opening' && isDebtIncreaseTx(values)) {
     validationError('Use “Add more” on the debt card to increase a debt, so the debt total stays exact.');
   }
+  const atomic = !hasLinks(values) || await effectsSupported();
+  if (atomic && hasLinks(values)) {
+    Object.assign(values, await linkedEffects(ctx, mapTransaction(values)));
+  }
   const row = await insertRow('transactions', values);
   const tx = mapTransaction(row);
+  if (atomic) return serializeTransaction(tx, hierarchy);
   try {
     await adjustGoalDebtForTx(ctx, tx, +1);
   } catch (error) {
@@ -2042,6 +2129,16 @@ async function transactionUpdate(ctx, id, body) {
   };
   values.note = values.notes;
   await validateDebtIncreaseTxEdit(ctx, existing, values);
+  if ((hasLinks(existing) || hasLinks(values)) && await effectsSupported()) {
+    await ensureEffectsRecorded(ctx, [existing]);
+    const atomicRow = await updateRow('transactions', id, {
+      ...values,
+      ...await linkedEffects(ctx, mapTransaction({ ...existingRow, ...values })),
+    });
+    const saved = mapTransaction(atomicRow);
+    await syncDebtAfterOpeningTxEdit(ctx, existing, saved);
+    return serializeTransaction(saved, hierarchy);
+  }
   await adjustGoalDebtForTx(ctx, existing, -1);
   let row;
   try {
@@ -2212,6 +2309,7 @@ async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
     existing.debt_id ? getOwnedOrNull(ctx, 'debts', existing.debt_id) : null,
   ]);
   const stages = { debtOpeningCleared: false, planLinksDeleted: false };
+  const atomic = await ensureEffectsRecorded(ctx, [existing]);
   const created = await runEntryConversion({
     fromLabel: 'transaction', toLabel: 'transfer', originalId: existing.id,
     createNew: () => transferCreate(ctx, merged),
@@ -2229,6 +2327,10 @@ async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
           .eq('id', existing.debt_id).eq('user_id', ctx.user.id));
         stages.debtOpeningCleared = true;
       }
+      if (atomic) {
+        await deleteTransactionRow(ctx, { ...existing, goal_id: null, debt_id: null });
+        return;
+      }
       await adjustGoalDebtForTx(ctx, existing, -1);
       await deleteRows('plan_links',
         (q) => q.eq('user_id', ctx.user.id).eq('transaction_id', existing.id),
@@ -2240,13 +2342,14 @@ async function convertTransactionToTransfer(ctx, id, body, existingRow = null) {
     restoreOriginal: async () => {
       const stillThere = await getOwnedOrNull(ctx, 'transactions', existing.id);
       if (!stillThere) return;
-      if (goalSnapshot) {
+      if (goalSnapshot && !atomic) {
         await updateRow('goals', goalSnapshot.id,
           { current_amount: goalSnapshot.current_amount });
       }
-      if (debtSnapshot) {
+      if (debtSnapshot && (!atomic || stages.debtOpeningCleared
+        || stages.debtIncreaseConverted)) {
         await updateRow('debts', debtSnapshot.id, {
-          paid_amount: debtSnapshot.paid_amount,
+          ...(atomic ? {} : { paid_amount: debtSnapshot.paid_amount }),
           ...(stages.debtOpeningCleared ? {
             opening_transaction_id: debtSnapshot.opening_transaction_id,
             record_only: debtSnapshot.record_only,
@@ -2304,6 +2407,7 @@ async function convertTransferToTransaction(ctx, id, body, existingRow = null) {
     merged.goal_id ? getOwnedOrNull(ctx, 'goals', merged.goal_id) : null,
     merged.debt_id ? getOwnedOrNull(ctx, 'debts', merged.debt_id) : null,
   ]);
+  const atomic = !hasLinks(merged) || await effectsSupported();
   const created = await runEntryConversion({
     fromLabel: 'transfer', toLabel: 'transaction', originalId: existing.id,
     createNew: () => transactionCreate(ctx, merged),
@@ -2314,6 +2418,7 @@ async function convertTransferToTransaction(ctx, id, body, existingRow = null) {
     deleteNew: async (createdTransaction) => {
       await deleteRows('transactions',
         (q) => q.eq('id', createdTransaction.id).eq('user_id', ctx.user.id));
+      if (atomic) return; // the delete already reversed its effect
       if (goalSnapshot) {
         await updateRow('goals', goalSnapshot.id,
           { current_amount: goalSnapshot.current_amount });
@@ -2419,8 +2524,11 @@ async function transactionsBulkDelete(ctx, body) {
   const goalDeltas = new Map();
   const debtDeltas = new Map();
   const openingDebtIds = new Set();
+  // With recorded effects the delete statement itself reverses every
+  // goal/debt total; only the older schema needs the deltas below.
+  const atomic = await ensureEffectsRecorded(ctx, scopedTransactions);
   for (const tx of scopedTransactions) {
-    if (tx.goal_id && goalsById.has(String(tx.goal_id))) {
+    if (!atomic && tx.goal_id && goalsById.has(String(tx.goal_id))) {
       const delta = goalContribution(tx, goalsById.get(String(tx.goal_id)), fx);
       if (delta !== 0) goalDeltas.set(String(tx.goal_id), (goalDeltas.get(String(tx.goal_id)) || 0) + delta);
     }
@@ -2431,7 +2539,8 @@ async function transactionsBulkDelete(ctx, body) {
         && sameId(debtsById.get(String(tx.debt_id)).opening_transaction_id, tx.id)) {
         openingDebtIds.add(String(tx.debt_id));
       }
-      const delta = debtContribution(tx, debtsById.get(String(tx.debt_id)), fx);
+      const delta = atomic ? 0
+        : debtContribution(tx, debtsById.get(String(tx.debt_id)), fx);
       if (delta !== 0) debtDeltas.set(String(tx.debt_id), (debtDeltas.get(String(tx.debt_id)) || 0) + delta);
     }
   }
@@ -2762,8 +2871,12 @@ async function adoptOrCreateOpening(ctx, debt) {
     .sort(byCreated);
   if (candidates.length) {
     const candidate = candidates[0];
-    await adjustGoalDebtForTx(ctx, candidate, -1); // undo its paid effect
-    const row = await updateRow('transactions', candidate.id, { debt_event: 'opening' });
+    // An opening movement is not a repayment: undo its paid effect.
+    const atomic = await ensureEffectsRecorded(ctx, [candidate]);
+    if (!atomic) await adjustGoalDebtForTx(ctx, candidate, -1);
+    const row = await updateRow('transactions', candidate.id, {
+      debt_event: 'opening', ...(atomic ? { debt_effect: 0 } : {}),
+    });
     const tx = mapTransaction(row);
     await updateRow('debts', debt.id, {
       opening_transaction_id: tx.id, account_id: tx.account_id,
@@ -3124,7 +3237,7 @@ async function debtPayment(ctx, id, body) {
     validationError(`The payment is more than the remaining amount (${r2(Math.max(remaining, 0)).toFixed(2)} ${debt.currency}).`);
   }
   const { type, subtype } = await debtSubtype(ctx, debt.direction);
-  const row = await insertRow('transactions', {
+  const values = {
     user_id: ctx.user.id, account_id: accountId, category_id: cleanId(body?.category_id),
     type_id: type?.id || null, subtype_id: subtype?.id || null, type_key: 'debt',
     direction: debtSettlementDirection(debt.direction), goal_id: null, debt_id: debt.id,
@@ -3135,9 +3248,11 @@ async function debtPayment(ctx, id, body) {
       || (debt.direction === 'owed_by_me' ? `Repaid ${debt.name}` : `Repayment from ${debt.name}`),
     notes: cleanText(body?.notes, { max: 10000 }),
     note: cleanText(body?.notes, { max: 10000 }),
-  });
-  const tx = mapTransaction(row);
-  await adjustGoalDebtForTx(ctx, tx, +1);
+  };
+  const atomic = await effectsSupported();
+  if (atomic) Object.assign(values, await linkedEffects(ctx, mapTransaction(values)));
+  const tx = mapTransaction(await insertRow('transactions', values));
+  if (!atomic) await adjustGoalDebtForTx(ctx, tx, +1);
   const updated = mapDebt(await getOwned(ctx, 'debts', id));
   const payload = await serializeDebtWithAccount(ctx, updated, await freshFx(ctx));
   return { ...payload, transaction_id: tx.id };
@@ -7792,27 +7907,84 @@ function orderedCategories(rows) {
   return ordered;
 }
 
-/** Replace all of the user's rows with parsed backup collections. */
+/** After a lost connection: did the restore transaction commit? */
+async function restoredRowsPresent(ctx, prepared) {
+  const [table, rows] = Object.entries(prepared)
+    .find(([name, list]) => name !== 'work_settings' && list.length) || [];
+  if (!table) return false;
+  try { return Boolean(await getOwnedOrNull(ctx, table, rows[0].id)); } catch { return false; }
+}
+/** Older-schema restore writes (not one transaction, see above). */
+async function writeRestoreStepByStep(ctx, {
+  prepared, debtOpenings, profileUpdates, userSettings,
+}) {
+  // Null self/circular references first. Adaptive PGRST204 retry:
+  // if that column is absent live there is nothing to null, so the
+  // update drops it and becomes a no-op instead of failing.
+  await restoreWrite('categories', { parent_id: null },
+    (current) => supabase.from('categories').update(current)
+      .eq('user_id', ctx.user.id));
+  await restoreWrite('debts', { opening_transaction_id: null },
+    (current) => supabase.from('debts').update(current)
+      .eq('user_id', ctx.user.id));
+  for (const collection of [...BACKUP_COLLECTIONS].reverse()) {
+    if (collection.key === 'work_settings') continue;
+    await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id), { expect: 0 });
+  }
+  for (const collection of BACKUP_COLLECTIONS) {
+    const rows = prepared[collection.table] || [];
+    if (collection.key === 'work_settings') {
+      if (rows[0]) {
+        await restoreWrite('work_settings', rows[0],
+          (current) => supabase.from('work_settings')
+            .upsert(current, { onConflict: 'user_id' }));
+      }
+      continue;
+    }
+    await insertRestoreRows(collection.table, rows);
+  }
+  for (const { id, opening_transaction_id } of debtOpenings) {
+    // Adaptive retry (a missing opening_transaction_id column drops
+    // to a no-op); still best-effort, as before, for other errors.
+    await restoreWrite('debts', { opening_transaction_id },
+      (current) => supabase.from('debts').update(current)
+        .eq('id', id).eq('user_id', ctx.user.id)).catch(() => {});
+  }
+  if (Object.keys(profileUpdates).length) {
+    await restoreWrite('profiles', profileUpdates,
+      (current) => supabase.from('profiles').update(current)
+        .eq('id', ctx.user.id).select('*').single());
+  }
+  if (userSettings) {
+    await restoreWrite('user_settings',
+      { user_id: ctx.user.id, settings: userSettings },
+      (current) => supabase.from('user_settings')
+        .upsert(current, { onConflict: 'user_id' }));
+  }
+}
+
+/** True when the 0034 restore function is not installed yet. */
+const restoreRpcMissing = (error) => ['PGRST202', '42883'].includes(error?.code);
+
+/**
+ * Replace all of the user's rows with parsed backup collections.
+ * Rows are fully prepared (and attachment files uploaded) first;
+ * then restore_user_data() swaps everything in ONE database
+ * transaction, so a failure leaves the current data untouched.
+ * Before upgrade-v13.20.3.sql runs, the older step-by-step writes
+ * are used. A thrown error carries `restoreState`: 'unchanged',
+ * 'unknown' (connection lost while the database was working) or
+ * 'partial' (older step-by-step path).
+ */
 async function replaceUserData(ctx, parsed) {
   const uploadedPaths = [];
+  let restoreState = 'unchanged';
   const oldAttachments = (await ownRows(ctx, 'trade_attachments')).map(mapAttachment);
   const oldPaths = oldAttachments.map((a) => a.storage_path).filter(Boolean);
   try {
-    // Null self/circular references first. Adaptive PGRST204 retry:
-    // if that column is absent live there is nothing to null, so the
-    // update drops it and becomes a no-op instead of failing.
-    await restoreWrite('categories', { parent_id: null },
-      (current) => supabase.from('categories').update(current)
-        .eq('user_id', ctx.user.id));
-    await restoreWrite('debts', { opening_transaction_id: null },
-      (current) => supabase.from('debts').update(current)
-        .eq('user_id', ctx.user.id));
-    for (const collection of [...BACKUP_COLLECTIONS].reverse()) {
-      if (collection.key === 'work_settings') continue;
-      await deleteRows(collection.table, (q) => q.eq('user_id', ctx.user.id), { expect: 0 });
-    }
     const idMaps = {};
     const restoredCounts = {};
+    const prepared = {}; // table -> rows, ready to insert
     for (const collection of BACKUP_COLLECTIONS) {
       let rows = parsed.collections[collection.key] || [];
       if (collection.key === 'categories') rows = orderedCategories(rows);
@@ -7828,9 +8000,7 @@ async function replaceUserData(ctx, parsed) {
           applyRestoreDefaults('work_settings', values);
           sanitizeRestoreRow('work_settings', values);
           pruneRestoreValues('work_settings', values);
-          await restoreWrite('work_settings', values,
-            (current) => supabase.from('work_settings')
-              .upsert(current, { onConflict: 'user_id' }));
+          prepared.work_settings = [values];
         }
         restoredCounts[collection.key] = rows.length;
         continue;
@@ -7915,29 +8085,18 @@ async function replaceUserData(ctx, parsed) {
           });
         }
       }
-      await insertRestoreRows(collection.table, inserts);
+      prepared[collection.table] = inserts;
       restoredCounts[collection.key] = inserts.length;
     }
     restoredCounts.legacy_screenshots = parsed.legacy_screenshots.length;
-    // Shopping hierarchy (v13.17.9): a pre-hierarchy backup carries
-    // no shopping_types, so seed the presets and file its items
-    // from their legacy type/subtype/category text; a current
-    // backup restores its hierarchy above and this only links any
-    // item that arrived unlinked with legacy text.
-    restoredCounts.shopping_items_linked = await linkLegacyShoppingItems(ctx);
-    // Rebuild debt opening links from debt_event='opening'. The
-    // pointer is the INITIAL opening only — applied "Add more"
-    // increases are history entries, never the opening (v13.11.1).
-    const openingTxs = (await ownRows(ctx, 'transactions'))
-      .filter((tx) => tx.debt_event === 'opening' && tx.debt_id
-        && !isDebtIncreaseTx(mapTransaction(tx)));
-    for (const tx of openingTxs) {
-      // Adaptive retry (a missing opening_transaction_id column drops
-      // to a no-op); still best-effort, as before, for other errors.
-      await restoreWrite('debts', { opening_transaction_id: tx.id },
-        (current) => supabase.from('debts').update(current)
-          .eq('id', tx.debt_id).eq('user_id', ctx.user.id)).catch(() => {});
-    }
+    // Debt opening links from debt_event='opening'. The pointer is
+    // the INITIAL opening only — applied "Add more" increases are
+    // history entries, never the opening (v13.11.1).
+    const debtOpenings = [...new Map((prepared.transactions || [])
+      .filter((row) => row.debt_event === 'opening' && row.debt_id
+        && !isDebtIncreaseTx(mapTransaction(row)))
+      .map((row) => [row.debt_id, { id: row.debt_id, opening_transaction_id: row.id }]))
+      .values()];
     // Profile settings only; role/status/modules/credentials untouched.
     const profileUpdates = {};
     if (typeof parsed.profile.full_name === 'string') profileUpdates.name = parsed.profile.full_name;
@@ -7948,17 +8107,41 @@ async function replaceUserData(ctx, parsed) {
     if (normalizeLanguage(parsed.profile.language)) {
       profileUpdates.language = normalizeLanguage(parsed.profile.language);
     }
-    if (Object.keys(profileUpdates).length) {
-      await restoreWrite('profiles', profileUpdates,
-        (current) => supabase.from('profiles').update(current)
-          .eq('id', ctx.user.id).select('*').single());
+    const userSettings = parsed.data?.user_settings
+      && typeof parsed.data.user_settings === 'object' ? parsed.data.user_settings : null;
+
+    restoreState = 'unknown';
+    const { error: rpcError } = await supabase.rpc('restore_user_data', {
+      p_tables: prepared,
+      p_debt_openings: debtOpenings,
+      p_profile: profileUpdates,
+      p_user_settings: userSettings,
+    });
+    if (restoreRpcMissing(rpcError)) {
+      restoreState = 'partial';
+      await writeRestoreStepByStep(ctx, {
+        prepared, debtOpenings, profileUpdates, userSettings,
+      });
+    } else if (rpcError) {
+      // A database error code means Postgres rolled everything back.
+      // No code (network/gateway failure): the swap may have
+      // finished, so look for a restored row before judging.
+      if (rpcError.code) {
+        restoreState = 'unchanged';
+        throw mapDbError(rpcError);
+      }
+      if (!(await restoredRowsPresent(ctx, prepared))) throw mapDbError(rpcError);
     }
-    if (parsed.data?.user_settings && typeof parsed.data.user_settings === 'object') {
-      await restoreWrite('user_settings',
-        { user_id: ctx.user.id, settings: parsed.data.user_settings },
-        (current) => supabase.from('user_settings')
-          .upsert(current, { onConflict: 'user_id' }));
-    }
+    restoreState = 'done';
+    // Shopping hierarchy (v13.17.9): a pre-hierarchy backup carries
+    // no shopping_types, so seed the presets and file its items
+    // from their legacy type/subtype/category text; a current
+    // backup restores its hierarchy above and this only links any
+    // item that arrived unlinked with legacy text.
+    // The data itself is already saved, so a failure here must not
+    // report the whole restore as failed.
+    restoredCounts.shopping_items_linked = await linkLegacyShoppingItems(ctx)
+      .catch(() => 0);
     // Remove old attachment files only after the new data is in place.
     const stalePaths = oldPaths.filter((path) => !uploadedPaths.includes(path));
     if (stalePaths.length) {
@@ -7966,9 +8149,11 @@ async function replaceUserData(ctx, parsed) {
     }
     return restoredCounts;
   } catch (error) {
-    if (uploadedPaths.length) {
+    // Unknown outcome: the new rows may be live and need these files.
+    if (uploadedPaths.length && restoreState !== 'unknown') {
       await supabase.storage.from('trade-attachments').remove(uploadedPaths).catch(() => {});
     }
+    if (error && typeof error === 'object') error.restoreState = restoreState;
     throw error;
   }
 }
@@ -8004,22 +8189,35 @@ async function myBackupRestore(ctx, formData, onProgress) {
   try {
     restoredCounts = await replaceUserData(ctx, parsed);
   } catch (error) {
-    // Roll back from the safety snapshot data as far as possible.
-    try {
-      const safetyParsed = {
-        collections: Object.fromEntries(BACKUP_COLLECTIONS.map((collection) => [
-          collection.key, safetyData.data[collection.key] || [],
-        ])),
-        legacy_screenshots: [],
-        attachmentBytes: new Map(safetyData.files.map((f) => [f.name, f.bytes])),
-        profile: safetyData.data.profile,
-        data: safetyData.data,
-      };
-      await replaceUserData(ctx, safetyParsed);
-    } catch { /* safety backup file remains for manual restore */ }
-    if (error instanceof ApiError) throw error;
-    fail(500, 'The restore failed, so your current data was not changed. '
-      + 'Please try again, or contact the administrator if it keeps happening.');
+    let state = error?.restoreState || 'partial';
+    if (state === 'partial') {
+      // Older schema: put the safety snapshot back.
+      try {
+        await replaceUserData(ctx, {
+          collections: Object.fromEntries(BACKUP_COLLECTIONS.map((collection) => [
+            collection.key, safetyData.data[collection.key] || [],
+          ])),
+          legacy_screenshots: [],
+          attachmentBytes: new Map(safetyData.files.map((f) => [f.name, f.bytes])),
+          profile: safetyData.data.profile,
+          data: safetyData.data,
+        });
+        state = 'unchanged';
+      } catch { /* reported truthfully below; the safety backup remains */ }
+    }
+    if (state === 'unchanged') {
+      if (error instanceof ApiError && error.status < 500) throw error;
+      fail(500, 'The restore failed, so your current data was not changed. '
+        + 'Please try again, or contact the administrator if it keeps happening.');
+    }
+    if (state === 'unknown') {
+      fail(503, 'The connection was lost during the restore, so it is not certain '
+        + 'whether it finished. Wait two minutes, reload the app and check your data. '
+        + `Your previous data is saved in the backup ${safety.filename}.`, 'restore_unknown');
+    }
+    fail(500, 'The restore stopped part-way and your previous data could not be put '
+      + 'back automatically, so some records may be missing. Do not enter new data. '
+      + `Restore the backup ${safety.filename} to get everything back.`, 'restore_partial');
   }
   onProgress?.(100);
   await audit('personal_backup.restored', {

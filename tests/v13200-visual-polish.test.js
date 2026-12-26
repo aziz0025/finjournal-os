@@ -1,4 +1,4 @@
-// FinJournal OS v13.20.2 — full-app visual polish invariants.
+// FinJournal OS v13.20.3 — full-app visual polish invariants.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,22 +7,22 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 const layer = css.slice(css.indexOf(':root{--fj-css-version', css.indexOf('Full-app visual polish')), css.indexOf('iPad screenshot fixes'));
 
-test('v13.20.2 stamps everywhere; Edge bundle untouched', () => {
-  assert.equal(APP_VERSION, '13.20.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.2');
-  assert.equal(JSON.parse(read('package.json')).version, '13.20.2');
-  assert.match(read('index.html'), /name="app-version" content="13\.20\.2"/);
-  assert.match(read('public/sw.js'), /13\.20\.2/);
+test('v13.20.3 stamps everywhere; Edge bundle untouched', () => {
+  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.3');
+  assert.equal(JSON.parse(read('package.json')).version, '13.20.3');
+  assert.match(read('index.html'), /name="app-version" content="13\.20\.3"/);
+  assert.match(read('public/sw.js'), /13\.20\.3/);
   const stamps = [...css.matchAll(/--fj-css-version:([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.20.2');
+  assert.equal(stamps[stamps.length - 1], '13.20.3');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
-  assert.ok(read('UPLOAD-LIST-v13.20.2.txt').includes('13.20.2'));
-  assert.ok(read('README.md').includes('## Upgrade to v13.20.2'));
+  assert.ok(read('UPLOAD-LIST-v13.20.3.txt').includes('13.20.3'));
+  assert.ok(read('README.md').includes('## Upgrade to v13.20.3'));
 });
 
 test('polish layer is screen-only and keeps approved identity', () => {
   assert.ok(layer.length > 8000, 'polish layer present');
-  assert.match(layer, /:root\{--fj-css-version:13\.20\.2\}\n@media screen\{/);
+  assert.match(layer, /:root\{--fj-css-version:13\.20\.3\}\n@media screen\{/);
   assert.doesNotMatch(layer, /@media print/);
   assert.doesNotMatch(layer, /linear-gradient|radial-gradient|box-shadow:[^;]*#/i);
   // No new fill that could stack a second 5%/10% layer.

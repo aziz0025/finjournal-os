@@ -174,7 +174,7 @@ test('SQL files: upgrade-v12.4 = 0007 verbatim; setup/upgrade carry the delta', 
   const mig = read('supabase/migrations/0007_v12_4.sql');
   assert.equal(read('upgrade-v12.4.sql'), mig);
   const setup = read('setup.sql');
-  assert.match(setup, /v13.18.1 -- complete database setup/);
+  assert.match(setup, /v13\.20\.3 -- complete database setup/);
   assert.match(setup, /set role = 'owner', status = 'approved'/,
     'fresh install promotes first user to owner');
   assert.ok(setup.includes(mig), 'setup.sql ends with the 0007 body');

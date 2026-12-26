@@ -1,4 +1,4 @@
-// FinJournal OS v13.20.2 — charts must never grow by themselves.
+// FinJournal OS v13.20.3 — charts must never grow by themselves.
 // Regression: v13.19.3 alignment made chart boxes flex:1;height:auto
 // inside height:100% grid cards, overriding BreakdownChart's exact
 // dynamic height and feeding back into the grid row in Safari, so
@@ -9,14 +9,14 @@ import { readFileSync } from 'node:fs';
 import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.20.2 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.20.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.2');
-  assert.equal(JSON.parse(read('package.json')).version, '13.20.2');
-  assert.match(read('index.html'), /name="app-version" content="13\.20\.2"/);
+test('v13.20.3 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.3');
+  assert.equal(JSON.parse(read('package.json')).version, '13.20.3');
+  assert.match(read('index.html'), /name="app-version" content="13\.20\.3"/);
   const css = read('src/styles.css');
   const stamps = [...css.matchAll(/--fj-css-version:([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.20.2');
+  assert.equal(stamps[stamps.length - 1], '13.20.3');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
 });
 
