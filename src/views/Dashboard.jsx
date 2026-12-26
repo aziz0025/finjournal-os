@@ -1,5 +1,6 @@
 /* FinJournal OS v13.18.2 — staged Home load, lazy charts. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Depths from '../components/Depths.jsx';
 import {
   CashFlowChart, CompositionChart, DonutChart, NetAreaChart, TrendArea,
 } from '../components/lazyCharts.jsx';
@@ -202,6 +203,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
         <>
           <section className="section-box home-section-box home-hero-box" aria-label="Total balance and quick actions">
           <div className="hero">
+            <Depths variant="hero" />
             <div className="hero-grid">
               <div>
                 <p className="hero-label">Total balance · {base}</p>

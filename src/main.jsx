@@ -6,6 +6,7 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/vazirmatn/wght.css';
 import './styles.css';
 import './design.css';
+import './depths.css';
 import {
   checkForAppUpdate, recoverFromStaleBuild, registerServiceWorker,
 } from './lib/serviceWorker.js';

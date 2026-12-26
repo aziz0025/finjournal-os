@@ -7,7 +7,7 @@ const reports = readFileSync(new URL('../src/views/Reports.jsx', import.meta.url
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 test('v13.11.0 print: iOS opens generated PDF, desktop window.print', () => {
-  assert.equal(APP_VERSION, '14.0.3');
+  assert.equal(APP_VERSION, '14.1.0');
   assert.match(reports, /async function printReport\(\)/);
   assert.match(reports, /iPhone\|iPad\|iPod/);
   assert.match(reports, /MacIntel.*maxTouchPoints > 1/);

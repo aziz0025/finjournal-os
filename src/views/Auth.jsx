@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import Depths from '../components/Depths.jsx';
 import { api, describeError, setToken } from '../api.js';
 import { Field, ErrorBox, Icon } from '../components/ui.jsx';
 import { APP_VERSION } from '../utils.js';
@@ -186,10 +187,11 @@ export default function Auth({ onLogin }) {
 
   return (
     <div className="auth-wrap">
+      <Depths />
       <div className="auth-shell section-box auth-section-box">
         <aside className="auth-side" aria-hidden="true">
           <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
-          <h2>Your money and trading, precisely organised.</h2>
+          <h2>Out of the dark, into clarity.</h2>
           <p>Personal finance, budgets, planning, work hours and a manual Forex journal — one private workspace for you, family and friends.</p>
           <div className="auth-points">
             <div className="auth-point"><span className="qa-icon"><Icon name="finance" size={18} /></span><span><strong>Finance in every currency</strong><span>Accounts, cash flow, debts and reports converted to your base currency.</span></span></div>
@@ -201,6 +203,7 @@ export default function Auth({ onLogin }) {
       <div className="auth-card">
         <div className="auth-language"><LanguageSelector compact /></div>
         <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private finance &amp; trading journal</p></div></div>
+        {mode === 'login' && <p className="auth-tagline">Out of the dark, into clarity.</p>}
         <h2>{title}</h2>
         <p className="muted auth-intro intro-text">{sub}</p>
         {(mode === 'register' || mode === 'verify') && (

@@ -3642,7 +3642,7 @@ export const I18N_ENTRIES_FA = [
   ["Your modules", "ماژول‌های شما"],
   ["Your money and trading at a glance — totals in {0}.", "پول و معاملات شما در یک نگاه — مجموع‌ها به {0}."],
   ["Your money and trading at a glance: balances, this month’s cash flow, selected Finance and Trading analytics, budgets, planning, work and shopping.", "پول و معاملات شما در یک نگاه: موجودی‌ها، جریان نقدی این ماه، تحلیل‌های انتخاب‌شده مالی و معاملات، بودجه‌ها، برنامه‌ریزی، کار و خرید."],
-  ["Your money and trading, precisely organised.", "پول و معاملات شما، دقیق سازمان‌یافته."],
+  ["Out of the dark, into clarity.", "از دل تاریکی، به‌سوی روشنایی."],
   ["Your name", "نام شما"],
   ["Your name, language, base currency, timezone and password.", "نام، زبان، ارز پایه، منطقه زمانی و رمز عبور شما."],
   ["your own FinJournal OS data only", "فقط داده‌های FinJournal OS خودتان"],

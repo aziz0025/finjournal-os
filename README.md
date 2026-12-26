@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.1.0 (out of the depths)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. Start and sign-in: a light rises from behind a black horizon.
+2. Home: the light lives behind the total balance.
+3. Every card catches a little of that light on its lower edge, and
+   sections surface softly when a page opens.
+4. Devices set to reduced motion get the look without the movement.
+
 ## Upgrade to v14.0.3 (reports fit a phone and a tablet)
 
 No SQL and no Edge Function change; upload the files only.

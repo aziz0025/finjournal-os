@@ -3642,7 +3642,7 @@ export const I18N_ENTRIES_DE = [
   ["Your modules", "Ihre Module"],
   ["Your money and trading at a glance — totals in {0}.", "Ihr Geld und Trading auf einen Blick — Summen in {0}."],
   ["Your money and trading at a glance: balances, this month’s cash flow, selected Finance and Trading analytics, budgets, planning, work and shopping.", "Ihr Geld und Trading auf einen Blick: Guthaben, Cashflow dieses Monats, ausgewählte Finanz- und Trading-Analysen, Budgets, Planung, Arbeit und Einkaufen."],
-  ["Your money and trading, precisely organised.", "Ihr Geld und Trading, präzise organisiert."],
+  ["Out of the dark, into clarity.", "Aus der Tiefe ins Licht."],
   ["Your name", "Ihr Name"],
   ["Your name, language, base currency, timezone and password.", "Ihr Name, Sprache, Basiswährung, Zeitzone und Passwort."],
   ["your own FinJournal OS data only", "nur Ihre eigenen FinJournal-OS-Daten"],
