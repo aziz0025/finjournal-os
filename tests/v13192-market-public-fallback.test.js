@@ -27,8 +27,8 @@ const bundle = read('edge-functions/market-prices.ts');
 const view = read('src/views/Market.jsx');
 
 test('v13.19.9 version stamps; market-prices bundle regenerated', () => {
-  assert.equal(APP_VERSION, '14.0.3');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.3');
+  assert.equal(APP_VERSION, '14.1.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.1.0');
   assert.ok(bundle.startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));

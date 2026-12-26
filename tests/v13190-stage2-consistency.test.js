@@ -10,13 +10,13 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.19.0 — Stage 2'));
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '14.0.3');
-  assert.equal(JSON.parse(read('package.json')).version, '14.0.3');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.3');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14\.0\.3'/);
-  assert.match(read('index.html'), /name="app-version" content="14\.0\.3"/);
+  assert.equal(APP_VERSION, '14.1.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.1.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.1.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14\.1\.0'/);
+  assert.match(read('index.html'), /name="app-version" content="14\.1\.0"/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.0.3');
+  assert.equal(stamps[stamps.length - 1], '14.1.0');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 

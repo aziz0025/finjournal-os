@@ -1,5 +1,6 @@
 /* FinJournal OS v13.18.1. */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Depths from './components/Depths.jsx';
 import {
   api, describeError, getToken, sendHeartbeat, setCacheUser, setToken,
 } from './api.js';
@@ -353,10 +354,18 @@ export default function App() {
     }
   };
 
-  if (checking) return <div className="auth-wrap"><Loading label="Loading FinJournal OS…" /></div>;
+  if (checking) {
+    return (
+      <div className="auth-wrap"><Depths />
+        <div className="dawn" role="status" aria-label="Loading FinJournal OS…" aria-busy="true">
+          <BrandLogo className="dawn-logo" /><strong data-no-translate>FinJournal OS</strong>
+        </div>
+      </div>
+    );
+  }
   if (!user && checkError) {
     return (
-      <div className="auth-wrap">
+      <div className="auth-wrap"><Depths />
         <div className="auth-card">
           <div className="brand"><BrandLogo /><div><h1>FinJournal OS</h1><p>Private · Supabase Edition</p></div></div>
           <h2>Cannot reach FinJournal OS</h2>

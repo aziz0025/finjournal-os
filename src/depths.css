@@ -1,0 +1,82 @@
+/* ================================================================
+   FinJournal OS — out of the depths (v14.1.0)
+   Loaded after design.css, screen only. One idea: everything is
+   black, and the light always comes from below. It rises once on the
+   start screen, lives behind the total balance, and touches the lower
+   edge of every card. Only opacity and transform move.
+   ================================================================ */
+.depths{display:none}
+@media screen{
+  /* ---------- The horizon ---------- */
+  .depths{display:block;position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;--dawn:0}
+  .depths canvas{position:absolute;inset:0;width:100%;height:100%}
+  .depths-sky{position:absolute;inset:0;
+    -webkit-mask-image:linear-gradient(90deg,transparent,#000 38%,#000 62%,transparent);
+    mask-image:linear-gradient(90deg,transparent,#000 38%,#000 62%,transparent)}
+  .depths-light{position:absolute;inset-inline:0;bottom:0;height:75%;
+    background:radial-gradient(62% 78% at 50% 100%,rgba(0,205,198,.34),rgba(0,140,150,.13) 45%,transparent 100%);
+    animation:depths-breathe 11s ease-in-out infinite}
+  .depths-arc{position:absolute;left:50%;width:max(190vw,1500px);aspect-ratio:1;
+    margin-inline-start:0;border-radius:50%;background:#000;transform:translateX(-50%);
+    box-shadow:0 -1px 1px rgba(214,255,252,.95),0 -3px 14px rgba(0,205,198,.75),0 -16px 70px rgba(0,205,198,.38)}
+  .depths-page{position:fixed}
+  .depths-page .depths-arc{top:calc(100% - 62px)}
+  .depths-page .depths-sky{animation:depths-dawn 3s cubic-bezier(.16,.8,.24,1) calc(var(--dawn)*1ms) both}
+  .depths-hero .depths-arc{width:max(260%,1200px);top:calc(100% - 9px)}
+  @keyframes depths-dawn{from{opacity:0;transform:translateY(34%)}25%{opacity:.25}to{opacity:1;transform:none}}
+  @keyframes depths-breathe{0%,100%{opacity:.72}50%{opacity:1}}
+  @keyframes depths-emerge{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+  /* ---------- Start and sign-in ---------- */
+  .auth-wrap{position:relative;isolation:isolate;background:transparent!important}
+  .auth-wrap>*:not(.depths){position:relative;z-index:1}
+  .auth-shell.auth-section-box{background:rgba(0,0,0,.72)!important;
+    animation:depths-emerge 1.1s cubic-bezier(.16,.8,.24,1) .35s backwards}
+  .auth-section-box :is(.auth-side,.auth-card){background:transparent!important}
+  .auth-side h2{font-size:2.125rem!important;line-height:1.22!important;max-width:11em}
+  .auth-tagline{display:none;margin:0 0 18px;font-size:1.375rem;line-height:1.4;font-weight:600;color:var(--ink)}
+  .auth-submit-btn{box-shadow:0 0 34px rgba(0,205,198,.28)}
+  @media(max-width:960px){.auth-tagline{display:block}}
+  @media(max-width:640px){.auth-shell.auth-section-box{background:transparent!important}}
+  .dawn{display:grid;justify-items:center;gap:16px;text-align:center;
+    animation:depths-emerge 1.4s cubic-bezier(.16,.8,.24,1) backwards}
+  .dawn .dawn-logo{width:76px!important;height:76px!important;flex-basis:76px!important}
+  .dawn strong{font-size:1.25rem;font-weight:600;color:var(--ink)}
+  .dawn span{color:var(--ink-3);font-size:var(--t-sm)}
+
+  /* ---------- Inside the app ---------- */
+  html{background:#000}
+  body,.shell,.main{background:transparent!important}
+  .shell::before{content:"";position:fixed;inset:auto 0 0;height:55vh;pointer-events:none;z-index:-1;
+    background:radial-gradient(70% 100% at 50% 118%,rgba(0,205,198,.13),transparent 100%)}
+  .section-box{background-color:transparent!important}
+  .main .section-box{animation:depths-emerge .55s cubic-bezier(.16,.8,.24,1) backwards}
+  .main .section-box:nth-of-type(2){animation-delay:.07s}
+  .main .section-box:nth-of-type(n+3){animation-delay:.14s}
+
+  /* The living balance */
+  .home-hero-box .hero{position:relative;isolation:isolate;overflow:hidden;
+    padding-bottom:34px!important;border-radius:var(--r-card)}
+  .home-hero-box .hero>*:not(.depths){position:relative;z-index:1}
+  .hero-balance{text-shadow:0 0 44px rgba(0,205,198,.42);
+    animation:depths-emerge 1.2s cubic-bezier(.16,.8,.24,1) .15s backwards}
+  .hero-spark{filter:drop-shadow(0 0 7px rgba(0,205,198,.45))}
+
+  /* Cards catch the light on their lower edge */
+  .kpi-cards>:is(.stat,.mini-stat),.quick-action,.acct-card,.budget-card,.plan-card,.debt-card,
+  .shopping-list-card,.tool-card,.system-card,.guide-card,.help-card,.session-card,.market-quote,
+  .chart-card{background-image:linear-gradient(0deg,rgba(0,205,198,.075),transparent 62%)!important}
+  @media(hover:hover){
+    .quick-action,.btn-gold{transition:background-color .2s,border-color .2s,box-shadow .3s}
+    .quick-action:hover{border-color:var(--line-3)!important;box-shadow:0 8px 30px -10px rgba(0,205,198,.5)!important}
+    .btn-gold:hover:not(:disabled){box-shadow:0 0 30px rgba(0,205,198,.38)!important}
+  }
+  .sidebar .nav button.active{background-image:linear-gradient(90deg,rgba(0,205,198,.16),transparent)!important}
+  [dir="rtl"] .sidebar .nav button.active{background-image:linear-gradient(270deg,rgba(0,205,198,.16),transparent)!important}
+
+  @media(prefers-reduced-motion:reduce){
+    .depths-light,.depths-page .depths-sky,.auth-shell.auth-section-box,.dawn,
+    .main .section-box,.hero-balance{animation:none!important}
+  }
+  @media(prefers-contrast:more){.depths,.shell::before{display:none}}
+}
