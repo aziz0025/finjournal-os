@@ -151,7 +151,7 @@ export function shortMonthLabel(m) {
   if (!m) return '';
   const [y, mo] = String(m).split('-').map(Number);
   if (!y || !mo) return String(m);
-  // First three letters only (v13.20.0), same width every tick.
+  // First three letters only (v13.20.1), same width every tick.
   return `${shortMonthName(new Date(y, mo - 1, 1))} ’${String(y).slice(2)}`;
 }
 const shortDate = (d) => {

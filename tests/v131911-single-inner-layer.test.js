@@ -1,4 +1,4 @@
-// FinJournal OS v13.20.0 — exactly one 5% inner layer.
+// FinJournal OS v13.20.1 — exactly one 5% inner layer.
 // Inner boxes nested inside another inner box (list rows in
 // cards, empty-state in chart cards) must be transparent so
 // the parent 5% never stacks to ~10%.
@@ -8,18 +8,18 @@ import { readFileSync } from 'node:fs';
 import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.20.0 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.20.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.0');
-  assert.equal(JSON.parse(read('package.json')).version, '13.20.0');
-  assert.match(read('index.html'), /name="app-version" content="13.20.0"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.20\.0/);
+test('v13.20.1 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.20.1');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.1');
+  assert.equal(JSON.parse(read('package.json')).version, '13.20.1');
+  assert.match(read('index.html'), /name="app-version" content="13.20.1"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.20\.1/);
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
 });
 
 test('inner-in-inner transparent; big box pure black', () => {
   const css = read('src/styles.css');
-  const layer = css.slice(css.lastIndexOf('v13.20.0 — Exactly ONE'));
+  const layer = css.slice(css.lastIndexOf('v13.20.1 — Exactly ONE'));
   // Anti-stacking descendant rule covers the failing combos:
   // .card > .list-item, .chart-card > .chart-empty/.empty,
   // breakdown card > breakdown list rows.

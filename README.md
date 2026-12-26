@@ -1859,6 +1859,18 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.20.1 (Dialog footer padding, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. Live check of v13.20.0
+found the dialog footer button flush with the dialog edge; the
+sticky footer now keeps the same side padding as the dialog body
+on desktop and phone. Everything else from v13.20.0 unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.20.1.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.20.1.
+
 ## Upgrade to v13.20.0 (Full-app visual polish, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle
