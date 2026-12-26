@@ -35,9 +35,10 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
+import { roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '14.0.0';
+export const APP_VERSION = '14.0.1';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -413,7 +414,7 @@ export class FxContext {
     return [...this.excluded.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, entry]) => ({
-        currency, count: entry.count, trades: entry.count, amount: r2(entry.amount),
+        currency, count: entry.count, trades: entry.count, amount: roundMoney(entry.amount, currency),
       }));
   }
 
@@ -421,7 +422,7 @@ export class FxContext {
     return [...this.excludedTransactions.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([currency, entry]) => ({
-        currency, count: entry.count, transactions: entry.count, amount: r2(entry.amount),
+        currency, count: entry.count, transactions: entry.count, amount: roundMoney(entry.amount, currency),
       }));
   }
 
@@ -790,8 +791,8 @@ export function serializeGoal(goal, fx, today) {
   return {
     id: goal.id,
     name: goal.name,
-    target_amount: r2(goal.target_amount),
-    current_amount: r2(goal.current_amount),
+    target_amount: roundMoney(goal.target_amount, goal.currency),
+    current_amount: roundMoney(goal.current_amount, goal.currency),
     target_amount_base: targetBase === null ? null : r2(targetBase),
     current_amount_base: currentBase === null ? null : r2(currentBase),
     currency: goal.currency,
@@ -821,9 +822,9 @@ export function serializeDebt(debt, fx, today, accountName = null) {
     name: debt.name,
     counterparty: debt.counterparty || '',
     direction: debt.direction,
-    amount: r2(amount),
-    paid_amount: r2(paid),
-    remaining_amount: r2(remaining),
+    amount: roundMoney(amount, debt.currency),
+    paid_amount: roundMoney(paid, debt.currency),
+    remaining_amount: roundMoney(remaining, debt.currency),
     amount_base: amountBase === null ? null : r2(amountBase),
     paid_amount_base: paidBase === null ? null : r2(paidBase),
     remaining_amount_base: remainingBase === null ? null : r2(remainingBase),
@@ -1127,7 +1128,7 @@ export function serializeBudget(budget, context, fx, today) {
     year: budget.year ?? Number(bounds.start.slice(0, 4)),
     start_date: bounds.start,
     end_date: bounds.end,
-    planned_amount: r2(budget.planned_amount),
+    planned_amount: roundMoney(budget.planned_amount, budget.currency),
     planned_base: plannedBase === null ? null : r2(plannedBase),
     actual_amount: r2(actual),
     difference: plannedBase === null ? null : r2(actual - plannedBase),
@@ -1351,7 +1352,7 @@ export function serializePlan(plan, context, fx, today) {
     year: plan.year ?? Number(bounds.start.slice(0, 4)),
     start_date: bounds.start,
     end_date: bounds.end,
-    planned_amount: r2(plan.planned_amount),
+    planned_amount: roundMoney(plan.planned_amount, plan.currency),
     planned_base: plannedBase === null ? null : r2(plannedBase),
     actual_amount: r2(detail.actual),
     actual_source: detail.actual_source,

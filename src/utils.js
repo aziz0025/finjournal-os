@@ -1,12 +1,13 @@
+import { CRYPTO_DECIMALS } from './lib/roundMoney.js';
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.0.0';
+export const APP_VERSION = '14.0.1';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
-const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
+const CRYPTO = CRYPTO_DECIMALS;
 /** Display decimals per currency: AFN is conventionally whole units. */
 export const CURRENCY_DECIMALS = { EUR: 2, USD: 2, AFN: 0, ...CRYPTO };
 export const currencyDecimals = (c) => CURRENCY_DECIMALS[c] ?? 2;
@@ -35,7 +36,9 @@ export function normalizeZero(value, decimals = 2) {
 export function fmtRate(rate) {
   const n = Number(rate);
   if (!Number.isFinite(n) || n <= 0) return '—';
-  const digits = n >= 100 ? 2 : n >= 10 ? 3 : 4;
+  // Tiny rates (1 EUR = 0.00002168 BTC) keep four significant digits.
+  const digits = n >= 100 ? 2 : n >= 10 ? 3
+    : n >= 0.01 ? 4 : Math.min(16, Math.ceil(-Math.log10(n)) + 3);
   return n.toLocaleString(getNumberLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 export const inverseRate = (rate) => {

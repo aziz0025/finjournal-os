@@ -21,6 +21,7 @@ import {
   fmtSignedMoney, fxMissingOf, humanLabel, monthLabel, normalizeBreakdown,
   normalizeDebtRows, parseNumber, positiveAmountError, statusChipClass, today,
 } from '../utils.js';
+import { moneyTolerance, plainNumber, roundMoney } from '../lib/roundMoney.js';
 import { getNumberLocale } from '../lib/i18n.js';
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
@@ -1043,7 +1044,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                     onClick={() => setDebtAction({ mode: 'increase', debt: d })}>
                                     <Icon name="plus" size={16} />Add more — {owedToMe ? 'lent more' : 'borrowed more'}
                                   </button>
-                                  {Number(d.unapplied_amount ?? (d.applied_to_account ? 0 : d.amount)) > 0.005 && (
+                                  {Number(d.unapplied_amount ?? (d.applied_to_account ? 0 : d.amount)) > moneyTolerance(d.currency) && (
                                     <button className="btn" onClick={() => setDebtAction({ mode: 'apply', debt: d })}>
                                       Apply to account
                                     </button>
@@ -1642,7 +1643,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
     if (!Number.isFinite(amt) || amt <= 0 || !suggestedRate) return;
     const toAmt = amt * suggestedRate;
     setForm((f) => (parseNumber(f.to_amount) === toAmt && parseNumber(f.exchange_rate) === suggestedRate
-      ? f : { ...f, to_amount: String(Math.round(toAmt * 100) / 100), exchange_rate: String(suggestedRate) }));
+      ? f : { ...f, to_amount: plainNumber(roundMoney(toAmt, toCurrency)), exchange_rate: plainNumber(suggestedRate) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crossCurrency, toAmountTouched, form.amount, suggestedRate]);
   const titles = { accounts: 'account', transactions: 'transaction', transfers: 'transfer', budgets: 'budget', goals: 'goal', debts: 'debt' };
@@ -1823,7 +1824,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                     setToAmountTouched(true);
                     const toAmt = parseNumber(e); const amt = parseNumber(form.amount);
                     setForm({ ...form, to_amount: e,
-                      exchange_rate: amt > 0 && toAmt > 0 ? String(toAmt / amt) : form.exchange_rate });
+                      exchange_rate: amt > 0 && toAmt > 0 ? plainNumber(toAmt / amt) : form.exchange_rate });
                   }} />
                 <span className="muted small">
                   {suggestedRate
@@ -1837,7 +1838,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                     setToAmountTouched(true);
                     const r = parseNumber(e); const amt = parseNumber(form.amount);
                     setForm({ ...form, exchange_rate: e,
-                      to_amount: amt > 0 && r > 0 ? String(Math.round(amt * r * 100) / 100) : form.to_amount });
+                      to_amount: amt > 0 && r > 0 ? plainNumber(roundMoney(amt * r, toCurrency)) : form.to_amount });
                   }} />
                 {parseNumber(form.amount) > 0 && parseNumber(form.to_amount) > 0 && (
                   <span className="muted small">
@@ -2161,13 +2162,13 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
         setError('Choose the account the money went into or came out of — or choose “Record only”.');
         return;
       }
-      if (mode === 'increase-edit' && newTotal < paid - 0.005) {
+      if (mode === 'increase-edit' && newTotal < paid - moneyTolerance(debt.currency)) {
         setError(`That would make the total less than the ${owedToMe ? 'received' : 'paid'} amount (${fmtMoney(paid, debt.currency)}). Remove a repayment first.`);
         return;
       }
     } else if (!form.account_id) { setError('Choose an account first.'); return; }
     if (mode === 'pay') { const e2 = positiveAmountError(form.amount, 'amount'); if (e2) { setError(e2); return; } }
-    if (mode === 'pay' && amount > remaining + 0.005) {
+    if (mode === 'pay' && amount > remaining + moneyTolerance(debt.currency)) {
       setError(`That is more than the remaining ${fmtMoney(remaining, debt.currency)}.`); return;
     }
     setBusy(true);

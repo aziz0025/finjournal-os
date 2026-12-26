@@ -4,6 +4,7 @@ import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, mo
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
+import { plainNumber } from '../lib/roundMoney.js';
 import { getLocale, getNumberLocale, isRtl, translateText } from '../lib/i18n.js';
 import { presetText } from '../lib/userText.js';
 
@@ -324,7 +325,7 @@ export function NumericInput({
       e.target.setCustomValidity('');
     }
     // Canonical form on blur: "1,50" / "01.50" -> "1.5".
-    const canonical = String(integer ? Math.trunc(n) : n);
+    const canonical = plainNumber(integer ? Math.trunc(n) : n);
     if (canonical !== text) onChange?.(canonical);
   }
   const input = (

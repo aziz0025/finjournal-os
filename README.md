@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.0.1 (crypto amounts are exact)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. A transfer into BTC, ETH, SOL or XRP suggests the exact amount.
+   Before, 200 EUR to BTC was rounded to 0 and could not be saved.
+2. Very small exchange rates are shown (0.00002168, not 0.0000).
+3. Debts, goals, budgets, plans and account movements held in crypto
+   keep 8 decimals. EUR, USD and AFN stay at two.
+
 ## Upgrade to v14.0.0 (new look for phone, tablet and computer)
 
 No SQL and no Edge Function change. The fonts are new packages, so

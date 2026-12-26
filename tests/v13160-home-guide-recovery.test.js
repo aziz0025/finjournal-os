@@ -23,7 +23,7 @@ import {
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.16.0 features at current version, README, upload list, SQL', () => {
-  assert.equal(APP_VERSION, '14.0.0');
+  assert.equal(APP_VERSION, '14.0.1');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'src/lib/queryCache.js',
     'src/lib/recovery.js', 'src/lib/homeAnalytics.js',
@@ -41,7 +41,7 @@ test('v13.16.0 features at current version, README, upload list, SQL', () => {
     'UPLOAD-LIST-v13.16.0.txt']) {
     assert.ok(read(f).includes('13.16.0'), f);
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.1');
   assert.ok(read('README.md').includes(
     '## Upgrade to v13.16.0 (Home analytics, Guide, instant navigation, auto-recovery)'));
   const upload = read('UPLOAD-LIST-v13.16.0.txt');
@@ -198,7 +198,7 @@ test('user id from JWT sub claim only', () => {
 
 test('service worker: safe cache contract, data never cached', () => {
   const sw = read('public/sw.js');
-  assert.ok(sw.includes("SW_VERSION = '14.0.0'"));
+  assert.ok(sw.includes("SW_VERSION = '14.0.1'"));
   assert.ok(sw.includes('finjournal-assets-v'));
   assert.ok(sw.includes('skipWaiting'));
   assert.ok(sw.includes('clients.claim'));
