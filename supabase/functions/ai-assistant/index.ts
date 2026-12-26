@@ -158,7 +158,11 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const rawBase = (typeof body.ai_base_url === "string" && body.ai_base_url.trim())
+    // A caller-chosen provider address is honoured ONLY together with
+    // the caller's own key. The server's AI_API_KEY is sent to the
+    // server-configured address and nowhere else (v13.20.3).
+    const rawBase = userKey && typeof body.ai_base_url === "string" &&
+        body.ai_base_url.trim()
       ? body.ai_base_url.trim()
       : (Deno.env.get("AI_BASE_URL") ?? "https://api.openai.com/v1");
     const baseUrl = safeBaseUrl(rawBase);
@@ -205,6 +209,8 @@ Deno.serve(async (req: Request) => {
     let res: Response;
     try {
       res = await fetch(`${baseUrl}/chat/completions`, {
+        // Never follow a redirect to another address with the key.
+        redirect: "error",
         signal: AbortSignal.timeout(30_000),
         method: "POST",
         headers: {

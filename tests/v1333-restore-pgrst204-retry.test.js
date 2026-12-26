@@ -12,7 +12,7 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.20.2');
+  assert.equal(APP_VERSION, '13.20.3');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
@@ -474,10 +474,10 @@ test('api.js wiring: every restore write uses adaptive retry, final failure via 
   const api = read('src/api.js');
   assert.match(api, /runWithPgrst204Retry/);
   // Collections (incl. legacy attachments in the same batch).
-  assert.match(api, /insertRestoreRows\(collection\.table, inserts\)/);
+  assert.match(api, /insertRestoreRows\(collection\.table, rows\)/);
   assert.match(api, /learnedDrops/);
   // work_settings / profile / user_settings upserts and updates.
-  assert.match(api, /restoreWrite\('work_settings', values,/);
+  assert.match(api, /restoreWrite\('work_settings', rows\[0\],/);
   assert.match(api, /restoreWrite\('profiles', profileUpdates,/);
   assert.match(api, /restoreWrite\('user_settings',/);
   // personal_backups safety-snapshot insert.
@@ -485,7 +485,7 @@ test('api.js wiring: every restore write uses adaptive retry, final failure via 
   // Nulling updates + debt opening-link rebuild.
   assert.match(api, /restoreWrite\('categories', \{ parent_id: null \}/);
   assert.match(api, /restoreWrite\('debts', \{ opening_transaction_id: null \}/);
-  assert.match(api, /restoreWrite\('debts', \{ opening_transaction_id: tx\.id \}/);
+  assert.match(api, /restoreWrite\('debts', \{ opening_transaction_id \}/);
   // Final failure is mapped, naming table.column, in both wrappers.
   assert.match(api, /async function restoreWrite[\s\S]*?if \(error\) throw mapDbError\(error\);/);
   assert.match(api, /async function insertRestoreRows[\s\S]*?if \(error\) throw mapDbError\(error\);/);

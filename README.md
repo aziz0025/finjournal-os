@@ -1859,6 +1859,39 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.20.3 (Urgent fixes: AI key, exact totals, safe restore)
+
+1. AI key: the `ai-assistant` Edge Function sends the server's
+   `AI_API_KEY` only to the server-configured provider address. A
+   custom address works only together with the caller's own key.
+2. Goal and debt totals: every linked transaction records exactly
+   how much it moved its goal/debt (`goal_effect` / `debt_effect`)
+   and a database trigger applies it in the same transaction.
+   Failed saves, simultaneous saves and later exchange-rate edits
+   can no longer leave a wrong total; two simultaneous repayments
+   can no longer overpay a debt.
+3. Backup restore runs in one database transaction: everything or
+   nothing. If the outcome is ever uncertain the message says so
+   and names the automatic safety backup.
+4. Phones show only the bottom menu (no second side menu).
+5. Finance filter buttons use the full column width again.
+
+Totals that were already wrong before this version are not
+changed automatically; correct them once in Goals / Debts.
+
+Deploy, in this order:
+1. Upload the files in `UPLOAD-LIST-v13.20.3.txt`, wait for
+   GitHub Pages, then close and reopen the app on every device
+   until it shows 13.20.3.
+2. Create a backup (Settings -> My backup), then run
+   `upgrade-v13.20.3.sql` in the Supabase SQL Editor (after
+   v13.18.1; safe to run again). Until it runs, the app keeps
+   working the old way and fixes 2 and 3 are not active.
+3. Redeploy ONLY the `ai-assistant` Edge Function from
+   `edge-functions/ai-assistant.ts` (Verify JWT ON).
+4. Create a new key at the AI provider, save it as `AI_API_KEY` in
+   Edge Function Secrets and revoke the old one.
+
 ## Upgrade to v13.20.2 (iPad screenshot fixes, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle

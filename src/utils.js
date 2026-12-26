@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.20.2';
+export const APP_VERSION = '13.20.3';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -288,7 +288,7 @@ export const today = () => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 /** '2026-12' -> 'Dec 2026': month names are always their first
- * three letters (v13.20.2), in every language and every place —
+ * three letters (v13.20.3), in every language and every place —
  * chart axes, tooltips, pickers, heatmap, captions, reports. */
 export const monthLabel = (m) => {
   if (!m) return '';

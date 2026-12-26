@@ -4852,8 +4852,12 @@ tbody tr:hover{background:var(--surface-2)}
     white-space:normal!important}
   .app-card-figure{min-height:1.4em}.app-card-sub{min-height:1.35em}
   .trend-section-box{margin-top:20px}
-  .filter-bar-row,.filter-group{display:grid;
+  /* v13.20.3: only the ROW is a grid. .filter-group stays a column
+     (label above its button), or the button is squeezed. */
+  .filter-bar-row{display:grid;
     grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .filter-btn{overflow:hidden}
+  @media(max-width:640px){.filter-bar-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
   .filter-btn{width:100%;min-height:44px}
   .type-tree{columns:2;column-gap:24px}
   .type-tree>*{break-inside:avoid;margin-bottom:16px}
@@ -4908,6 +4912,8 @@ tbody tr:hover{background:var(--surface-2)}
   .module-toggle-grid .switch{margin-inline-start:auto}
   /* Sidebar / bottom nav / auth / AI */
   .sidebar{display:flex;flex-direction:column}
+  /* v13.20.3: phones use the bottom bar only, never both menus. */
+  @media(max-width:640px){.sidebar{display:none}}
   .sidebar-nav-scroll{overflow-y:auto;min-height:0}
   .sidebar-foot-sticky{margin-top:auto;flex:none}
   .sidebar-version,.app-version{margin-top:8px}
@@ -5111,7 +5117,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5223,7 +5229,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5321,16 +5327,16 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.2 — Pure black background and big box; only inner
+   v13.20.3 — Pure black background and big box; only inner
    boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
    هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
-   است با شفافیت ۵ درصد»). Supersedes the v13.20.2 10% fill:
+   است با شفافیت ۵ درصد»). Supersedes the v13.20.3 10% fill:
    page, sidebar, shared section boxes, dashboard big panels
    and dialogs are #000000; boxes inside the big box fill
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5411,7 +5417,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.2 — Exactly ONE 5% inner layer, never stacked.
+   v13.20.3 — Exactly ONE 5% inner layer, never stacked.
    Live pixel check: big panels/page pure black and ordinary
    inner cards ~5% were right, but inner boxes nested inside
    another inner box rendered ~10% (list rows inside cards,
@@ -5422,7 +5428,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5465,7 +5471,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.2 — Charts must never grow by themselves.
+   v13.20.3 — Charts must never grow by themselves.
    Root cause (user screenshots, Reports on iPad): the
    v13.19.3 alignment layer made every chart box
    flex:1;height:auto inside a height:100% grid card.
@@ -5481,7 +5487,7 @@ tbody tr:hover{background:var(--surface-2)}
    any extra card height goes to the footer/list pinned to
    the bottom — never into the chart. Screen only.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   .grid>*,.report-charts>*,.report-breakdowns>*,
   .report-breakdown-charts>*,.chart-pair>*,
@@ -5553,7 +5559,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.2 — Full-app visual polish (screen only).
+   v13.20.3 — Full-app visual polish (screen only).
    One spacing/typography/control rhythm for every page:
    Auth, Dashboard, Finance/Analytics, Budgets, Planning,
    Work Hours, Shopping, Trading, Market, Market Clock, AI,
@@ -5565,7 +5571,7 @@ tbody tr:hover{background:var(--surface-2)}
    fixed chart heights. No data/calculation/feature change;
    print/PDF untouched (every rule below is screen-only).
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   :root{
     --fj-gap:16px;--fj-gap-sm:12px;--fj-pad:20px;--fj-pad-in:16px;
@@ -5971,7 +5977,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.2 — iPad screenshot fixes (screen only).
+   v13.20.3 — iPad screenshot fixes (screen only).
    Market quote cards, Work Hours stats/calendar and the
    Finance tabs/calendar looked boundary-less or overflowed:
    leaf inner boxes nested in another inner box were made
@@ -5982,7 +5988,7 @@ tbody tr:hover{background:var(--surface-2)}
    tab/segmented text never wraps or clips, and the Market
    Updated row uses a compact date that cannot overflow.
    ============================================================ */
-:root{--fj-css-version:13.20.2}
+:root{--fj-css-version:13.20.3}
 @media screen{
   /* ---- Visible leaf inner boxes (exactly one 5% layer) ---- */
   .market-quote,.session-card,.acct-card,.budget-card,

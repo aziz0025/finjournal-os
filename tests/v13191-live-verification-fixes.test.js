@@ -9,13 +9,13 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.19.2 — Live-verification'));
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.20.2');
-  assert.equal(JSON.parse(read('package.json')).version, '13.20.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.2');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.20\.2'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.20\.2"/);
+  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(JSON.parse(read('package.json')).version, '13.20.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.3');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.20\.3'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.20\.3"/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.20.2');
+  assert.equal(stamps[stamps.length - 1], '13.20.3');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
   assert.ok(read('README.md').includes('Upgrade to v13.19.9'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));

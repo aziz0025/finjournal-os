@@ -330,5 +330,43 @@ console.log('== v11.1 -> v11.2 delta (0005, legacy vocab, 0006 x2, upgrade-v11.2
   await db.close();
 }
 
+// --- Scenario D: atomic goal/debt totals + restore (0034) ----------------
+{
+  const db = new PGlite();
+  await db.exec(STUB);
+  await db.exec(SETUP);
+  await seedUsers(db);
+  await asUser(db, USER);
+  const id = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+  await db.exec(`
+    insert into public.accounts (id,user_id,name,currency) values ('${id(1)}','${USER}','D','EUR');
+    insert into public.goals (id,user_id,name,target_amount,currency) values ('${id(2)}','${USER}','G',100,'EUR');
+    insert into public.debts (id,user_id,name,amount,currency) values ('${id(3)}','${USER}','L',100,'EUR');`);
+  const tx = (n, extraCols, extraVals) => `insert into public.transactions
+    (id,user_id,account_id,type_key,direction,amount,currency,occurred_on,${extraCols})
+    values ('${id(n)}','${USER}','${id(1)}','debt','payment',60,'EUR','2026-01-01',${extraVals})`;
+  const goal = async () => Number((await one(db, `select current_amount v from public.goals where id='${id(2)}'`)).v);
+  const paid = async () => Number((await one(db, `select paid_amount v from public.debts where id='${id(3)}'`)).v);
+  await db.exec(tx(4, 'goal_id,goal_effect', `'${id(2)}',60`));
+  check('insert moves goal', await goal() === 60);
+  await db.exec(`update public.transactions set goal_effect=25 where id='${id(4)}'`);
+  check('edit moves goal by the difference', await goal() === 25);
+  await db.exec(`delete from public.transactions where id='${id(4)}'`);
+  check('delete reverses goal exactly', await goal() === 0);
+  await db.exec(tx(5, 'debt_id,debt_event,debt_effect', `'${id(3)}','settlement',60`));
+  await expectFail(db, 'second repayment above the total refused',
+    tx(6, 'debt_id,debt_event,debt_effect', `'${id(3)}','settlement',60`));
+  check('refused repayment leaves paid amount', await paid() === 60);
+  await expectFail(db, 'broken restore fails', `select public.restore_user_data(
+    '{"accounts":[{"id":"${id(7)}","name":"N","currency":"EUR"}],"trades":[{"id":"${id(8)}","status":"nonsense"}]}')`);
+  check('broken restore changes nothing', await paid() === 60
+    && (await one(db, `select count(*)::int c from public.accounts where id='${id(1)}'`)).c === 1);
+  await db.exec(`select public.restore_user_data('{"accounts":[{"id":"${id(7)}","name":"N","currency":"EUR"}]}')`);
+  check('restore replaces everything', (await one(db,
+    `select string_agg(name, ',') v from public.accounts where user_id='${USER}'`)).v === 'N'
+    && (await one(db, 'select count(*)::int c from public.debts')).c === 0);
+  await db.close();
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

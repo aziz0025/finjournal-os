@@ -9,7 +9,7 @@
 / upgrade-v13.17.5.sql / upgrade-v13.17.6.sql
 / upgrade-v13.17.7.sql / upgrade-v13.17.8.sql
 / upgrade-v13.17.9.sql / upgrade-v13.18.0.sql
-/ upgrade-v13.18.1.sql.
+/ upgrade-v13.18.1.sql / upgrade-v13.20.3.sql.
 
 setup.sql and upgrade.sql share one body: the v11.1 SQL
 (supabase/migrations/0005_v11_1.sql), then the v11.2 parity delta
@@ -22,7 +22,8 @@ delta in order, the v13.18.0 Market-details-only
 delta (0032), which unschedules the background-evaluator cron
 job and drops the market-only candle/signal/notification/
 background tables and RPCs, and finally the v13.18.1 Market
-USOIL/timezone fix delta (0033, version stamp only). All parts are fully idempotent, so
+USOIL/timezone fix delta (0033, version stamp only) and the
+v13.20.3 atomic goal/debt totals + restore delta (0034). All parts are fully idempotent, so
 the same text is correct for a fresh project (the historical
 Market objects are created by their deltas and removed again
 by 0032 in the same run) and for upgrading any earlier
@@ -69,6 +70,7 @@ V13178 = (MIGRATIONS / "0030_v13_17_8_shopping_type_category_items.sql").read_te
 V13179 = (MIGRATIONS / "0031_v13_17_9_market_live_ticks.sql").read_text()
 V13180 = (MIGRATIONS / "0032_v13_18_0_market_details_only.sql").read_text()
 V13181 = (MIGRATIONS / "0033_v13_18_1_market_usoil_time.sql").read_text()
+V13203 = (MIGRATIONS / "0034_v13_20_3_atomic_money.sql").read_text()
 BODY = (
     (MIGRATIONS / "0005_v11_1.sql").read_text()
     + "\n"
@@ -127,10 +129,12 @@ BODY = (
     + V13180
     + "\n"
     + V13181
+    + "\n"
+    + V13203
 )
 
 SETUP_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) v13.18.1 -- complete database setup
+-- FinJournal OS (Supabase Edition) v13.20.3 -- complete database setup
 -- ============================================================================
 -- FRESH INSTALL (new/empty Supabase project):
 --   1. Supabase Dashboard -> SQL Editor -> New query.
@@ -149,6 +153,9 @@ SETUP_HEADER = """-- ===========================================================
 -- chart, SMC robot, signals, candle storage/import, background
 -- evaluator or Telegram): the final delta unschedules the old
 -- every-minute cron job and drops the market-only tables/RPCs.
+-- EXISTING project already on v13.18.1? Run only
+-- upgrade-v13.20.3.sql (atomic goal/debt totals and safe
+-- restore; additive, changes no existing record).
 -- EXISTING project already on v13.18.0?
 -- Use upgrade-v13.18.1.sql instead (the v13.18.1 delta only:
 -- version stamp; the USOIL/timezone fixes are in the
@@ -168,11 +175,13 @@ SETUP_HEADER = """-- ===========================================================
 """
 
 UPGRADE_HEADER = """-- ============================================================================
--- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.18.1
+-- FinJournal OS (Supabase Edition) -- upgrade existing project to v13.20.3
 -- ============================================================================
 -- For an EXISTING project on any earlier version (this file contains
--- the full v11.1 body + every delta through v13.18.1, all
--- idempotent). Already on v13.18.0? upgrade-v13.18.1.sql
+-- the full v11.1 body + every delta through v13.20.3, all
+-- idempotent). Already on v13.18.1? upgrade-v13.20.3.sql alone
+-- is enough. Coming from an older version by single deltas, run
+-- it last. Already on v13.18.0? upgrade-v13.18.1.sql
 -- (version stamp only) is enough. Already on v13.17.7,
 -- v13.17.8 or v13.17.9? upgrade-v13.18.0.sql then
 -- upgrade-v13.18.1.sql (delta only: Market details only for
@@ -188,7 +197,7 @@ UPGRADE_HEADER = """-- =========================================================
 --   2. Dashboard -> SQL Editor -> New query, paste this whole file, Run.
 --      Expect "Success. No rows returned". Safe to run twice.
 --   3. Verify:  select value from public.app_meta where key='schema_version';
---      -> 13.18.1
+--      -> 13.20.3
 --      The earliest approved admin has become the Owner:
 --        select email, role from public.profiles where role='owner';
 --   4. Redeploy the admin-actions Edge Function from the
@@ -274,6 +283,7 @@ UPGRADE_HEADER = """-- =========================================================
 (ROOT / "upgrade-v13.17.9.sql").write_text(V13179)
 (ROOT / "upgrade-v13.18.0.sql").write_text(V13180)
 (ROOT / "upgrade-v13.18.1.sql").write_text(V13181)
+(ROOT / "upgrade-v13.20.3.sql").write_text(V13203)
 print("wrote setup.sql, upgrade.sql from", len(BODY),
       "byte body; upgrade-v12.4.sql =", len(V124), "byte 0007 delta;",
       "upgrade-v12.5.sql =", len(V125), "byte 0008 delta;",

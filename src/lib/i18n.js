@@ -84,7 +84,7 @@ export const getNumberLocale = () => languageInfo().numberLocale;
 export const getDirection = () => languageInfo().dir;
 
 /**
- * Month name as its first three letters only (user rule, v13.20.2:
+ * Month name as its first three letters only (user rule, v13.20.3:
  * wherever a month name appears, use the first three letters).
  * Locale-aware: January->Jan, September->Sep, Januar->Jan,
  * März->Mär, Dezember->Dez, جنوری->جنو, دسمبر->دسم.
