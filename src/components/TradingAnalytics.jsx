@@ -10,6 +10,7 @@ import {
   CH, tick, tooltipStyle, axisMoney, moneyAxisWidth, signedDomain, ChartCard, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars, areaGradient,
   AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from './charts.jsx';
+import { userText } from '../lib/userText.js';
 
 /**
  * Trading -> Analytics. Split out of Trading.jsx (v9) so the chart
@@ -355,7 +356,8 @@ export default function TradingAnalytics({ analytics, trades, base }) {
 
       <div className="grid grid-3 breakdown-grid" style={{ marginTop: 16 }}>
         <BreakdownChart title="PnL by instrument" rows={normalizeBreakdown(analytics?.by_instrument)} base={base} />
-        <BreakdownChart title="PnL by strategy" rows={normalizeBreakdown(analytics?.by_strategy)} base={base} />
+        <BreakdownChart title="PnL by strategy" rows={normalizeBreakdown(analytics?.by_strategy)
+          .map((r) => ({ ...r, name: userText(r.name) }))} base={base} />
         <BreakdownChart title="PnL by session" rows={normalizeBreakdown(analytics?.by_session)} base={base} />
       </div>
 

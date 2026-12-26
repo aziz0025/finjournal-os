@@ -5117,7 +5117,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5229,7 +5229,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5336,7 +5336,7 @@ tbody tr:hover{background:var(--surface-2)}
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5428,7 +5428,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5487,7 +5487,7 @@ tbody tr:hover{background:var(--surface-2)}
    any extra card height goes to the footer/list pinned to
    the bottom — never into the chart. Screen only.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   .grid>*,.report-charts>*,.report-breakdowns>*,
   .report-breakdown-charts>*,.chart-pair>*,
@@ -5571,7 +5571,7 @@ tbody tr:hover{background:var(--surface-2)}
    fixed chart heights. No data/calculation/feature change;
    print/PDF untouched (every rule below is screen-only).
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   :root{
     --fj-gap:16px;--fj-gap-sm:12px;--fj-pad:20px;--fj-pad-in:16px;
@@ -5988,7 +5988,7 @@ tbody tr:hover{background:var(--surface-2)}
    tab/segmented text never wraps or clips, and the Market
    Updated row uses a compact date that cannot overflow.
    ============================================================ */
-:root{--fj-css-version:13.21.0}
+:root{--fj-css-version:13.21.1}
 @media screen{
   /* ---- Visible leaf inner boxes (exactly one 5% layer) ---- */
   .market-quote,.session-card,.acct-card,.budget-card,

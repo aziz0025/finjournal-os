@@ -27,6 +27,7 @@ import TypesManager from '../components/TypesManager.jsx';
 import StatementImport from '../components/StatementImport.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import FinanceAnalytics from './FinanceAnalytics.jsx';
+import { descriptionText, presetText, userText } from '../lib/userText.js';
 
 const TABS = [
   ['accounts', 'Accounts'], ['transactions', 'Transactions'], ['transfers', 'Transfers'],
@@ -151,8 +152,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       // goals and debts for the tabs arrive inside the summary.
       const [accounts, categories, transactions, transfers, goals, debts, sum, cal] = await Promise.all([
         api('/accounts'), api('/categories?include_archived=true'),
-        api(`/transactions?limit=2000${filterQuery ? `&${filterQuery}` : ''}`),
-        api(`/transfers?limit=2000${filterQuery ? `&${filterQuery}` : ''}`),
+        api(`/transactions?limit=all${filterQuery ? `&${filterQuery}` : ''}`),
+        api(`/transfers?limit=all${filterQuery ? `&${filterQuery}` : ''}`),
         api('/goals'), api('/debts'),
         api(`/finance/summary${filterQuery ? `?${filterQuery}` : ''}`),
         api(`/finance/calendar?${calendarQuery}`),
@@ -214,7 +215,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   );
   const budgetRows = useMemo(() => (summary?.budgets || []).map((b) => ({
     ...b,
-    label: b.name || b.category_name || (b.category_id ? categoryName(b.category_id) : null) || humanLabel(b.kind, 'Budget'),
+    label: userText(b.name) || presetText(b.category_name || (b.category_id ? categoryName(b.category_id) : '')) || humanLabel(b.kind, 'Budget'),
     planned: Number(firstDefined(b.display_planned_base, b.planned_base, b.planned_amount, b.planned, b.amount, 0)),
     actual: Number(firstDefined(b.display_actual, b.actual_amount, b.actual, 0)),
     progress: firstDefined(b.display_progress_percent, b.progress_percent, b.progress, b.progress_pct, b.percent_used),
@@ -481,7 +482,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         || (a.currency !== base && mainBase == null);
                       return (
                         <div className="card" key={a.id}>
-                          <div className="row"><strong>{a.name}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
+                          <div className="row"><strong>{userText(a.name)}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
                           <p className="stat-label" style={{ marginTop: 12 }}>
                             {filterActive
                               ? `Filtered net movement · ${periodLabel}`
@@ -567,11 +568,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         return (
                           <tr key={`transfer-${t.id}`} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}>
                             <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
-                            <td data-label="Description"><strong>{t.description || 'Internal transfer'}</strong>
+                            <td data-label="Description"><strong>{descriptionText(t) || 'Internal transfer'}</strong>
                               {t.notes && <div className="muted small" data-no-translate>{t.notes}</div>}</td>
                             <td data-label="Type / Subtype / Category"><span className="badge">Transfer</span>
-                              <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${t.category_name || categoryName(t.category_id)}` : ''}</div></td>
-                            <td data-label="Account">{t.from_account_name || accountName(t.from_account_id)} → {t.to_account_name || accountName(t.to_account_id)}</td>
+                              <div className="small" style={{ marginTop: 4 }}>Internal Transfer{t.category_name || t.category_id ? ` · ${presetText(t.category_name || categoryName(t.category_id))}` : ''}</div></td>
+                            <td data-label="Account">{userText(t.from_account_name || accountName(t.from_account_id))} → {userText(t.to_account_name || accountName(t.to_account_id))}</td>
                             <td data-label="Direction"><span className="badge">Transfer</span></td>
                             <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, fromCur)}</strong>
                               {t.to_amount != null && <div className="small">→ {fmtMoney(t.to_amount, toCur)}</div>}
@@ -584,19 +585,19 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         <tr key={t.id} data-row-key={`transactions-${t.id}`} className={highlightKey === `transactions-${t.id}` ? 'row-just-saved' : undefined}>
                           <td className="date-cell" data-label="Date">{fmtDate(t.date)}</td>
                           <td data-label="Description">
-                            <strong>{t.description || '—'}</strong>
+                            <strong>{descriptionText(t) || '—'}</strong>
                             {t.notes && <div className="muted small" data-no-translate>{t.notes}</div>}
                             {(t.goal_name || t.debt_name) && (
-                              <div className="muted small">{t.goal_name ? `Goal: ${t.goal_name}` : `Debt: ${t.debt_name}`}</div>
+                              <div className="muted small">{t.goal_name ? `Goal: ${userText(t.goal_name)}` : `Debt: ${userText(t.debt_name)}`}</div>
                             )}
                           </td>
                           <td data-label="Type / Subtype / Category">
-                            <span className="badge" style={{ borderColor: typeColor(d.type), color: typeColor(d.type) }}>{d.typeName}</span>
+                            <span className="badge" style={{ borderColor: typeColor(d.type), color: typeColor(d.type) }}>{presetText(d.typeName)}</span>
                             <div className="small" style={{ marginTop: 4 }}>
-                              {[d.subtypeName, d.categoryName].filter(Boolean).join(' · ') || '—'}
+                              {[d.subtypeName, d.categoryName].filter(Boolean).map(presetText).join(' · ') || '—'}
                             </div>
                           </td>
-                          <td data-label="Account">{t.account_name || accountName(t.account_id)}</td>
+                          <td data-label="Account">{userText(t.account_name || accountName(t.account_id))}</td>
                           <td data-label="Direction"><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
                           {/* Amount in its TYPE colour (v13.20.3), sign kept. */}
                           <td className="amount-cell" data-label="Amount" style={{ color: typeColor(d.type || d.typeName) }}>
@@ -639,14 +640,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   <Scrollable innerClassName="table-wrap card-table-wrap" label="Transfers table"><table className="transfer-table card-table">
                     <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
                     <tbody>{filteredTransfers.map((t) => (
-                      <tr key={t.id} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{t.from_account_name || accountName(t.from_account_id)}</td><td data-label="To">{t.to_account_name || accountName(t.to_account_id)}</td>
-                        <td data-label="Category">{t.category_name || (t.category_id ? categoryName(t.category_id) : '—')}</td>
+                      <tr key={t.id} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{userText(t.from_account_name || accountName(t.from_account_id))}</td><td data-label="To">{userText(t.to_account_name || accountName(t.to_account_id))}</td>
+                        <td data-label="Category">{presetText(t.category_name || (t.category_id ? categoryName(t.category_id) : '—'))}</td>
                         <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}</strong>
                           {t.to_amount != null && (
                             <div className="muted small">→ {fmtMoney(t.to_amount, t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base)}
                               {t.exchange_rate != null ? ` · rate ${fmtRate(t.exchange_rate)}` : ''}</div>
                           )}</td>
-                        <td className="amount-cell" data-label="Fee">{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td data-label="Description">{t.description || '—'}</td>
+                        <td className="amount-cell" data-label="Fee">{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td data-label="Description">{userText(t.description) || '—'}</td>
                         <td className="actions-cell" data-label="">{rowActions('transfers', t)}</td></tr>))}
                     </tbody></table></Scrollable>
                 ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to Transfer → Internal Transfer — include them in the Type/Subtype filter, or check the period, category and account filters." : "Transfers between your accounts will appear here."} /></div>}
@@ -698,8 +699,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                               : filterActive
                                 ? 'Actual from filtered transactions only'
                                 : 'Actual from all transactions in the budget period'}
-                            {b.account_id ? ` · Account: ${accountName(b.account_id)}` : ''}
-                            {b.category_id ? ` · Category: ${b.category_name || categoryName(b.category_id)}` : ''}
+                            {b.account_id ? ` · Account: ${userText(accountName(b.account_id))}` : ''}
+                            {b.category_id ? ` · Category: ${presetText(b.category_name || categoryName(b.category_id))}` : ''}
                           </p>
                         </div>
                       );
@@ -740,7 +741,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         ? (Number(displayAmount) / Number(g.target_amount)) * 100 : 0);
                     return (
                     <div className="card" key={g.id}>
-                      <div className="row"><strong>{g.name}</strong><span className="spacer" />{rowActions('goals', g)}</div>
+                      <div className="row"><strong>{userText(g.name)}</strong><span className="spacer" />{rowActions('goals', g)}</div>
                       <p className="stat-label" style={{ marginTop: 12 }}>
                         {filterActive ? `Filtered contribution · ${periodLabel}` : 'Saved so far — overall'}
                       </p>
@@ -933,9 +934,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 key={d.id} data-row-key={`debts-${d.id}`}>
                                 <div className="debt-card-head">
                                   <div className="debt-card-title">
-                                    <strong>{d.name}</strong>
+                                    <strong>{userText(d.name)}</strong>
                                     {d.counterparty && d.counterparty !== d.name && (
-                                      <div className="muted small">{owedToMe ? 'Owed by' : 'Owed to'} {d.counterparty}</div>
+                                      <div className="muted small">{owedToMe ? 'Owed by' : 'Owed to'} {userText(d.counterparty)}</div>
                                     )}
                                   </div>
                                   <span className="spacer" />
@@ -965,7 +966,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                     </div>
                                     <Progress value={d.display_paid_amount ?? d.paid_amount ?? 0} max={d.display_amount ?? d.amount}
                                       tone={status.key === 'settled' ? 'complete' : undefined}
-                                      label={`${owedToMe ? 'Received' : 'Paid'} progress for ${d.name}`} />
+                                      label={`${owedToMe ? 'Received' : 'Paid'} progress for ${userText(d.name)}`} />
                                     <p className="muted small">
                                       {status.key === 'settled'
                                         ? 'Settled in full.'
@@ -984,23 +985,23 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                     {Number(d.record_only_amount) > 0 && <>Record only: <strong>{fmtMoney(d.record_only_amount, d.currency)}</strong> (no balance change). </>}
                                     {Number(d.unapplied_amount) > 0 && <>Not applied yet: <strong>{fmtMoney(d.unapplied_amount, d.currency)}</strong>. </>}
                                   </>) : d.applied_to_account
-                                    ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{d.account_name || accountName(d.account_id)}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
+                                    ? <>{owedToMe ? 'Lent from' : 'Received into'} <strong>{userText(d.account_name || accountName(d.account_id))}</strong>{d.start_date ? ` on ${fmtDate(d.start_date)}` : ''}.</>
                                     : d.record_only
                                       ? 'Record only — no account balance was changed.'
                                       : 'Not applied to an account yet — the balance has not changed.'}
                                   {d.due_date ? <> Due <strong className={status.key === 'overdue' ? 'neg' : undefined}>{fmtDate(d.due_date)}</strong>{status.key === 'overdue' ? ' (overdue)' : ''}.</> : ''}
                                   {!filterActive && remainingRaw < 0 ? ` Overpaid by ${fmtMoney(Math.abs(remainingRaw), d.currency)}.` : ''}
-                                  {d.notes ? ` ${d.notes}` : ''}
+                                  {d.notes ? ` ${userText(d.notes)}` : ''}
                                 </p>
                                 {!filterActive && (d.increase_history || []).length > 0 && (
-                                  <div className="debt-history" aria-label={`History for ${d.name}`}>
+                                  <div className="debt-history" aria-label={`History for ${userText(d.name)}`}>
                                     <p className="stat-label">History</p>
                                     <ul className="debt-history-list">
                                       <li className="debt-history-row">
                                         <span className="debt-history-main">
                                           <strong>Initial{d.start_date ? ` — ${fmtDate(d.start_date)}` : ''}</strong>
                                           <small>{d.initial_applied
-                                            ? `${owedToMe ? 'Lent from' : 'Received into'} ${d.account_name || accountName(d.account_id)}`
+                                            ? `${owedToMe ? 'Lent from' : 'Received into'} ${userText(d.account_name || accountName(d.account_id))}`
                                             : 'Record only / not applied to an account'}</small>
                                         </span>
                                         <strong className="debt-history-amount">{fmtMoney(d.initial_amount ?? d.amount, d.currency)}</strong>
@@ -1011,18 +1012,18 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                             <strong>{debtIncreaseLabel(d.direction)}{entry.date ? ` — ${fmtDate(entry.date)}` : ''}</strong>
                                             <small>
                                               {entry.applied
-                                                ? `${owedToMe ? 'Taken from' : 'Added to'} ${entry.account_name || accountName(entry.account_id)}`
+                                                ? `${owedToMe ? 'Taken from' : 'Added to'} ${userText(entry.account_name || accountName(entry.account_id))}`
                                                 : 'Record only — no balance change'}
-                                              {entry.notes ? ` · ${entry.notes}` : ''}
+                                              {entry.notes ? ` · ${userText(entry.notes)}` : ''}
                                             </small>
                                           </span>
                                           <strong className="debt-history-amount">+{fmtMoney(entry.amount, d.currency)}</strong>
                                           <span className="debt-history-actions">
                                             <button type="button" className="btn btn-ghost btn-sm"
-                                              aria-label={`Edit ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${d.name}`}
+                                              aria-label={`Edit ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${userText(d.name)}`}
                                               onClick={() => setDebtAction({ mode: 'increase-edit', debt: d, entry })}>Edit</button>
                                             <button type="button" className="btn btn-ghost btn-sm"
-                                              aria-label={`Delete ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${d.name}`}
+                                              aria-label={`Delete ${debtIncreaseLabel(d.direction).toLowerCase()} entry of ${fmtMoney(entry.amount, d.currency)} for ${userText(d.name)}`}
                                               onClick={() => setDeletingIncrease({ debt: d, entry })}>Delete</button>
                                           </span>
                                         </li>
@@ -1032,7 +1033,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 )}
                                 <div className="debt-actions">
                                   <button type="button" className="btn btn-gold debt-primary debt-add-more"
-                                    aria-label={`Add more to ${d.name} — ${owedToMe ? 'lent more' : 'borrowed more'}`}
+                                    aria-label={`Add more to ${userText(d.name)} — ${owedToMe ? 'lent more' : 'borrowed more'}`}
                                     onClick={() => setDebtAction({ mode: 'increase', debt: d })}>
                                     <Icon name="plus" size={16} />Add more — {owedToMe ? 'lent more' : 'borrowed more'}
                                   </button>
@@ -1131,7 +1132,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
           }} />
       )}
       {deleting && (
-        <ConfirmDelete name={deleting.item.name || deleting.item.description || 'this item'}
+        <ConfirmDelete name={userText(deleting.item.name) || descriptionText(deleting.item) || 'this item'}
           note={deleting.kind === 'debts'
             ? 'The money movements created for this debt (the amount received or lent, every “Add more” increase applied to an account, and its repayments) will also be removed, so account balances go back. Transactions you recorded yourself stay.'
             : ''}
@@ -1164,19 +1165,19 @@ function FinanceFilterBar({
   categoryIds, setCategoryIds, accountIds, setAccountIds,
   activeFilterCount, clearFilters, openSheet,
 }) {
-  const typeName = (id) => hierarchy.types.find((t) => String(t.id) === String(id))?.name || 'Type';
+  const typeName = (id) => hierarchy.types.find((t) => String(t.id) === String(id))?.name || '';
   const subtypeLabel = (id) => {
     const sub = hierarchy.subtypes.find((st) => String(st.id) === String(id));
     if (!sub) return 'Subtype';
     const parent = hierarchy.types.find((t) => String(t.id) === String(sub.type_id));
-    return parent ? `${parent.name} · ${sub.name}` : sub.name;
+    return parent ? `${presetText(parent.name)} · ${presetText(sub.name)}` : presetText(sub.name);
   };
   const categoryLabel = (id) => {
     const cat = (hierarchy.categories || []).find((c) => String(c.id) === String(id));
     if (!cat) return 'Category';
-    return cat.label || cat.name;
+    return presetText(cat.label || cat.name);
   };
-  const accountLabel = (id) => accounts.find((a) => String(a.id) === String(id))?.name || 'Account';
+  const accountLabel = (id) => accounts.find((a) => String(a.id) === String(id))?.name || '';
   const groups = [
     ['type', 'Type', typeIds, 'All types'],
     ['subtype', 'Subtype', subtypeIds, 'All subtypes'],
@@ -1220,13 +1221,13 @@ function FinanceFilterBar({
         <div className="filter-chips" aria-label="Active filters">
           <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active — all Finance amounts are filtered-only (opening/overall excluded):</span>
           {month && chip('period', month, monthLabel(month), () => setMonth(''))}
-          {typeIds.map((id) => chip('type', id, typeName(id),
+          {typeIds.map((id) => chip('type', id, presetText(typeName(id)) || 'Type',
             () => setTypeIds(typeIds.filter((x) => String(x) !== String(id)))))}
           {subtypeIds.map((id) => chip('subtype', id, subtypeLabel(id),
             () => setSubtypeIds(subtypeIds.filter((x) => String(x) !== String(id)))))}
           {categoryIds.map((id) => chip('category', id, categoryLabel(id),
             () => setCategoryIds(categoryIds.filter((x) => String(x) !== String(id)))))}
-          {accountIds.map((id) => chip('account', id, accountLabel(id),
+          {accountIds.map((id) => chip('account', id, userText(accountLabel(id)) || 'Account',
             () => setAccountIds(accountIds.filter((x) => String(x) !== String(id)))))}
         </div>
       )}
@@ -1320,17 +1321,17 @@ function FilterSheet({
           t.id, typeIds.map(String).includes(String(t.id)), toggleType,
           <>
             <span className="filter-dot" style={{ background: typeColor(t) }} />
-            <span>{t.name}{t.archived ? ' (archived)' : ''}</span>
+            <span>{presetText(t.name)}{t.archived ? ' (archived)' : ''}</span>
           </>,
         ))}
         {kind === 'subtype' && subtypeGroups.map(({ type, subs }) => (
           <div key={type.id} className="filter-group-block">
             <div className="filter-group-title">
-              <span className="filter-dot" style={{ background: typeColor(type) }} />{type.name}
+              <span className="filter-dot" style={{ background: typeColor(type) }} />{presetText(type.name)}
             </div>
             {subs.map((st) => option(
               st.id, subtypeIds.map(String).includes(String(st.id)), toggleSubtype,
-              <span>{type.name} · {st.name}{st.archived ? ' (archived)' : ''}</span>,
+              <span>{presetText(type.name)} · {presetText(st.name)}{st.archived ? ' (archived)' : ''}</span>,
             ))}
           </div>
         ))}
@@ -1339,10 +1340,10 @@ function FilterSheet({
         )}
         {kind === 'category' && categoryGroups.map((group) => (
           <div key={group.label} className="filter-group-block">
-            <div className="filter-group-title">{group.label}</div>
+            <div className="filter-group-title">{presetText(group.label)}</div>
             {group.options.map((c) => option(
               c.id, categoryIds.map(String).includes(String(c.id)), toggleCategory,
-              <span>{group.label} · {c.name}{c.archived ? ' (archived)' : ''}</span>,
+              <span>{presetText(group.label)} · {presetText(c.name)}{c.archived ? ' (archived)' : ''}</span>,
             ))}
           </div>
         ))}
@@ -1354,7 +1355,7 @@ function FilterSheet({
         {kind === 'account' && visibleAccounts.map((a) => option(
           a.id, accountIds.map(String).includes(String(a.id)), toggleAccount,
           <>
-            <span>{a.name}{a.archived ? ' (archived)' : ''}</span>
+            <span>{userText(a.name)}{a.archived ? ' (archived)' : ''}</span>
             <span className="badge">{a.currency}</span>
             {a.type && <span className="muted small">{a.type.charAt(0).toUpperCase() + a.type.slice(1)}</span>}
           </>,
@@ -1435,11 +1436,11 @@ function TypesTab({ summary, hierarchy, base, periodLabel, activeFilterCount, go
             + `${base}. The manager below still lists every type because it edits the structure.`
           : `Overall counts and totals from every transaction, plus transfers under Transfer → Internal Transfer. Amounts in ${base}.`}
         action={go ? <button className="btn btn-ghost btn-sm" onClick={() => go('settings', 'types')}>Open in Settings</button> : null} />
-      {table(activeFilterCount ? 'By type — filtered' : 'By type — overall', sortedTypes, (row) => row.name)}
+      {table(activeFilterCount ? 'By type — filtered' : 'By type — overall', sortedTypes, (row) => presetText(row.name))}
       {table(activeFilterCount ? 'By subtype — filtered' : 'By subtype — overall', subtypeRows, (row) => {
         const parent = typeName(row.type_id);
         return parent && !String(row.name).startsWith(parent)
-          ? `${parent} · ${row.name}` : row.name;
+          ? `${presetText(parent)} · ${presetText(row.name)}` : presetText(row.name);
       })}
       <SectionHead title="Manage types & subtypes"
         sub="The same manager as in Settings — changes here apply everywhere. It always shows the full structure, filtered or not." />
@@ -1517,11 +1518,11 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
           <p className="muted small">Transactions and transfer categories in this calendar month matching the top filter only.</p>
           {breakdown.map((c) => {
             const raw = c.raw || {};
-            const path = [raw.type_name || c.type, raw.subtype_name, raw.direction ? directionLabel(raw.direction) : null]
+            const path = [presetText(raw.type_name || c.type), presetText(raw.subtype_name), raw.direction ? directionLabel(raw.direction) : null]
               .filter(Boolean).join(' · ');
             return (
               <div className="list-item" key={`${c.name}-${path}`}>
-                <span>{c.name}{path ? <span className="muted small"> · {path}</span> : null}</span>
+                <span>{presetText(c.name)}{path ? <span className="muted small"> · {path}</span> : null}</span>
                 <strong>{fmtMoney(c.value, base)}</strong>
               </div>
             );
@@ -1793,7 +1794,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
 
-  const accountOptions = data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>);
+  const accountOptions = data.accounts.map((a) => <option key={a.id} value={a.id}>{userText(a.name)} ({a.currency})</option>);
   const categorySelect = (list, placeholder, required = false) => (
     <CategorySelect value={form.category_id} categories={list}
       types={hierarchy.types} subtypes={hierarchy.subtypes}
@@ -1881,14 +1882,14 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
             <Field label="Type">
               <select required value={form.type_id} onChange={(e) => changeTxType(e.target.value)}>
                 {txTypes.filter((t) => !t.archived || String(t.id) === String(form.type_id))
-                  .map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  .map((t) => <option key={t.id} value={t.id}>{presetText(t.name)}</option>)}
               </select>
             </Field>
             <Field label="Subtype">
               <select value={form.subtype_id} onChange={(e) => changeSubtype(e.target.value)}>
                 {subtypesOf(hierarchy, form.type_id)
                   .filter((s) => !s.archived || String(s.id) === String(form.subtype_id))
-                  .map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  .map((s) => <option key={s.id} value={s.id}>{presetText(s.name)}</option>)}
                 {!subtypesOf(hierarchy, form.type_id).length && <option value="">No subtypes — add them in Settings → Types &amp; Subtypes</option>}
               </select>
             </Field>
@@ -1912,7 +1913,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
               <Field label="Savings goal (optional)">
                 <select value={form.goal_id} onChange={set('goal_id')}>
                   <option value="">No goal</option>
-                  {data.goals.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                  {data.goals.map((g) => <option key={g.id} value={g.id}>{userText(g.name)}</option>)}
                 </select>
                 {!data.goals.length && <span className="muted small">No goals yet — add one under Goals to link saving to it.</span>}
               </Field>
@@ -1923,7 +1924,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                   <option value="">No debt</option>
                   {data.debts.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} ({d.direction === 'owed_to_me' ? 'Debt Owed To Me' : 'Debt I Owe'})
+                      {userText(d.name)} ({d.direction === 'owed_to_me' ? 'Debt Owed To Me' : 'Debt I Owe'})
                     </option>
                   ))}
                 </select>
@@ -2004,7 +2005,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                           checked={checked}
                           onChange={() => setMergeChoice(String(candidate.id))} />
                         <span>
-                          <strong>Merge into existing — {candidate.name}</strong>
+                          <strong>Merge into existing — {userText(candidate.name)}</strong>
                           <small>
                             Remaining {fmtMoney(candidateRemaining, candidate.currency)}
                             {addAmount > 0
@@ -2029,7 +2030,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                 {selectedMerge && (
                   <p className="muted small" style={{ marginTop: 8, lineHeight: 1.55 }}>
                     Merging adds a “{debtIncreaseLabel(form.debt_direction)}” history entry to
-                    {' '}{selectedMerge.name}. {form.debt_direction === 'owed_to_me' ? 'Received' : 'Paid'} so far
+                    {' '}{userText(selectedMerge.name)}. {form.debt_direction === 'owed_to_me' ? 'Received' : 'Paid'} so far
                     stays {fmtMoney(selectedMerge.paid_amount || 0, selectedMerge.currency)}.
                     {form.due_date ? ' The due date below will replace its due date.' : ' Its due date stays as it is.'}
                   </p>
@@ -2063,23 +2064,23 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
               {(() => {
                 const acc = data.accounts.find((a) => String(a.id) === String(form.account_id));
                 const amt = fmtMoney(parseNumber(form.amount, 0), form.currency);
-                const who = form.name || 'this person';
+                const who = userText(form.name) || 'this person';
                 const mergedRemaining = selectedMerge
                   ? fmtMoney(Math.max(0, debtRemaining(selectedMerge)) + parseNumber(form.amount, 0), form.currency)
                   : null;
                 if (!form.debt_apply || form.debt_record_only) {
                   return selectedMerge
-                    ? <>Record only: no account balance will change. {selectedMerge.name} remaining becomes {mergedRemaining}.</>
+                    ? <>Record only: no account balance will change. {userText(selectedMerge.name)} remaining becomes {mergedRemaining}.</>
                     : <>Record only: no account balance will change. Remaining will be {amt}.</>;
                 }
                 if (selectedMerge) {
                   return form.debt_direction === 'owed_to_me'
-                    ? <>{amt} will be taken from <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {selectedMerge.name} remaining becomes {mergedRemaining}.</>
-                    : <>{amt} will be added to <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {selectedMerge.name} remaining becomes {mergedRemaining}.</>;
+                    ? <>{amt} will be taken from <strong>{userText(acc?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. {userText(selectedMerge.name)} remaining becomes {mergedRemaining}.</>
+                    : <>{amt} will be added to <strong>{userText(acc?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. {userText(selectedMerge.name)} remaining becomes {mergedRemaining}.</>;
                 }
                 return form.debt_direction === 'owed_to_me'
-                  ? <>{amt} will be taken from <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. {who} will owe you {amt}.</>
-                  : <>{amt} will be added to <strong>{acc?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {amt}.</>;
+                  ? <>{amt} will be taken from <strong>{userText(acc?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. {who} will owe you {amt}.</>
+                  : <>{amt} will be added to <strong>{userText(acc?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {amt}.</>;
               })()}
             </div>
             {isEdit && (
@@ -2176,8 +2177,8 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
           : res?.already_applied
             ? `Already applied to an account — nothing was counted twice. Remaining is still ${fmtMoney(remaining, debt.currency)}.`
             : owedToMe
-              ? `${fmtMoney(appliedNow, debt.currency)} taken from ${account?.name || 'the account'}. ${debt.name} owes you ${fmtMoney(remaining, debt.currency)}.`
-              : `${fmtMoney(appliedNow, debt.currency)} added to ${account?.name || 'the account'}. You still owe ${fmtMoney(remaining, debt.currency)}.`);
+              ? `${fmtMoney(appliedNow, debt.currency)} taken from ${userText(account?.name) || 'the account'}. ${userText(debt.name)} owes you ${fmtMoney(remaining, debt.currency)}.`
+              : `${fmtMoney(appliedNow, debt.currency)} added to ${userText(account?.name) || 'the account'}. You still owe ${fmtMoney(remaining, debt.currency)}.`);
       } else if (mode === 'increase') {
         const res = await api(`/debts/${debt.id}/increases`, {
           method: 'POST',
@@ -2192,8 +2193,8 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
         const rem = Number(res?.remaining_amount ?? newRemaining);
         onSaved(form.apply
           ? owedToMe
-            ? `Lent ${fmtMoney(amount, debt.currency)} more to ${debt.name} from ${account?.name || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
-            : `Borrowed ${fmtMoney(amount, debt.currency)} more from ${debt.name} into ${account?.name || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
+            ? `Lent ${fmtMoney(amount, debt.currency)} more to ${userText(debt.name)} from ${userText(account?.name) || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
+            : `Borrowed ${fmtMoney(amount, debt.currency)} more from ${userText(debt.name)} into ${userText(account?.name) || 'the account'}. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`
           : `Added ${fmtMoney(amount, debt.currency)} record only — no balance changed. Total ${fmtMoney(total, debt.currency)}, remaining ${fmtMoney(rem, debt.currency)}.`);
       } else if (mode === 'increase-edit') {
         const res = await api(`/debts/${debt.id}/increases/${encodeURIComponent(entry.id)}`, {
@@ -2217,8 +2218,8 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
           },
         });
         onSaved(owedToMe
-          ? `${fmtMoney(amount, debt.currency)} received into ${account?.name || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`
-          : `${fmtMoney(amount, debt.currency)} paid from ${account?.name || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`);
+          ? `${fmtMoney(amount, debt.currency)} received into ${userText(account?.name) || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`
+          : `${fmtMoney(amount, debt.currency)} paid from ${userText(account?.name) || 'the account'}. Remaining: ${fmtMoney(Math.max(0, remaining - amount), debt.currency)}.`);
       }
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
@@ -2233,12 +2234,12 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
   }
 
   const title = mode === 'apply'
-    ? `Apply debt to account — ${debt.name}`
+    ? `Apply debt to account — ${userText(debt.name)}`
     : mode === 'increase'
-      ? `Add more — ${owedToMe ? 'lent more to' : 'borrowed more from'} ${debt.name}`
+      ? `Add more — ${owedToMe ? 'lent more to' : 'borrowed more from'} ${userText(debt.name)}`
       : mode === 'increase-edit'
-        ? `Edit history entry — ${debt.name}`
-        : owedToMe ? `Record received — ${debt.name}` : `Record payment — ${debt.name}`;
+        ? `Edit history entry — ${userText(debt.name)}`
+        : owedToMe ? `Record received — ${userText(debt.name)}` : `Record payment — ${userText(debt.name)}`;
 
   return (
     <Modal title={title} onClose={onClose} dismissible={!busy}>
@@ -2279,7 +2280,7 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
               : (owedToMe ? 'Received into' : 'Paid from')}>
               <select required value={form.account_id} onChange={set('account_id')}>
                 <option value="">Choose account</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}
+                {accounts.map((a) => <option key={a.id} value={a.id}>{userText(a.name)} ({a.currency})</option>)}
               </select>
             </Field>
           )}
@@ -2293,8 +2294,8 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
           <div className="alert alert-info debt-effect field-span" role="status">
             {mode === 'apply'
               ? owedToMe
-                ? <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. The remaining amount stays {fmtMoney(remaining, debt.currency)}.</>
-                : <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {fmtMoney(remaining, debt.currency)}.</>
+                ? <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{userText(account?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. The remaining amount stays {fmtMoney(remaining, debt.currency)}.</>
+                : <>{fmtMoney(amount, debt.currency)} will be added to <strong>{userText(account?.name) || 'the chosen account'}</strong> on {fmtDate(form.date)}. You will still owe {fmtMoney(remaining, debt.currency)}.</>
               : isIncrease
                 ? (<>
                   Total {fmtMoney(debt.amount, debt.currency)} → <strong>{fmtMoney(newTotal, debt.currency)}</strong>.
@@ -2302,13 +2303,13 @@ function DebtActionModal({ mode, debt, entry = null, accounts, onClose, onSaved 
                   {' '}{owedToMe ? 'Received' : 'Paid'} so far stays {fmtMoney(paid, debt.currency)}.
                   {' '}{form.apply
                     ? owedToMe
-                      ? `${fmtMoney(amount, debt.currency)} will be taken from ${account?.name || 'the chosen account'} on ${fmtDate(form.date)}.`
-                      : `${fmtMoney(amount, debt.currency)} will be added to ${account?.name || 'the chosen account'} on ${fmtDate(form.date)}.`
+                      ? `${fmtMoney(amount, debt.currency)} will be taken from ${userText(account?.name) || 'the chosen account'} on ${fmtDate(form.date)}.`
+                      : `${fmtMoney(amount, debt.currency)} will be added to ${userText(account?.name) || 'the chosen account'} on ${fmtDate(form.date)}.`
                     : 'Record only — no account balance will change.'}
                 </>)
                 : owedToMe
-                  ? <>{fmtMoney(amount, debt.currency)} will be added to <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>
-                  : <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{account?.name || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>}
+                  ? <>{fmtMoney(amount, debt.currency)} will be added to <strong>{userText(account?.name) || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>
+                  : <>{fmtMoney(amount, debt.currency)} will be taken from <strong>{userText(account?.name) || 'the chosen account'}</strong>. Remaining becomes {fmtMoney(Math.max(0, remaining - amount), debt.currency)}.</>}
           </div>
           {!accounts.length && mode !== 'increase' && (
             <p className="muted small field-span">Create an account first under Finance → Accounts, then come back here.</p>

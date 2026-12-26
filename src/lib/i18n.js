@@ -246,6 +246,25 @@ export function translateText(text, lang = current) {
   if (!core) return text;
   const wrap = (s) => `${lead}${s}${trail}`;
 
+  // Text the user typed (lib/userText.js) is set aside, the rest is
+  // translated, and it goes back exactly as it was.
+  if (core.includes('\u2068')) {
+    const own = [];
+    const masked = core.replace(/\u2068[^\u2069]*\u2069/g,
+      (m) => `\uE000${own.push(m) - 1}\uE001`);
+    if (own.length) {
+      let done = translateText(masked, code);
+      // No whole-sentence match: known labels beside the name still
+      // translate ("Main (archived)").
+      if (done === masked) {
+        done = masked.split(/(\uE000\d+\uE001)/).map((part) => (
+          exact.has(part.trim()) ? translateText(part, code) : part)).join('');
+      }
+      return wrap(done
+        .replace(/\uE000(\d+)\uE001/g, (m, i) => own[Number(i)] ?? m));
+    }
+  }
+
   const cacheKey = `${code}\u0000${core}`;
   if (translateCache.has(cacheKey)) return wrap(translateCache.get(cacheKey));
   const remember = (value) => {

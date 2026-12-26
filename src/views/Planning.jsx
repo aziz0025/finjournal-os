@@ -10,6 +10,7 @@ import {
   CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../components/charts.jsx';
 import { typeColor } from '../financeTypes.js';
+import { descriptionText, presetText, userText } from '../lib/userText.js';
 
 export const PLAN_KINDS = [
   { id: 'income', label: 'Income', icon: 'budget', color: '#34c795', hint: 'Income you expect to receive.' },
@@ -137,7 +138,7 @@ export default function Planning({ user }) {
   };
   const toggleArchive = (p) => act(
     () => api(`/planning/plans/${p.id}`, { method: 'PUT', body: planPayload({ ...p, archived: !p.archived }) }),
-    p.archived ? `“${p.title}” restored.` : `“${p.title}” archived.`,
+    p.archived ? `“${userText(p.title)}” restored.` : `“${userText(p.title)}” archived.`,
   );
   const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name;
   const adherenceCard = (label, item, tone) => {
@@ -147,7 +148,7 @@ export default function Planning({ user }) {
       <div className="adherence-row">
         <span className={`status-chip ${tone}`}>{label}</span>
         <div className="adherence-main">
-          <strong>{d.name}</strong>
+          <strong>{userText(d.name)}</strong>
           <span className="muted small">
             {[d.kind, d.amountsLabel].filter(Boolean).join(' · ')}
           </span>
@@ -310,7 +311,7 @@ export default function Planning({ user }) {
                       <div className="plan-card-top">
                         <span className="plan-kind-icon plan-kind-icon-colored" style={{ '--kind-color': kind.color }}><Icon name={kind.icon} size={18} /></span>
                         <div className="plan-card-title">
-                          <strong>{p.title}</strong>
+                          <strong>{userText(p.title)}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
                         <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
@@ -345,7 +346,7 @@ export default function Planning({ user }) {
                           ? `Actual is the total of the ${countLabel(linked, 'linked transaction')} (${fmtMoney(p.linked_actual ?? p.actual_amount, base)}) — auto-matched activity is not added on top.`
                           : 'Actual is auto-matched from activity in this plan’s period. Link transactions to set the actual yourself.'}
                       </p>
-                      {p.notes && <p className="muted small plan-notes">{p.notes}</p>}
+                      {p.notes && <p className="muted small plan-notes">{userText(p.notes)}</p>}
                       </div>
                       <div className="plan-card-actions no-print">
                         <button className="btn btn-ghost btn-sm" onClick={() => setLinking(p)}>
@@ -375,12 +376,12 @@ export default function Planning({ user }) {
       {linking && (
         <LinkTransactions plan={linking} month={month} base={base}
           onClose={() => setLinking(null)}
-          onSaved={(n) => { setLinking(null); setNotice(`${n} transaction${n === 1 ? '' : 's'} linked to “${linking.title}”.`); load(); }} />
+          onSaved={(n) => { setLinking(null); setNotice(`${n} transaction${n === 1 ? '' : 's'} linked to “${userText(linking.title)}”.`); load(); }} />
       )}
       {deleting && (
-        <ConfirmDelete name={deleting.title} busy={busy}
+        <ConfirmDelete name={userText(deleting.title)} busy={busy}
           onCancel={() => setDeleting(null)}
-          onConfirm={() => act(() => api(`/planning/plans/${deleting.id}`, { method: 'DELETE' }), `“${deleting.title}” deleted.`, { rethrow: true })
+          onConfirm={() => act(() => api(`/planning/plans/${deleting.id}`, { method: 'DELETE' }), `“${userText(deleting.title)}” deleted.`, { rethrow: true })
             .then(() => setDeleting(null))} />
       )}
     </div>
@@ -422,13 +423,13 @@ function PlanForm({ item, month, base, pickers, onClose, onSaved }) {
       <select value={form[key] ?? ''} onChange={onChange || set(key)} required={required}>
         <option value="">{placeholder}</option>
         {list.filter((x) => !x.archived || String(x.id) === String(form[key]))
-          .map((x) => <option key={x.id} value={x.id}>{x.label || x.name}{x.currency ? ` (${x.currency})` : ''}</option>)}
+          .map((x) => <option key={x.id} value={x.id}>{/account|goal|debt/.test(key) ? userText(x.name) : presetText(x.label || x.name)}{x.currency ? ` (${x.currency})` : ''}</option>)}
       </select>
     </Field>
   );
 
   return (
-    <Modal wide title={item ? `Edit plan — ${item.title}` : 'New plan'} onClose={onClose} dismissible={!busy}>
+    <Modal wide title={item ? `Edit plan — ${userText(item.title)}` : 'New plan'} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
         <div className="form-grid planning-form-grid">
@@ -560,7 +561,7 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
   }
 
   return (
-    <Modal wide title={`Link transactions — ${plan.title}`} onClose={onClose} dismissible={!busy}>
+    <Modal wide title={`Link transactions — ${userText(plan.title)}`} onClose={onClose} dismissible={!busy}>
       <p className="muted" style={{ marginBottom: 16, lineHeight: 1.55 }}>
         Choose the real transactions that count toward this plan. While any transaction is
         linked, the plan’s actual amount is exactly the linked total — auto-matched activity
@@ -588,9 +589,9 @@ function LinkTransactions({ plan, month, base, onClose, onSaved }) {
                 <label key={t.id} className={`link-row ${selected.has(String(t.id)) ? 'is-selected link-row-selected' : ''}`}>
                   <input type="checkbox" checked={selected.has(String(t.id))} onChange={() => toggle(t.id)} />
                   <span className="link-main">
-                    <strong>{t.description || t.category_name || 'Transaction'}</strong>
+                    <strong>{descriptionText(t) || presetText(t.category_name) || 'Transaction'}</strong>
                     <span className="muted small">
-                      {fmtDate(t.date)}{t.category_name ? ` · ${t.category_name}` : ''}{t.account_name ? ` · ${t.account_name}` : ''}
+                      {fmtDate(t.date)}{t.category_name ? ` · ${presetText(t.category_name)}` : ''}{t.account_name ? ` · ${userText(t.account_name)}` : ''}
                     </span>
                   </span>
                   <strong className="amount-nowrap"

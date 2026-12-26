@@ -10,14 +10,14 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.21.0');
-  assert.equal(JSON.parse(read('package.json')).version, '13.21.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.21\.0'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.21\.0"/);
+  assert.equal(APP_VERSION, '13.21.1');
+  assert.equal(JSON.parse(read('package.json')).version, '13.21.1');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.1');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.21\.1'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.21\.1"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.21.0');
+  assert.equal(stamps[stamps.length - 1], '13.21.1');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -68,7 +68,7 @@ test('journal markup stacks entry/exit and titles strategy', () => {
   assert.ok(src.includes('className="journal-entry-line muted"'));
   assert.ok(!src.includes('` → ${fmtNum(t.exit_price, 5)}`'),
     'entry and exit no longer share one nowrap line');
-  assert.ok(src.includes('className="journal-strategy-name" title={t.strategy'));
+  assert.ok(src.includes('className="journal-strategy-name" title={userText(t.strategy)'));
   assert.ok(src.includes('className="muted journal-session"'));
   // Mobile cards untouched: still rendered after the table.
   assert.ok(src.includes('className="journal-cards"'));

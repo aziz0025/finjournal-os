@@ -98,6 +98,7 @@ import {
 import {
   isCacheableGet, mutationInvalidatesCache, queryCache, userIdFromToken,
 } from './lib/queryCache.js';
+import { tableCache, tablesUntouchedBy } from './lib/tableCache.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
 /* v13.17.9 shared query cache: instant page navigation from one
@@ -105,7 +106,8 @@ import { normalizeLanguage } from './lib/i18n.js';
  * safety rules (sign-out clears, mutations invalidate, exactness-
  * critical reads are never cached). */
 export function setCacheUser(userId) { queryCache.setUser(userId); }
-export function clearApiCache() { queryCache.clear(); }
+export function clearApiCache() { queryCache.clear(); tableCache.clear(); }
+function forgetCacheUser() { queryCache.setUser(null); tableCache.clear(); }
 export function peekCached(path) {
   ensureCacheUser();
   return isCacheableGet(path) ? queryCache.peek(path) : undefined;
@@ -162,7 +164,7 @@ export function setToken(token) {
   } else {
     // Sign-out: the shared page cache is cleared with the session,
     // so the next person on this device never sees these figures.
-    queryCache.setUser(null);
+    forgetCacheUser();
     store?.removeItem(TOKEN_KEY);
     if (supabase && !suppressSignOut) {
       supabase.auth.signOut().catch(() => {});
@@ -173,7 +175,7 @@ function storeSessionToken(session) {
   if (session?.access_token) storage()?.setItem(TOKEN_KEY, session.access_token);
 }
 async function clearSession() {
-  queryCache.setUser(null);
+  forgetCacheUser();
   storage()?.removeItem(TOKEN_KEY);
   if (supabase) {
     suppressSignOut = true;
@@ -372,23 +374,38 @@ async function unwrap(promise, fallbackStatus = 500) {
   if (error) throw mapDbError(error, fallbackStatus);
   return data;
 }
+/**
+ * Every matching row. Each page continues after the last id of the
+ * page before, so a row can never be skipped or read twice, even when
+ * something is added or deleted meanwhile (v13.21.1). Rows come back
+ * oldest first.
+ */
 async function selectAll(table, build) {
   const rows = [];
   const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
+  for (let lastId = null; ;) {
     let query = supabase.from(table).select('*');
     if (build) query = build(query);
-    const data = await unwrap(query.range(from, from + pageSize - 1));
-    rows.push(...(data || []));
+    if (lastId !== null) query = query.gt('id', lastId);
+    const data = await unwrap(query.order('id', { ascending: true }).limit(pageSize));
+    for (const row of data || []) rows.push(row);
     if (!data || data.length < pageSize) break;
+    lastId = data[data.length - 1].id;
   }
-  return rows;
+  return rows.sort((a, b) => {
+    const [x, y] = [String(a.created_at || ''), String(b.created_at || '')];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
 }
-const ownRows = (ctx, table, build) => selectAll(table, (query) => {
-  let q = query.eq('user_id', ctx.user.id);
-  if (build) q = build(q);
-  return q;
-});
+const ownRows = (ctx, table, build) => {
+  const load = () => selectAll(table, (query) => {
+    const q = query.eq('user_id', ctx.user.id);
+    return build ? build(q) : q;
+  });
+  // Page reads share one read per table; changes read fresh.
+  return ctx.sharedReads && !build
+    ? tableCache.read(ctx.user.id, table, load) : load();
+};
 async function getOwned(ctx, table, id, message = 'Not found.') {
   if (id === null || id === undefined || id === '') notFound(message);
   const { data, error } = await supabase.from(table).select('*')
@@ -671,6 +688,9 @@ const fxQuiet = (fx) => ({
   convertBetween: (amount, from, to, date) => fx.convertBetween(amount, from, to, date),
 });
 function parseLimitOffset(query, defaultLimit = 500, maxLimit = 2000) {
+  // The app's own lists ask for everything; they show 100 rows at a
+  // time with "Show more" (v13.21.1).
+  if (query.get('limit') === 'all') return { limit: Infinity, offset: 0 };
   const limit = query.get('limit') === null ? defaultLimit : Number(query.get('limit'));
   const offset = query.get('offset') === null ? 0 : Number(query.get('offset'));
   if (!Number.isInteger(limit) || limit < 1 || limit > maxLimit) {
@@ -757,11 +777,18 @@ async function currentSession() {
  * owner/admin/manager/support, audit = owner/admin/manager. Module
  * bypass is owner/admin only (ctx.isAdmin).
  */
+/* True only while a cacheable page read builds its context (set and
+ * read in the same tick, see route()). */
+let nextContextShares = false;
 async function requireContext({ module = null, admin = false, staff = false, audit = false } = {}) {
+  const sharedReads = nextContextShares;
+  nextContextShares = false;
   const session = await currentSession();
   if (!session?.user) fail(401, STATUS_MESSAGES[401], 'unauthorized');
   storeSessionToken(session);
-  const profile = await fetchProfile(session.user.id);
+  const readProfile = async () => [await fetchProfile(session.user.id)];
+  const [profile] = await (sharedReads
+    ? tableCache.read(session.user.id, 'own profile', readProfile) : readProfile());
   if (!profile) fail(401, STATUS_MESSAGES[401], 'unauthorized');
   if (profile.status !== 'approved') {
     const message = profile.status === 'pending'
@@ -781,6 +808,7 @@ async function requireContext({ module = null, admin = false, staff = false, aud
     isAdmin: isAdminLevel(role),
     isStaff: isStaff(role),
     canViewAudit: canViewAudit(role),
+    sharedReads,
   };
   ctx.today = todayInTz(ctx.timezone);
   ctx.currentMonth = ctx.today.slice(0, 7);
@@ -995,6 +1023,7 @@ async function loadHierarchy(ctx) {
   const presentKeys = new Set(typeRows.map((r) => r.system_key).filter(Boolean));
   if (TYPE_STRUCTURE.some((t) => !presentKeys.has(t.key))) {
     try { await supabase.rpc('seed_user_types', { p_user_id: ctx.user.id }); } catch { /* RLS/old schema */ }
+    tableCache.clear();
     [typeRows, subtypeRows] = await Promise.all([
       ownRows(ctx, 'transaction_types'), ownRows(ctx, 'subtypes'),
     ]);
@@ -1508,17 +1537,38 @@ async function effectsSupported() {
   return false;
 }
 const hasLinks = (tx) => Boolean(tx?.goal_id || tx?.debt_id);
-/** The exact amounts `tx` adds to its goal / debt (null = no link). */
-async function linkedEffects(ctx, tx, fx = null) {
+function missingRateError(from, to) {
+  validationError(`There is no exchange rate between ${from} and ${to} for this date. `
+    + 'Add it in Settings under Exchange rates, then save again.');
+}
+/**
+ * The exact amounts `tx` adds to its goal / debt (null = no link).
+ * Without an exchange rate nothing may be saved as "0": the payment
+ * would exist but the goal/debt would not move (v13.21.1). Editing
+ * only the text of a saved row keeps the amount it recorded.
+ */
+async function linkedEffects(ctx, tx, previous = null) {
   if (!hasLinks(tx)) return { goal_effect: null, debt_effect: null };
-  const rates = fx || await fxFor(ctx);
+  const rates = await fxFor(ctx);
+  const sameMoney = previous && previous.amount === tx.amount
+    && previous.currency === tx.currency && previous.date === tx.date
+    && previous.direction === tx.direction;
+  const effect = (row, linkKey, effectKey, contribution) => {
+    if (!row) return null;
+    const opening = linkKey === 'debt_id' && tx.debt_event === 'opening';
+    if (!opening && rates.convertBetween(num(tx.amount), tx.currency, row.currency, tx.date) === null) {
+      if (sameMoney && sameId(previous[linkKey], tx[linkKey])) return previous[effectKey] ?? 0;
+      missingRateError(tx.currency, row.currency);
+    }
+    return r8(contribution(tx, row, rates));
+  };
   const [goal, debt] = await Promise.all([
     tx.goal_id ? getOwnedOrNull(ctx, 'goals', tx.goal_id) : null,
     tx.debt_id ? getOwnedOrNull(ctx, 'debts', tx.debt_id) : null,
   ]);
   return {
-    goal_effect: goal ? r8(goalContribution(tx, mapGoal(goal), rates)) : null,
-    debt_effect: debt ? r8(debtContribution(tx, mapDebt(debt), rates)) : null,
+    goal_effect: effect(goal && mapGoal(goal), 'goal_id', 'goal_effect', goalContribution),
+    debt_effect: effect(debt && mapDebt(debt), 'debt_id', 'debt_effect', debtContribution),
   };
 }
 /**
@@ -2130,11 +2180,10 @@ async function transactionUpdate(ctx, id, body) {
   values.note = values.notes;
   await validateDebtIncreaseTxEdit(ctx, existing, values);
   if ((hasLinks(existing) || hasLinks(values)) && await effectsSupported()) {
+    const effects = await linkedEffects(
+      ctx, mapTransaction({ ...existingRow, ...values }), existing);
     await ensureEffectsRecorded(ctx, [existing]);
-    const atomicRow = await updateRow('transactions', id, {
-      ...values,
-      ...await linkedEffects(ctx, mapTransaction({ ...existingRow, ...values })),
-    });
+    const atomicRow = await updateRow('transactions', id, { ...values, ...effects });
     const saved = mapTransaction(atomicRow);
     await syncDebtAfterOpeningTxEdit(ctx, existing, saved);
     return serializeTransaction(saved, hierarchy);
@@ -3232,8 +3281,14 @@ async function debtPayment(ctx, id, body) {
   if (!accountId) validationError('Please choose an account for this payment.');
   const account = await getOwned(ctx, 'accounts', accountId);
   const amount = positiveAmount(body?.amount);
+  const currency = cleanCurrency(body?.currency, { fallback: debt.currency || account.currency });
+  const date = cleanDate(body?.date, { fallback: ctx.today });
   const remaining = debt.amount - debt.paid_amount;
-  if (amount > remaining + 0.005) {
+  // The remaining amount is in the debt's currency; compare like with
+  // like (v13.21.1).
+  const inDebtCurrency = (await fxFor(ctx)).convertBetween(amount, currency, debt.currency, date);
+  if (inDebtCurrency === null) missingRateError(currency, debt.currency);
+  if (inDebtCurrency > remaining + 0.005) {
     validationError(`The payment is more than the remaining amount (${r2(Math.max(remaining, 0)).toFixed(2)} ${debt.currency}).`);
   }
   const { type, subtype } = await debtSubtype(ctx, debt.direction);
@@ -3241,9 +3296,7 @@ async function debtPayment(ctx, id, body) {
     user_id: ctx.user.id, account_id: accountId, category_id: cleanId(body?.category_id),
     type_id: type?.id || null, subtype_id: subtype?.id || null, type_key: 'debt',
     direction: debtSettlementDirection(debt.direction), goal_id: null, debt_id: debt.id,
-    debt_event: 'settlement', amount,
-    currency: cleanCurrency(body?.currency, { fallback: debt.currency || account.currency }),
-    occurred_on: cleanDate(body?.date, { fallback: ctx.today }),
+    debt_event: 'settlement', amount, currency, occurred_on: date,
     description: cleanText(body?.description, { max: 500 })
       || (debt.direction === 'owed_by_me' ? `Repaid ${debt.name}` : `Repayment from ${debt.name}`),
     notes: cleanText(body?.notes, { max: 10000 }),
@@ -6734,7 +6787,7 @@ async function reportEmail(ctx, query, body) {
 
 async function adminUsers(ctx, query) {
   const { limit, offset } = parseLimitOffset(query, 500, 1000);
-  const profiles = await selectAll('profiles', (q) => q.order('created_at', { ascending: true }));
+  const profiles = await selectAll('profiles');
   profiles.sort(byCreated);
   return profiles.slice(offset, offset + limit).map((profile) => serializeUser(profile));
 }
@@ -6938,7 +6991,7 @@ async function adminAuditLog(ctx, query) {
     validationError('Please filter by only one event type.');
   }
   const grouped = truthy(query.get('grouped'));
-  const rows = await selectAll('audit_log', (q) => q.order('created_at', { ascending: false }));
+  const rows = (await selectAll('audit_log')).reverse();
   rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))
     || String(b.id).localeCompare(String(a.id)));
   const eventTypeCounts = new Map();
@@ -8650,7 +8703,7 @@ function withTimeout(promise, timeoutMs) {
 function handleUnauthorized(error, pathname, options) {
   if (error?.status === 401 && !options?.skipAuthRedirect
     && !PUBLIC_AUTH_PATHS.has(pathname) && getToken()) {
-    queryCache.setUser(null);
+    forgetCacheUser();
     storage()?.removeItem(TOKEN_KEY);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('finjournal:unauthorized'));
@@ -8663,13 +8716,19 @@ export async function api(path, options = {}) {
   const { pathname, query } = parsePath(path);
   const method = String(options.method || 'GET').toUpperCase();
   const isForm = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const run = () => withTimeout(
-    route(method, pathname, query, isForm ? null : options.body ?? null,
-      isForm ? options.body : null, options.onProgress),
-    options.timeoutMs,
-  );
+  const cacheable = method === 'GET' && options.cache !== false && isCacheableGet(path);
+  const run = () => {
+    nextContextShares = cacheable && !options.fresh;
+    try {
+      return withTimeout(
+        route(method, pathname, query, isForm ? null : options.body ?? null,
+          isForm ? options.body : null, options.onProgress),
+        options.timeoutMs,
+      );
+    } finally { nextContextShares = false; }
+  };
   try {
-    if (method === 'GET' && options.cache !== false && isCacheableGet(path)) {
+    if (cacheable) {
       ensureCacheUser();
       const hit = queryCache.lookup(path);
       if (hit.state === 'fresh') return hit.value;
@@ -8683,8 +8742,13 @@ export async function api(path, options = {}) {
       }
       return await queryCache.fetchThrough(path, run);
     }
-    const result = await run();
-    if (mutationInvalidatesCache(path, method)) {
+    const changes = mutationInvalidatesCache(path, method);
+    let result;
+    try { result = await run(); } finally {
+      // Also after an error: part of the change may have been saved.
+      if (changes) tableCache.clear(tablesUntouchedBy(path));
+    }
+    if (changes) {
       // A figure the user just changed must never be shown stale:
       // drop the shared cache; the app re-warms main pages quietly.
       queryCache.clear();
@@ -8726,6 +8790,7 @@ export async function apiUpload(path, formData, onProgress, options = {}) {
     onProgress?.(100);
     if (mutationInvalidatesCache(path, 'POST')) {
       queryCache.clear();
+      tableCache.clear(tablesUntouchedBy(path));
       emitCacheEvent('finjournal:cache-invalidated', { path, method: 'POST' });
     }
     return result;

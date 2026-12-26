@@ -16,6 +16,7 @@ import {
   consecutiveLosses, drawdownRecovery, expectancy, marginRequired,
   pipMoves, pipValue, positionSize, presetFor, riskReward,
 } from '../tradingTools.js';
+import { userText } from '../lib/userText.js';
 
 /**
  * Trading -> Tools (v9). Manual-journal companion calculators:
@@ -427,7 +428,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       });
       await onPlannedSaved?.(); // journal refresh before the success notice
       setPlanNotice(`Pending ${orderTypeLabel(form.planOrderType || 'buy_limit')} order on `
-        + `${form.planSymbol} saved to your journal${planAccount ? ` (${accountLabel(planAccount)})` : ''}. `
+        + `${form.planSymbol} saved to your journal${planAccount ? ` (${userText(accountLabel(planAccount))})` : ''}. `
         + 'Activate it there when the order fills.');
     } catch (e) {
       // Graceful: the plan stays on screen, nothing is lost.
@@ -470,7 +471,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 <option value="">Manual balance / leverage</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {accountLabel(a)} · {fmtLeverage(a.leverage)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                    {userText(accountLabel(a))} · {fmtLeverage(a.leverage)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
                   </option>
                 ))}
               </select>
@@ -784,7 +785,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   <option value="">No account</option>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {accountLabel(a)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                      {userText(accountLabel(a))}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
                     </option>
                   ))}
                 </select>
@@ -794,7 +795,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                       ? 'Your default account is preselected — change it if this plan belongs elsewhere.'
                       : 'This plan will be saved to the account selected above.')
                     : explicitDefault
-                      ? `No account selected. Your default account is ${accountLabel(explicitDefault)}.`
+                      ? `No account selected. Your default account is ${userText(accountLabel(explicitDefault))}.`
                       : 'No account selected, and no default account is set in Trading → Accounts.'}
                 </span>
               </Field>
