@@ -6,12 +6,12 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.4');
+  assert.equal(APP_VERSION, '13.19.5');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[1234])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[12345])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.7.0'), `${f} has no stale version`);
   }
 });

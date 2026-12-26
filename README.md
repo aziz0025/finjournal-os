@@ -1859,6 +1859,26 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.5 (Framed mother candles, frontend only)
+
+User chose the first mother-candle sample («بنظرم این بهتر است») —
+no data, SQL, Edge Function or secret change (schema_version
+stays 13.18.1; the `market-prices` bundle stays v13.19.2,
+redeploy still pending), 1px box border unchanged:
+
+- Cash flow, Money composition, Planned vs actual and Work hours
+  now draw ONE framed mother candle per category: a tall rounded
+  outline (bright blue border, Jet Black inside) whose height is
+  the largest series value, with the series bars side by side
+  inside it, bottom-aligned, rounded tops, heights proportional.
+  Wide candles kept (maxBarSize 120); Net line, exact tooltips,
+  Work hours total footer and alignment rule unchanged. Zero
+  values draw no inner bar; debt never negative.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.5.txt`, wait
+for Pages, open the app: it updates itself, starts on Home,
+shows 13.19.5.
+
 ## Upgrade to v13.19.4 (Blank paired charts fix + wider mother candles, frontend only)
 
 Regression fix — no data, SQL, Edge Function or secret change

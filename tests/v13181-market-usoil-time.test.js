@@ -27,23 +27,23 @@ const view = read('src/views/Market.jsx');
 const delta = read('upgrade-v13.18.1.sql');
 
 test('v13.18.1 schema/edge copies; frontend moved to v13.18.2', () => {
-  assert.equal(APP_VERSION, '13.19.4');
+  assert.equal(APP_VERSION, '13.19.5');
   for (const f of [
     'package.json', 'package-lock.json', 'index.html',
     'public/version.json', 'public/sw.js', 'src/styles.css',
-    'README.md', 'UPLOAD-LIST-v13.19.4.txt',
-  ]) assert.ok(read(f).includes('13.19.4'), f);
+    'README.md', 'UPLOAD-LIST-v13.19.5.txt',
+  ]) assert.ok(read(f).includes('13.19.5'), f);
   for (const f of [
     'setup.sql', 'upgrade.sql', 'upgrade-v13.18.1.sql',
     'supabase/migrations/0033_v13_18_1_market_usoil_time.sql',
     'edge-functions/market-prices.ts', 'UPLOAD-LIST-v13.18.1.txt',
-  ]) assert.ok(/13\.(?:18\.[1234]|19\.[1234])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.4"/);
+  ]) assert.ok(/13\.(?:18\.[1234]|19\.[12345])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.5');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.5'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.5"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.4');
+  assert.equal(stamps[stamps.length - 1], '13.19.5');
   assert.ok(bundle.startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
 });

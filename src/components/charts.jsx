@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import {
   chartDateLabel, countLabel, fmtDate, fmtMoney,
-  fmtPct, monthLabel, nestedCandleOrder, normalizeZero,
+  fmtPct, framedCandleLayout, monthLabel, normalizeZero,
 } from '../utils.js';
 import { Icon } from './ui.jsx';
 import { getLocale, getNumberLocale } from '../lib/i18n.js';
@@ -298,42 +298,36 @@ export const signedBarShape = (orientation) => (props) => {
   return <path d={roundedBarPath(x, y, width, height, 4, corners)} fill={fill} />;
 };
 
-/* ---------------- mother candles (v13.19.3, user-approved sample) ----------------
- * Wherever several series share one category, the bars nest: the
- * largest value is the widest candle at the back (the mother),
- * each smaller value sits in front of it, narrower, all sharing
- * the same left edge and the same bottom baseline, rounded tops,
- * height proportional to the value. Sorting is per category
- * (descending, back to front) so every candle stays visible even
- * when the largest series changes from month to month. One dummy
- * Bar carries the category maximum and its shape draws every
- * series candle, because fixed JSX Bar order cannot re-layer per
- * category. Zero values draw nothing but stay in tooltip/legend;
+/* ---------------- mother candles (v13.19.5, user's chosen sample) ----------------
+ * Wherever several series share one category, each category gets
+ * ONE big framed mother candle: a tall rounded outline (bright
+ * blue #35A2F5 border, Jet Black #0A0A0A inside) whose height is
+ * the largest series value, with the series bars side by side
+ * inside it in series order, bottom-aligned, rounded tops,
+ * heights proportional to values. One dummy Bar carries the
+ * category maximum and its shape draws frame + inner bars.
+ * Zero values draw no inner bar but stay in tooltip/legend;
  * debt values arrive as positive magnitudes, never negative. */
 const motherCandleShape = (series) => (props) => {
   const { x, y, width, height, payload } = props;
-  const max = Math.abs(num(payload?.__motherMax));
-  if (!width || !height || !max) return null;
-  const zeroY = y + height;
-  const scale = height / max;
-  const ordered = nestedCandleOrder(series.map((s) => ({
+  const layout = framedCandleLayout(series.map((s) => ({
     key: s.key,
     value: s.value ? s.value(payload) : num(payload?.[s.key]),
     fill: typeof s.fill === 'function' ? s.fill(payload) : s.fill,
-  })));
+  })), { x, y, width, height });
+  if (!layout) return null;
+  const f = layout.frame;
   return (
     <g>
-      {ordered.map((e) => {
-        const h = Math.abs(e.value) * scale;
-        const w = Math.max(3, width * e.widthFraction);
-        const top = e.value < 0 ? zeroY : zeroY - h;
-        const corners = e.value < 0
-          ? [false, false, true, true] : [true, true, false, false];
-        return (
-          <path key={e.key} fill={e.fill}
-            d={roundedBarPath(x, top, w, h, Math.min(7, w / 2.6), corners)} />
-        );
-      })}
+      <rect x={f.x} y={f.y} width={f.width} height={f.height}
+        rx={f.radius} ry={f.radius}
+        fill="#0A0A0A" stroke="#35A2F5" strokeWidth={1.5} />
+      {layout.bars.map((b) => (
+        <path key={b.key} fill={b.fill}
+          d={roundedBarPath(b.x, b.y, b.width, b.height,
+            Math.min(5, b.width / 2.6),
+            b.negative ? [false, false, true, true] : [true, true, false, false])} />
+      ))}
     </g>
   );
 };
@@ -491,8 +485,8 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
   const hasDebt = !hasSplitDebt && raw.some((r) => r.debt !== 0);
   const hasAny = raw.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received || r.net);
   const subtitle = sub ?? ((hasSaving || hasDebt || hasSplitDebt)
-    ? 'Income, expenses, saving and debt each month as nested candles — the largest is the mother candle behind, smaller candles in front — with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.'
-    : 'Monthly income and expenses as nested candles — the larger is the mother candle behind — with the net result as a line.');
+    ? 'Income, expenses, saving and debt each month inside one mother candle — the frame is the largest value, the bars inside stand side by side — with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.'
+    : 'Monthly income and expenses inside one mother candle — the frame is the larger value, the bars inside stand side by side — with the net result as a line.');
   const series = [
     { key: 'income', name: 'Income', fill: CH.income },
     { key: 'expense', name: 'Expenses', fill: CH.expense },
@@ -564,7 +558,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
   return (
     <ChartCard title={title} sub={sub} size="chart-box-sm"
       empty={!hasAny ? 'No composition data yet' : null}
-      emptyHint="Once transactions are recorded, each month’s make-up will nest here as mother candles."
+      emptyHint="Once transactions are recorded, each month’s make-up will stand here inside mother candles."
       footer={<MotherLegend series={series} />}>
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="18%">
         <CartesianGrid {...gridProps} />
@@ -904,8 +898,8 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'Actua
   );
 }
 
-/** Planned vs actual as nested mother candles: the larger of the
-    two is the widest candle behind, the smaller in front.
+/** Planned vs actual as framed mother candles: the frame is the
+    larger of the two, both bars stand side by side inside it.
     rows: [{label|name|kind, planned, actual, …}] */
 export function PlannedActualChart({ rows, base, title = 'Planned vs actual', sub = 'What you planned against what really happened.', emptyTitle = 'Nothing planned yet', emptyHint = 'Add a budget or plan and planned vs actual will chart here.' }) {
   const raw = (rows || []).map(paRow).filter((r) => r.planned || r.actual)
@@ -1084,13 +1078,13 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
 
 /* ---------------- v4: work hours ---------------- */
 /**
- * Weekly (or daily) hours as nested mother candles: regular and
- * overtime nest (larger behind, smaller in front); the tooltip
+ * Weekly (or daily) hours as framed mother candles: regular and
+ * overtime stand side by side inside the frame; the tooltip
  * footer keeps the exact total. rows: [{week_start|date, hours,
  * overtime_hours}] · contractHours draws a target line.
  */
 export function WorkHoursChart({
-  rows, title = 'Hours per week', sub = 'Regular and overtime hours as nested candles — the larger behind, the smaller in front.',
+  rows, title = 'Hours per week', sub = 'Regular and overtime hours inside one mother candle — the frame is the larger value, the bars inside stand side by side.',
   contractHours, emptyTitle = 'No hours recorded yet',
   emptyHint = 'Log a shift and your weekly hours will chart here.',
 }) {

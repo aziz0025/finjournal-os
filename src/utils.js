@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.19.4';
+export const APP_VERSION = '13.19.5';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -192,19 +192,44 @@ export function heatmapMonth(row) {
 }
 
 /**
- * Mother-candle order (v13.19.3): sort series descending by
- * magnitude so the largest is the widest candle at the back and
- * each smaller one sits in front, narrower. Zero values draw
- * nothing (they stay in tooltip/legend).
+ * Framed mother candle (v13.19.5, user's chosen sample): one tall
+ * rounded outline frame per category whose height is the largest
+ * series value, with every series bar side by side INSIDE it in
+ * series order, bottom-aligned on a shared baseline, heights
+ * proportional to values. Zero values keep their slot empty (they
+ * stay in tooltip/legend); a negative value (Planned vs actual)
+ * hangs below the frame baseline, never drawn as positive.
+ * Pure geometry so tests can assert frame + inner bars exactly.
  */
-export function nestedCandleOrder(entries) {
-  return (entries || [])
-    .filter((e) => Number(e.value) !== 0 && Number.isFinite(Number(e.value)))
-    .sort((a, b) => Math.abs(Number(b.value)) - Math.abs(Number(a.value)))
-    .map((e, rank) => ({
-      ...e, rank,
-      widthFraction: Math.max(0.34, 1 - rank * 0.17),
-    }));
+export function framedCandleLayout(entries, box) {
+  const { x, y, width, height } = box || {};
+  const list = entries || [];
+  const max = Math.max(0, ...list.map((e) => Math.abs(Number(e.value) || 0)));
+  if (!width || !height || !max || !list.length) return null;
+  const padX = Math.min(10, Math.max(3, width * 0.08));
+  const padTop = Math.min(10, Math.max(3, height * 0.05));
+  const padBottom = Math.min(10, Math.max(3, height * 0.05));
+  const gap = Math.min(7, Math.max(2, width * 0.05));
+  const innerW = Math.max(0, width - padX * 2);
+  const barW = Math.max(2, (innerW - gap * (list.length - 1)) / list.length);
+  const baseline = y + height - padBottom;
+  const scale = Math.max(0, height - padTop - padBottom) / max;
+  const bars = [];
+  list.forEach((e, i) => {
+    const value = Number(e.value) || 0;
+    if (!value || !Number.isFinite(value)) return;
+    const h = Math.abs(value) * scale;
+    bars.push({
+      ...e, value,
+      x: x + padX + i * (barW + gap),
+      y: value < 0 ? baseline : baseline - h,
+      width: barW, height: h, negative: value < 0,
+    });
+  });
+  return {
+    frame: { x, y, width, height, radius: Math.min(12, width / 2) },
+    baseline, bars,
+  };
 }
 
 /** Signed debt net, e.g. "+50.00 EUR" / "−50.00 EUR" / "0.00 EUR". */

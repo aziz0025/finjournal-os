@@ -37,7 +37,7 @@ const report = {
 const rawOf = async (blob) => Buffer.from(await blob.arrayBuffer()).toString('latin1');
 const pageCount = (raw) => Number(raw.match(/\/Count (\d+)/)[1]);
 
-test('v13.0 version', () => assert.equal(APP_VERSION, '13.19.4'));
+test('v13.0 version', () => assert.equal(APP_VERSION, '13.19.5'));
 
 test('v13.0 PDF: compact standard document typography', async () => {
   const raw = await rawOf(buildReportPdfBlob(report, []));

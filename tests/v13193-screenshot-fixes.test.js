@@ -2,15 +2,15 @@
 // 1+2 Alignment rule: side-by-side boxes equal width, same top,
 //     same bottom/height (Budget vs actual / Budget trend pair was
 //     misaligned on iPad: 2-line vs 1-line subtitle).
-// 3   Mother candles: nested overlapping bars, largest widest at
-//     back, smaller in front narrower, same left edge + baseline.
+// 3   Mother candles: v13.19.5 framed style (user's chosen
+//     first sample) — blue frame = largest, bars side by side inside.
 // 4   Top spending categories split Needed (pale) / Wanted (bold).
 // 5   Heatmap total = expenses + saving set aside + debt paid,
 //     percent of income precise to 2 decimals.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { APP_VERSION, heatmapMonth, nestedCandleOrder } from '../src/utils.js';
+import { APP_VERSION, framedCandleLayout, heatmapMonth } from '../src/utils.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
@@ -18,14 +18,14 @@ const layer = css.slice(css.indexOf('v13.19.3 — Screenshot fixes'));
 const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
-test('v13.19.4 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.4');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.4');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.4');
-  assert.match(read('index.html'), /name="app-version" content="13.19.4"/);
+test('v13.19.5 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.5');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.5');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.5');
+  assert.match(read('index.html'), /name="app-version" content="13.19.5"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
-  assert.ok(read('UPLOAD-LIST-v13.19.4.txt').includes('13.19.4'));
+  assert.ok(read('UPLOAD-LIST-v13.19.5.txt').includes('13.19.5'));
 });
 
 test('alignment: equal columns + stretch + reserved subtitle space', () => {
@@ -43,28 +43,38 @@ test('alignment: equal columns + stretch + reserved subtitle space', () => {
   assert.match(layer, /\.chart-pair \.chart-box,\.chart-pair \.chart-empty-box,[^{]*\{\s*flex:1 1 auto;height:auto\}/);
 });
 
-test('mother candles: nested order largest-back, narrower in front', () => {
-  {
-    const ordered = nestedCandleOrder([
-      { key: 'saving', value: 100 },
-      { key: 'income', value: 1000 },
-      { key: 'debt', value: 0 },
-      { key: 'expense', value: 600 },
-    ]);
-    assert.deepEqual(ordered.map((e) => e.key), ['income', 'expense', 'saving']);
-    assert.equal(ordered[0].widthFraction, 1);
-    assert.ok(ordered[1].widthFraction < ordered[0].widthFraction);
-    assert.ok(ordered[2].widthFraction < ordered[1].widthFraction);
-    // Largest changes per category: expense becomes the mother.
-    const flipped = nestedCandleOrder([
-      { key: 'income', value: 500 }, { key: 'expense', value: 900 },
-    ]);
-    assert.equal(flipped[0].key, 'expense');
+test('mother candles: framed, bars side by side inside', () => {
+  const layout = framedCandleLayout([
+    { key: 'income', value: 1000 },
+    { key: 'expense', value: 600 },
+    { key: 'saving', value: 0 },
+    { key: 'debt', value: 250 },
+  ], { x: 10, y: 20, width: 120, height: 200 });
+  // Frame = category box (height of largest value), rounded.
+  assert.deepEqual(
+    [layout.frame.x, layout.frame.y, layout.frame.width, layout.frame.height],
+    [10, 20, 120, 200]);
+  assert.ok(layout.frame.radius > 0);
+  // Inner bars in series order, zero skipped, side by side inside.
+  assert.deepEqual(layout.bars.map((b) => b.key), ['income', 'expense', 'debt']);
+  for (let i = 1; i < layout.bars.length; i += 1) {
+    assert.ok(layout.bars[i].x > layout.bars[i - 1].x, 'left to right');
+    assert.ok(layout.bars[i].x >= layout.bars[i - 1].x + layout.bars[i - 1].width,
+      'no overlap');
   }
-  // Shape draws every series from the same left edge + baseline.
-  assert.match(charts, /const zeroY = y \+ height;/);
-  assert.match(charts, /roundedBarPath\(x, top, w, h/);
-  assert.match(read('src/utils.js'), /widthFraction: Math\.max\(0\.34, 1 - rank \* 0\.17\)/);
+  for (const b of layout.bars) {
+    assert.ok(b.x > layout.frame.x && b.x + b.width < layout.frame.x + layout.frame.width,
+      'inside frame horizontally');
+    assert.equal(b.y + b.height, layout.baseline, 'shared baseline');
+    assert.ok(b.y > layout.frame.y, 'below frame top');
+  }
+  // Heights proportional to values.
+  assert.ok(Math.abs(layout.bars[1].height / layout.bars[0].height - 0.6) < 1e-9);
+  assert.ok(Math.abs(layout.bars[2].height / layout.bars[0].height - 0.25) < 1e-9);
+  // Shape: blue frame, Jet Black inside, inner bars from layout.
+  assert.match(charts, /fill="#0A0A0A" stroke="#35A2F5" strokeWidth=\{1\.5\}/);
+  assert.match(charts, /framedCandleLayout\(series\.map/);
+  assert.ok(!charts.includes('nestedCandleOrder'), 'nested style gone');
   // All multi-series vertical charts use mother candles; no stacks.
   assert.ok(!charts.includes('stackId="mix"'), 'composition no longer stacked');
   assert.ok(!charts.includes('stackId="hours"'), 'work hours no longer stacked');

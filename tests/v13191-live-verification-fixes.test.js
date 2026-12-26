@@ -8,17 +8,17 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.19.2 — Live-verification'));
 
-test('v13.19.4 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.4');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.4');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.4');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.4'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.4"/);
+test('v13.19.5 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.5');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.5');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.5');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.5'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.5"/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.4');
+  assert.equal(stamps[stamps.length - 1], '13.19.5');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
-  assert.ok(read('README.md').includes('Upgrade to v13.19.4'));
-  assert.ok(read('UPLOAD-LIST-v13.19.4.txt').includes('13.19.4'));
+  assert.ok(read('README.md').includes('Upgrade to v13.19.5'));
+  assert.ok(read('UPLOAD-LIST-v13.19.5.txt').includes('13.19.5'));
 });
 
 test('journal actions column contains all buttons; shares sum to 100', () => {
