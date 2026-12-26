@@ -6,6 +6,7 @@ import {
 } from '../financeTypes.js';
 import { countLabel } from '../utils.js';
 import { Empty, ErrorBox, Field, Icon, Loading, Modal, useNotice } from './ui.jsx';
+import { presetText } from '../lib/userText.js';
 
 /**
  * Types & Subtypes manager: Type → Subtype → Category.
@@ -83,7 +84,7 @@ export default function TypesManager({ onChanged, compact = false }) {
           method: 'PATCH', body: { archived: !item.archived },
         });
       }
-      await refresh(`${item.name} ${item.archived ? 'restored' : 'archived'}.`);
+      await refresh(`${presetText(item.name)} ${item.archived ? 'restored' : 'archived'}.`);
     } catch (e) { setError(describeError(e)); } finally { setBusyId(''); }
   }
 
@@ -107,7 +108,7 @@ export default function TypesManager({ onChanged, compact = false }) {
     try {
       const path = kind === 'category' ? `/categories/${item.id}` : `/finance/${kind === 'type' ? 'types' : 'subtypes'}/${item.id}`;
       await api(path, { method: 'DELETE' });
-      await refresh(`${item.name} deleted.`);
+      await refresh(`${presetText(item.name)} deleted.`);
     } catch (e) {
       setHierarchy(previous);
       // The server refuses while children/transactions still use it —
@@ -426,7 +427,7 @@ function TypeForm({ editing, hierarchy, onClose, onSaved }) {
         if (isEdit) await api(`/categories/${item.id}`, { method: 'PUT', body });
         else await api('/categories', { method: 'POST', body });
       }
-      onSaved(`${form.name.trim()} ${isEdit ? 'saved' : 'added'}.`);
+      onSaved(`${presetText(form.name.trim())} ${isEdit ? 'saved' : 'added'}.`);
     } catch (err) { setError(describeError(err)); } finally { setBusy(false); }
   }
 

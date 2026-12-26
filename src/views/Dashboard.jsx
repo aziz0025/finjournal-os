@@ -19,6 +19,7 @@ import {
 import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
 import { SessionStrip } from './MarketClock.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
+import { presetText, userText } from '../lib/userText.js';
 
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 const num = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -318,11 +319,11 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             <div className="card" style={{ marginTop: 16 }}>
               <h3>Spending by category — {monthLabel(month)}</h3>
               {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).slice(0, 8).map((c) => {
-                const path = [c.raw?.type_name || c.type, c.raw?.subtype_name,
+                const path = [presetText(c.raw?.type_name || c.type), presetText(c.raw?.subtype_name),
                   c.raw?.direction ? directionLabel(c.raw.direction) : null].filter(Boolean).join(' · ');
                 return (
                   <div className="list-item" key={`${c.name}-${path}`}>
-                    <span>{c.name}{path ? <span className="muted small"> · {path}</span> : null}</span>
+                    <span>{presetText(c.name)}{path ? <span className="muted small"> · {path}</span> : null}</span>
                     <strong>{fmtMoney(Math.abs(c.value), base)}</strong>
                   </div>
                 );
@@ -377,7 +378,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                       <h3>Top spending categories — 12 months</h3>
                       {homeFinance.spending.map((c) => (
                         <div className="list-item" key={c.name}>
-                          <span>{c.name}</span>
+                          <span>{presetText(c.name)}</span>
                           <strong>{fmtMoney(c.amount, homeFinance.baseCurrency || base)}</strong>
                         </div>
                       ))}
@@ -425,7 +426,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 ) : <p className="muted small" style={{ marginTop: 12 }}>{budgetRows.length ? countLabel(budgetRows.length, 'active budget') : 'No budgets yet — set one up to track planned vs actual.'}</p>}
                 {budgetRows.slice(0, 3).map((b, i) => (
                   <div className="list-item" key={b.id || i}>
-                    <span>{b.name || b.category_name || humanLabel(b.kind, 'Budget')}
+                    <span>{userText(b.name) || presetText(b.category_name) || humanLabel(b.kind, 'Budget')}
                       {b.status && <span className={`status-chip ${statusChipClass(b.status)}`} style={{ marginInlineStart: 8 }}>{humanLabel(b.status)}</span>}</span>
                     <strong>{fmtMoney(firstDefined(b.actual_amount, b.actual, 0), b.currency || base)}</strong>
                   </div>
@@ -449,7 +450,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 ) : <p className="muted small" style={{ marginTop: 12 }}>{planRows.length ? countLabel(planRows.length, 'active plan') : 'No plans yet — plan income, expenses and saving ahead.'}</p>}
                 {planRows.slice(0, 3).map((pl, i) => (
                   <div className="list-item" key={pl.id || i}>
-                    <span>{pl.title || pl.name || humanLabel(pl.kind, 'Plan')}
+                    <span>{userText(pl.title || pl.name) || humanLabel(pl.kind, 'Plan')}
                       {pl.status && <span className={`status-chip ${statusChipClass(pl.status)}`} style={{ marginInlineStart: 8 }}>{humanLabel(pl.status)}</span>}</span>
                     <strong>{fmtMoney(firstDefined(pl.planned_amount, pl.planned, 0), pl.currency || base)}</strong>
                   </div>
@@ -488,7 +489,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 </p>
                 {asRows(shoppingOverview.open_lists).slice(0, 3).map((list) => (
                   <div className="list-item" key={list.id}>
-                    <span>{list.name}</span>
+                    <span>{userText(list.name)}</span>
                     <strong>{list.remaining_items} left</strong>
                   </div>
                 ))}
@@ -598,7 +599,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                         <h3>{title}</h3>
                         {rows.map((r) => (
                           <div className="list-item" key={r.name}>
-                            <span>{r.name}
+                            <span>{title === 'By strategy' ? userText(r.name) : r.name}
                               {r.trades !== null && <span className="muted small"> · {countLabel(r.trades, 'trade')}</span>}
                               {r.winRate !== null && <span className="muted small"> · {fmtPct(r.winRate)} wins</span>}
                             </span>

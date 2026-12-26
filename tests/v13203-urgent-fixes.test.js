@@ -9,7 +9,7 @@ const api = read('src/api.js');
 const css = read('src/styles.css');
 const sql = read('supabase/migrations/0034_v13_20_3_atomic_money.sql');
 
-test('AI: the server key goes to Claude only (v13.21.0)', () => {
+test('AI: the server key goes to Claude only (v13.21.1)', () => {
   for (const f of ['supabase/functions/ai-assistant/index.ts', 'edge-functions/ai-assistant.ts']) {
     const src = read(f);
     assert.match(src, /baseURL: "https:\/\/api\.anthropic\.com"/, f);

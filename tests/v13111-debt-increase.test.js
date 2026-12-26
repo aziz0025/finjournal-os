@@ -17,7 +17,7 @@ const css = read('src/styles.css');
 const TODAY = '2026-12-20';
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.21.0');
+  assert.equal(APP_VERSION, '13.21.1');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',
@@ -244,7 +244,7 @@ test('UI: Add more on every card, form, history edit/delete, merge choice', () =
   assert.match(finance, /so far stays \{fmtMoney\(paid, debt\.currency\)\}/);
   // Merge vs separate on create.
   assert.match(finance, /findDebtMergeCandidates\(data\.debts/);
-  assert.match(finance, /Merge into existing — \{candidate\.name\}/);
+  assert.match(finance, /Merge into existing — \{userText\(candidate\.name\)\}/);
   assert.match(finance, /Create separate debt/);
   assert.match(finance, /merge_into_debt_id: selectedMerge \? selectedMerge\.id : null/);
   assert.match(finance, /'Add to existing debt'/);

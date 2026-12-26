@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, apiBlob, asList, describeError, saveBlob } from '../api.js';
 import { countLabel, fmtDate, fmtMoney } from '../utils.js';
 import { ErrorBox, Field, Icon, Loading, Modal, Scrollable } from './ui.jsx';
+import { userText } from '../lib/userText.js';
 
 /**
  * Delete all transactions (v13.6.1) — Finance → Transactions and
@@ -196,7 +197,7 @@ export default function DeleteAllTransactions({
               <option value="all">All accounts</option>
               {(accounts || []).map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name}{a.currency ? ` (${a.currency})` : ''}{a.archived ? ' — archived' : ''}
+                  {userText(a.name)}{a.currency ? ` (${a.currency})` : ''}{a.archived ? ' — archived' : ''}
                 </option>
               ))}
             </select>
@@ -228,7 +229,7 @@ export default function DeleteAllTransactions({
             <h3 style={{ marginBottom: 8 }}>
               Preview — {scope === 'all'
                 ? 'all accounts'
-                : (preview.account_name || 'selected account')}
+                : (userText(preview.account_name) || 'selected account')}
             </h3>
             {txCount === 0 && (!includeTransfers || transferCount === 0) ? (
               <p className="muted" style={{ lineHeight: 1.55 }}>

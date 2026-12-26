@@ -9,6 +9,7 @@ import { DateInput, Empty, ErrorBox, Loading, SectionHead, Stat, toneOf } from '
 import {
   CashFlowChart, NetAreaChart, CompositionChart, RankedBars, TrendArea, PlannedActualChart,
 } from '../components/charts.jsx';
+import { presetText, userText } from '../lib/userText.js';
 
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
@@ -77,8 +78,8 @@ export default function FinanceAnalytics({
     return acc;
   }, new Map()).values()].sort((a, b) => b.value - a.value);
   const budget = (data?.budget_vs_actual || []).map((b) => ({
-    label: `${b.name || b.category || humanLabel(b.kind)}${b.month ? ` · ${monthLabel(b.month)}` : ''}`,
-    name: b.name || b.category || humanLabel(b.kind),
+    label: `${userText(b.name) || presetText(b.category) || humanLabel(b.kind)}${b.month ? ` · ${monthLabel(b.month)}` : ''}`,
+    name: userText(b.name) || presetText(b.category) || humanLabel(b.kind),
     planned: Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0)),
     actual: Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0)),
   }));
@@ -228,7 +229,7 @@ export default function FinanceAnalytics({
             <CompositionChart rows={monthly} base={base}
               title="Money composition"
               sub={`How each month is made up in ${base} — saving and debt are positive movements, separate from income and expenses.`} />
-            <RankedBars rows={spending.slice(0, 10)} base={base} limit={10}
+            <RankedBars rows={spending.slice(0, 10).map((r) => ({ ...r, name: presetText(r.name) }))} base={base} limit={10}
               title="Top spending categories" sub={`Largest ${filterActive ? 'filtered ' : ''}expense categories · ${rangeLabel}, in ${base}.`}
               emptyTitle="No categorised spending yet"
               emptyHint="Categorise your expenses and the ranking will appear here." />

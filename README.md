@@ -1858,6 +1858,23 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.21.1 (names stay yours, faster, complete lists)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. Names you typed (accounts, goals, debts, people, budgets, plans,
+   lists, notes, own categories) are never translated, also inside
+   longer sentences. Built-in types and categories still are.
+2. One page load reads each table once instead of once per figure,
+   and a change re-reads only the large tables it can touch.
+3. Long tables are read in a fixed order, so no row is skipped or
+   counted twice.
+4. Transactions, transfers and trades are listed completely, not
+   only the newest 2,000 (still 100 rows at a time on screen).
+5. Paying a debt in another currency is compared in the debt's
+   currency. Without an exchange rate the payment is refused with
+   a clear message instead of being saved without effect.
+
 ## Upgrade to v13.21.0 (AI usage for the Owner, Claude only)
 
 1. The offline summary is gone. The AI Assistant answers with
