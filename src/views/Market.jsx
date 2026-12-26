@@ -6,7 +6,7 @@ import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
 import {
   MARKET_LIVE_POLL_MS, MARKET_SECRET_NAMES, MARKET_SYMBOLS,
   changeDirection, formatChange,
-  formatMarketDateTime, formatMarketPrice, formatSpread,
+  formatMarketDateTime, formatMarketDateTimeShort, formatMarketPrice, formatSpread,
   isFallbackQuote, isSnapshotStale, quoteStatusLabel,
   sanitizeMarketQuote, snapshotBackoffMs, tickDirection,
 } from '../lib/market.js';
@@ -125,7 +125,7 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
         <DetailRow label="High">{formatMarketPrice(clean?.high, def.symbol)}</DetailRow>
         <DetailRow label="Low">{formatMarketPrice(clean?.low, def.symbol)}</DetailRow>
         <DetailRow label="Updated">
-          {updated ? formatMarketDateTime(updated, timeZone) : '—'}
+          {updated ? formatMarketDateTimeShort(updated, timeZone) : '—'}
         </DetailRow>
       </div>
       {isFallbackQuote(clean) ? (

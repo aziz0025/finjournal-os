@@ -241,7 +241,7 @@ export default function WorkHours({ user }) {
             <Stat label="Work days this month" value={monthTotals.work_days ?? entries.filter((e) => e.entry_type === 'work').length}
               sub={`${fmtHoursDec(monthTotals.hours)} worked · ${fmtHours(monthTotals.overtime_hours)} overtime`} />
             {summary?.estimated_earnings != null && (
-              <Stat label="Estimated earnings" value={fmtMoney(summary.estimated_earnings, wageCurrency)}
+              <Stat className="work-earnings-stat" label="Estimated earnings" value={fmtMoney(summary.estimated_earnings, wageCurrency)}
                 tone="pos" sub={`For ${monthLabel(month)}, from your hourly wage`} />
             )}
           </div>

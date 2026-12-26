@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5223,7 +5223,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5321,16 +5321,16 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.1 — Pure black background and big box; only inner
+   v13.20.2 — Pure black background and big box; only inner
    boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
    هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
-   است با شفافیت ۵ درصد»). Supersedes the v13.20.1 10% fill:
+   است با شفافیت ۵ درصد»). Supersedes the v13.20.2 10% fill:
    page, sidebar, shared section boxes, dashboard big panels
    and dialogs are #000000; boxes inside the big box fill
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5411,7 +5411,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.1 — Exactly ONE 5% inner layer, never stacked.
+   v13.20.2 — Exactly ONE 5% inner layer, never stacked.
    Live pixel check: big panels/page pure black and ordinary
    inner cards ~5% were right, but inner boxes nested inside
    another inner box rendered ~10% (list rows inside cards,
@@ -5422,7 +5422,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5465,7 +5465,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.1 — Charts must never grow by themselves.
+   v13.20.2 — Charts must never grow by themselves.
    Root cause (user screenshots, Reports on iPad): the
    v13.19.3 alignment layer made every chart box
    flex:1;height:auto inside a height:100% grid card.
@@ -5481,7 +5481,7 @@ tbody tr:hover{background:var(--surface-2)}
    any extra card height goes to the footer/list pinned to
    the bottom — never into the chart. Screen only.
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   .grid>*,.report-charts>*,.report-breakdowns>*,
   .report-breakdown-charts>*,.chart-pair>*,
@@ -5553,7 +5553,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.20.1 — Full-app visual polish (screen only).
+   v13.20.2 — Full-app visual polish (screen only).
    One spacing/typography/control rhythm for every page:
    Auth, Dashboard, Finance/Analytics, Budgets, Planning,
    Work Hours, Shopping, Trading, Market, Market Clock, AI,
@@ -5565,7 +5565,7 @@ tbody tr:hover{background:var(--surface-2)}
    fixed chart heights. No data/calculation/feature change;
    print/PDF untouched (every rule below is screen-only).
    ============================================================ */
-:root{--fj-css-version:13.20.1}
+:root{--fj-css-version:13.20.2}
 @media screen{
   :root{
     --fj-gap:16px;--fj-gap-sm:12px;--fj-pad:20px;--fj-pad-in:16px;
@@ -5968,4 +5968,115 @@ tbody tr:hover{background:var(--surface-2)}
       animation-iteration-count:1!important;
       transition-duration:.01ms!important;scroll-behavior:auto!important}
   }
+}
+
+/* ============================================================
+   v13.20.2 — iPad screenshot fixes (screen only).
+   Market quote cards, Work Hours stats/calendar and the
+   Finance tabs/calendar looked boundary-less or overflowed:
+   leaf inner boxes nested in another inner box were made
+   transparent by the anti-stacking layer, so cells/stats
+   lost their fill and border. Fix: the leaf box carries the
+   single 5% layer + hairline border, its container goes
+   transparent (never stacked), calendar rows are compact,
+   tab/segmented text never wraps or clips, and the Market
+   Updated row uses a compact date that cannot overflow.
+   ============================================================ */
+:root{--fj-css-version:13.20.2}
+@media screen{
+  /* ---- Visible leaf inner boxes (exactly one 5% layer) ---- */
+  .market-quote,.session-card,.acct-card,.budget-card,
+  .plan-card,.debt-card,.shopping-list-card,.tool-card,
+  .system-card,.guide-card,.help-card,.quick-action,
+  .kpi-cards>.stat,.kpi-cards>.mini-stat,
+  .cal-grid>.cal-day,.cal-grid>.work-day{
+    background:rgba(0,205,198,0.05)!important;
+    border:0.5px solid rgba(0,205,198,0.4)!important;
+    border-radius:10px;min-width:0}
+  /* Containers of those leaf boxes stay transparent. */
+  .kpi-cards,.mini-stat-row,
+  .card:has(>.cal-grid),.work-calendar-card{
+    background:transparent!important;border:0!important;
+    box-shadow:none!important}
+  .card:has(>.cal-grid),.work-calendar-card{padding:0!important}
+  .heat-cell{border:0.5px solid rgba(0,205,198,0.4)}
+
+  /* ---- Market: 5 equal cards, compact details, no overflow ---- */
+  .market-quotes{grid-template-columns:repeat(5,minmax(0,1fr))!important;
+    gap:12px;grid-auto-rows:1fr;align-items:stretch}
+  .market-quote{padding:14px!important;height:100%;
+    display:flex;flex-direction:column;gap:6px;overflow:hidden}
+  .market-quote-top{gap:8px;min-width:0}
+  .market-quote-top strong{white-space:nowrap}
+  .market-status{font-size:.68rem;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .market-quote-name{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .market-quote-price{font-size:1.32rem;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .market-quote-change{white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .market-details{gap:5px;margin-top:6px}
+  .market-detail{gap:6px;font-size:.8rem;min-width:0}
+  .market-detail span{flex:0 0 52px;white-space:nowrap}
+  .market-detail strong{flex:1 1 auto;min-width:0;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    text-align:end;font-variant-numeric:tabular-nums}
+  .market-fallback-note{margin-top:auto}
+  @media(max-width:1180px){
+    .market-quotes{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  }
+  @media(max-width:640px){
+    .market-quotes{grid-template-columns:minmax(0,1fr)!important}
+  }
+
+  /* ---- Work Hours / KPI stats: padded, equal, balanced ---- */
+  .kpi-cards>.stat,.kpi-cards>.mini-stat{
+    padding:14px 16px!important;height:100%;
+    display:flex;flex-direction:column;align-self:stretch}
+  .mini-stat .stat-label{line-height:1.35}
+  .mini-stat-value{margin-top:auto;padding-top:8px;
+    font-size:1.15rem;font-weight:600}
+  .work-view .kpi-grid .stat-sub{min-height:0}
+  .work-view .kpi-ring-side svg{width:64px;height:64px}
+  .work-earnings-stat{grid-column:1/-1}
+  @media(max-width:1100px){
+    .work-earnings-stat{grid-column:span 2}
+  }
+  @media(max-width:640px){
+    .work-earnings-stat{grid-column:1/-1}
+  }
+
+  /* ---- Calendars: compact rows, visible cells ---- */
+  .cal-grid,.work-cal-grid{gap:8px;align-content:start;
+    grid-auto-rows:minmax(84px,auto)}
+  .cal-head{padding:2px 4px;text-align:center}
+  .cal-grid>.cal-day,.cal-grid>.work-day{
+    min-height:84px;height:auto;padding:9px;
+    display:flex;flex-direction:column;gap:3px;
+    align-items:flex-start;text-align:start;overflow:hidden}
+  .cal-grid>.cal-day.blank,.cal-grid>.work-day.blank{
+    background:transparent!important;border:0!important}
+  .cal-day.today,.work-day.today,.work-day.is-today{
+    background:rgba(0,205,198,0.14)!important;
+    border-color:rgba(0,205,198,0.65)!important}
+  .cal-day .amt{white-space:normal;overflow-wrap:anywhere;
+    line-height:1.35;min-width:0}
+  .cal-day>.muted{opacity:.35}
+  .work-day-chip{max-width:100%;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;font-size:.72rem}
+  @media(max-width:640px){
+    .cal-grid,.work-cal-grid{gap:5px;
+      grid-auto-rows:minmax(70px,auto)}
+    .cal-grid>.cal-day,.cal-grid>.work-day{
+      min-height:70px;padding:7px}
+  }
+
+  /* ---- Tabs / segmented: text never wraps or clips ---- */
+  .tabs,.segmented{flex-wrap:nowrap;overflow-x:auto;
+    scrollbar-width:thin}
+  .tabs button,.segmented button,.tab-btn,.segmented-btn{
+    flex:1 0 auto;min-width:max-content;white-space:nowrap;
+    padding-inline:16px}
+  .work-chart-toggle button{min-width:88px}
 }

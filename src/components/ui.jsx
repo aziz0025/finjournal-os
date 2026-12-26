@@ -443,10 +443,10 @@ export function ErrorBox({ message, onRetry }) {
     </div>
   );
 }
-export function Stat({ label, value, sub, tone, accent, semantic }) {
+export function Stat({ label, value, sub, tone, accent, semantic, className = '' }) {
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
   return (
-    <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''}`}>
+    <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''} ${className}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
       <p className={`stat-value kpi-value-wrap ${tone || ''}`} title={text(value)}>{value}</p>
       <p className="muted small stat-sub" title={text(sub)} aria-hidden={sub ? undefined : true}>{sub || '\u00a0'}</p>
@@ -508,7 +508,7 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
 /* picker: iOS/Android hide or break it inside modals and filters).   */
 /* Values stay ISO (yyyy-mm-dd / yyyy-mm / HH:mm / yyyy-mm-ddTHH:mm). */
 /* ------------------------------------------------------------------ */
-/* Month names: first three letters only, every language (v13.20.1). */
+/* Month names: first three letters only, every language (v13.20.2). */
 const localeMonthNames = () => Array.from({ length: 12 }, (_, i) => (
   [...new Date(2024, i, 1).toLocaleDateString(getLocale(), { month: 'long' })
     .replace(/[^\p{L}]/gu, '')].slice(0, 3).join('')

@@ -1859,6 +1859,24 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.20.2 (iPad screenshot fixes, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. Fixes the user's iPad
+screenshots: Market quote cards are visible inner boxes again
+(single 5% layer + hairline border) in five equal columns with
+a compact Updated date that cannot overflow into the next card;
+Work Hours absence/contract stats are padded visible boxes,
+Estimated earnings spans the row instead of sitting alone, and
+the Weekly/Daily toggle never wraps; Finance tabs never clip
+their text; both calendars use compact rows with visible day
+cells, transparent blanks and a highlighted today. Colours,
+calculations, data and print/PDF unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.20.2.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.20.2.
+
 ## Upgrade to v13.20.1 (Dialog footer padding, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle

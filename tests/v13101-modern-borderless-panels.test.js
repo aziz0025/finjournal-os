@@ -8,7 +8,7 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.10.1 — modern borderless'), css.indexOf('v13.10.2 — just-saved'));
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.20.1');
+  assert.equal(APP_VERSION, '13.20.2');
   for (const f of ['package.json', 'src/lib/money.js', 'src/lib/compute.js',
     'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',

@@ -234,6 +234,20 @@ export function formatMarketDateTime(value, timeZone) {
   return `${day} ${shortMonthName(date, tz)} ${year}, ${time}`;
 }
 
+/** Compact card form ('25 Dec 23:00') so the Updated row can
+ *  never overflow a narrow quote card on iPad. */
+export function formatMarketDateTimeShort(value, timeZone) {
+  if (!value) return '—';
+  const date = parseMarketDateTime(value);
+  if (!date) return String(value);
+  const tz = validMarketTimeZone(timeZone);
+  const day = new Intl.DateTimeFormat(getLocale(), { day: '2-digit', timeZone: tz }).format(date);
+  const time = date.toLocaleTimeString(getLocale(), {
+    hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz,
+  });
+  return `${day} ${shortMonthName(date, tz)} ${time}`;
+}
+
 /** True when the price is the labelled public fallback, not an IG
  *  two-way quote (bid/ask/spread stay empty for it). */
 export function isFallbackQuote(quote) {
