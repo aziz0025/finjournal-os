@@ -1,10 +1,10 @@
-import { CRYPTO_DECIMALS } from './lib/roundMoney.js';
+import { CRYPTO_DECIMALS, moneyDigits, plainNumber, roundMoney } from './lib/roundMoney.js';
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.0.1';
+export const APP_VERSION = '14.0.2';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -23,6 +23,10 @@ export function fmtMoney(value, currency = 'EUR') {
   }).format(normalizeZero(n, decimals));
   return `${formatted} ${currency}`;
 }
+
+/** CSV amount: "300.00" for money, every digit ("0.00216816") for crypto. */
+const csvMoney = (value, currency) => (moneyDigits(currency) === 2
+  ? (Number(value) + 0).toFixed(2) : plainNumber(roundMoney(value, currency)));
 
 /** -0 / -0.004 (at 2dp) must display as 0.00, never -0.00 (drawdown). */
 export function normalizeZero(value, decimals = 2) {
@@ -461,7 +465,7 @@ export function buildCsv(rows) {
     }
     if (['amount', 'profit_loss', 'risk_amount'].includes(column.key)
       && Number.isFinite(Number(value))) {
-      return (Number(value) + 0).toFixed(2);
+      return csvMoney(value, column.key === 'amount' ? row.currency : null);
     }
     return String(value);
   };
@@ -495,7 +499,7 @@ export function buildCsv(rows) {
         if (column.key === 'instrument' && !column.date && !column.iso) return translateText('Total');
         if (column.key === 'description') return translateText(`Net total (${currency || 'no currency'})`);
         if (column.key === 'direction' && isTransactions) return translateText('Net');
-        if (column.key === 'amount' && isTransactions) return total.toFixed(2);
+        if (column.key === 'amount' && isTransactions) return csvMoney(total, currency);
         if (column.key === 'profit_loss' && isTrades) return total.toFixed(2);
         if (column.key === 'currency') return currency;
         return '';

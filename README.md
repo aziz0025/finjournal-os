@@ -1858,6 +1858,15 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.0.2 (crypto balances are shown)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. A crypto account shows its real balance (0.00216816 BTC, not 0.00),
+   and so do the totals by currency, goals, debts, CSV and PDF.
+2. Transfers table: Amount and Fee headings stand above their numbers
+   and the exchange rate has its own line.
+
 ## Upgrade to v14.0.1 (crypto amounts are exact)
 
 No SQL and no Edge Function change; upload the files only.

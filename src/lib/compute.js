@@ -35,10 +35,10 @@
  *     entry_type, shift_name, workplace, notes, paid}
  * ===================================================================== */
 
-import { roundMoney } from './roundMoney.js';
+import { moneyDigits, roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '14.0.1';
+export const APP_VERSION = '14.0.2';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -2220,7 +2220,7 @@ export function resolveReportPeriod(params, today) {
 export function formatMoney(value, currency) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'not available';
   const formatted = Number(value).toLocaleString(getNumberLocale(), {
-    minimumFractionDigits: 2, maximumFractionDigits: 2,
+    minimumFractionDigits: 2, maximumFractionDigits: moneyDigits(currency),
   });
   return currency ? `${formatted} ${currency}` : formatted;
 }

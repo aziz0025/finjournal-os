@@ -632,7 +632,8 @@ export function selectedAccountTotals(accountPayloads, filterInput) {
   const fxExcludedCurrencies = new Set();
   let totalBase = 0;
   for (const payload of selected) {
-    byCurrency[payload.currency] = r2((byCurrency[payload.currency] || 0) + num(payload.balance));
+    byCurrency[payload.currency] = roundMoney(
+      (byCurrency[payload.currency] || 0) + num(payload.balance), payload.currency);
     if (payload.balance_base === null || payload.balance_base === undefined) {
       fxExcludedCurrencies.add(payload.currency);
     } else totalBase += num(payload.balance_base);
@@ -687,8 +688,8 @@ export function accountDisplayAmount(account, overallPayload, transactions, tran
     movement,
     filtered_movement: movement,
     opening_included: true,
-    opening_balance_included: r2(opening),
-    display_amount: r2(overallBalance),
+    opening_balance_included: roundMoney(opening, account?.currency),
+    display_amount: roundMoney(overallBalance, account?.currency),
     display_amount_base: overallBase === null || overallBase === undefined
       ? null : r2(overallBase),
     display_receive: movement.receive,
@@ -715,8 +716,8 @@ export function accountDisplayTotals(displayPayloads, filterInput) {
   const fxExcludedCurrencies = new Set();
   let totalBase = 0;
   for (const payload of listed) {
-    byCurrency[payload.currency] = r2(
-      (byCurrency[payload.currency] || 0) + num(payload.display_amount));
+    byCurrency[payload.currency] = roundMoney(
+      (byCurrency[payload.currency] || 0) + num(payload.display_amount), payload.currency);
     if (payload.display_amount_base === null || payload.display_amount_base === undefined) {
       fxExcludedCurrencies.add(payload.currency);
     } else totalBase += num(payload.display_amount_base);
@@ -909,7 +910,7 @@ export function goalFilteredContribution(goal, transactions, index, fx) {
     } else contributionBase += sign * base;
   }
   return {
-    contribution: r2(contribution), contribution_base: r2(contributionBase),
+    contribution: roundMoney(contribution, goal?.currency), contribution_base: r2(contributionBase),
     count, fx_excluded_count: excluded,
   };
 }
@@ -938,9 +939,10 @@ export function debtFilteredMovement(debt, transactions, index, fx) {
     } else if (tx.direction === 'receive') receivedBase += base;
     else paidBase += base;
   }
+  const own = (v) => roundMoney(v, debt?.currency);
   return {
-    received: r2(received), paid: r2(paid),
-    net: r2(received - paid), gross: r2(received + paid),
+    received: own(received), paid: own(paid),
+    net: own(received - paid), gross: own(received + paid),
     received_base: r2(receivedBase), paid_base: r2(paidBase),
     net_base: r2(receivedBase - paidBase),
     count, fx_excluded_count: excluded,
@@ -969,7 +971,7 @@ export function goalDisplayAmounts(goal, transactions, index, fx, filterInput, o
       display_amount_base: contribution.contribution_base,
       display_progress_percent: target > 0
         ? r2((contribution.contribution / target) * 100) : null,
-      display_remaining: r2(target - contribution.contribution),
+      display_remaining: roundMoney(target - contribution.contribution, goal?.currency),
       fx_excluded_count: contribution.fx_excluded_count,
     };
   }
@@ -980,10 +982,10 @@ export function goalDisplayAmounts(goal, transactions, index, fx, filterInput, o
     filtered_contribution: contribution.contribution,
     filtered_contribution_base: contribution.contribution_base,
     filtered_contribution_count: contribution.count,
-    display_amount: r2(current),
+    display_amount: roundMoney(current, goal?.currency),
     display_amount_base: overallPayload?.current_amount_base ?? null,
     display_progress_percent: target > 0 ? r2((current / target) * 100) : null,
-    display_remaining: r2(target - current),
+    display_remaining: roundMoney(target - current, goal?.currency),
     fx_excluded_count: contribution.fx_excluded_count,
   };
 }
@@ -1020,9 +1022,9 @@ export function debtDisplayAmounts(debt, transactions, index, fx, filterInput, o
     display_received: movement.received,
     display_paid: movement.paid,
     display_net: movement.net,
-    display_amount: r2(amount),
-    display_paid_amount: r2(paid),
-    display_remaining: r2(remaining),
+    display_amount: roundMoney(amount, debt?.currency),
+    display_paid_amount: roundMoney(paid, debt?.currency),
+    display_remaining: roundMoney(remaining, debt?.currency),
     display_progress_percent: amount > 0 ? r2((paid / amount) * 100) : null,
     fx_excluded_count: movement.fx_excluded_count,
   };

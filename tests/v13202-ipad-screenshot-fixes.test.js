@@ -1,4 +1,4 @@
-// FinJournal OS v14.0.1 — iPad screenshot fixes.
+// FinJournal OS v14.0.2 — iPad screenshot fixes.
 // Market cards boundary-less + Updated overflow; Work Hours
 // flush mini-stats, lone earnings box, wrapping Weekly toggle,
 // huge boundary-less calendar cells; Finance tab text clipping.
@@ -11,16 +11,16 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('iPad screenshot fixes'));
 
-test('v14.0.1 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.0.1');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.1');
-  assert.equal(JSON.parse(read('package.json')).version, '14.0.1');
-  assert.match(read('index.html'), /name="app-version" content="14\.0\.1"/);
+test('v14.0.2 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '14.0.2');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.2');
+  assert.equal(JSON.parse(read('package.json')).version, '14.0.2');
+  assert.match(read('index.html'), /name="app-version" content="14\.0\.2"/);
   const stamps = [...css.matchAll(/--fj-css-version:([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.0.1');
+  assert.equal(stamps[stamps.length - 1], '14.0.2');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
-  assert.ok(read('UPLOAD-LIST-v14.0.1.txt').includes('14.0.1'));
-  assert.ok(read('README.md').includes('## Upgrade to v14.0.1'));
+  assert.ok(read('UPLOAD-LIST-v14.0.2.txt').includes('14.0.2'));
+  assert.ok(read('README.md').includes('## Upgrade to v14.0.2'));
   assert.doesNotMatch(layer, /@media print/);
 });
 

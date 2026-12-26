@@ -65,6 +65,7 @@
  * built-in Helvetica and become "?".
  * ===================================================================== */
 
+import { moneyDigits } from './roundMoney.js';
 import {
   getDirection, getLanguage, getNumberLocale, translateText,
 } from './i18n.js';
@@ -144,21 +145,21 @@ const MONTH_NAMES_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
 const num = (v) => (v === null || v === undefined || !Number.isFinite(Number(v))
   ? null : Number(v));
 
-function fmtNum(value, decimals = 2) {
+function fmtNum(value, decimals = 2, maxDecimals = decimals) {
   const n = num(value);
   if (n === null) return '-';
-  const rounded = Number(n.toFixed(decimals)) + 0; // normalise -0.00
+  const rounded = Number(n.toFixed(maxDecimals)) + 0; // normalise -0.00
   return rounded.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', {
-    minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    minimumFractionDigits: decimals, maximumFractionDigits: maxDecimals,
   });
 }
 const fmtMoney = (value, currency) => (num(value) === null ? '-'
-  : `${fmtNum(value)}${currency ? ` ${currency}` : ''}`);
+  : `${fmtNum(value, 2, moneyDigits(currency))}${currency ? ` ${currency}` : ''}`);
 function fmtSigned(value, currency) {
   const n = num(value);
   if (n === null) return '-';
   const sign = n > 0 ? '+' : '';
-  return `${sign}${fmtNum(n)}${currency ? ` ${currency}` : ''}`;
+  return `${sign}${fmtNum(n, 2, moneyDigits(currency))}${currency ? ` ${currency}` : ''}`;
 }
 const fmtPct = (value) => (num(value) === null ? '-' : `${fmtNum(value)}%`);
 function fmtPrice(value) {
@@ -1457,7 +1458,7 @@ function financeSection(layout, report, fin, base, number) {
         titleCase(account.type),
         account.currency || '',
         {
-          text: fmtSigned(account.balance),
+          text: `${num(account.balance) > 0 ? '+' : ''}${fmtNum(account.balance, 2, moneyDigits(account.currency))}`,
           color: toneColor(account.balance),
         },
         account.balance_base === null || account.balance_base === undefined
