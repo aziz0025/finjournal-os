@@ -42,7 +42,7 @@ import {
   riskAmountFromSymbol, tradeStatus, tradeResult, tradeEffectiveDate,
   tradeRiskReward, sessionLabelAt, marketClock, tradingAccountPayload,
   tradeAnalytics, resolveReportPeriod, buildAiSummary,
-  buildOfflineAiReply, formatMoney,
+  formatMoney,
 } from './lib/compute.js';
 import {
   buildTarGz, parseTarGz, parseBackupArchiveBytes, BackupArchiveError,
@@ -6395,21 +6395,15 @@ async function aiChat(ctx, body) {
     strategy_pnl: analytics.by_strategy.slice(0, 5)
       .map((row) => ({ name: row.name, net_pnl: row.net_pnl })),
   };
-  const summaryText = buildAiSummary(data);
-  try {
-    const result = await invokeEdge('ai-assistant', {
-      summary: summaryText,
-      question: message,
-      // Passed through per request only; never stored.
-      ...(body?.user_api_key ? { user_api_key: body.user_api_key } : {}),
-      ...(body?.ai_base_url ? { ai_base_url: body.ai_base_url } : {}),
-      ...(body?.ai_model ? { ai_model: body.ai_model } : {}),
-    });
-    if (result?.ok && result.mode === 'ai' && result.answer) {
-      return { reply: result.answer, source: 'ai' };
-    }
-  } catch { /* fall through to the local offline summary */ }
-  return { reply: buildOfflineAiReply(data, message), source: 'fallback' };
+  // Slightly longer than the function's own limit, so its clear
+  // reason reaches the page. No offline substitute (v13.21.0).
+  const result = await invokeEdge('ai-assistant', {
+    summary: buildAiSummary(data), question: message,
+  }, { timeoutMs: 95_000 });
+  if (!result?.ok || result.mode !== 'ai' || !result.answer) {
+    fail(503, 'The AI assistant is not available right now. Please try again later.', 'ai_unavailable');
+  }
+  return { reply: result.answer, source: 'ai' };
 }
 
 /* ---------------- reports ---------------- */
@@ -7237,6 +7231,31 @@ async function adminSystem(ctx) {
     generated_at: new Date().toISOString(),
     project_stats: stats,
   };
+}
+
+/* AI usage (v13.21.0): Owner only, enforced again in the database. */
+function requireOwner(ctx) {
+  if (!ctx.isOwner) fail(403, 'Only the Owner can see AI usage.', 'owner_required');
+}
+async function aiUsageRpc(name, args) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error?.code === 'PGRST202') {
+    fail(503, 'AI usage needs the latest database upgrade. Run upgrade-v13.21.0.sql '
+      + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required');
+  }
+  if (error) throw mapDbError(error);
+  return data;
+}
+async function adminAiUsage(ctx) {
+  requireOwner(ctx);
+  return aiUsageRpc('ai_usage_report');
+}
+async function adminAiCredit(ctx, body) {
+  requireOwner(ctx);
+  const amount = cleanNumber(String(body?.amount_usd ?? '').trim().replace(',', '.'),
+    { label: 'Balance', min: 0, max: 1e6, required: true });
+  await aiUsageRpc('set_ai_credit', { p_amount: amount });
+  return adminAiUsage(ctx);
 }
 
 async function adminBackupsStatus(ctx) {
@@ -8299,6 +8318,12 @@ async function route(method, pathname, query, body, formData, onProgress) {
     }
     if (is('admin', 'system') && method === 'GET') {
       return adminSystem(await requireContext({ staff: true }));
+    }
+    if (is('admin', 'ai-usage') && method === 'GET') {
+      return adminAiUsage(await requireContext({ admin: true }));
+    }
+    if (is('admin', 'ai-credit') && method === 'POST') {
+      return adminAiCredit(await requireContext({ admin: true }), body);
     }
     if (is('admin', 'email-settings') && method === 'GET') {
       await requireContext({ admin: true });

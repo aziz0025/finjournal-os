@@ -9,18 +9,17 @@ const api = read('src/api.js');
 const css = read('src/styles.css');
 const sql = read('supabase/migrations/0034_v13_20_3_atomic_money.sql');
 
-test('AI: the server key never goes to a caller-chosen address', () => {
+test('AI: the server key goes to Claude only (v13.21.0)', () => {
   for (const f of ['supabase/functions/ai-assistant/index.ts', 'edge-functions/ai-assistant.ts']) {
     const src = read(f);
-    assert.match(src, /const rawBase = userKey && typeof body\.ai_base_url === "string"/, f);
-    assert.equal((src.match(/body\.ai_base_url/g) || []).length, 3, f);
-    assert.match(src, /chat\/completions`, \{[^}]*redirect: "error"/, f);
+    assert.match(src, /baseURL: "https:\/\/api\.anthropic\.com"/, f);
+    assert.doesNotMatch(src, /AI_BASE_URL|ai_base_url|user_api_key|openai/i, f);
   }
 });
 
 test('SQL 0034: verbatim upgrade file, in setup/upgrade, additive', () => {
   assert.equal(read('upgrade-v13.20.3.sql'), sql);
-  for (const f of ['setup.sql', 'upgrade.sql']) assert.ok(read(f).trimEnd().endsWith(sql.trimEnd()), f);
+  for (const f of ['setup.sql', 'upgrade.sql']) assert.ok(read(f).includes(sql.trimEnd()), f);
   const body = sql.replace(/^\s*--.*$/gm, '');
   assert.doesNotMatch(body, /drop table|drop column|create policy|drop policy|cascade|security definer/i);
   // Runs as the caller: RLS applies, anonymous has no access.
@@ -58,10 +57,4 @@ test('CSS: phones hide the side menu; filter group is not a grid', () => {
   assert.ok(css.indexOf('@media(max-width:640px){.sidebar{display:none}}', show) > show);
   assert.doesNotMatch(css, /\.filter-bar-row,\.filter-group\{display:grid/);
   assert.match(css, /\.filter-bar-row\{display:grid;\s*grid-template-columns:repeat\(3/);
-});
-
-test('AI: no temperature is sent to Claude models', () => {
-  for (const f of ['supabase/functions/ai-assistant/index.ts', 'edge-functions/ai-assistant.ts']) {
-    assert.match(read(f), /\^claude-\/i\.test\(model\) \? \{\} : \{ temperature: 0\.3 \}/, f);
-  }
 });

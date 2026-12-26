@@ -258,9 +258,8 @@ Then set the function **secrets** in
 | `ALLOWED_ORIGIN` | Recommended | `https://yourname.github.io` |
 | `RESEND_API_KEY` | Notification + report email | `re_...` from resend.com |
 | `EMAIL_FROM` | Notification + report email | `FinJournal OS <noreply@yourdomain.com>` |
-| `AI_API_KEY` | Optional AI assistant | key from your AI provider |
-| `AI_BASE_URL` | Optional | `https://api.openai.com/v1` (default) |
-| `AI_MODEL` | Optional | `gpt-4o-mini` (default) |
+| `AI_API_KEY` | Optional AI assistant | Claude API key (platform.claude.com) |
+| `AI_MODEL` | Optional | `claude-haiku-5-5` (default) |
 
 Keep **Verify JWT** ON for all four functions (the default).
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided to the
@@ -1858,6 +1857,29 @@ only and ON for every other function, exactly as before). Open
 the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
+
+## Upgrade to v13.21.0 (AI usage for the Owner, Claude only)
+
+1. The offline summary is gone. The AI Assistant answers with
+   Claude or shows a clear reason (key, credit, busy). It answers
+   in the language of the question.
+2. New section Admin -> AI usage, visible to the Owner only:
+   tokens and estimated cost per user, this month and in total,
+   and an estimate of the credit and tokens left. Claude has no
+   API for the balance, so the Owner enters it once and after
+   every top-up. Questions and answers are never stored.
+3. `ai-assistant` talks to `api.anthropic.com` only. `AI_BASE_URL`
+   and per-request user keys are no longer used.
+
+Usage is counted from the moment steps 1 and 2 below are done.
+
+Deploy:
+1. Run `upgrade-v13.21.0.sql` in the Supabase SQL Editor (after
+   v13.20.3; additive, safe to run again).
+2. Redeploy ONLY the `ai-assistant` Edge Function from
+   `edge-functions/ai-assistant.ts` (Verify JWT ON).
+3. Upload the files in `UPLOAD-LIST-v13.21.0.txt` and reopen the
+   app until it shows 13.21.0.
 
 ## Upgrade to v13.20.3 (Urgent fixes: AI key, exact totals, safe restore)
 

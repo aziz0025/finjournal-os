@@ -1,21 +1,18 @@
-// ai-assistant — analysis of the caller's OWN data summary (v12.1.0).
+// ai-assistant — Claude answers about the caller's OWN data summary (v13.21.0).
 //
-// Request body (JSON):
-//   { "summary": "..." | {...}, "question": "..." }   summary is built by
-//     the frontend from the signed-in user's own records only.
-//   Optional per-request user key (never stored, never logged):
-//   { "user_api_key": "...", "ai_base_url": "https://...", "ai_model": "..." }
+// Request body (JSON): { "summary": "..." | {...}, "question": "..." }
+//   The summary is built by the frontend from the signed-in user's own
+//   records only.
 //
-// Behaviour, in order:
-//   1. Server secret AI_API_KEY (AI_BASE_URL / AI_MODEL optional), or the
-//      caller's own user_api_key, calls an OpenAI-compatible provider.
-//   2. With no key at all — or if the provider is unreachable — it returns
-//      an OFFLINE summary built deterministically from the provided numbers
-//      only ({ ok:true, mode:"offline", answer }). It never invents numbers
-//      and honours a requested list format, matching Ubuntu.
-// The API key never reaches other users; the frontend only sends a summary
-// of the signed-in user's own numbers and receives text back.
+// Secrets: AI_API_KEY (Claude API key), AI_MODEL (optional, default
+//   claude-haiku-5-5). The key is sent to api.anthropic.com only and
+//   never reaches a browser.
+//
+// There is no offline answer any more: when Claude cannot answer, the
+// caller gets a clear error. Every answered question stores its token
+// counts (never its text) in ai_usage for the Owner's Admin page.
 
+import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import {
   getCaller,
@@ -27,6 +24,22 @@ import {
 
 const MAX_SUMMARY_CHARS = 30_000;
 const MAX_QUESTION_CHARS = 4_000; // Ubuntu AiChatIn limit
+const DEFAULT_MODEL = "claude-haiku-5-5";
+
+/** USD per 1M tokens [input, output], used only for the cost estimate. */
+const PRICES: Record<string, [number, number]> = {
+  "claude-haiku-5-5": [0.1, 0.5],
+  "claude-sonnet-5-6": [2, 10],
+  "claude-sonnet-5-5": [2, 10],
+  "claude-opus-5-6": [4, 20],
+  "claude-opus-5-5": [4, 20],
+};
+
+const LANGUAGES: Record<string, string> = {
+  en: "English",
+  de: "German",
+  fa: "Persian (Farsi/Dari)",
+};
 
 /** Flatten a summary object/text into "label: value" lines. */
 function summaryLines(summary: unknown): string[] {
@@ -53,50 +66,33 @@ function summaryLines(summary: unknown): string[] {
   return [];
 }
 
-/**
- * Offline answer: restates only what the summary contains, in the format
- * the user asked for (list/bullets when requested, otherwise short lines).
- */
-function offlineAnswer(lines: string[], question: string): string {
-  const wantsNumbered =
-    /\b(numbered|numerical|ordered)\b[^.]*\blist\b|\blist\b[^.]*\b(numbered|1\.\s*2\.)/i
-      .test(question);
-  const wantsList = wantsNumbered ||
-    /\b(list|bullet|bullets|points|itemi[sz]e)\b/i.test(question);
-  const shown = lines.slice(0, 30);
-  const intro = question
-    ? "Offline summary (no AI provider configured) — based only on your own data summary:"
-    : "Offline summary of your own data (no AI provider configured):";
-  const body = wantsNumbered
-    ? shown.map((l, i) => `${i + 1}. ${l}`).join("\n")
-    : wantsList
-    ? shown.map((l) => `- ${l}`).join("\n")
-    : shown.join("\n");
-  const more = lines.length > shown.length
-    ? `\n(+${lines.length - shown.length} more lines in your summary)`
-    : "";
-  return `${intro}\n${body}${more}\n\n` +
-    "These are your recorded numbers only; nothing was estimated. " +
-    "Add an AI_API_KEY secret (or your own API key in Settings) for written analysis.";
-}
-
-/** Only https provider URLs, no IP literals / internal hostnames (SSRF guard). */
-function safeBaseUrl(raw: string): string | null {
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:") return null;
-    const host = url.hostname.toLowerCase();
-    if (url.username || url.password) return null;
-    if (
-      host === "localhost" || host.endsWith(".local") ||
-      host.endsWith(".internal") || host.endsWith(".lan") ||
-      host.endsWith(".home") || /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
-      host.includes(":") || !host.includes(".")
-    ) return null;
-    return raw.replace(/\/+$/, "");
-  } catch {
-    return null;
+/** A clear reason instead of an invented or offline answer. */
+function aiError(req: Request, e: unknown): Response {
+  const status = e instanceof Anthropic.APIError ? e.status : undefined;
+  const detail = e instanceof Error ? e.message : "";
+  console.error("claude request failed:", status ?? "no response");
+  if (status === 402 || /credit balance/i.test(detail)) {
+    return errorJson(req, 503, "ai_no_credit",
+      "The AI credit is used up. The administrator needs to add credit in the Claude Console.");
   }
+  if (status === 401 || status === 403) {
+    return errorJson(req, 503, "ai_key_rejected",
+      "Claude did not accept the API key. The administrator needs to check AI_API_KEY in the Supabase secrets.");
+  }
+  if (status === 404) {
+    return errorJson(req, 503, "ai_model_unknown",
+      "Claude does not know this model name. The administrator needs to check AI_MODEL in the Supabase secrets.");
+  }
+  if (status === 429 || (status !== undefined && status >= 500)) {
+    return errorJson(req, 503, "ai_busy",
+      "The AI is very busy right now. Please try again in a minute.");
+  }
+  if (status === undefined) {
+    return errorJson(req, 504, "ai_unreachable",
+      "The AI did not answer in time. Please try again.");
+  }
+  return errorJson(req, 502, "ai_request_failed",
+    "The AI could not process this request. Please try again later.");
 }
 
 Deno.serve(async (req: Request) => {
@@ -141,48 +137,14 @@ Deno.serve(async (req: Request) => {
         ? body.message.trim().slice(0, MAX_QUESTION_CHARS)
         : "");
 
-    // Key choice: caller's own per-request key first, then server secret.
-    const userKey = typeof body.user_api_key === "string" && body.user_api_key.trim()
-      ? body.user_api_key.trim()
-      : (typeof body.api_key === "string" && body.api_key.trim()
-        ? body.api_key.trim()
-        : "");
-    const apiKey = userKey || Deno.env.get("AI_API_KEY") || "";
-
+    const apiKey = (Deno.env.get("AI_API_KEY") ?? "").trim();
     if (!apiKey) {
-      return json(req, {
-        ok: true,
-        mode: "offline",
-        configured: false,
-        answer: offlineAnswer(lines, question),
-      });
+      return errorJson(req, 503, "ai_not_configured",
+        "The AI assistant is not set up yet. The administrator needs to add the Claude API key.");
     }
+    const modelSecret = (Deno.env.get("AI_MODEL") ?? "").trim();
+    const model = /^claude-/.test(modelSecret) ? modelSecret : DEFAULT_MODEL;
 
-    // A caller-chosen provider address is honoured ONLY together with
-    // the caller's own key. The server's AI_API_KEY is sent to the
-    // server-configured address and nowhere else (v13.20.3).
-    const rawBase = userKey && typeof body.ai_base_url === "string" &&
-        body.ai_base_url.trim()
-      ? body.ai_base_url.trim()
-      : (Deno.env.get("AI_BASE_URL") ?? "https://api.openai.com/v1");
-    const baseUrl = safeBaseUrl(rawBase);
-    if (!baseUrl) {
-      return errorJson(req, 400, "invalid_ai_base_url",
-        "AI base URL must be a public https:// address.");
-    }
-    const modelRaw = typeof body.ai_model === "string" && body.ai_model.trim()
-      ? body.ai_model
-      : typeof body.model === "string" && body.model.trim()
-      ? body.model
-      : "";
-    const model = modelRaw
-      ? modelRaw.trim().slice(0, 100)
-      : (Deno.env.get("AI_MODEL") ?? "gpt-4o-mini");
-
-    const wantsNumbered =
-      /\b(numbered|numerical|ordered)\b[^.]*\blist\b/i.test(question);
-    const wantsList = wantsNumbered ||
-      /\b(list|bullet|bullets|points|itemi[sz]e)\b/i.test(question);
     const systemPrompt = [
       "You are the FinJournal OS assistant, a careful personal-finance and",
       "manual Forex trading journal analyst.",
@@ -193,11 +155,11 @@ Deno.serve(async (req: Request) => {
       "debts, and trading performance (win rate, risk, drawdown) when present.",
       "Debt movement is reported as received, paid and net separately; never",
       "present debt as a negative value.",
-      wantsNumbered
-        ? "The user asked for a numbered list: answer as a short numbered list (1. 2. 3.)."
-        : wantsList
-        ? "The user asked for a list: answer as a short bullet list."
-        : "Answer in clear, simple English.",
+      question
+        ? "Always answer in the language of the user's question, even though the summary is in English. Use simple, everyday words."
+        : `Answer in simple ${LANGUAGES[profile.language ?? "en"] ?? "English"}.`,
+      "Keep the answer short. Use plain paragraphs and simple lists only:",
+      "no tables, no headings, no bold text.",
       "This is general information, not financial advice; do not recommend",
       "specific trades or investments.",
     ].join(" ");
@@ -206,64 +168,47 @@ Deno.serve(async (req: Request) => {
       ? `My data summary:\n${summary}\n\nMy question: ${question}`
       : `Please analyse my data summary:\n${summary}`;
 
-    let res: Response;
+    const claude = new Anthropic({
+      apiKey,
+      baseURL: "https://api.anthropic.com",
+      timeout: 40_000,
+      maxRetries: 1,
+    });
+    let reply;
     try {
-      res = await fetch(`${baseUrl}/chat/completions`, {
-        // Never follow a redirect to another address with the key.
-        redirect: "error",
-        signal: AbortSignal.timeout(30_000),
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          // Current Claude models reject any temperature below 1.
-          ...(/^claude-/i.test(model) ? {} : { temperature: 0.3 }),
-        }),
+      reply = await claude.messages.create({
+        model,
+        max_tokens: 6000,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userPrompt }],
       });
-    } catch {
-      // Provider unreachable: still answer from the user's own numbers.
-      return json(req, {
-        ok: true,
-        mode: "offline",
-        configured: true,
-        warning: "ai_unreachable",
-        answer: offlineAnswer(lines, question),
-      });
+    } catch (e) {
+      return aiError(req, e);
     }
 
-    if (!res.ok) {
-      await res.text().catch(() => "");
-      return json(req, {
-        ok: true,
-        mode: "offline",
-        configured: true,
-        warning: "ai_request_failed",
-        answer: offlineAnswer(lines, question) +
-          "\n\n(Note: the AI provider returned an error — check the API key and model name.)",
-      });
-    }
+    // Count the tokens first: they are billed even without a usable answer.
+    const input = (reply.usage.input_tokens ?? 0) +
+      (reply.usage.cache_creation_input_tokens ?? 0) +
+      (reply.usage.cache_read_input_tokens ?? 0);
+    const output = reply.usage.output_tokens ?? 0;
+    const price = PRICES[model];
+    const { error: usageError } = await svc.from("ai_usage").insert({
+      user_id: caller.id,
+      model,
+      input_tokens: input,
+      output_tokens: output,
+      cost_usd: price ? (input * price[0] + output * price[1]) / 1_000_000 : null,
+    });
+    // The answer is still delivered, e.g. before upgrade-v13.21.0.sql.
+    if (usageError) console.error("ai_usage not recorded:", usageError.code);
 
-    const data = await res.json().catch(() => null) as
-      | { choices?: Array<{ message?: { content?: string } }> }
-      | null;
-    const answer = data?.choices?.[0]?.message?.content?.trim();
-    if (!answer) {
-      return json(req, {
-        ok: true,
-        mode: "offline",
-        configured: true,
-        warning: "ai_empty_response",
-        answer: offlineAnswer(lines, question),
-      });
+    const answer = reply.content
+      .map((block) => block.type === "text" ? block.text : "")
+      .join("").trim();
+    if (reply.stop_reason === "refusal" || !answer) {
+      return errorJson(req, 502, "ai_no_answer",
+        "The AI could not answer this question. Please ask it in a different way.");
     }
-
     return json(req, { ok: true, mode: "ai", configured: true, answer });
   } catch {
     return errorJson(req, 500, "internal_error", "Something went wrong. Please try again.");

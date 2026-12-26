@@ -10,7 +10,7 @@ secret ever reaches the browser.
 | `admin-actions` | Approve / reject / block / activate a user (Ubuntu state machine), set module access or role, delete a user (files + profile + login). Emails the account decision itself and returns `email_sent` | Approved admins only |
 | `delete-account` | Delete your own account completely; requires `{password, confirm:"DELETE"}` (password re-verified; blocked for the sole admin) | Any signed-in user, for themselves only |
 | `send-email` | New-request alert to admins, account-notice resends, admin test email, report email with PDF attachment to your own address (SMTP or Resend) | Signed-in users; notices + test admins only |
-| `ai-assistant` | AI analysis of a summary of your own data; offline summary fallback with no key, optional per-request user key | Approved users |
+| `ai-assistant` | Claude answers about a summary of your own data; records token counts for the Owner | Approved users |
 | `market-prices` | Read-only IG market DETAILS only (v13.18.1) for exactly 10 symbols (XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL): price/bid/ask/spread/daily change %/high/low/status/updated, shared 1.5s cache, labelled public fallback with no fabricated bid/ask. No chart, signals, candle storage, background evaluator, Telegram, or order/position endpoints | Approved users (`{action:"snapshot"}` only) |
 
 Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`).
@@ -27,9 +27,8 @@ not set them, and you must never copy the service-role key anywhere else.
 | `ALLOWED_ORIGIN` | Recommended | `https://yourname.github.io` (your GitHub Pages origin, no path) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | For email (preferred) | `smtp.gmail.com` / `587` / sender email / app password / `FinJournal OS <sender>` |
 | `RESEND_API_KEY` + `EMAIL_FROM` | Email alternative | `re_...` from resend.com |
-| `AI_API_KEY` | Optional (AI) | API key of an OpenAI-compatible provider |
-| `AI_BASE_URL` | Optional | `https://api.openai.com/v1` (default) |
-| `AI_MODEL` | Optional | `gpt-4o-mini` (default) |
+| `AI_API_KEY` | Optional (AI) | Claude API key |
+| `AI_MODEL` | Optional | `claude-haiku-5-5` (default) |
 | `IG_USERNAME` / `IG_PASSWORD` / `IG_API_KEY` | For Market page | Your IG login + API key (My IG → Settings → API keys) |
 | `IG_ENV` | For Market page | `demo` or `live` — must match the IG account above |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` / `MARKET_CRON_SECRET` | No longer used (v13.18.1) | Market alerts/background evaluator were removed; these may be deleted |
@@ -86,7 +85,7 @@ supabase functions deploy market-prices
 supabase secrets set ALLOWED_ORIGIN=https://yourname.github.io
 supabase secrets set SMTP_HOST=smtp.gmail.com SMTP_PORT=587 SMTP_USER=sender@example.com SMTP_PASS=app-password SMTP_FROM="FinJournal OS <sender@example.com>"
 # Optional AI:
-supabase secrets set AI_API_KEY=your_key AI_MODEL=gpt-4o-mini
+supabase secrets set AI_API_KEY=your_key AI_MODEL=claude-haiku-5-5
 ```
 
 Your project ref is the short code in your Supabase project URL:

@@ -368,5 +368,39 @@ console.log('== v11.1 -> v11.2 delta (0005, legacy vocab, 0006 x2, upgrade-v11.2
   await db.close();
 }
 
+// --- Scenario E: AI usage is Owner-only (0035) ----------------------------
+{
+  const db = new PGlite();
+  await db.exec(STUB);
+  await db.exec(SETUP);
+  await seedUsers(db);
+  await db.exec('reset role');
+  await db.exec(`insert into public.ai_usage (user_id, model, input_tokens, output_tokens, cost_usd)
+    values ('${USER}', 'claude-haiku-5-5', 1000, 500, 0.00035)`);
+  await asUser(db, USER);
+  await expectFail(db, 'user cannot read ai_usage', 'select * from public.ai_usage');
+  await expectFail(db, 'user cannot read the AI report', 'select public.ai_usage_report()');
+  await expectFail(db, 'user cannot set the AI credit', 'select public.set_ai_credit(5)');
+  await asUser(db, ADMIN);
+  await expectFail(db, 'admin cannot read the AI report', 'select public.ai_usage_report()');
+  await db.exec('reset role');
+  await db.exec(`alter table public.profiles disable trigger user;
+    update public.profiles set role = 'owner' where id = '${ADMIN}';
+    alter table public.profiles enable trigger user;`);
+  await asUser(db, ADMIN);
+  await db.exec('select public.set_ai_credit(5)');
+  let rep = (await one(db, 'select public.ai_usage_report() v')).v;
+  check('owner sees usage per user', rep.totals.input_tokens === 1000
+    && rep.users[0].user_id === USER && rep.users[0].total_tokens === 1500
+    && rep.users.length > 1 && rep.credit.amount_usd === 5 && rep.credit.spent_usd === 0, JSON.stringify(rep));
+  await db.exec('reset role');
+  await db.exec(`delete from auth.users where id = '${USER}'`);
+  await asUser(db, ADMIN);
+  rep = (await one(db, 'select public.ai_usage_report() v')).v;
+  check('deleted user keeps the totals', rep.totals.output_tokens === 500
+    && rep.users[0].user_id === null, JSON.stringify(rep));
+  await db.close();
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

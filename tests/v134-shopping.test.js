@@ -23,12 +23,12 @@ const ITEMS = [
 ];
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(APP_VERSION, '13.21.0');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.5.0'), `${f} has no stale version`);
   }
 });

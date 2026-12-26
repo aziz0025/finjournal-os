@@ -85,9 +85,9 @@ async function pageTexts(blob) {
 const pageOf = (pages, needle) => pages.findIndex((t) => t.includes(needle));
 
 test('v13.0 version everywhere', () => {
-  assert.equal(APP_VERSION, '13.20.3');
+  assert.equal(APP_VERSION, '13.21.0');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'package.json']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+)/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), f);
+    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)/.test(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')), f);
   }
 });
 

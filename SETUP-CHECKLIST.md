@@ -55,7 +55,7 @@ Tick each box as you finish it. Full click-by-click details are in
 
 ## Optional AI
 
-- [ ] Set secret `AI_API_KEY` (and `AI_MODEL` / `AI_BASE_URL` if needed)
+- [ ] Set secret `AI_API_KEY` (Claude API key; `AI_MODEL` if needed)
 - [ ] Tested the AI assistant with my own data
 
 ## Invite people

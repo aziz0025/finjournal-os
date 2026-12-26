@@ -9,10 +9,10 @@ function AiText({ text }) {
   const blocks = aiReplyBlocks(text);
   if (!blocks.length) return null;
   return (
-    <div className="ai-text">
+    <div className="ai-text" data-no-translate>
       {blocks.map((b, i) => (b.type === 'list' ? (
-        <ul key={i}>{b.items.map((item, j) => <li key={j}>{item}</li>)}</ul>
-      ) : <p key={i}>{b.text}</p>))}
+        <ul key={i} dir="auto">{b.items.map((item, j) => <li key={j}>{item}</li>)}</ul>
+      ) : <p key={i} dir="auto">{b.text}</p>))}
     </div>
   );
 }
@@ -41,10 +41,12 @@ export default function AiAssistant() {
     try {
       // A configured AI provider can think for a while — allow up to two minutes.
       const res = await api('/ai/chat', { method: 'POST', body: { message }, timeoutMs: 120000 });
-      setMessages((m) => [...m, { role: 'ai', text: res?.reply || 'No reply received.', source: res?.source }]);
+      setMessages((m) => [...m, { role: 'ai', text: res.reply }]);
     } catch (e) {
-      setError(describeError(e));
-      setMessages((m) => [...m, { role: 'ai', text: 'Sorry — the assistant could not answer right now. Your data is unchanged.', source: 'fallback' }]);
+      // Give the question back so it can be sent again with one tap.
+      setError(e?.message || describeError(e));
+      setMessages((m) => m.slice(0, -1));
+      setInput((current) => current || message);
     } finally { setBusy(false); }
   }
 
@@ -52,9 +54,8 @@ export default function AiAssistant() {
     <div>
       <div className="page-head">
         <h2>AI Assistant</h2>
-        <p className="page-intro intro-text">Ask about your finances and trading. Answers are worked out from your own FinJournal OS data only — an offline summary of your figures, or your configured AI provider if one is set up.</p>
+        <p className="page-intro intro-text">Ask about your finances and trading. Claude answers from a short summary of your own FinJournal OS data only.</p>
       </div>
-      <ErrorBox message={error} />
       <div className="card section-box ai-section-box">
         <div className="chat-log" ref={logRef}>
           {!messages.length && (
@@ -64,10 +65,8 @@ export default function AiAssistant() {
                 Ask in plain words and the assistant answers from <strong>your own
                 FinJournal OS data only</strong> — this month's income and spending,
                 where the money went, your win rate, best strategy or session, and
-                what to watch next. By default this is an offline summary of your
-                figures, worked out inside FinJournal OS; if your administrator has
-                configured an AI provider, only the figures needed for the answer
-                are sent to it. It can explain and summarise,
+                what to watch next. Only your question and a short summary of your
+                figures are sent to the AI (Claude). It can explain and summarise,
                 but it never changes your records and it is not financial advice —
                 you always make the final decision.
               </p>
@@ -82,15 +81,11 @@ export default function AiAssistant() {
             <div key={i} className={`msg chat-bubble ${m.role === 'user' ? 'msg-user chat-bubble-user' : 'msg-ai chat-bubble-ai'}`}
               {...(m.role === 'user' ? { 'data-no-translate': true } : {})}>
               {m.role === 'ai' ? <AiText text={m.text} /> : m.text}
-              {m.role === 'ai' && m.source && (
-                <div style={{ marginTop: 8 }}>
-                  <span className="badge">{['offline', 'fallback'].includes(m.source) ? 'Offline summary' : 'AI summary'}</span>
-                </div>
-              )}
             </div>
           ))}
           {busy && <div className="msg msg-ai chat-bubble chat-bubble-ai"><span className="muted">Thinking…</span></div>}
         </div>
+        <ErrorBox message={error} />
         <div className="chat-input">
           <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask a question"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }} aria-label="Message" />
