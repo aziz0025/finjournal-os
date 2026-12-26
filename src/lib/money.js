@@ -13,7 +13,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear,
 } from './i18n.js';
 
-export const APP_VERSION = '13.19.9';
+export const APP_VERSION = '13.19.10';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -100,7 +100,7 @@ export function monthEnd(month) {
   const [y, m] = String(month).split('-').map(Number);
   return toISODate(new Date(y, m, 0));
 }
-/** '2026-12' -> 'Dec 2026' (month = first three letters, v13.19.9). */
+/** '2026-12' -> 'Dec 2026' (month = first three letters, v13.19.10). */
 export function monthLabel(m) {
   if (!m) return '';
   const [y, mo] = String(m).slice(0, 7).split('-').map(Number);

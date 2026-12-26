@@ -14,7 +14,7 @@ const css = read('src/styles.css');
 const TODAY = '2026-12-20';
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.9');
+  assert.equal(APP_VERSION, '13.19.10');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',

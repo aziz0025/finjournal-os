@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.9}
+:root{--fj-css-version:13.19.10}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5219,7 +5219,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.19.9}
+:root{--fj-css-version:13.19.10}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5314,4 +5314,94 @@ tbody tr:hover{background:var(--surface-2)}
   .modal .alert,.modal .empty,.modal .link-row{
     background:transparent!important}
   .tabs button,.segmented button{background:transparent}
+}
+
+/* ============================================================
+   v13.19.10 — Pure black background and big box; only inner
+   boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
+   هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
+   است با شفافیت ۵ درصد»). Supersedes the v13.19.10 10% fill:
+   page, sidebar, shared section boxes, dashboard big panels
+   and dialogs are #000000; boxes inside the big box fill
+   rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
+   borderless mother candle 15%, print/PDF untouched.
+   ============================================================ */
+:root{--fj-css-version:13.19.10}
+@media screen{
+  :root{
+    --fj-box:rgba(0,205,198,0.05);
+    --bg-raised:rgba(0,205,198,0.05);
+    --surface:rgba(0,205,198,0.05);
+    --surface-2:rgba(0,205,198,0.05);
+    --surface-3:rgba(0,205,198,0.05);
+    --inset:rgba(0,205,198,0.05);
+    --card:rgba(0,205,198,0.05);
+    --card-solid:rgba(0,205,198,0.05);
+    --card2:rgba(0,205,198,0.05);
+  }
+  /* All background + the big box: pure black. */
+  body,.app,.sidebar,.main,.section-box,.hero,.modal,
+  .auth-card,.sheet,.picker-popover,.bottom-nav{
+    background:#000000!important}
+  /* Only boxes inside the big box: accent at 5%. */
+  .card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
+  .quick-action,.strip-item,.session-card,.acct-card,
+  .budget-card,.plan-card,.shopping-list-card,.type-tab,
+  .tool-card,.system-card,.debt-card,.debt-group,.debt-summary,
+  .debt-toolbar,.debt-merge-option,.debt-group-empty,
+  .skeleton-block,.alert,.alert-info,.alert-warn,.alert-error,
+  .alert-ok,.danger-card,.msg-ai,.cal-day,.help-card,.guide-card,
+  .guide-toc,.chart-card,.chart-empty,.chart-empty-box,.empty,
+  .adherence-empty-panel,.market-quote,.report-appendix-box,
+  .report-footer-box,.admin-user-entry,.link-row,.cat-row,
+  .list-item,.work-day,.day-choice-row,.icon-choice,.tool-chip,
+  .attach-tile,.skeleton-panel,.attach-panel,
+  .statement-bank-group{
+    background:rgba(0,205,198,0.05)!important}
+  /* Borderless figure grids and control bars stay transparent:
+     no new tiles, no stacking of the 5%. */
+  .kpi-cards,.kpi-grid,.analytics-kpis,.mini-stat-row,
+  .shopping-stats,.dash-trading-stats,.report-kpis,
+  .report-kpis-trading,.strip,.grouped-stats,.tabs,.segmented,
+  .filter-bar,.section-nav,.kpi-cards>*,.kpi-grid>*,
+  .analytics-kpis>*,.report-kpis>*,.report-kpis-trading>*,
+  .dash-trading-stats>*,.shopping-stats>*,.mini-stat-row>*,
+  .grouped-stats>*,.debt-summary>*,.tool-results>*,
+  .plan-figures>*,.debt-figures>*,.risk-grid>*,.acct-minis>*,
+  .strip>*,.card .card,.card .chart-card,.card .empty,
+  .debt-group .debt-card,.modal .table-wrap{
+    background:transparent!important}
+  .nav button.active,.bottom-nav button.active,
+  .nav button:hover,.bottom-nav button:hover{
+    background:rgba(0,205,198,0.05)}
+  tbody tr:hover{background:rgba(0,205,198,0.05)!important}
+  /* Sticky/masking surfaces: solid pure black. */
+  .modal .form-actions{background:#000000!important;
+    box-shadow:0 -14px 14px -10px #000000}
+  .modal thead th{background:#000000}
+  .chart-tooltip{background:#000000!important}
+}
+@media screen{
+  /* Inner boxes inside the big box beat the v13.19.9
+     nested-transparent rules: exactly one 5% layer. */
+  .section-box .card,.section-box .chart-card,
+  .section-box .table-wrap,.section-box .empty,
+  .section-box .chart-empty,.section-box .chart-empty-box,
+  .section-box .list-item,.section-box .cat-row,
+  .section-box .link-row,.section-box .market-quote,
+  .section-box .cal-day,.section-box .work-day,
+  .section-box .budget-card,.section-box .plan-card,
+  .section-box .acct-card,.section-box .debt-card,
+  .section-box .debt-group,.section-box .shopping-list-card,
+  .section-box .tool-card,.section-box .system-card,
+  .section-box .session-card,.section-box .strip-item,
+  .section-box .quick-action,.section-box .alert,
+  .section-box .adherence-empty-panel,
+  .section-box .statement-bank-group,
+  .section-box .attach-panel,.section-box .help-card,
+  .section-box .stat,.section-box .mini-stat,
+  .modal .card,.modal .alert,.modal .empty,.modal .link-row{
+    background:rgba(0,205,198,0.05)!important}
+  /* Big box stays pure black even nested in another box. */
+  .section-box .hero,.card .section-box{background:#000000!important}
 }
