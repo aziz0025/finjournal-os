@@ -591,7 +591,7 @@ export default function Reports({ user, modules }) {
                   </div>
 
                   {(byType.length > 0 || bySubtype.length > 0 || byDirection.length > 0) && (
-                    <div className="grid grid-3 report-breakdowns" style={{ marginTop: 16, alignItems: 'start' }}>
+                    <div className="grid grid-3 report-breakdowns" style={{ marginTop: 16 }}>
                       <BreakdownTable title="By type" rows={byType} base={base} />
                       <BreakdownTable title="By subtype" rows={bySubtype} base={base} />
                       <BreakdownTable title="By direction" rows={byDirection} base={base} signed />
@@ -728,7 +728,7 @@ export default function Reports({ user, modules }) {
                   <div style={{ marginTop: 16 }} className="print-block" key={chartKey}>
                     <MonthlyBars rows={trd.monthly || []} base={base} title="Monthly PnL" sub="Net trading result per month in this period." />
                   </div>
-                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16, alignItems: 'start' }} key={chartKey}>
+                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16 }} key={chartKey}>
                     <BreakdownChart title="By instrument" base={base}
                       rows={(trd.by_instrument || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By strategy" base={base}

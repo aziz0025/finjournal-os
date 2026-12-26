@@ -1859,6 +1859,28 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.20.0 (Full-app visual polish, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. One spacing, typography
+and control rhythm across every page (Auth, Dashboard, Finance
+and Analytics, Budgets, Planning, Work Hours, Shopping, Trading,
+Market, Market Clock, AI Assistant, Reports, Guide, Settings,
+Admin), dialogs, tables, charts and empty/loading states:
+inner boxes get real padding, side-by-side boxes stay equal
+width/top/bottom, controls share one height, tables and lists
+share one density, tablet/phone breakpoints and fa/de/RTL
+wrapping are tightened, and chart areas keep fixed heights.
+Approved identity unchanged: page and big shared box pure black
+#000000, inner boxes #00CDC6 at 5% in one layer, hairline
+borders at 40%, framed mother candles. No data, calculation,
+feature, SQL, Edge Function or secret change; print/PDF
+unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.20.0.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.20.0.
+
 ## Upgrade to v13.19.12 (Charts never grow by themselves, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle

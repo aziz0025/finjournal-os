@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.12}
+:root{--fj-css-version:13.20.0}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5142,6 +5142,10 @@ tbody tr:hover{background:var(--surface-2)}
   .breakdown-grid>*,.acct-grid>*,.plan-card-grid>*,
   .dash-widgets>*,.chart-pair>*,.dash-main-grid>*,
   .heatmap>*,.market-quotes>*{height:100%;min-width:0}
+  .chart-card>.mother-legend,.chart-card>.ranked-split-legend,
+  .chart-card>.chart-legend,
+  .chart-card>.chart-box-dynamic+.breakdown-list-item{
+    margin-top:auto}
   .heatmap{grid-auto-rows:1fr}
   .heat-cell{display:flex;flex-direction:column;gap:2px}
   .heat-cell .heat-sub{margin-top:auto}
@@ -5219,7 +5223,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.19.12}
+:root{--fj-css-version:13.20.0}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5317,16 +5321,16 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.12 — Pure black background and big box; only inner
+   v13.20.0 — Pure black background and big box; only inner
    boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
    هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
-   است با شفافیت ۵ درصد»). Supersedes the v13.19.12 10% fill:
+   است با شفافیت ۵ درصد»). Supersedes the v13.20.0 10% fill:
    page, sidebar, shared section boxes, dashboard big panels
    and dialogs are #000000; boxes inside the big box fill
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.19.12}
+:root{--fj-css-version:13.20.0}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5407,7 +5411,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.12 — Exactly ONE 5% inner layer, never stacked.
+   v13.20.0 — Exactly ONE 5% inner layer, never stacked.
    Live pixel check: big panels/page pure black and ordinary
    inner cards ~5% were right, but inner boxes nested inside
    another inner box rendered ~10% (list rows inside cards,
@@ -5418,7 +5422,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:13.19.12}
+:root{--fj-css-version:13.20.0}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5461,7 +5465,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.12 — Charts must never grow by themselves.
+   v13.20.0 — Charts must never grow by themselves.
    Root cause (user screenshots, Reports on iPad): the
    v13.19.3 alignment layer made every chart box
    flex:1;height:auto inside a height:100% grid card.
@@ -5477,7 +5481,7 @@ tbody tr:hover{background:var(--surface-2)}
    any extra card height goes to the footer/list pinned to
    the bottom — never into the chart. Screen only.
    ============================================================ */
-:root{--fj-css-version:13.19.12}
+:root{--fj-css-version:13.20.0}
 @media screen{
   .grid>*,.report-charts>*,.report-breakdowns>*,
   .report-breakdown-charts>*,.chart-pair>*,
@@ -5546,4 +5550,421 @@ tbody tr:hover{background:var(--surface-2)}
   .chart-card>.chart-legend,
   .chart-card>.chart-box-dynamic+.breakdown-list-item{
     margin-top:auto}
+}
+
+/* ============================================================
+   v13.20.0 — Full-app visual polish (screen only).
+   One spacing/typography/control rhythm for every page:
+   Auth, Dashboard, Finance/Analytics, Budgets, Planning,
+   Work Hours, Shopping, Trading, Market, Market Clock, AI,
+   Reports, Guide, Settings, Admin, dialogs and tables.
+   Approved identity unchanged: page + big shared box pure
+   black #000000, inner boxes #00CDC6 at 5% in exactly one
+   layer, hairline 0.5px borders at 40%, accent #00CDC6,
+   no gradients/glow/gold/glass, framed mother candles,
+   fixed chart heights. No data/calculation/feature change;
+   print/PDF untouched (every rule below is screen-only).
+   ============================================================ */
+:root{--fj-css-version:13.20.0}
+@media screen{
+  :root{
+    --fj-gap:16px;--fj-gap-sm:12px;--fj-pad:20px;--fj-pad-in:16px;
+    --fj-radius:12px;--fj-radius-in:10px;--fj-control:42px;
+    --muted:#b4c3d7;--faint:#93a7bd;
+  }
+  body{font-size:.96875rem;line-height:1.55}
+  ::selection{background:rgba(0,205,198,.38);color:#ffffff}
+  *{scrollbar-color:rgba(0,205,198,.38) transparent}
+  *::-webkit-scrollbar-thumb{background:rgba(0,205,198,.38)}
+  *::-webkit-scrollbar-thumb:hover{background:rgba(0,205,198,.55)}
+  :focus-visible{outline:2px solid #00cdc6;outline-offset:2px}
+
+  /* ---- Shell / navigation ---- */
+  .main{padding:26px clamp(18px,2.6vw,36px) 56px}
+  .sidebar{padding:20px 14px 16px;gap:2px}
+  .brand{padding:2px 10px 18px;gap:12px}
+  .brand h1{font-size:1rem;line-height:1.25}
+  .brand p{line-height:1.4}
+  .nav{gap:3px}
+  .nav button{min-height:42px;padding:9px 12px;border-radius:9px;
+    text-align:start;line-height:1.3;overflow-wrap:anywhere}
+  .nav-group-label,.nav-section-label{padding:14px 12px 6px;
+    font-size:.75rem;line-height:1.35}
+  .sidebar-foot{padding-top:14px}
+  .user-chip{padding:0 10px 12px}
+  .app-version{padding:10px 10px 0;line-height:1.4}
+  .bottom-nav button{min-height:56px;padding:7px 4px 6px;
+    line-height:1.2;overflow-wrap:anywhere}
+  .bottom-nav button span{font-size:.72rem;line-height:1.2}
+
+  /* ---- Page / section hierarchy ---- */
+  .page-head{margin-bottom:20px;gap:14px}
+  .page-head h2{font-size:clamp(1.45rem,2.2vw,1.75rem);
+    line-height:1.2;letter-spacing:-.01em;overflow-wrap:anywhere}
+  .page-head p,.page-intro{margin-top:6px;line-height:1.55;
+    max-width:78ch}
+  .section-box{padding:var(--fj-pad);margin-top:20px;
+    border-radius:var(--fj-radius);min-width:0}
+  .home-hero-box,.ai-section-box,.analytics-section-box,
+  .auth-section-box{margin-top:0}
+  .section-head,.page-section-head{gap:14px;margin:24px 0 14px;
+    align-items:flex-start}
+  .section-box>.section-head:first-child,
+  .section-box>.page-section-head:first-child{margin-top:0}
+  .section-head h2,.page-section-title{font-size:1.0625rem;
+    line-height:1.3;overflow-wrap:anywhere}
+  .section-head p,.section-head-sub,.page-section-sub{
+    margin-top:4px;font-size:.875rem;line-height:1.5}
+  .card h3,.chart-card-titles h3{font-size:1rem;line-height:1.32;
+    margin-bottom:8px;overflow-wrap:anywhere}
+  .card .card-sub,.chart-card-titles .card-sub{margin:0 0 12px;
+    font-size:.875rem;line-height:1.5}
+  .small{font-size:.8125rem;line-height:1.5}
+  .muted{line-height:1.55}
+
+  /* ---- Inner boxes: one 5% layer, real breathing room ---- */
+  .section-box .card,.section-box .chart-card,
+  .section-box .guide-card,.section-box .help-card,
+  .modal .card{
+    padding:var(--fj-pad-in)!important;
+    border-radius:var(--fj-radius-in)!important;min-width:0}
+  .section-box .table-wrap,.modal .table-wrap{
+    padding:2px var(--fj-pad-in) 10px!important;
+    border-radius:var(--fj-radius-in)!important;min-width:0}
+  .section-box .hero{padding:22px!important;
+    border-radius:var(--fj-radius-in)!important}
+  .auth-section-box{padding:0!important}
+  .auth-section-box .auth-card{padding:28px!important}
+  .grid,.chart-pair,.dash-main-grid,.dash-widgets,
+  .report-charts,.report-breakdowns,.report-breakdown-charts,
+  .breakdown-grid,.acct-grid,.plan-card-grid,.system-grid,
+  .market-quotes,.journal-cards,.guide-cols,.type-tree,
+  .attach-grid,.shopping-layout,.quick-actions,
+  .module-toggle-grid,.kpi-grid,.mini-stat-row,.heatmap{
+    gap:var(--fj-gap);align-items:stretch!important;min-width:0}
+  .section-box .grid,.section-box .chart-pair,
+  .section-box .dash-main-grid,.section-box .dash-widgets,
+  .section-box .market-quotes,.section-box .journal-cards,
+  .section-box .system-grid,.section-box .shopping-layout,
+  .section-box .guide-cols,.section-box .type-tree,
+  .section-box .attach-grid,.section-box .quick-actions{
+    gap:var(--fj-gap)!important}
+  .grid>*,.chart-pair>*,.dash-main-grid>*,.dash-widgets>*,
+  .report-charts>*,.report-breakdowns>*,
+  .report-breakdown-charts>*,.breakdown-grid>*,
+  .acct-grid>*,.plan-card-grid>*,.system-grid>*,
+  .market-quotes>*,.journal-cards>*,.kpi-grid>*,
+  .mini-stat-row>*,.heatmap>*{
+    min-width:0;height:auto;align-self:stretch}
+  .stack{gap:var(--fj-gap-sm)}
+  .row{gap:10px}
+  .row-actions{gap:8px;flex-wrap:wrap}
+
+  /* Figures: borderless, tabular, equal rows */
+  .stat,.mini-stat{padding:14px 16px;min-width:0}
+  .kpi-cards>*,.analytics-kpis>*,.report-kpis>*,
+  .report-kpis-trading>*,.dash-trading-stats>*,
+  .shopping-stats>*,.grouped-stats>*,.debt-summary>*,
+  .tool-results>*,.plan-figures>*,.debt-figures>*,
+  .risk-grid>*,.acct-minis>*,.strip>*{min-width:0}
+  .stat-label{font-size:.75rem;line-height:1.4;min-height:1.4em}
+  .stat-value{font-size:clamp(1.3rem,2vw,1.55rem);line-height:1.18;
+    margin:7px 0 4px;font-variant-numeric:tabular-nums}
+  .stat-sub{line-height:1.45}
+  .mini-stat-value{line-height:1.25;font-variant-numeric:tabular-nums}
+  .hero-balance{font-size:clamp(2rem,5vw,2.6rem);line-height:1.1}
+  .hero-chips{gap:8px;margin-top:16px;padding-top:16px}
+  .hero-chip{min-height:30px;padding:4px 11px}
+  .quick-action{min-height:92px;padding:16px 8px;gap:9px;
+    border-radius:var(--fj-radius-in);line-height:1.3}
+  .app-card{display:flex;flex-direction:column;height:100%}
+  .app-card-figure{line-height:1.3}
+  .app-card-sub{line-height:1.45}
+
+  /* ---- Controls: one height, one radius, wrap safely ---- */
+  .btn{min-height:var(--fj-control);padding:9px 16px;
+    border-radius:9px;line-height:1.3;overflow-wrap:anywhere}
+  .btn-sm{min-height:36px;padding:6px 12px;border-radius:8px}
+  .journal-actions .btn,.row-actions .btn-sm{min-height:34px}
+  .icon-btn{width:38px;height:38px;border-radius:8px}
+  .shopping-item-actions .icon-btn{width:40px;height:40px}
+  input,select,textarea{min-height:var(--fj-control);
+    padding:10px 12px;border-radius:9px;line-height:1.4}
+  textarea{min-height:84px;line-height:1.55}
+  select{padding-inline-end:38px}
+  select[multiple]{padding-inline-end:12px}
+  .field{gap:7px}
+  .field>span{line-height:1.4}
+  .form-grid{gap:14px 16px}
+  .form-actions{gap:10px;margin-top:18px}
+  .tabs,.segmented,.section-nav{gap:6px}
+  .tabs button,.segmented button,.section-nav-chip,
+  .filter-chip,.filter-btn{min-height:40px;padding:8px 14px;
+    border-radius:9px;line-height:1.3;overflow-wrap:anywhere}
+  .badge,.status-chip,.kind-badge{display:inline-flex;
+    align-items:center;min-height:26px;padding:3px 9px;
+    border-radius:999px;line-height:1.3;white-space:normal;
+    overflow-wrap:anywhere;text-align:center}
+  .check-row{min-height:40px;gap:10px;line-height:1.4}
+  .switch-row{min-height:44px;gap:14px;padding:8px 0}
+  .link-btn{line-height:1.4;overflow-wrap:anywhere}
+  .month-picker-btn,.date-input-btn{min-height:var(--fj-control)}
+  .filter-bar,.journal-filters{padding:14px!important;
+    border-radius:var(--fj-radius-in);gap:12px}
+  .filter-group{gap:8px}
+  .picker-popover{border-radius:12px;padding:14px}
+  .picker-day{min-height:40px;border-radius:8px}
+
+  /* ---- Tables: quiet density, aligned numbers ---- */
+  .table-wrap{overflow-x:auto;overscroll-behavior-x:contain}
+  table{font-variant-numeric:tabular-nums}
+  th{font-size:.75rem;line-height:1.4;padding:11px 12px;
+    vertical-align:middle;overflow-wrap:anywhere}
+  td{padding:11px 12px;line-height:1.45;vertical-align:middle;
+    overflow-wrap:anywhere}
+  .table-compact td{padding:9px 10px}
+  td.num,th.num,.num-cell,.amount-cell{text-align:end;
+    font-variant-numeric:tabular-nums}
+  [dir="rtl"] td.num,[dir="rtl"] th.num,
+  [dir="rtl"] .num-cell,[dir="rtl"] .amount-cell{text-align:left}
+  .list-item{gap:12px;min-height:52px;padding:12px 0;
+    line-height:1.45;min-width:0}
+  .chart-card .list-item,.card .list-item{padding-inline:0}
+  .breakdown-list-item{align-items:center}
+  .cat-row,.link-row,.audit-group-row,.system-row,
+  .debt-history-row,.adherence-row,.acct-recon-row{
+    gap:12px;min-height:48px;padding-block:10px;line-height:1.45}
+  .audit-detail-line{line-height:1.5;overflow-wrap:anywhere}
+
+  /* ---- Dialogs / sheets ---- */
+  .modal{border-radius:14px;max-height:calc(100dvh - 32px)}
+  .modal-head{gap:14px;padding:20px 22px 0}
+  .modal-head h2,.modal-head h3{font-size:1.125rem;line-height:1.3;
+    overflow-wrap:anywhere}
+  .modal-body{padding:16px 22px 22px;scroll-padding-bottom:96px}
+  .modal .form-actions{padding:14px 0 2px;margin-top:18px}
+  .sheet{border-radius:16px 16px 0 0;padding:14px 16px 20px}
+  .sheet-action,.more-item{min-height:52px;padding:12px 14px;
+    border-radius:10px;text-align:start;line-height:1.4}
+  .alert{padding:14px 16px;border-radius:var(--fj-radius-in);
+    line-height:1.55}
+  .empty{padding:30px 20px;text-align:center}
+  .empty-compact{padding:22px 16px}
+  .empty-title{font-size:1rem;line-height:1.35;margin-bottom:6px}
+  .empty-art{width:42px;height:42px;margin:0 auto 12px;
+    display:grid;place-items:center;border-radius:50%;
+    border:0.5px solid rgba(0,205,198,0.4)}
+  .chart-empty-box{display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;
+    padding:20px}
+  .skeleton-block,.skeleton-line{border-radius:8px}
+  .progress,.storage-bar{height:8px;border-radius:999px;overflow:hidden}
+  .progress-fill,.storage-bar>div{border-radius:999px}
+
+  /* ---- Charts: fixed heights reaffirmed, tidy chrome ---- */
+  .chart-card{display:flex;flex-direction:column}
+  .chart-card-head{gap:12px;margin-bottom:10px;align-items:flex-start}
+  .chart-pair .chart-card-titles .card-sub,
+  .dash-main-grid .chart-card-titles .card-sub,
+  .grid .chart-card-titles .card-sub{min-height:3em}
+  .chart-card .chart-box,.chart-card .chart-empty-box,
+  .chart-card .chart-placeholder-box{
+    flex:0 0 auto!important;height:280px!important;
+    min-height:280px!important;max-height:280px!important}
+  .chart-card .chart-box-sm,
+  .chart-card .chart-empty-box.chart-box-sm{
+    height:224px!important;min-height:224px!important;
+    max-height:224px!important}
+  .chart-card .chart-box-lg,
+  .chart-card .chart-empty-box.chart-box-lg{
+    height:320px!important;min-height:320px!important;
+    max-height:320px!important}
+  .chart-card .chart-box-dynamic,
+  .chart-card .chart-empty-box.chart-box-dynamic{
+    height:var(--chart-h)!important;
+    min-height:var(--chart-h)!important;
+    max-height:var(--chart-h)!important}
+  .mother-legend,.ranked-split-legend,.chart-legend{
+    gap:8px 16px;line-height:1.45;padding-top:10px}
+  .chart-legend-row{gap:8px;min-height:28px;align-items:center}
+  .chart-tooltip{border-radius:10px;padding:10px 12px;
+    line-height:1.45}
+  .chart-card>.mother-legend,.chart-card>.ranked-split-legend,
+  .chart-card>.chart-legend,
+  .chart-card>.chart-box-dynamic+.breakdown-list-item{
+    margin-top:auto}
+  .heatmap{grid-auto-rows:1fr}
+  .heat-cell{padding:12px;min-height:88px;border-radius:10px}
+  .heat-value{font-variant-numeric:tabular-nums;line-height:1.3}
+  .heat-sub{line-height:1.4}
+
+  /* ---- Page-specific rhythm ---- */
+  .acct-card,.budget-card,.plan-card,.debt-card,.trade-card,
+  .shopping-list-card,.tool-card,.system-card,.session-card,
+  .market-quote,.guide-card,.help-card{
+    padding:16px!important;border-radius:var(--fj-radius-in);
+    min-width:0;height:100%}
+  .acct-head,.budget-card-head,.plan-card-top,.debt-card-head,
+  .trade-card-head,.market-quote-top{gap:12px;align-items:flex-start}
+  .market-quotes{grid-auto-rows:1fr}
+  .market-quote{display:flex;flex-direction:column;gap:8px}
+  .market-details{gap:8px 14px;line-height:1.45;
+    font-variant-numeric:tabular-nums}
+  .market-foot{margin-top:auto;line-height:1.45}
+  .session-card{display:flex;flex-direction:column;gap:8px}
+  .cal-grid,.work-cal-grid{gap:8px}
+  .cal-day,.work-day{padding:9px;min-height:82px;
+    border-radius:9px;text-align:start;line-height:1.4}
+  .shopping-items{gap:10px}
+  .shopping-item{padding:12px 14px;border-radius:10px;gap:12px;
+    align-items:center}
+  .shopping-qty-stepper{gap:6px;align-items:center}
+  .shopping-qty-btn{width:38px;height:38px;border-radius:8px}
+  .shopping-qty-value{min-width:44px;text-align:center;
+    font-variant-numeric:tabular-nums}
+  .guide-toc-item{min-height:44px;padding:10px 12px;
+    border-radius:9px;text-align:start;line-height:1.4}
+  .guide-steps,.guide-rules,.ai-text ul,.statement-errors,
+  .audit-group-entries{padding-inline-start:22px;line-height:1.6}
+  .guide-card p,.help-card p{line-height:1.6}
+  .chat-log{gap:12px;padding:4px 2px}
+  .chat-bubble,.msg{max-width:min(760px,92%);padding:12px 14px;
+    border-radius:12px;line-height:1.6;overflow-wrap:anywhere}
+  .ai-suggestions{gap:8px}
+  .ai-suggestion-btn{min-height:40px;padding:8px 14px;
+    border-radius:999px;line-height:1.35}
+  .chat-input{gap:10px;align-items:flex-end}
+  .page-section-toggle{min-height:52px;padding:6px 0!important;
+    gap:12px;text-align:start}
+  .page-section-body{margin-top:16px}
+  .admin-user-entry{padding:14px 16px;border-radius:10px}
+  .admin-user-head{gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .module-toggle-grid{gap:12px}
+  .auth-wrap{padding:28px 18px}
+  .auth-form{gap:16px}
+  .auth-points{gap:12px;line-height:1.55}
+  .auth-submit-btn{min-height:46px}
+  .code-input{min-height:58px}
+  .attach-tile{border-radius:10px;padding:10px}
+  .attach-grid{gap:12px}
+  .type-tree{gap:14px}
+  .subtype-block{padding:14px;border-radius:10px}
+  .cat-row.is-sub{margin-inline-start:28px}
+  .debt-add-action{min-height:64px;padding:14px 16px;
+    border-radius:10px;text-align:start}
+  .tool-results{gap:12px}
+  .journal-cards{gap:14px}
+  .trade-card-grid{gap:10px 16px}
+
+  /* RTL: logical alignment everywhere it matters */
+  [dir="rtl"] .nav button,[dir="rtl"] .sheet-action,
+  [dir="rtl"] .more-item,[dir="rtl"] .guide-toc-item,
+  [dir="rtl"] .page-section-toggle,[dir="rtl"] .work-day,
+  [dir="rtl"] .cal-day,[dir="rtl"] .debt-add-action{
+    text-align:right}
+  [dir="rtl"] .cat-row.is-sub{margin-right:28px;margin-left:0}
+  [dir="rtl"] select{padding-left:38px;padding-right:12px}
+  [dir="rtl"] select[multiple]{padding-left:12px}
+
+  /* ---- Tablet / iPad ---- */
+  @media(max-width:1100px){
+    .main{padding:22px 20px 52px}
+    .section-box{padding:18px;margin-top:18px}
+    .section-box .card,.section-box .chart-card{padding:15px!important}
+    .grid,.chart-pair,.dash-main-grid,.dash-widgets,
+    .report-charts,.report-breakdowns,.report-breakdown-charts,
+    .breakdown-grid,.acct-grid,.plan-card-grid,.system-grid,
+    .market-quotes,.journal-cards,.kpi-grid,.heatmap{gap:14px}
+    .report-breakdown-charts,.report-breakdowns{
+      grid-template-columns:minmax(0,1fr)!important}
+    .chart-pair,.dash-main-grid{grid-template-columns:minmax(0,1fr)!important}
+  }
+  @media(min-width:641px) and (max-width:900px){
+    .grid-3,.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .form-grid{gap:14px}
+  }
+  @media(min-width:1101px){
+    .chart-card .chart-box,.chart-card .chart-empty-box,
+    .chart-card .chart-placeholder-box{
+      height:300px!important;min-height:300px!important;
+      max-height:300px!important}
+    .chart-card .chart-box-sm,
+    .chart-card .chart-empty-box.chart-box-sm{
+      height:240px!important;min-height:240px!important;
+      max-height:240px!important}
+    .chart-card .chart-box-lg,
+    .chart-card .chart-empty-box.chart-box-lg{
+      height:340px!important;min-height:340px!important;
+      max-height:340px!important}
+    .chart-card .chart-box-dynamic,
+    .chart-card .chart-empty-box.chart-box-dynamic{
+      height:var(--chart-h)!important;
+      min-height:var(--chart-h)!important;
+      max-height:var(--chart-h)!important}
+  }
+
+  /* ---- Phone ---- */
+  @media(max-width:640px){
+    .main{padding:18px 14px 104px}
+    .page-head{margin-bottom:16px}
+    .page-head h2{font-size:1.45rem}
+    .section-box{padding:16px;margin-top:16px;border-radius:11px}
+    .section-box .card,.section-box .chart-card,
+    .section-box .guide-card,.section-box .help-card{
+      padding:14px!important}
+    .section-box .table-wrap{padding:2px 12px 8px!important}
+    .grid,.chart-pair,.dash-main-grid,.dash-widgets,
+    .report-charts,.report-breakdowns,.report-breakdown-charts,
+    .breakdown-grid,.acct-grid,.plan-card-grid,.system-grid,
+    .market-quotes,.journal-cards,.kpi-grid,.heatmap,
+    .quick-actions{gap:12px}
+    .grid-2,.grid-3,.grid-4{grid-template-columns:minmax(0,1fr)}
+    .grid-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .btn,.tabs button,.segmented button,input,select{
+      min-height:44px}
+    .btn-sm{min-height:40px}
+    .journal-actions .btn,.row-actions .btn-sm{min-height:38px}
+    .icon-btn{width:40px;height:40px}
+    .form-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+    .form-actions .btn{flex:1 1 140px}
+    .modal{max-height:calc(100dvh - 16px);border-radius:14px}
+    .modal-head{padding:18px 16px 0}
+    .modal-body{padding:14px 16px 18px}
+    .chart-card .chart-box,.chart-card .chart-empty-box,
+    .chart-card .chart-placeholder-box{
+      height:240px!important;min-height:240px!important;
+      max-height:240px!important}
+    .chart-card .chart-box-sm,
+    .chart-card .chart-empty-box.chart-box-sm{
+      height:200px!important;min-height:200px!important;
+      max-height:200px!important}
+    .chart-card .chart-box-lg,
+    .chart-card .chart-empty-box.chart-box-lg{
+      height:264px!important;min-height:264px!important;
+      max-height:264px!important}
+    .chart-card .chart-box-dynamic,
+    .chart-card .chart-empty-box.chart-box-dynamic{
+      height:var(--chart-h)!important;
+      min-height:var(--chart-h)!important;
+      max-height:var(--chart-h)!important}
+    .cal-day,.work-day{min-height:70px;padding:7px}
+    .heat-cell{min-height:78px;padding:10px}
+    .quick-action{min-height:86px}
+    .auth-section-box .auth-card{padding:22px 18px!important}
+    .chat-bubble,.msg{max-width:94%}
+    th,td{padding:10px}
+  }
+  @media(max-width:380px){
+    .main{padding-inline:12px}
+    .section-box{padding:14px}
+    .section-box .card,.section-box .chart-card{padding:12px!important}
+    .stat{padding:12px}
+    .stat-value{font-size:1.25rem}
+  }
+  @media(prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;
+      animation-iteration-count:1!important;
+      transition-duration:.01ms!important;scroll-behavior:auto!important}
+  }
 }

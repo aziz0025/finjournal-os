@@ -14,14 +14,14 @@ import { PREFETCH_INITIAL_DELAY_MS } from '../src/lib/prefetch.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v13.18.2 frontend stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.12');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.12');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.12');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.12'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.12"/);
+  assert.equal(APP_VERSION, '13.20.0');
+  assert.equal(JSON.parse(read('package.json')).version, '13.20.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.20.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.20\.0'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.20\.0"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.12');
+  assert.equal(stamps[stamps.length - 1], '13.20.0');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices'));

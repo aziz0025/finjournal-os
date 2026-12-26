@@ -234,11 +234,11 @@ export default function TypesManager({ onChanged, compact = false }) {
                             {actions('category', c, 'category')}
                           </div>
                         )) : (
-                          <p className="muted small" style={{ margin: '8px 0 2px 46px' }}>
+                          <p className="muted small" style={{ marginTop: 8, marginBottom: 2, marginInlineStart: 46 }}>
                             No categories under <span {...userNameProps(sub.name)}>{sub.name}</span> yet.
                           </p>
                         )}
-                        <div style={{ margin: '8px 0 2px 46px' }}>
+                        <div style={{ marginTop: 8, marginBottom: 2, marginInlineStart: 46 }}>
                           <button className="btn btn-ghost btn-sm" disabled={hierarchy?.synthetic}
                             onClick={() => setEditing({ kind: 'category', item: null, presetTypeId: type.id, presetSubtypeId: sub.id })}>
                             <Icon name="plus" size={16} />Add category
