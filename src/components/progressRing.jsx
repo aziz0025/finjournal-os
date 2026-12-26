@@ -8,6 +8,12 @@ const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
+/* Percent in the page's own digits (Persian: ۹۲٪), no app imports so
+   the ring stays free-standing. */
+const ringPct = (p) => new Intl.NumberFormat(
+  typeof document !== 'undefined' && document.documentElement.lang === 'fa' ? 'fa-IR' : 'en-GB',
+  { style: 'percent', maximumFractionDigits: 0, useGrouping: false },
+).format(Math.round(p) / 100);
 const RING = {
   blue: '#00cdc6', red: '#f26d85', near: '#e8ba57', green: '#34c795',
   track: 'rgba(127,146,171,.22)',
@@ -37,7 +43,7 @@ export function ProgressRing({
           transform={`rotate(-90 ${size / 2} ${size / 2})`} className="progress-ring-arc" />
       </svg>
       <div className="progress-ring-center">
-        <strong style={{ fontSize: Math.max(13, size * 0.21) }}>{label ?? `${Math.round(pct)}%`}</strong>
+        <strong style={{ fontSize: Math.max(13, size * 0.19) }}>{label ?? ringPct(pct)}</strong>
         {sub && <span>{sub}</span>}
       </div>
     </div>

@@ -180,7 +180,6 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       </div>
 
       <SessionStrip timezone={user?.timezone} />
-      <div style={{ height: 16 }} />
       <ErrorBox message={error} onRetry={load} />
       {fxMissing.length > 0 && (
         <div className="alert alert-info fx-warning" role="alert" style={{ marginBottom: 16 }}>
@@ -313,7 +312,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
             <CompositionChart rows={normalizeDebtRows(summary.cashflow || [])} base={base}
               title="Money composition"
-              sub="How each month is made up — saving and debt are positive movements, separate from income and expenses." />
+              sub="Every movement of the month, side by side." />
           </div>
           {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).length > 0 && (
             <div className="card" style={{ marginTop: 16 }}>
@@ -336,7 +335,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           {homeFinance && (
             <section className="section-box home-section-box" aria-label="Finance analytics">
               <SectionHead title="Finance analytics — last 12 months"
-                sub={`Selected from Finance → Analytics (unfiltered, overall balance with opening included) — all amounts in ${homeFinance.baseCurrency || base}. Debt is a positive movement; transfers are never income or expenses.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
+                sub={`All amounts in ${homeFinance.baseCurrency || base}.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
                 action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance', 'analytics')}>Open Analytics</button>} />
               <div className="kpi-grid kpi-cards">
                 <Stat accent="income" label="Income · 12 months"
@@ -513,7 +512,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       {modules.trading && analytics && (
         <section className="section-box home-section-box" aria-label="Trading Journal analytics">
           <SectionHead title="Trading Journal analytics"
-            sub={`Selected from Trading → Analytics — PnL in ${analytics.base_currency || base}, closed trades only for quality figures.`}
+            sub={`Closed trades only, PnL in ${analytics.base_currency || base}.`}
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading', 'analytics')}>Open Analytics</button>} />
           {(() => {
             const pnl = payloadNetPnlBase(analytics);

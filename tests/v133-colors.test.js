@@ -71,12 +71,12 @@ const report = {
 };
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.21.1');
+  assert.equal(APP_VERSION, '14.0.0');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.2.0'), `${f} has no stale version`);
   }
 });
@@ -159,7 +159,8 @@ test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
   // Debt received keeps a distinct screen fill from saving, so the
   // print selectors above can tell the two series apart.
   assert.ok(charts.includes("debtReceived: '#a78bfa'"), 'debt received violet, distinct from saving blue');
-  assert.ok(charts.includes("saving: '#20dfcc'"), 'saving blue (user-approved mother-candle sample) >=3:1 on Jet Black');
+  assert.ok(charts.includes("saving: '#3d8fe8'"), 'saving blue, clearly apart from income green, >=3:1 on black');
+  assert.ok(reports.includes('path[fill="#3d8fe8"]{fill:rgba(32,223,204,.4)!important}'), 'print palette unchanged for saving');
   assert.ok(charts.includes("debt: '#df8f20'"), 'debt orange >=3:1 on Jet Black');
   assert.ok(charts.includes('saving: CH.saving'));
   // Generic print chart/legend recolour at 40%; strokes and

@@ -186,7 +186,7 @@ test('v13.17.0 translateText: exact, dynamic, unknown/user text unchanged', asyn
   await i18n.setLanguage('fa');
   assert.equal(i18n.translateText('Settings'), 'تنظیمات');
   assert.equal(i18n.translateText('Hello Ahmad,'), 'سلام Ahmad،');
-  assert.equal(i18n.translateText('Page 2 of 5'), 'صفحه 2 از 5');
+  assert.equal(i18n.translateText('Page 2 of 5'), 'صفحه ۲ از ۵');
   assert.equal(i18n.translateText('Ahmad paid the rent in Kabul'),
     'Ahmad paid the rent in Kabul');
   await i18n.setLanguage('en');
@@ -371,7 +371,7 @@ test('v13.17.0 preservation: design, navigation, strict M5 RR>=3 background', ()
   assert.match(css, /\[dir="rtl"\]/);
   assert.match(css, /overflow-wrap|hyphens/);
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '13.21.1');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.21.1');
-  assert.match(read('src/utils.js'), /APP_VERSION = '13.21.1'/);
+  assert.equal(pkg.version, '14.0.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.0');
+  assert.match(read('src/utils.js'), /APP_VERSION = '14.0.0'/);
 });

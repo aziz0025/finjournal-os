@@ -228,7 +228,7 @@ export default function FinanceAnalytics({
           <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
             <CompositionChart rows={monthly} base={base}
               title="Money composition"
-              sub={`How each month is made up in ${base} — saving and debt are positive movements, separate from income and expenses.`} />
+              sub="Every movement of the month, side by side." />
             <RankedBars rows={spending.slice(0, 10).map((r) => ({ ...r, name: presetText(r.name) }))} base={base} limit={10}
               title="Top spending categories" sub={`Largest ${filterActive ? 'filtered ' : ''}expense categories · ${rangeLabel}, in ${base}.`}
               emptyTitle="No categorised spending yet"

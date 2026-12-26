@@ -215,11 +215,11 @@ export default function Budgets({ user }) {
             <div className="card stat kpi-card kpi-ring-card">
               <div className="kpi-ring-text">
                 <p className="stat-label">Overall progress · {monthLabel(month)}</p>
-                <p className="stat-value">{Math.round(totals.progress)}%</p>
+                <p className="stat-value">{`${Math.round(totals.progress)}%`}</p>
                 <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
               </div>
               <div className="kpi-ring-side">
-                <ProgressRing percent={totals.progress} size={82} sub="of plan" label={`${Math.round(totals.progress)}%`} />
+                <ProgressRing percent={totals.progress} size={82} sub="of plan" />
                 <span className="kpi-ring-caption">of plan</span>
               </div>
             </div>
@@ -315,7 +315,7 @@ export default function Budgets({ user }) {
                           <strong>{userText(b.name)}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
-                        <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
+                        <ProgressRing percent={pct} size={68} stroke={8}
                           tone={st.cls === 'status-exceeded' ? 'over' : st.cls === 'status-near' ? 'near' : st.cls === 'status-done' ? 'done' : undefined} />
                       </div>
                       <div className="row" style={{ gap: 8 }}>

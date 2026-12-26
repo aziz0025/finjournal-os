@@ -69,7 +69,7 @@ const pdfText = (raw) => raw.replace(/\\([0-7]{3})/g, (m, oct) => String.fromCha
   .replace(/\\([()\\])/g, '$1');
 
 test('v12.9 version', () => {
-  assert.equal(APP_VERSION, '13.21.1');
+  assert.equal(APP_VERSION, '14.0.0');
 });
 
 test('v13.3 PDF: 40% main/semantic palette, KPI cards, charts, footer', async () => {
@@ -180,6 +180,6 @@ test('v13.3 print CSS: @page footer, compact KPI/title, semantic charts', () => 
     'in-document footer hidden in print (no footer-only page)');
   assert.ok(reports.includes("window.addEventListener('beforeprint'"),
     'charts remount at print width');
-  assert.ok(charts.includes('minTickGap: 28'), 'x labels cannot overlap');
+  assert.ok(charts.includes('minTickGap: 6'), 'x labels cannot overlap');
   assert.ok(charts.includes('truncate(full, maxChars)'), 'long breakdown labels kept');
 });

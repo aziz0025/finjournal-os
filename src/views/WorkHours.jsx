@@ -4,7 +4,7 @@ import { currentMonth, fmtDate, fmtMoney, monthLabel, parseNumber, today } from 
 import {
   ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
-import { getNumberLocale } from '../lib/i18n.js';
+import { getLanguage, getNumberLocale } from '../lib/i18n.js';
 import { userText } from '../lib/userText.js';
 
 /* Legend dot colours ARE the calendar-chip colours: each cls in
@@ -33,15 +33,25 @@ const monthBounds = (month) => {
   const last = new Date(y, m, 0).getDate();
   return { start: `${month}-01`, end: `${month}-${String(last).padStart(2, '0')}` };
 };
+/* Phone/tablet calendar cells: the number alone, the legend and the
+   opened day carry the unit. */
+const fmtHoursShort = (h) => Number(h || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 1 });
 export const fmtHours = (h) => {
   const n = Number(h || 0);
   const whole = Math.floor(Math.abs(n));
   const mins = Math.round((Math.abs(n) - whole) * 60);
   const sign = n < 0 ? '−' : '';
+  if (getLanguage() === 'fa') {
+    // Persian: its own digits, h:mm with the unit written out.
+    const total = mins === 60 ? whole + 1 : whole;
+    const hh = total.toLocaleString('fa-IR', { useGrouping: false });
+    const mm = (mins % 60).toLocaleString('fa-IR', { minimumIntegerDigits: 2 });
+    return mins % 60 ? `${sign}${hh}:${mm} ساعت` : `${sign}${hh} ساعت`;
+  }
   if (mins === 60) return `${sign}${whole + 1}h`;
   return mins ? `${sign}${whole}h ${String(mins).padStart(2, '0')}m` : `${sign}${whole}h`;
 };
-const fmtHoursDec = (h) => `${Number(h || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} h`;
+const fmtHoursDec = (h) => `${Number(h || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} ${getLanguage() === 'fa' ? 'ساعت' : 'h'}`;
 const timeOf = (v) => (v ? String(v).slice(0, 5) : '');
 
 /** Worked minutes for a shift, honouring overnight (end ≤ start = next day). */
@@ -185,7 +195,7 @@ export default function WorkHours({ user }) {
         </div>
         {contract > 0 && (
           <div className="kpi-ring-side">
-            <ProgressRing percent={pct} size={80} sub="of contract" label={`${Math.round(pct)}%`} />
+            <ProgressRing percent={pct} size={80} sub="of contract" />
             <span className="kpi-ring-caption">of contract</span>
           </div>
         )}
@@ -224,7 +234,7 @@ export default function WorkHours({ user }) {
         </button>
         {settings && (
           <span className="muted small">
-            Contract {fmtHoursDec(settings.contract_hours_per_week)}/week
+            Contract {`${fmtHoursDec(settings.contract_hours_per_week)}/week`}
             {settings.contract_hours_per_month ? ` · ${fmtHoursDec(settings.contract_hours_per_month)}/month` : ''}
             {settings.hourly_wage ? ` · ${fmtMoney(settings.hourly_wage, settings.wage_currency || base)}/hour` : ''}
           </span>
@@ -248,12 +258,12 @@ export default function WorkHours({ user }) {
           </div>
 
           <div className="mini-stat-row kpi-cards no-print">
-            <div className="mini-stat"><p className="stat-label">Sick days</p><p className="mini-stat-value">{absence.sick_days ?? 0}</p></div>
-            <div className="mini-stat"><p className="stat-label">Vacation days</p><p className="mini-stat-value">{absence.vacation_days ?? 0}</p></div>
-            <div className="mini-stat"><p className="stat-label">Unpaid days</p><p className="mini-stat-value">{absence.unpaid_days ?? 0}</p></div>
-            <div className="mini-stat"><p className="stat-label">Other absence</p><p className="mini-stat-value">{absence.other_days ?? 0}</p></div>
-            <div className="mini-stat"><p className="stat-label">Public holidays</p><p className="mini-stat-value">{holidays.public_days ?? 0}</p></div>
-            <div className="mini-stat"><p className="stat-label">Personal holidays</p><p className="mini-stat-value">{holidays.personal_days ?? 0}</p></div>
+            <div className="mini-stat"><p className="stat-label">Sick days</p><p className="mini-stat-value">{Number(absence.sick_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
+            <div className="mini-stat"><p className="stat-label">Vacation days</p><p className="mini-stat-value">{Number(absence.vacation_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
+            <div className="mini-stat"><p className="stat-label">Unpaid days</p><p className="mini-stat-value">{Number(absence.unpaid_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
+            <div className="mini-stat"><p className="stat-label">Other absence</p><p className="mini-stat-value">{Number(absence.other_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
+            <div className="mini-stat"><p className="stat-label">Public holidays</p><p className="mini-stat-value">{Number(holidays.public_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
+            <div className="mini-stat"><p className="stat-label">Personal holidays</p><p className="mini-stat-value">{Number(holidays.personal_days ?? 0).toLocaleString(getNumberLocale())}</p></div>
           </div>
 
           <SectionHead title={`Calendar · ${monthLabel(month)}`}
@@ -278,16 +288,16 @@ export default function WorkHours({ user }) {
                   <button type="button" key={date} onClick={() => openDay(date)}
                     className={`cal-day work-day ${date === today() ? 'today is-today' : ''} ${isWeekend ? 'is-weekend' : ''}`}
                     aria-label={`${fmtDate(date)}${dayEntries.length ? `, ${dayEntries.length} entr${dayEntries.length === 1 ? 'y' : 'ies'}` : ', no entries — click to add'}`}>
-                    <span className="d">{dayNum}{date === today() && <span className="work-today-tag">Today</span>}</span>
+                    <span className="d">{dayNum.toLocaleString(getNumberLocale())}{date === today() && <span className="work-today-tag">Today</span>}</span>
                     {dayEntries.slice(0, 3).map((e) => {
                       const t = typeOf(e.entry_type);
                       return (
                         <span key={e.id} className={`work-chip work-day-chip ${t.cls}`} title={t.label}>
                           {e.entry_type === 'work'
-                            ? `${fmtHours(e.total_hours)}${e.start_time ? ` · ${timeOf(e.start_time)}–${timeOf(e.end_time)}` : ''}`
+                            ? <><b className="u-full">{fmtHours(e.total_hours)}</b><b className="u-short" aria-hidden="true">{fmtHoursShort(e.total_hours)}</b>{e.start_time ? <span className="work-chip-time">{` ${timeOf(e.start_time)}–${timeOf(e.end_time)}`}</span> : null}</>
                             : t.label}
                           {Number(e.overtime_minutes || 0) > 0 && (
-                            <em className="work-overtime-tag">+{fmtHours(Number(e.overtime_minutes) / 60)} OT</em>
+                            <em className="work-overtime-tag"><span className="u-full">{`+${fmtHours(Number(e.overtime_minutes) / 60)} OT`}</span><span className="u-short" aria-hidden="true">{`+${fmtHoursShort(Number(e.overtime_minutes) / 60)}`}</span></em>
                           )}
                         </span>
                       );

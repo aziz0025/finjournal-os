@@ -4,7 +4,7 @@ import { CURRENCIES, clampPercent, currentMonth, dmyToIso, isoToDmy, maskDmy, mo
 import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
-import { getLocale, isRtl, translateText } from '../lib/i18n.js';
+import { getLocale, getNumberLocale, isRtl, translateText } from '../lib/i18n.js';
 import { presetText } from '../lib/userText.js';
 
 const PATHS = {
@@ -57,7 +57,7 @@ const PATHS = {
   eye: 'M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z',
   eyeOff: 'M4 4l16 16M9.9 5.9A9.5 9.5 0 0112 5.5c6.5 0 10 6.5 10 6.5a17.6 17.6 0 01-3.2 3.7M6 8.2A16.9 16.9 0 002 12s3.5 6.5 10 6.5c1.2 0 2.3-.2 3.3-.6',
   copy: 'M9 9h11v11H9zM5 15H4a1 1 0 01-1-1V4a1 1 0 011-1h10a1 1 0 011 1v1',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
+  more: 'M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0M20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
   bell: 'M18 16H6c1.2-1.4 2-3 2-6a4 4 0 018 0c0 3 .8 4.6 2 6zM10 19a2.2 2.2 0 004 0',
   guide: 'M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5zM4 19.5A2.5 2.5 0 006.5 22H20v-5',
 };
@@ -449,7 +449,7 @@ export function Stat({ label, value, sub, tone, accent, semantic, className = ''
   return (
     <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''} ${className}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
-      <p className={`stat-value kpi-value-wrap ${tone || ''}`} title={text(value)}>{value}</p>
+      <p className={`stat-value kpi-value-wrap ${tone || ''}`} title={text(value)}>{typeof value === 'number' ? value.toLocaleString(getNumberLocale()) : value}</p>
       <p className="muted small stat-sub" title={text(sub)} aria-hidden={sub ? undefined : true}>{sub || '\u00a0'}</p>
     </div>
   );

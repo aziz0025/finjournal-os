@@ -21,6 +21,7 @@ import {
   fmtSignedMoney, fxMissingOf, humanLabel, monthLabel, normalizeBreakdown,
   normalizeDebtRows, parseNumber, positiveAmountError, statusChipClass, today,
 } from '../utils.js';
+import { getNumberLocale } from '../lib/i18n.js';
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
@@ -35,6 +36,9 @@ const TABS = [
   ['calendar', 'Calendar'], ['analytics', 'Analytics'],
 ];
 const ACCOUNT_TYPES = ['bank', 'cash', 'wallet', 'crypto', 'savings', 'other'];
+/* Calendar cell on phone/tablet: whole amount, no currency. The full
+   figure stays in the wider layout and for screen readers. */
+const shortAmount = (v) => Number(v || 0).toLocaleString(getNumberLocale(), { maximumFractionDigits: 0, signDisplay: 'exceptZero' });
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 // Debt is never shown as a negative figure: net debt amounts display
 // as a positive magnitude with a caption naming the direction.
@@ -410,7 +414,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       )}
 
       {summary && (
-        <div className="kpi-grid kpi-cards" style={{ marginBottom: 20 }}>
+        <div className="kpi-grid kpi-cards finance-totals" style={{ marginBottom: 16 }}>
           <Stat accent="income" label={`Income · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.income, base)} tone="pos"
             sub={filterActive ? 'Filtered transactions only — transfers are never income' : 'All transactions — transfers are never income'} />
           <Stat accent="expense" label={`Expenses · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.expense, base)} tone="neg"
@@ -915,7 +919,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 : ` · Remaining ${fmtMoney(Math.abs(groupTotals.remainingBase), base)}`}
                             </p>
                           </div>
-                          <button type="button" className="btn btn-gold btn-sm"
+                          <button type="button" className="btn btn-secondary btn-sm"
                             onClick={() => openDebtForm(group.direction)}>
                             <Icon name="plus" size={16} />{owedToMe ? 'Add debt owed to me' : 'Add debt I owe'}
                           </button>
@@ -970,7 +974,9 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                     <p className="muted small">
                                       {status.key === 'settled'
                                         ? 'Settled in full.'
-                                        : `${settledPct.toFixed(0)}% ${owedToMe ? 'received' : 'paid'} · ${fmtMoney(remaining, d.currency)} still ${owedToMe ? 'owed to you' : 'to repay'}`}
+                                        : owedToMe
+                                          ? `${Math.round(settledPct)}% received · ${fmtMoney(remaining, d.currency)} still owed to you`
+                                          : `${Math.round(settledPct)}% paid · ${fmtMoney(remaining, d.currency)} still to repay`}
                                       {d.currency !== base && d.remaining_amount_base != null
                                         ? ` · ≈ ${fmtMoney(Math.max(0, d.remaining_amount_base), base)} remaining`
                                         : d.currency !== base && remaining > 0
@@ -1216,7 +1222,7 @@ function FinanceFilterBar({
         )}
       </div>
       {activeFilterCount === 0 ? (
-        <p className="filter-summary">No filters — overall amounts in every tab, opening balances included. Choose a period, type, subtype, category or account to narrow the view; then every Finance amount is calculated only from the filtered transactions + transfers.</p>
+        <p className="filter-summary">No filters: overall amounts, opening balances included.</p>
       ) : (
         <div className="filter-chips" aria-label="Active filters">
           <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active — all Finance amounts are filtered-only (opening/overall excluded):</span>
@@ -1484,7 +1490,7 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
               || Number(debt) || transferCount || Number(netMovement));
             return (
               <div className={`cal-day ${key === today() ? 'today' : ''}`} key={key}>
-                <div className="d">{day}</div>
+                <div className="d">{day.toLocaleString(getNumberLocale())}</div>
                 {hasAny ? (
                   <>
                     {Number(d.income) > 0 && <span className="amt pos">+{fmtMoney(d.income, base)}</span>}
@@ -1497,7 +1503,7 @@ function CalendarView({ calendar, summary, month, base, periodMonth, periodLabel
                         {` (${countLabel(transferCount, 'transfer')})`}
                       </span>
                     )}
-                    <span className={`amt ${toneOf(netMovement)}`} title="Net movement: received minus paid, including transfer sides"><strong>{fmtMoney(netMovement, base)}</strong></span>
+                    <span className={`amt ${toneOf(netMovement)}`} title="Net movement: received minus paid, including transfer sides"><strong className="u-full">{fmtMoney(netMovement, base)}</strong><strong className="u-short" aria-hidden="true">{shortAmount(netMovement)}</strong></span>
                     {count ? <span className="amt muted">{countLabel(count, 'txn')}</span> : null}
                   </>
                 ) : <span className="muted">·</span>}

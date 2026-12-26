@@ -8,12 +8,12 @@ const finance = read('src/views/Finance.jsx');
 const css = read('src/styles.css');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.21.1');
+  assert.equal(APP_VERSION, '14.0.0');
   for (const f of ['package.json', 'src/lib/money.js', 'src/lib/compute.js',
     'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',
     'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
 });
