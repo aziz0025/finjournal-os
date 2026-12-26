@@ -1859,6 +1859,32 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.3 (Screenshot fixes, frontend only)
+
+The user's five screenshot fixes — no data, SQL, Edge Function
+or secret change (schema_version stays 13.18.1; the
+`market-prices` bundle stays v13.19.2 and its redeploy is still
+pending), approved 1px box-border look unchanged:
+
+- Alignment rule: wherever two or more boxes sit side by side
+  they are هم‌تراز — equal width, same top, same bottom/height
+  (chart pairs, dashboard grids, KPI rows, heatmap cells,
+  Market cards). Chart-card subtitles reserve equal space so
+  empty boxes start level (Budget vs actual / Budget trend).
+- Mother candles: multi-series vertical bar charts (Cash flow,
+  Money composition, Planned vs actual, Work hours) nest —
+  largest value widest at the back, smaller candles in front,
+  narrower, same left edge and baseline. Net line and exact
+  tooltips kept; zero values stay in tooltip/legend.
+- Top spending categories split by expense subtype: Needed
+  pale, Wanted bold, with legend; category labels no longer clip.
+- Spending heatmap: monthly total = expenses + saving set
+  aside + debt paid; percent of income precise to 2 decimals.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.3.txt`, wait
+for Pages, open the app: it updates itself, starts on Home,
+shows 13.19.3.
+
 ## Upgrade to v13.19.2 (Market public fallback on IG outage)
 
 Market fix only — no calculation, data, SQL or secret change

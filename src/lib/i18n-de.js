@@ -4684,4 +4684,12 @@ export const I18N_ENTRIES_DE = [
   ["sections match your search.", "Abschnitte passen zu Ihrer Suche."],
   ["The modules that can be added from here are switched off for your account. An administrator can enable them in Admin → Users.", "Die Module, die hier hinzugefügt werden können, sind für Ihr Konto ausgeschaltet. Ein Administrator kann sie unter Admin → Nutzer aktivieren."],
   ["To buy", "Zu kaufen"],
+  ["— expenses + saving set aside + debt paid; darker blue means a heavier month. The percentage is that total as a share of the month's income, shown precisely.", "— Ausgaben + zurückgelegtes Sparen + gezahlte Schulden; dunkleres Blau bedeutet einen schwereren Monat. Der Prozentsatz ist der Anteil dieser Summe am Monatseinkommen, genau angezeigt."],
+  ["{0}: expenses {1} + saving {2} + debt paid {3} = {4}, income {5}", "{0}: Ausgaben {1} + Sparen {2} + gezahlte Schulden {3} = {4}, Einkommen {5}"],
+  ["Income, expenses, saving and debt each month as nested candles — the largest is the mother candle behind, smaller candles in front — with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.", "Einkommen, Ausgaben, Sparen und Schulden jeden Monat als verschachtelte Kerzen — die größte ist die Mutterkerze hinten, kleinere Kerzen davor — mit dem Nettoergebnis als Linie. Sparen und Schulden sind positive Bewegungen — nie unter null; der Tooltip vermerkt einen Monat, in dem Ersparnisse zurückgenommen wurden."],
+  ["Monthly income and expenses as nested candles — the larger is the mother candle behind — with the net result as a line.", "Monatliches Einkommen und Ausgaben als verschachtelte Kerzen — die größere ist die Mutterkerze hinten — mit dem Nettoergebnis als Linie."],
+  ["Monthly total in", "Monatssumme in"],
+  ["Once transactions are recorded, each month’s make-up will nest here as mother candles.", "Sobald Transaktionen erfasst sind, wird die Zusammensetzung jedes Monats hier als Mutterkerzen verschachtelt gezeigt."],
+  ["Regular", "Regulär"],
+  ["Regular and overtime hours as nested candles — the larger behind, the smaller in front.", "Reguläre und Überstunden als verschachtelte Kerzen — die größere hinten, die kleinere davor."],
 ];

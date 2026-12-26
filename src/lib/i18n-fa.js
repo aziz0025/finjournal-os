@@ -4684,4 +4684,12 @@ export const I18N_ENTRIES_FA = [
   ["sections match your search.", "بخش با جستجوی شما مطابق است."],
   ["The modules that can be added from here are switched off for your account. An administrator can enable them in Admin → Users.", "ماژول‌هایی که از اینجا می‌توان اضافه کرد برای حساب شما خاموش‌اند. مدیر می‌تواند آن‌ها را در مدیریت ← کاربران فعال کند."],
   ["To buy", "برای خرید"],
+  ["— expenses + saving set aside + debt paid; darker blue means a heavier month. The percentage is that total as a share of the month's income, shown precisely.", "— هزینه‌ها + پس‌انداز کنارگذاشته‌شده + بدهی پرداخت‌شده؛ آبی تیره‌تر یعنی ماهی سنگین‌تر. درصد، سهم همان مجموع از درآمد ماه است و دقیق نشان داده می‌شود."],
+  ["{0}: expenses {1} + saving {2} + debt paid {3} = {4}, income {5}", "{0}: هزینه‌ها {1} + پس‌انداز {2} + بدهی پرداخت‌شده {3} = {4}، درآمد {5}"],
+  ["Income, expenses, saving and debt each month as nested candles — the largest is the mother candle behind, smaller candles in front — with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.", "درآمد، هزینه‌ها، پس‌انداز و بدهی هر ماه به‌صورت کندل‌های تو در تو — بزرگ‌ترین، کندل مادر در پشت و کندل‌های کوچک‌تر در جلو — با نتیجهٔ خالص به‌صورت خط. پس‌انداز و بدهی حرکت مثبت هستند — هرگز زیر صفر نمی‌روند؛ راهنما ماهی را که پس‌انداز برداشته شده باشد یادآوری می‌کند."],
+  ["Monthly income and expenses as nested candles — the larger is the mother candle behind — with the net result as a line.", "درآمد و هزینه‌های ماهانه به‌صورت کندل‌های تو در تو — بزرگ‌تر، کندل مادر در پشت است — با نتیجهٔ خالص به‌صورت خط."],
+  ["Monthly total in", "مجموع ماهانه در"],
+  ["Once transactions are recorded, each month’s make-up will nest here as mother candles.", "پس از ثبت تراکنش‌ها، ترکیب هر ماه اینجا به‌صورت کندل‌های مادر تو در تو نشان داده می‌شود."],
+  ["Regular", "عادی"],
+  ["Regular and overtime hours as nested candles — the larger behind, the smaller in front.", "ساعات عادی و اضافه‌کاری به‌صورت کندل‌های تو در تو — بزرگ‌تر در پشت، کوچک‌تر در جلو."],
 ];

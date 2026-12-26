@@ -15,15 +15,15 @@ import { I18N_ENTRIES_FA } from '../src/lib/i18n-fa.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.19.2 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.2');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.2');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.2'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.2"/);
+test('v13.19.3 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.3');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.3');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.3'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.3"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.2');
+  assert.equal(stamps[stamps.length - 1], '13.19.3');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -96,7 +96,7 @@ test('i18n: delete/create/select UI copy is not exempted as SQL', () => {
 test('stage-1 CSS layer: dialog, chevron, market, journal, mobile, print', () => {
   const css = read('src/styles.css');
   const layer = css.slice(css.indexOf(':root{--fj-css-version:13.18.3}'),
-    css.indexOf(':root{--fj-css-version:13.19.2}'));
+    css.indexOf(':root{--fj-css-version:13.19.3}'));
   assert.ok(layer.includes('.modal{background:#0A0A0A!important'));
   assert.ok(layer.includes('.modal-body:has(.form-actions){padding-bottom:0}'));
   assert.ok(layer.includes('scroll-padding-bottom:104px'));

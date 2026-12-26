@@ -5,7 +5,7 @@ import {
 } from 'recharts';
 import {
   chartDateLabel, countLabel, fmtDate, fmtMoney,
-  fmtPct, monthLabel, normalizeZero,
+  fmtPct, monthLabel, nestedCandleOrder, normalizeZero,
 } from '../utils.js';
 import { Icon } from './ui.jsx';
 import { getLocale, getNumberLocale } from '../lib/i18n.js';
@@ -58,7 +58,7 @@ export const CH = {
   muted: '#7f92ab', text: '#edf2f9', track: 'rgba(127,146,171,.22)',
   // semantic series
   planned: '#e8ba57', actual: '#35a2f5', over: NEGATIVE, near: '#e8ba57',
-  income: POSITIVE, expense: NEGATIVE, saving: '#38b2ac', debt: '#df8f20', net: '#35a2f5',
+  income: POSITIVE, expense: NEGATIVE, saving: '#2080df', debt: '#df8f20', net: '#35a2f5',
 };
 export const CHART_COLORS = CH;
 export const tick = { fontSize: 12, fill: '#7f92ab', fontFamily: 'ui-monospace, Consolas, monospace' };
@@ -298,6 +298,113 @@ export const signedBarShape = (orientation) => (props) => {
   return <path d={roundedBarPath(x, y, width, height, 4, corners)} fill={fill} />;
 };
 
+/* ---------------- mother candles (v13.19.3, user-approved sample) ----------------
+ * Wherever several series share one category, the bars nest: the
+ * largest value is the widest candle at the back (the mother),
+ * each smaller value sits in front of it, narrower, all sharing
+ * the same left edge and the same bottom baseline, rounded tops,
+ * height proportional to the value. Sorting is per category
+ * (descending, back to front) so every candle stays visible even
+ * when the largest series changes from month to month. One dummy
+ * Bar carries the category maximum and its shape draws every
+ * series candle, because fixed JSX Bar order cannot re-layer per
+ * category. Zero values draw nothing but stay in tooltip/legend;
+ * debt values arrive as positive magnitudes, never negative. */
+const motherCandleShape = (series) => (props) => {
+  const { x, y, width, height, payload } = props;
+  const max = Math.abs(num(payload?.__motherMax));
+  if (!width || !height || !max) return null;
+  const zeroY = y + height;
+  const scale = height / max;
+  const ordered = nestedCandleOrder(series.map((s) => ({
+    key: s.key,
+    value: s.value ? s.value(payload) : num(payload?.[s.key]),
+    fill: typeof s.fill === 'function' ? s.fill(payload) : s.fill,
+  })));
+  return (
+    <g>
+      {ordered.map((e) => {
+        const h = Math.abs(e.value) * scale;
+        const w = Math.max(3, width * e.widthFraction);
+        const top = e.value < 0 ? zeroY : zeroY - h;
+        const corners = e.value < 0
+          ? [false, false, true, true] : [true, true, false, false];
+        return (
+          <path key={e.key} fill={e.fill}
+            d={roundedBarPath(x, top, w, h, Math.min(7, w / 2.6), corners)} />
+        );
+      })}
+    </g>
+  );
+};
+/** Tooltip for mother-candle charts: every series (zeros kept),
+    plus any line entries Recharts passes (e.g. Net). */
+export function MotherTooltip({
+  active, payload, base, series, formatValue, footer,
+}) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0]?.payload || {};
+  const fmt = formatValue
+    || ((v) => (base ? fmtMoney(v, base) : num(v).toLocaleString(getNumberLocale())));
+  const lines = payload.filter((e) => e.dataKey !== '__mother'
+    && e.value !== null && e.value !== undefined);
+  const foot = typeof footer === 'function' ? footer(row) : footer;
+  return (
+    <div className="chart-tooltip" role="tooltip">
+      {row.tooltipLabel && <p className="chart-tooltip-title">{row.tooltipLabel}</p>}
+      {series.map((s) => (
+        <div className="chart-tooltip-row" key={s.key}>
+          <span className="chart-tooltip-name">
+            <i className="legend-dot"
+              style={{ background: typeof s.fill === 'function' ? s.fill(row) : s.fill }} />
+            {s.name}
+          </span>
+          <strong>{fmt(s.value ? s.value(row) : num(row[s.key]), s, row)}</strong>
+        </div>
+      ))}
+      {lines.map((e, i) => (
+        <div className="chart-tooltip-row" key={`${e.dataKey}-${i}`}>
+          <span className="chart-tooltip-name">
+            <i className="legend-dot" style={{ background: e.color || e.fill || CH.blue }} />
+            {e.name}
+          </span>
+          <strong>{fmt(e.value, e, row)}</strong>
+        </div>
+      ))}
+      {Array.isArray(foot) && foot.length > 0 && (
+        <div className="chart-tooltip-foot">
+          {foot.map(([k, v]) => (
+            <div className="chart-tooltip-row" key={k}>
+              <span className="chart-tooltip-name muted">{k}</span><strong>{v}</strong>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+const MotherLegend = ({ series }) => (
+  <div className="chart-legend mother-legend">
+    {series.map((s) => (
+      <span key={s.key}>
+        <i className="legend-dot"
+          style={{ background: typeof s.fill === 'function' ? s.fill(null) : s.fill }} />
+        {' '}{s.name}
+      </span>
+    ))}
+  </div>
+);
+/** Stamp each row with the category maximum the dummy Bar carries. */
+const withMotherMax = (data, series) => data.map((r) => ({
+  ...r,
+  __mother: Math.max(0, ...series.map((s) => Math.abs(
+    s.value ? s.value(r) : num(r[s.key]),
+  ))),
+  __motherMax: Math.max(0, ...series.map((s) => Math.abs(
+    s.value ? s.value(r) : num(r[s.key]),
+  ))),
+}));
+
 /**
  * Quiet tooltip: surface step + hairline, no shadow. Extra props (passed via Tooltip content):
  *  base, formatValue(value, entry, row), rename(entry, row),
@@ -359,8 +466,7 @@ const debtParts = (r) => {
 /* ---------------- cash flow (existing export, upgraded) ---------------- */
 /** Monthly income / expense / saving / debt bars + net line. rows: [{month,income,expense,saving?,debt?,debt_paid?,debt_received?,net}] */
 export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
-  const uid = useUid();
-  const data = (rows || []).map((r) => {
+  const raw = (rows || []).map((r) => {
     const income = Math.abs(num(r.income));
     const expense = Math.abs(num(r.expense));
     const dp = debtParts(r);
@@ -380,25 +486,36 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
       net: num(r.net ?? (income - expense)),
     };
   });
-  const hasSaving = data.some((r) => r.saving !== 0);
-  const hasSplitDebt = data.some((r) => r.debt_paid || r.debt_received);
-  const hasDebt = !hasSplitDebt && data.some((r) => r.debt !== 0);
-  const hasAny = data.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received || r.net);
+  const hasSaving = raw.some((r) => r.saving !== 0);
+  const hasSplitDebt = raw.some((r) => r.debt_paid || r.debt_received);
+  const hasDebt = !hasSplitDebt && raw.some((r) => r.debt !== 0);
+  const hasAny = raw.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received || r.net);
   const subtitle = sub ?? ((hasSaving || hasDebt || hasSplitDebt)
-    ? 'Income, expenses, saving and debt each month, with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.'
-    : 'Monthly income and expenses, with the net result as a line.');
+    ? 'Income, expenses, saving and debt each month as nested candles — the largest is the mother candle behind, smaller candles in front — with the net result as a line. Saving and debt are positive movements — never below zero; the tooltip notes a month where savings were taken back.'
+    : 'Monthly income and expenses as nested candles — the larger is the mother candle behind — with the net result as a line.');
+  const series = [
+    { key: 'income', name: 'Income', fill: CH.income },
+    { key: 'expense', name: 'Expenses', fill: CH.expense },
+    ...(hasSaving ? [{ key: 'saving', name: 'Saving', fill: CH.saving }] : []),
+    ...(hasDebt ? [{ key: 'debt', name: 'Debt movement', fill: CH.debt }] : []),
+    ...(hasSplitDebt ? [
+      { key: 'debt_paid', name: 'Debt paid', fill: CH.debt },
+      { key: 'debt_received', name: 'Debt received', fill: '#a78bfa' },
+    ] : []),
+  ];
+  const data = withMotherMax(raw, series);
   return (
     <ChartCard title={title} sub={subtitle} size="chart-box-lg"
       empty={!hasAny ? 'No cash-flow data yet' : null}
-      emptyHint="Record income and expenses and your monthly cash flow will chart here.">
-      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="26%" barGap={4}>
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', CH.debt], ['debtReceived', '#a78bfa']])}
+      emptyHint="Record income and expenses and your monthly cash flow will chart here."
+      footer={<MotherLegend series={series} />}>
+      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
           width={moneyAxisWidth(data.flatMap((r) => [r.income, r.expense, r.saving, r.debt, r.net]), base)} />
         <Tooltip cursor={cursorBar} content={(
-          <ChartTooltip base={base} rename={debtRename}
+          <MotherTooltip base={base} series={series}
             footer={(row) => [
               ...(row.savingRaw < 0 ? [['Saving taken back', fmtMoney(Math.abs(row.savingRaw), base)]] : []),
               ...(row.debtNet != null && (row.debt_paid || row.debt_received)
@@ -406,14 +523,9 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
                 : []),
             ]} />
         )} />
-        <Legend {...legendProps} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="income" name="Income" fill={fillOf(uid, 'income')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />
-        <Bar dataKey="expense" name="Expenses" fill={fillOf(uid, 'expense')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />
-        {hasSaving && <Bar dataKey="saving" name="Saving" fill={fillOf(uid, 'saving')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />}
-        {hasDebt && <Bar dataKey="debt" name="Debt movement" fill={fillOf(uid, 'debt')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />}
-        {hasSplitDebt && <Bar dataKey="debt_paid" name="Debt paid" fill={fillOf(uid, 'debtPaid')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />}
-        {hasSplitDebt && <Bar dataKey="debt_received" name="Debt received" fill={fillOf(uid, 'debtReceived')} radius={[4, 4, 0, 0]} maxBarSize={30} {...ANIM} />}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+          maxBarSize={64} isAnimationActive={false} />
         <Line type="monotone" dataKey="net" name="Net" stroke={CH.net} strokeWidth={2.6}
           dot={data.length <= 14 ? { r: 3.2, fill: '#ffffff', stroke: CH.net, strokeWidth: 2 } : false}
           activeDot={{ r: 5.5, fill: CH.net, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
@@ -424,8 +536,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
 
 /** Composition of money movement per month — every segment positive, net as a line. */
 export function CompositionChart({ rows, base, title = 'Money composition', sub = 'How each month is made up. Saving and debt are positive movements, shown separately from income and expenses.' }) {
-  const uid = useUid();
-  const data = (rows || []).map((r) => {
+  const raw = (rows || []).map((r) => {
     const income = Math.abs(num(r.income));
     const expense = Math.abs(num(r.expense));
     const dp = debtParts(r);
@@ -439,30 +550,35 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       net: num(r.net ?? (income - expense)),
     };
   });
-  const has = (k) => data.some((r) => r[k] !== 0);
-  const hasAny = data.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received);
+  const has = (k) => raw.some((r) => r[k] !== 0);
+  const hasAny = raw.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received);
+  const series = [
+    ...(has('income') ? [{ key: 'income', name: 'Income', fill: CH.income }] : []),
+    ...(has('expense') ? [{ key: 'expense', name: 'Expenses', fill: CH.expense }] : []),
+    ...(has('saving') ? [{ key: 'saving', name: 'Saving', fill: CH.saving }] : []),
+    ...(has('debt_received') ? [{ key: 'debt_received', name: 'Debt received', fill: '#a78bfa' }] : []),
+    ...(has('debt_paid') ? [{ key: 'debt_paid', name: 'Debt paid', fill: CH.debt }] : []),
+    ...(has('debt') ? [{ key: 'debt', name: 'Debt movement', fill: CH.debt }] : []),
+  ];
+  const data = withMotherMax(raw, series);
   return (
     <ChartCard title={title} sub={sub} size="chart-box-sm"
       empty={!hasAny ? 'No composition data yet' : null}
-      emptyHint="Once transactions are recorded, each month’s make-up will stack up here.">
+      emptyHint="Once transactions are recorded, each month’s make-up will nest here as mother candles."
+      footer={<MotherLegend series={series} />}>
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="34%">
-        {barDefs(uid, [['income', CH.income], ['expense', CH.expense], ['saving', CH.saving], ['debt', CH.debt], ['debtPaid', CH.debt], ['debtReceived', '#a78bfa']])}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={[0, padTop]}
-          width={moneyAxisWidth(data.map((r) => r.income + r.expense + r.saving + r.debt + r.debt_paid + r.debt_received), base)} />
+          width={moneyAxisWidth(data.map((r) => r.__motherMax), base)} />
         <Tooltip cursor={cursorBar} content={(
-          <ChartTooltip base={base} rename={debtRename} hideZero
+          <MotherTooltip base={base} series={series}
             footer={(row) => (row.savingRaw < 0
               ? [['Saving taken back', fmtMoney(Math.abs(row.savingRaw), base)]] : null)} />
         )} />
-        <Legend {...legendProps} />
-        {has('income') && <Bar dataKey="income" name="Income" stackId="mix" fill={fillOf(uid, 'income')} maxBarSize={42} {...ANIM} />}
-        {has('expense') && <Bar dataKey="expense" name="Expenses" stackId="mix" fill={fillOf(uid, 'expense')} maxBarSize={42} {...ANIM} />}
-        {has('saving') && <Bar dataKey="saving" name="Saving" stackId="mix" fill={fillOf(uid, 'saving')} maxBarSize={42} {...ANIM} />}
-        {has('debt_received') && <Bar dataKey="debt_received" name="Debt received" stackId="mix" fill={fillOf(uid, 'debtReceived')} maxBarSize={42} {...ANIM} />}
-        {has('debt_paid') && <Bar dataKey="debt_paid" name="Debt paid" stackId="mix" fill={fillOf(uid, 'debtPaid')} maxBarSize={42} {...ANIM} />}
-        {has('debt') && <Bar dataKey="debt" name="Debt movement" stackId="mix" fill={fillOf(uid, 'debt')} radius={[4, 4, 0, 0]} maxBarSize={42} {...ANIM} />}
+        <ReferenceLine y={0} stroke={CH.axis} />
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+          maxBarSize={64} isAnimationActive={false} />
       </ComposedChart>
     </ChartCard>
   );
@@ -788,16 +904,27 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'Actua
   );
 }
 
-/** Grouped planned vs actual columns. rows: [{label|name|kind, planned, actual, …}] */
+/** Planned vs actual as nested mother candles: the larger of the
+    two is the widest candle behind, the smaller in front.
+    rows: [{label|name|kind, planned, actual, …}] */
 export function PlannedActualChart({ rows, base, title = 'Planned vs actual', sub = 'What you planned against what really happened.', emptyTitle = 'Nothing planned yet', emptyHint = 'Add a budget or plan and planned vs actual will chart here.' }) {
-  const uid = useUid();
-  const data = (rows || []).map(paRow).filter((r) => r.planned || r.actual);
-  const angled = data.length > 6;
+  const raw = (rows || []).map(paRow).filter((r) => r.planned || r.actual)
+    .map((r) => ({ ...r, tooltipLabel: r.label }));
+  const angled = raw.length > 6;
+  const series = [
+    { key: 'planned', name: 'Planned', fill: CH.planned },
+    {
+      key: 'actual', name: 'Actual',
+      fill: (row) => (row && row.actual > row.planned && row.planned > 0
+        ? CH.over : CH.actual),
+    },
+  ];
+  const data = withMotherMax(raw, series);
   return (
     <ChartCard title={title} sub={sub}
-      empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}>
-      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: angled ? 8 : 0 }} barCategoryGap="28%" barGap={4}>
-        {barDefs(uid, [['planned', CH.planned], ['actual', CH.actual], ['over', CH.red]])}
+      empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
+      footer={<MotherLegend series={series} />}>
+      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: angled ? 8 : 0 }} barCategoryGap="30%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xProps} padding={{ left: 12, right: 8 }}
           interval={angled ? 'preserveStartEnd' : 0} minTickGap={angled ? 20 : 6}
@@ -805,13 +932,12 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
           angle={angled ? -32 : 0} textAnchor={angled ? 'end' : 'middle'} height={angled ? 52 : 30} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
           width={moneyAxisWidth(data.flatMap((r) => [r.planned, r.actual]), base)} />
-        <Tooltip cursor={cursorBar} content={<ChartTooltip base={base} footer={paFooter(base)} />} />
-        <Legend {...legendProps} />
+        <Tooltip cursor={cursorBar} content={(
+          <MotherTooltip base={base} series={series} footer={paFooter(base)} />
+        )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="planned" name="Planned" fill={fillOf(uid, 'planned')} radius={[4, 4, 0, 0]} maxBarSize={34} {...ANIM} />
-        <Bar dataKey="actual" name="Actual" fill={CH.blue} shape={signedBarShape('vertical')} maxBarSize={34} {...ANIM}>
-          {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.actual > r.planned && r.planned > 0 ? 'over' : 'actual')} />)}
-        </Bar>
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+          maxBarSize={64} isAnimationActive={false} />
       </BarChart>
     </ChartCard>
   );
@@ -850,15 +976,29 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
   );
 }
 
-/** Ranked horizontal bars with value labels. rows: [{name|category|label, amount|value, color?}] */
+/** Ranked horizontal bars with value labels.
+    rows: [{name|category|label, amount|value, color?,
+            needed?, wanted?, other?}]
+    When rows carry the expense-subtype split (v13.19.3), each bar
+    splits into a pale Needed segment + a bold Wanted segment of
+    the same red hue family (custom subtypes, if any, a neutral
+    Other segment), with a Needed/Wanted legend. */
+export const NEEDED_FILL = '#f4a9ba';
+export const WANTED_FILL = '#e83e5f';
 export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 8, emptyTitle = 'Nothing to rank yet', emptyHint = 'Categorised activity will rank here, largest first.' }) {
-  const uid = useUid();
   const all = (rows || [])
-    .map((r) => ({
-      label: r.label ?? r.name ?? r.category ?? r.category_name ?? '—',
-      value: Math.abs(num(r.amount ?? r.value ?? r.total ?? 0)),
-      rawColor: r.color,
-    }))
+    .map((r) => {
+      const needed = Math.abs(num(r.needed ?? 0));
+      const wanted = Math.abs(num(r.wanted ?? 0));
+      const other = Math.abs(num(r.other ?? 0));
+      const split = needed + wanted + other;
+      return {
+        label: r.label ?? r.name ?? r.category ?? r.category_name ?? '—',
+        value: split > 0 ? split : Math.abs(num(r.amount ?? r.value ?? r.total ?? 0)),
+        needed, wanted, other, __labelAnchor: 0,
+        rawColor: r.color,
+      };
+    })
     .filter((r) => r.value > 0)
     .sort((a, b) => b.value - a.value)
     // Colour AFTER sorting: the leader always gets the lead blue
@@ -869,28 +1009,74 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
     }));
   const data = all.slice(0, limit);
   const total = all.reduce((s, r) => s + r.value, 0);
+  const hasSplit = data.some((r) => r.needed + r.wanted + r.other > 0);
+  const hasOther = data.some((r) => r.other > 0);
   const height = Math.max(200, Math.min(480, data.length * 46 + 58));
-  const labelW = Math.min(200, Math.max(76, ...data.map((r) => String(r.label).length * 7.2 + 12)));
+  // Label column wide enough for the full category name: the old
+  // 7.2px/char estimate clipped the first letter ("Internet &
+  // Wifi" lost its I). 7.9px/char + padding, capped, and the tick
+  // truncates only beyond what the column can truly hold.
+  const labelW = Math.min(224, Math.max(88, ...data.map((r) => String(r.label).length * 7.9 + 18)));
+  const splitLegend = hasSplit ? (
+    <div className="chart-legend ranked-split-legend">
+      <span><i className="legend-dot" style={{ background: NEEDED_FILL }} /> Needed</span>
+      <span><i className="legend-dot" style={{ background: WANTED_FILL }} /> Wanted</span>
+      {hasOther && (
+        <span><i className="legend-dot" style={{ background: SLATE[400] }} /> Other</span>
+      )}
+    </div>
+  ) : null;
   return (
     <ChartCard title={title} sub={sub} height={data.length ? height : undefined}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
-      footer={all.length > data.length
-        ? <p className="muted small chart-foot-note">Showing top {data.length} of {all.length}.</p> : null}>
-      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 72, left: 4, bottom: 4 }} barCategoryGap="32%">
+      footer={(
+        <>
+          {splitLegend}
+          {all.length > data.length
+            && <p className="muted small chart-foot-note">Showing top {data.length} of {all.length}.</p>}
+        </>
+      )}>
+      <BarChart data={data} layout="vertical" margin={{ top: 4, right: 72, left: 8, bottom: 4 }} barCategoryGap="32%">
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney(base)} domain={[0, padTop]} />
         <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
-          tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
+          tickMargin={8}
+          tick={<CategoryTick maxChars={Math.floor((labelW - 10) / 7.4)} />} />
         <Tooltip cursor={cursorBar} content={(
-          <ChartTooltip base={base} rename={() => 'Amount'}
-            footer={(row) => [['Share', total ? `${((row.value / total) * 100).toFixed(1)}% of total` : '—']]} />
+          <ChartTooltip base={base} rename={(e) => (hasSplit ? e.name : 'Amount')}
+            hideZero={hasSplit}
+            footer={(row) => [
+              ...(hasSplit ? [['Total', fmtMoney(row.value, base)]] : []),
+              ['Share', total ? `${((row.value / total) * 100).toFixed(1)}% of total` : '—'],
+            ]} />
         )} />
-        <Bar dataKey="value" name="Amount" radius={[0, 3, 3, 0]} maxBarSize={28} {...ANIM}>
-          {data.map((r, i) => <Cell key={i} fill={r.color} />)}
-          <LabelList dataKey="value" position="right" offset={8}
-            formatter={(v) => axisMoney(base)(v)}
-            style={{ fill: '#7f92ab', fontSize: 12, fontWeight: 500 }} />
-        </Bar>
+        {hasSplit ? (
+          <>
+            <Bar dataKey="needed" name="Needed" stackId="split" fill={NEEDED_FILL}
+              maxBarSize={28} {...ANIM} />
+            <Bar dataKey="wanted" name="Wanted" stackId="split" fill={WANTED_FILL}
+              radius={hasOther ? [0, 0, 0, 0] : [0, 3, 3, 0]}
+              maxBarSize={28} {...ANIM} />
+            {hasOther && (
+              <Bar dataKey="other" name="Other" stackId="split" fill={SLATE[400]}
+                radius={[0, 3, 3, 0]} maxBarSize={28} {...ANIM} />
+            )}
+            {/* Total label at the end of the whole split bar. */}
+            <Bar dataKey="__labelAnchor" name="Total" stackId="split" fill="transparent"
+              maxBarSize={28} isAnimationActive={false}>
+              <LabelList dataKey="value" position="right" offset={8}
+                formatter={(v) => axisMoney(base)(v)}
+                style={{ fill: '#7f92ab', fontSize: 12, fontWeight: 500 }} />
+            </Bar>
+          </>
+        ) : (
+          <Bar dataKey="value" name="Amount" radius={[0, 3, 3, 0]} maxBarSize={28} {...ANIM}>
+            {data.map((r, i) => <Cell key={i} fill={r.color} />)}
+            <LabelList dataKey="value" position="right" offset={8}
+              formatter={(v) => axisMoney(base)(v)}
+              style={{ fill: '#7f92ab', fontSize: 12, fontWeight: 500 }} />
+          </Bar>
+        )}
       </BarChart>
     </ChartCard>
   );
@@ -898,16 +1084,17 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
 
 /* ---------------- v4: work hours ---------------- */
 /**
- * Weekly (or daily) hours: regular stacked under overtime.
- * rows: [{week_start|date, hours, overtime_hours}] · contractHours draws a target line.
+ * Weekly (or daily) hours as nested mother candles: regular and
+ * overtime nest (larger behind, smaller in front); the tooltip
+ * footer keeps the exact total. rows: [{week_start|date, hours,
+ * overtime_hours}] · contractHours draws a target line.
  */
 export function WorkHoursChart({
-  rows, title = 'Hours per week', sub = 'Regular hours with overtime stacked on top.',
+  rows, title = 'Hours per week', sub = 'Regular and overtime hours as nested candles — the larger behind, the smaller in front.',
   contractHours, emptyTitle = 'No hours recorded yet',
   emptyHint = 'Log a shift and your weekly hours will chart here.',
 }) {
-  const uid = useUid();
-  const data = (rows || []).map((r) => {
+  const raw = (rows || []).map((r) => {
     const hours = num(r.hours ?? r.total_hours ?? 0);
     const overtime = Math.min(hours, Math.abs(num(r.overtime_hours ?? (r.overtime_minutes ? num(r.overtime_minutes) / 60 : 0))));
     const when = r.week_start || r.date || r.label;
@@ -917,40 +1104,41 @@ export function WorkHoursChart({
       regular: Math.max(0, hours - overtime), overtime, hours,
     };
   });
-  const hasAny = data.some((r) => r.hours > 0);
-  const hasOvertime = data.some((r) => r.overtime > 0);
-  // Contract line always inside the plot: the domain covers it
-  // with headroom for its label, and Y ticks land on even hours.
+  const hasAny = raw.some((r) => r.hours > 0);
+  const hasOvertime = raw.some((r) => r.overtime > 0);
+  const series = [
+    { key: 'regular', name: 'Regular', fill: CH.blue },
+    ...(hasOvertime ? [{ key: 'overtime', name: 'Overtime', fill: '#e8ba57' }] : []),
+  ];
+  const data = withMotherMax(raw, series);
+  // Contract line always inside the plot: the domain covers the
+  // tallest candle and the contract line, with headroom for its
+  // label, and Y ticks land on even hours.
   const contract = num(contractHours);
-  const topRaw = Math.max(1, ...data.map((r) => r.hours), contract) * 1.14;
+  const topRaw = Math.max(1, ...data.map((r) => r.__motherMax), contract) * 1.14;
   const tickStep = Math.max(2, Math.ceil(topRaw / 5 / 2) * 2);
   const yTop = Math.ceil(topRaw / tickStep) * tickStep;
   const yTicks = Array.from({ length: yTop / tickStep + 1 }, (_, i) => i * tickStep);
   const fmtH = (v) => `${num(v).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })} h`;
   return (
     <ChartCard title={title} sub={sub}
-      empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}>
+      empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}
+      footer={<MotherLegend series={series} />}>
       <BarChart data={data} margin={{ top: 28, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
-        {barDefs(uid, [['regular', CH.blue], ['overtime', '#e8ba57']])}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisHours} width={46} domain={[0, yTop]}
           ticks={yTicks} allowDecimals={false} />
         <Tooltip cursor={cursorBar} content={(
-          <ChartTooltip formatValue={fmtH} hideZero
+          <MotherTooltip series={series} formatValue={fmtH}
             footer={(row) => [['Total', fmtH(row.hours)]]} />
         )} />
-        <Legend {...legendProps} />
         {contract > 0 && (
           <ReferenceLine y={contract} stroke="#a7b6ca" strokeDasharray="6 5" strokeWidth={1.6}
             label={{ value: `Contract ${fmtH(contract)}`, position: 'insideTopRight', offset: 6, fill: '#a7b6ca', fontSize: 12, fontWeight: 500 }} />
         )}
-        <Bar dataKey="regular" name="Regular" stackId="hours" fill={fillOf(uid, 'regular')}
-          radius={hasOvertime ? [0, 0, 0, 0] : [3, 3, 0, 0]} maxBarSize={44} {...ANIM} />
-        {hasOvertime && (
-          <Bar dataKey="overtime" name="Overtime" stackId="hours" fill={fillOf(uid, 'overtime')}
-            radius={[4, 4, 0, 0]} maxBarSize={44} {...ANIM} />
-        )}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+          maxBarSize={64} isAnimationActive={false} />
       </BarChart>
     </ChartCard>
   );

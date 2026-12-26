@@ -71,12 +71,12 @@ const report = {
 };
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.2');
+  assert.equal(APP_VERSION, '13.19.3');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[12])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[123])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
     assert.ok(!read(f).includes('13.2.0'), `${f} has no stale version`);
   }
 });
@@ -131,7 +131,7 @@ test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
     '.stat-semantic-debt{background:rgba(223,143,32,.4)!important;border-color:rgba(223,143,32,.4)!important}',
     'path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}',
     'path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}',
-    'path[fill="#38b2ac"]{fill:rgba(32,128,223,.4)!important}',
+    'path[fill="#2080df"]{fill:rgba(32,128,223,.4)!important}',
     'path[fill="#df8f20"]{fill:rgba(223,143,32,.4)!important}',
     'path[fill="#a78bfa"]{fill:rgba(223,143,32,.4)!important}',
     '.recharts-pie-sector:nth-child(1) path{fill:rgba(2,247,247,.4)!important}',
@@ -158,8 +158,8 @@ test('v13.3 print: rgba .4 in header, KPIs, charts, legends, badges', () => {
   assert.ok(!printCss.includes('#08131F'), 'no near-black saving text left');
   // Debt received keeps a distinct screen fill from saving, so the
   // print selectors above can tell the two series apart.
-  assert.ok(charts.includes("debtReceived: '#a78bfa'"), 'debt received violet, distinct from saving teal');
-  assert.ok(charts.includes("saving: '#38b2ac'"), 'saving teal >=3:1 on Jet Black');
+  assert.ok(charts.includes("debtReceived: '#a78bfa'"), 'debt received violet, distinct from saving blue');
+  assert.ok(charts.includes("saving: '#2080df'"), 'saving blue (user-approved mother-candle sample) >=3:1 on Jet Black');
   assert.ok(charts.includes("debt: '#df8f20'"), 'debt orange >=3:1 on Jet Black');
   assert.ok(charts.includes('saving: CH.saving'));
   // Generic print chart/legend recolour at 40%; strokes and

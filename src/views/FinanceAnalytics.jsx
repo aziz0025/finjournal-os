@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, describeError } from '../api.js';
 import {
-  debtMagnitude, debtMovement, debtSplitLabel, fmtDate, fmtDebtNet, fmtMoney, fxMissingOf, humanLabel,
-  monthLabel, normalizeDebtRows, today,
+  debtMagnitude, debtMovement, debtSplitLabel, fmtDate, fmtDebtNet, fmtMoney, fxMissingOf, heatmapMonth,
+  humanLabel, monthLabel, normalizeDebtRows, today,
 } from '../utils.js';
 import { directionLabel } from '../financeTypes.js';
 import { DateInput, Empty, ErrorBox, Loading, SectionHead, Stat, toneOf } from '../components/ui.jsx';
@@ -56,12 +56,26 @@ export default function FinanceAnalytics({
   // Debt is always a positive movement magnitude here — never a negative
   // bar or value — with paid/received kept as a labelled split.
   const monthly = normalizeDebtRows(data?.monthly || []);
-  const spending = (data?.category_spending || []).map((r) => ({
-    ...r,
-    name: r.name ?? r.category ?? r.category_name ?? '—',
-    value: Math.abs(Number(r.amount ?? r.value ?? r.total ?? 0)),
-    amount: Math.abs(Number(r.amount ?? r.value ?? r.total ?? 0)),
-  })).filter((r) => r.value > 0).sort((a, b) => b.value - a.value);
+  // Top spending categories coloured by expense subtype
+  // (v13.19.3): category_spending rows are per category+subtype,
+  // so merge by category and split Needed (pale) / Wanted (bold);
+  // any custom subtype lands in Other.
+  const spending = [...(data?.category_spending || []).reduce((acc, r) => {
+    const name = r.name ?? r.category ?? r.category_name ?? '—';
+    const amount = Math.abs(Number(r.amount ?? r.value ?? r.total ?? 0));
+    if (!(amount > 0)) return acc;
+    const row = acc.get(name) || {
+      name, value: 0, amount: 0, needed: 0, wanted: 0, other: 0, color: r.color,
+    };
+    const subtype = String(r.subtype_key || r.subtype_name || '').toLowerCase();
+    if (subtype === 'needed') row.needed += amount;
+    else if (subtype === 'wanted') row.wanted += amount;
+    else row.other += amount;
+    row.value += amount;
+    row.amount += amount;
+    acc.set(name, row);
+    return acc;
+  }, new Map()).values()].sort((a, b) => b.value - a.value);
   const budget = (data?.budget_vs_actual || []).map((b) => ({
     label: `${b.name || b.category || humanLabel(b.kind)}${b.month ? ` · ${monthLabel(b.month)}` : ''}`,
     name: b.name || b.category || humanLabel(b.kind),
@@ -179,31 +193,31 @@ export default function FinanceAnalytics({
           <div style={{ marginTop: 16 }}><CashFlowChart rows={monthly} base={base} /></div>
 
           {monthly.length > 1 && (() => {
-            const expenses = monthly.map((m) => Math.abs(Number(m.expense || 0)));
-            const maxExpense = Math.max(...expenses, 0);
-            const active = expenses.filter((v) => v > 0);
-            const minExpense = active.length ? Math.min(...active) : 0;
+            // v13.19.3 user definition: monthly total = expenses
+            // + saving set aside + debt paid; the percentage of
+            // income is precise (2 decimals), never rounded whole.
+            const cells = monthly.map((m) => ({ month: m.month, ...heatmapMonth(m) }));
+            const totals = cells.map((c) => c.total);
+            const maxTotal = Math.max(...totals, 0);
+            const active = totals.filter((v) => v > 0);
+            const minTotal = active.length ? Math.min(...active) : 0;
             // Scale between the lightest and heaviest active month so
             // similar months still read as a heatmap, not one flat block.
             const step = (v) => (v <= 0 ? 0
-              : 1 + Math.round(((v - minExpense) / ((maxExpense - minExpense) || 1)) * 3));
+              : 1 + Math.round(((v - minTotal) / ((maxTotal - minTotal) || 1)) * 3));
             return (
               <div className="card" style={{ marginTop: 16 }}>
                 <h3>Spending heatmap</h3>
-                <p className="card-sub">Monthly expenses in {base} — darker blue means a heavier spending month. Debt and saving are movements and are not counted here.</p>
-                <div className="heatmap" role="img" aria-label={`Spending heatmap: heaviest month ${fmtMoney(maxExpense, base)}`}>
-                  {monthly.map((m) => {
-                    const expense = Math.abs(Number(m.expense || 0));
-                    const income = Number(m.income || 0);
-                    return (
-                      <div className={`heat-cell heat-${step(expense)}`} key={m.month}
-                        title={`${monthLabel(m.month)}: expenses ${fmtMoney(expense, base)}, income ${fmtMoney(income, base)}`}>
-                        <span className="heat-month">{monthLabel(m.month)}</span>
-                        <span className="heat-value">{fmtMoney(expense, base)}</span>
-                        <span className="heat-sub">{income > 0 ? `${Math.round((expense / income) * 100)}% of income` : 'No income recorded'}</span>
-                      </div>
-                    );
-                  })}
+                <p className="card-sub">Monthly total in {base} — expenses + saving set aside + debt paid; darker blue means a heavier month. The percentage is that total as a share of the month's income, shown precisely.</p>
+                <div className="heatmap" role="img" aria-label={`Spending heatmap: heaviest month ${fmtMoney(maxTotal, base)}`}>
+                  {cells.map((c) => (
+                    <div className={`heat-cell heat-${step(c.total)}`} key={c.month}
+                      title={`${monthLabel(c.month)}: expenses ${fmtMoney(c.expense, base)} + saving ${fmtMoney(c.saving, base)} + debt paid ${fmtMoney(c.debtPaid, base)} = ${fmtMoney(c.total, base)}, income ${fmtMoney(c.income, base)}`}>
+                      <span className="heat-month">{monthLabel(c.month)}</span>
+                      <span className="heat-value">{fmtMoney(c.total, base)}</span>
+                      <span className="heat-sub">{c.pct != null ? `${c.pct.toFixed(2)}% of income` : '—'}</span>
+                    </div>
+                  ))}
                 </div>
                 <p className="heat-legend"><span>Lower</span><i className="heat-0" /><i className="heat-1" /><i className="heat-2" /><i className="heat-3" /><i className="heat-4" /><span>Higher spending</span></p>
               </div>

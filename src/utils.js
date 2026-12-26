@@ -3,7 +3,7 @@ import {
   getLanguage, getLocale, getNumberLocale, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '13.19.2';
+export const APP_VERSION = '13.19.3';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = { BTC: 8, ETH: 6, SOL: 4, XRP: 4 };
@@ -165,6 +165,46 @@ export function debtMovement(row) {
       ? Math.abs(Number(row.debt ?? row.debt_movement) || 0)
       : net !== null ? Math.abs(net) : null;
   return { received, paid, net, gross };
+}
+
+/**
+ * Spending-heatmap month (v13.19.3, user-requested definition):
+ * the monthly total is Expenses + Saving set aside (positive
+ * saving movement only — taking savings back never reduces it)
+ * + Debt paid. The percentage is that total as a share of the
+ * month's income, kept precise (callers show 2 decimals, never
+ * rounded to a whole percent); income <= 0 yields pct null so
+ * the cell shows "—" instead of a fabricated share.
+ */
+export function heatmapMonth(row) {
+  const r = row || {};
+  const expense = Math.abs(Number(r.expense ?? r.expenses ?? 0) || 0);
+  const saving = Math.max(0, Number(r.saving ?? r.savings ?? 0) || 0);
+  const dm = debtMovement(r);
+  const debtPaid = dm.paid != null ? dm.paid
+    : dm.net != null && dm.net < 0 ? Math.abs(dm.net) : 0;
+  const income = Number(r.income ?? 0) || 0;
+  const total = expense + saving + debtPaid;
+  return {
+    expense, saving, debtPaid, income, total,
+    pct: income > 0 ? (total / income) * 100 : null,
+  };
+}
+
+/**
+ * Mother-candle order (v13.19.3): sort series descending by
+ * magnitude so the largest is the widest candle at the back and
+ * each smaller one sits in front, narrower. Zero values draw
+ * nothing (they stay in tooltip/legend).
+ */
+export function nestedCandleOrder(entries) {
+  return (entries || [])
+    .filter((e) => Number(e.value) !== 0 && Number.isFinite(Number(e.value)))
+    .sort((a, b) => Math.abs(Number(b.value)) - Math.abs(Number(a.value)))
+    .map((e, rank) => ({
+      ...e, rank,
+      widthFraction: Math.max(0.34, 1 - rank * 0.17),
+    }));
 }
 
 /** Signed debt net, e.g. "+50.00 EUR" / "−50.00 EUR" / "0.00 EUR". */

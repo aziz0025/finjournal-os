@@ -37,7 +37,7 @@
 
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '13.19.2';
+export const APP_VERSION = '13.19.3';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -652,6 +652,7 @@ export function categoryBreakdown(transactions, context, fx) {
         name: category?.name || 'Uncategorized',
         subtype_id: subtype?.id ?? null,
         subtype_name: subtype?.name || null,
+        subtype_key: subtype?.key || null,
         type_id: type?.id ?? null,
         type_name: type?.name || null,
         type_key: type?.key || kind,

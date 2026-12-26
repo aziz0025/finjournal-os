@@ -1009,7 +1009,7 @@ const FJ_REPORT_CSS = `
      recolour with the bars. */
   .fj-doc .report-charts .chart-card:first-child path[fill="#34c795"]{fill:rgba(77,229,140,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#f26d85"]{fill:rgba(223,32,32,.4)!important}
-  .fj-doc .report-charts .chart-card:first-child path[fill="#38b2ac"]{fill:rgba(32,128,223,.4)!important}
+  .fj-doc .report-charts .chart-card:first-child path[fill="#2080df"]{fill:rgba(32,128,223,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#df8f20"]{fill:rgba(223,143,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[fill="#a78bfa"]{fill:rgba(223,143,32,.4)!important}
   .fj-doc .report-charts .chart-card:first-child path[stroke="#35a2f5"],

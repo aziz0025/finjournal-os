@@ -1,4 +1,4 @@
-// FinJournal OS v13.19.2 — Market public fallback on IG outage.
+// FinJournal OS v13.19.3 — Market public fallback on IG outage.
 // Live bug: IG HTTP 403
 // error.public-api.exceeded-api-key-allowance (API-key allowance
 // exhausted) at login/bulk snapshot returned 502 with no quotes,
@@ -26,12 +26,12 @@ const edge = read('supabase/functions/market-prices/index.ts');
 const bundle = read('edge-functions/market-prices.ts');
 const view = read('src/views/Market.jsx');
 
-test('v13.19.2 version stamps; market-prices bundle regenerated', () => {
-  assert.equal(APP_VERSION, '13.19.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.2');
+test('v13.19.3 version stamps; market-prices bundle regenerated', () => {
+  assert.equal(APP_VERSION, '13.19.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.3');
   assert.ok(bundle.startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
-  assert.ok(read('UPLOAD-LIST-v13.19.2.txt').includes('13.19.2'));
+  assert.ok(read('UPLOAD-LIST-v13.19.3.txt').includes('13.19.3'));
 });
 
 test('allowance-403 upstream failure engages all-symbols fallback', () => {

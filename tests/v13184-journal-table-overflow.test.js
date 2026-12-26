@@ -9,15 +9,15 @@ import { APP_VERSION } from '../src/utils.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('v13.19.2 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.2');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.2');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.2'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.2"/);
+test('v13.19.3 stamps; schema/Edge stay v13.18.1', () => {
+  assert.equal(APP_VERSION, '13.19.3');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.3');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.3'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.3"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.2');
+  assert.equal(stamps[stamps.length - 1], '13.19.3');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 

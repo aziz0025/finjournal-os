@@ -5102,3 +5102,81 @@ tbody tr:hover{background:var(--surface-2)}
   .journal-session{white-space:normal;overflow:hidden;
     overflow-wrap:anywhere;text-overflow:clip}
 }
+
+/* ============================================================
+   v13.19.3 — Screenshot fixes (screen only).
+   Alignment rule (user): wherever two or more boxes sit side
+   by side they are هم‌تراز — equal width, same top, same
+   bottom/height. Mother candles + Needed/Wanted split live
+   in charts.jsx; heatmap definition in FinanceAnalytics.
+   Approved 1px box border and design identity unchanged.
+   ============================================================ */
+:root{--fj-css-version:13.19.3}
+@media screen{
+  /* Equal columns for every side-by-side box row. */
+  .chart-pair,.dash-main-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    align-items:stretch}
+  @media(max-width:1100px){
+    .chart-pair,.dash-main-grid{grid-template-columns:minmax(0,1fr)!important}
+  }
+  .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .grid-5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  @media(max-width:900px){
+    .grid-3,.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .grid-5{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media(max-width:640px){
+    .grid-2,.grid-3,.grid-4{grid-template-columns:minmax(0,1fr)}
+    .grid-5{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  /* Same top, same bottom: rows stretch, children fill. */
+  .grid,.system-grid,.report-charts,.report-breakdowns,
+  .report-breakdown-charts,.breakdown-grid,.acct-grid,
+  .plan-card-grid,.dash-widgets,.kpi-grid,.heatmap,
+  .market-quotes,.module-toggle-grid{align-items:stretch}
+  .grid>*,.system-grid>*,.report-charts>*,
+  .report-breakdowns>*,.report-breakdown-charts>*,
+  .breakdown-grid>*,.acct-grid>*,.plan-card-grid>*,
+  .dash-widgets>*,.chart-pair>*,.dash-main-grid>*,
+  .heatmap>*,.market-quotes>*{height:100%;min-width:0}
+  .heatmap{grid-auto-rows:1fr}
+  .heat-cell{display:flex;flex-direction:column;gap:2px}
+  .heat-cell .heat-sub{margin-top:auto}
+  /* Chart cards in a pair: flex column so the chart/empty box
+     fills the row — empty boxes share top and bottom even when
+     one subtitle wraps to two lines and the other to one.
+     Subtitle space is reserved equally (two lines) so the boxes
+     also start at the same height. */
+  .chart-pair>.chart-card,.dash-main-grid>.chart-card,
+  .grid>.chart-card,.report-charts>.chart-card,
+  .report-breakdown-charts>.chart-card{
+    display:flex;flex-direction:column;height:100%}
+  .chart-pair .chart-card-titles .card-sub,
+  .dash-main-grid .chart-card-titles .card-sub,
+  .grid .chart-card-titles .card-sub{
+    min-height:3.1em}
+  .chart-pair .chart-box,.chart-pair .chart-empty-box,
+  .dash-main-grid .chart-box,.dash-main-grid .chart-empty-box,
+  .grid>.chart-card .chart-box,.grid>.chart-card .chart-empty-box{
+    flex:1 1 auto;height:auto}
+  .chart-pair .chart-empty-box,.dash-main-grid .chart-empty-box{
+    min-height:280px}
+  .chart-pair .chart-box-sm,.dash-main-grid .chart-box-sm{
+    min-height:224px}
+  .chart-pair .chart-box-lg,.dash-main-grid .chart-box-lg{
+    min-height:320px}
+  .chart-pair .chart-box-dynamic,.dash-main-grid .chart-box-dynamic{
+    min-height:var(--chart-h)}
+  /* Mother-candle + split legends sit under the chart, aligned. */
+  .mother-legend,.ranked-split-legend{
+    display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  .mother-legend .legend-dot,.ranked-split-legend .legend-dot{
+    margin-inline-end:5px;vertical-align:-1px}
+}
+@media print{
+  path[fill="#2080df"]{fill:rgba(32,128,223,.4)!important}
+  .legend-dot[style*="rgb(32, 128, 223)"]{background:rgba(32,128,223,.4)!important}
+}
