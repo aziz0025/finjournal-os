@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.11}
+:root{--fj-css-version:13.19.12}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5219,7 +5219,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.19.11}
+:root{--fj-css-version:13.19.12}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5317,16 +5317,16 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.11 — Pure black background and big box; only inner
+   v13.19.12 — Pure black background and big box; only inner
    boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
    هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
-   است با شفافیت ۵ درصد»). Supersedes the v13.19.11 10% fill:
+   است با شفافیت ۵ درصد»). Supersedes the v13.19.12 10% fill:
    page, sidebar, shared section boxes, dashboard big panels
    and dialogs are #000000; boxes inside the big box fill
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.19.11}
+:root{--fj-css-version:13.19.12}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5407,7 +5407,7 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.11 — Exactly ONE 5% inner layer, never stacked.
+   v13.19.12 — Exactly ONE 5% inner layer, never stacked.
    Live pixel check: big panels/page pure black and ordinary
    inner cards ~5% were right, but inner boxes nested inside
    another inner box rendered ~10% (list rows inside cards,
@@ -5418,7 +5418,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:13.19.11}
+:root{--fj-css-version:13.19.12}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5458,4 +5458,92 @@ tbody tr:hover{background:var(--surface-2)}
   :is(.card,.chart-card) .list-item:hover,
   :is(.card,.chart-card) .cat-row:hover{
     background:transparent!important}
+}
+
+/* ============================================================
+   v13.19.12 — Charts must never grow by themselves.
+   Root cause (user screenshots, Reports on iPad): the
+   v13.19.3 alignment layer made every chart box
+   flex:1;height:auto inside a height:100% grid card.
+   BreakdownChart's exact dynamic height (150px for 1-2 rows)
+   was overridden, and in Safari the percentage-height card +
+   flex chart + ResponsiveContainer fed back into the grid
+   row height, so By instrument / By strategy / By session
+   kept stretching taller with empty space.
+   Fix: chart areas have a FIXED height again (default/sm/lg
+   per breakpoint, dynamic = its exact --chart-h), never
+   flex-grow; side-by-side cards stay هم‌تراز through grid
+   stretch (align-self:stretch, no percentage height), and
+   any extra card height goes to the footer/list pinned to
+   the bottom — never into the chart. Screen only.
+   ============================================================ */
+:root{--fj-css-version:13.19.12}
+@media screen{
+  .grid>*,.report-charts>*,.report-breakdowns>*,
+  .report-breakdown-charts>*,.chart-pair>*,
+  .dash-main-grid>*{height:auto;align-self:stretch}
+  .chart-pair>.chart-card,.dash-main-grid>.chart-card,
+  .grid>.chart-card,.report-charts>.chart-card,
+  .report-breakdown-charts>.chart-card{
+    display:flex;flex-direction:column;height:auto;
+    align-self:stretch}
+  .chart-card .chart-box,.chart-card .chart-empty-box,
+  .chart-card .chart-box-sm,.chart-card .chart-placeholder-box{
+    flex:0 0 auto!important;height:280px!important;
+    min-height:280px!important;max-height:280px!important}
+  .chart-card .chart-box-sm,.chart-card .chart-empty-box.chart-box-sm{
+    height:224px!important;min-height:224px!important;
+    max-height:224px!important}
+  .chart-card .chart-box-lg,.chart-card .chart-empty-box.chart-box-lg{
+    height:320px!important;min-height:320px!important;
+    max-height:320px!important}
+  .chart-card .chart-box-dynamic,
+  .chart-card .chart-empty-box.chart-box-dynamic{
+    height:var(--chart-h)!important;
+    min-height:var(--chart-h)!important;
+    max-height:var(--chart-h)!important}
+  @media(max-width:640px){
+    .chart-card .chart-box,.chart-card .chart-empty-box,
+    .chart-card .chart-placeholder-box{
+      height:240px!important;min-height:240px!important;
+      max-height:240px!important}
+    .chart-card .chart-box-sm,
+    .chart-card .chart-empty-box.chart-box-sm{
+      height:200px!important;min-height:200px!important;
+      max-height:200px!important}
+    .chart-card .chart-box-lg,
+    .chart-card .chart-empty-box.chart-box-lg{
+      height:264px!important;min-height:264px!important;
+      max-height:264px!important}
+    .chart-card .chart-box-dynamic,
+    .chart-card .chart-empty-box.chart-box-dynamic{
+      height:var(--chart-h)!important;
+      min-height:var(--chart-h)!important;
+      max-height:var(--chart-h)!important}
+  }
+  @media(min-width:1101px){
+    .chart-card .chart-box,.chart-card .chart-empty-box,
+    .chart-card .chart-placeholder-box{
+      height:300px!important;min-height:300px!important;
+      max-height:300px!important}
+    .chart-card .chart-box-sm,
+    .chart-card .chart-empty-box.chart-box-sm{
+      height:240px!important;min-height:240px!important;
+      max-height:240px!important}
+    .chart-card .chart-box-lg,
+    .chart-card .chart-empty-box.chart-box-lg{
+      height:340px!important;min-height:340px!important;
+      max-height:340px!important}
+    .chart-card .chart-box-dynamic,
+    .chart-card .chart-empty-box.chart-box-dynamic{
+      height:var(--chart-h)!important;
+      min-height:var(--chart-h)!important;
+      max-height:var(--chart-h)!important}
+  }
+  /* Extra equal-height space goes under the chart, pinning
+     legends and breakdown rows to the card bottom. */
+  .chart-card>.mother-legend,.chart-card>.ranked-split-legend,
+  .chart-card>.chart-legend,
+  .chart-card>.chart-box-dynamic+.breakdown-list-item{
+    margin-top:auto}
 }

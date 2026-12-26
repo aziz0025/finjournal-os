@@ -508,7 +508,7 @@ export function ConfirmDelete({ name, onConfirm, onCancel, busy: busyProp = fals
 /* picker: iOS/Android hide or break it inside modals and filters).   */
 /* Values stay ISO (yyyy-mm-dd / yyyy-mm / HH:mm / yyyy-mm-ddTHH:mm). */
 /* ------------------------------------------------------------------ */
-/* Month names: first three letters only, every language (v13.19.11). */
+/* Month names: first three letters only, every language (v13.19.12). */
 const localeMonthNames = () => Array.from({ length: 12 }, (_, i) => (
   [...new Date(2024, i, 1).toLocaleDateString(getLocale(), { month: 'long' })
     .replace(/[^\p{L}]/gu, '')].slice(0, 3).join('')

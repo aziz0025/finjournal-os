@@ -26,7 +26,7 @@ const mixHex = (fg, bg, p) => '#' + rgb(fg)
     .toString(16).padStart(2, '0')).join('');
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.11');
+  assert.equal(APP_VERSION, '13.19.12');
   for (const f of ['package.json', 'package-lock.json', 'src/lib/money.js',
     'src/lib/compute.js', 'src/utils.js', 'edge-functions/admin-actions.ts',
     'edge-functions/ai-assistant.ts', 'edge-functions/delete-account.ts',

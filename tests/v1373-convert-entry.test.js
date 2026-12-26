@@ -12,7 +12,7 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
 test('v13.14.5 version in every copy, no stale 13.7.2', () => {
-  assert.equal(APP_VERSION, '13.19.11');
+  assert.equal(APP_VERSION, '13.19.12');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',

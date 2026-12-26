@@ -6,7 +6,7 @@ import { APP_VERSION, TYPE_STRUCTURE, DEFAULT_CATEGORIES } from '../src/lib/comp
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('version is 13.14.5', () => {
-  assert.equal(APP_VERSION, '13.19.11');
+  assert.equal(APP_VERSION, '13.19.12');
 });
 
 test('v12.1 seeds: glyphs and semantic palette, no emoji or rainbow', () => {

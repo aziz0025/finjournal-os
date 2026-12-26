@@ -1859,6 +1859,22 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.12 (Charts never grow by themselves, frontend only)
+
+Frontend only; schema stays 13.18.1; the `market-prices` bundle
+stays v13.19.2, redeploy still pending. Fixes Reports breakdown
+charts (By instrument / By strategy / By session) stretching
+taller and taller on iPad: chart areas have a fixed height again
+(dynamic breakdown charts keep their exact row-based height),
+side-by-side cards stay equal height through grid stretch, and
+extra space pins legends/breakdown rows to the card bottom
+instead of entering the chart. Colours, calculations, data and
+print/PDF unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.12.txt`, wait
+~1 minute for GitHub Pages, hard-refresh once, confirm the app
+shows 13.19.12.
+
 ## Upgrade to v13.19.11 (Pure black big box, inner boxes 5%, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle

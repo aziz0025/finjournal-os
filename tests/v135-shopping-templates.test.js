@@ -24,7 +24,7 @@ const ITEMS = [
 ];
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '13.19.11');
+  assert.equal(APP_VERSION, '13.19.12');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
