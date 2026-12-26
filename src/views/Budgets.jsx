@@ -8,6 +8,7 @@ import {
 import {
   CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { BudgetBars, ProgressRing, TrendArea } from '../components/charts.jsx';
+import { presetText, userText } from '../lib/userText.js';
 
 export const BUDGET_KINDS = [
   { id: 'expense', label: 'Expense', icon: 'wallet', color: '#f26d85', hint: 'A spending limit to stay under.' },
@@ -154,7 +155,7 @@ export default function Budgets({ user }) {
   };
   const toggleArchive = (b) => act(
     () => api(`/budgets/${b.id}`, { method: 'PUT', body: budgetPayload({ ...b, archived: !b.archived }) }),
-    b.archived ? `“${b.name}” restored.` : `“${b.name}” archived.`,
+    b.archived ? `“${userText(b.name)}” restored.` : `“${userText(b.name)}” archived.`,
   );
 
   const nameOf = (list, id) => list.find((x) => String(x.id) === String(id))?.name;
@@ -250,7 +251,7 @@ export default function Budgets({ user }) {
                     <div className="adherence-row" key={label}>
                       <span className={`status-chip ${tone}`}>{label}</span>
                       <div className="adherence-main">
-                        <strong>{d.name}</strong>
+                        <strong>{userText(d.name)}</strong>
                         <span className="muted small">{[d.kind, d.amountsLabel].filter(Boolean).join(' · ')}</span>
                       </div>
                       <strong>{d.percentLabel}</strong>
@@ -311,7 +312,7 @@ export default function Budgets({ user }) {
                       <div className="plan-card-top">
                         <span className="plan-kind-icon plan-kind-icon-colored" style={{ '--kind-color': kind.color }}><Icon name={kind.icon} size={18} /></span>
                         <div className="plan-card-title">
-                          <strong>{b.name}</strong>
+                          <strong>{userText(b.name)}</strong>
                           <span className="muted small">{meta}</span>
                         </div>
                         <ProgressRing percent={pct} size={68} stroke={8} label={`${Math.round(pct)}%`}
@@ -350,7 +351,7 @@ export default function Budgets({ user }) {
                       {(b.alerts || []).map((a, i) => (
                         <p key={i} className="plan-alert plan-alert-borderless">{typeof a === 'string' ? a : a.message}</p>
                       ))}
-                      {b.notes && <p className="muted small plan-notes">{b.notes}</p>}
+                      {b.notes && <p className="muted small plan-notes">{userText(b.notes)}</p>}
                       </div>
                       <div className="plan-card-actions no-print">
                         <button className="btn btn-ghost btn-sm" onClick={() => setEditing(b)}>Edit</button>
@@ -375,9 +376,9 @@ export default function Budgets({ user }) {
           onSaved={() => { setEditing(undefined); setNotice(editing ? 'Budget saved.' : 'Budget created.'); load(); }} />
       )}
       {deleting && (
-        <ConfirmDelete name={deleting.name} busy={busy}
+        <ConfirmDelete name={userText(deleting.name)} busy={busy}
           onCancel={() => setDeleting(null)}
-          onConfirm={() => act(() => api(`/budgets/${deleting.id}`, { method: 'DELETE' }), `“${deleting.name}” deleted.`, { rethrow: true })
+          onConfirm={() => act(() => api(`/budgets/${deleting.id}`, { method: 'DELETE' }), `“${userText(deleting.name)}” deleted.`, { rethrow: true })
             .then(() => setDeleting(null))} />
       )}
     </div>
@@ -423,13 +424,13 @@ function BudgetForm({ item, month, base, pickers, onClose, onSaved }) {
       <select value={form[key] ?? ''} onChange={onChange || set(key)} required={required}>
         <option value="">{placeholder}</option>
         {list.filter((x) => !x.archived || String(x.id) === String(form[key]))
-          .map((x) => <option key={x.id} value={x.id}>{x.label || x.name}{x.currency ? ` (${x.currency})` : ''}</option>)}
+          .map((x) => <option key={x.id} value={x.id}>{/account|goal|debt/.test(key) ? userText(x.name) : presetText(x.label || x.name)}{x.currency ? ` (${x.currency})` : ''}</option>)}
       </select>
     </Field>
   );
 
   return (
-    <Modal wide title={item ? `Edit budget — ${item.name}` : 'New budget'} onClose={onClose} dismissible={!busy}>
+    <Modal wide title={item ? `Edit budget — ${userText(item.name)}` : 'New budget'} onClose={onClose} dismissible={!busy}>
       <form onSubmit={submit}>
         <ErrorBox message={error} />
         <div className="form-grid budget-form-grid">

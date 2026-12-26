@@ -13,6 +13,7 @@ import {
   shoppingItemNameForSave, shoppingQuantity, shoppingTotals,
   sortShoppingItems, templateListName,
 } from '../lib/shopping.js';
+import { userText } from '../lib/userText.js';
 
 /**
  * A hierarchy name: untouched preset labels (Fruits, Apple, …)
@@ -614,7 +615,7 @@ export default function Shopping() {
         }}
       >
         <span className="shopping-list-name">
-          {list.name}
+          {userText(list.name)}
           {isTemplateList(list) && (
             <span className="badge badge-pending" style={{ marginInlineStart: 8 }}>Template</span>
           )}
@@ -626,7 +627,7 @@ export default function Shopping() {
         <Progress
           value={listTotals.checked_items}
           max={Math.max(listTotals.total_items, 1)}
-          label={`${list.name} progress`}
+          label={`${userText(list.name)} progress`}
         />
         <span className="muted small">
           {listTotals.total_items
@@ -721,7 +722,7 @@ export default function Shopping() {
                 <div className="row" style={{ alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0 }}>
                     <h3 style={{ overflowWrap: 'anywhere' }}>
-                      {selected.name}
+                      {userText(selected.name)}
                       {isTemplateList(selected) && (
                         <span className="badge badge-pending" style={{ marginInlineStart: 8 }}>Template</span>
                       )}
@@ -733,7 +734,7 @@ export default function Shopping() {
                     </p>
                     {selected.notes && (
                       <p className="muted small" style={{ marginTop: 4, overflowWrap: 'anywhere' }}>
-                        {selected.notes}
+                        {userText(selected.notes)}
                       </p>
                     )}
                   </div>
@@ -749,7 +750,7 @@ export default function Shopping() {
                   <Progress
                     value={totals.checked_items}
                     max={Math.max(totals.total_items, 1)}
-                    label={`${selected.name} progress`}
+                    label={`${userText(selected.name)} progress`}
                   />
                   <p className="muted small" style={{ marginTop: 6 }}>
                     {totals.total_items
@@ -971,7 +972,7 @@ export default function Shopping() {
                                       && classificationLabel(item) && (
                                       <>{' · '}{classificationNodes(item)}</>
                                     )}
-                                    {item.note ? ` · ${item.note}` : ''}
+                                    {item.note ? ` · ${userText(item.note)}` : ''}
                                   </span>
                                 </span>
                                 <QuantityStepper
@@ -1367,9 +1368,9 @@ export default function Shopping() {
             <p className="muted small" style={{ lineHeight: 1.6, marginBottom: 14 }}>
               {templateForm.mode === 'from-template'
                 ? <>A new shopping list with every item from{' '}
-                  <strong>{selected.name}</strong>, all unchecked and ready
+                  <strong>{userText(selected.name)}</strong>, all unchecked and ready
                   for the next shop. The template stays unchanged.</>
-                : <>A reusable copy of <strong>{selected.name}</strong> with
+                : <>A reusable copy of <strong>{userText(selected.name)}</strong> with
                   every item unchecked, including quantity, unit,
                   shopping type and category. This list stays unchanged.</>}
             </p>
@@ -1419,7 +1420,7 @@ export default function Shopping() {
           dismissible={!busy}>
           <p style={{ lineHeight: 1.6 }}>
             Uncheck all {countLabel(totals.checked_items, 'checked item')} on
-            {' '}<strong>{selected.name}</strong> so the whole list is ready
+            {' '}<strong>{userText(selected.name)}</strong> so the whole list is ready
             for the next shop? No item is removed.
           </p>
           <div className="form-actions">
@@ -1452,7 +1453,7 @@ export default function Shopping() {
           dismissible={!busy}>
           <p style={{ lineHeight: 1.6 }}>
             Remove the {countLabel(totals.checked_items, 'checked item')} from
-            {' '}<strong>{selected.name}</strong>? The {totals.remaining_items} remaining
+            {' '}<strong>{userText(selected.name)}</strong>? The {totals.remaining_items} remaining
             {' '}{totals.remaining_items === 1 ? 'item stays' : 'items stay'} on the list.
             This cannot be undone.
           </p>
@@ -1481,7 +1482,7 @@ export default function Shopping() {
 
       {deletingList && (
         <ConfirmDelete
-          name={deletingList.name}
+          name={userText(deletingList.name)}
           note={isTemplateList(deletingList)
             ? 'The whole template and every item on it will be deleted. Lists already created from it stay.'
             : 'The whole list and every item on it will be deleted.'}

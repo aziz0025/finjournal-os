@@ -5,6 +5,7 @@ import {
   ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
 import { getNumberLocale } from '../lib/i18n.js';
+import { userText } from '../lib/userText.js';
 
 /* Legend dot colours ARE the calendar-chip colours: each cls in
    styles.css must use the same hue (see stage-2 CSS layer), so a
@@ -332,7 +333,7 @@ export default function WorkHours({ user }) {
                   const t = typeOf(e.entry_type);
                   return (
                     <tr key={e.id}>
-                      <td className="date-cell" data-label="Date"><strong>{fmtDate(e.date)}</strong>{e.notes && <div className="muted small">{e.notes}</div>}</td>
+                      <td className="date-cell" data-label="Date"><strong>{fmtDate(e.date)}</strong>{e.notes && <div className="muted small">{userText(e.notes)}</div>}</td>
                       <td data-label="Type"><span className={`status-chip ${t.cls}`}>{t.label}</span></td>
                       <td data-label="Shift / workplace">{[e.shift_name, e.workplace].filter(Boolean).join(' · ') || '—'}</td>
                       <td className="amount-cell" data-label="Time">{e.start_time ? `${timeOf(e.start_time)}–${timeOf(e.end_time)}` : '—'}</td>

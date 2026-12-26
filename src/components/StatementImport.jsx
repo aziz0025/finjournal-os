@@ -13,6 +13,7 @@ import {
   suggestAccountForBank,
 } from '../lib/statement-import.js';
 import { ErrorBox, Field, Icon, Modal, Scrollable } from './ui.jsx';
+import { presetText, userText } from '../lib/userText.js';
 
 const foldName = (v) => String(v || '').trim().toLowerCase()
   .replace(/[^a-z0-9]+/g, '');
@@ -114,31 +115,11 @@ export default function StatementImport({
     };
   };
 
-  async function fetchExisting(id) {
-    const all = [];
-    for (let offset = 0; offset < 20000; offset += 2000) {
-      // eslint-disable-next-line no-await-in-loop
-      // Duplicate detection must be exact: never from the page cache.
-      const page = asList(await api(
-        `/transactions?limit=2000&offset=${offset}&account_id=${encodeURIComponent(id)}`,
-        { cache: false }));
-      all.push(...page);
-      if (page.length < 2000) break;
-    }
-    return all;
-  }
-
-  async function fetchExistingTransfers() {
-    const all = [];
-    for (let offset = 0; offset < 20000; offset += 2000) {
-      // eslint-disable-next-line no-await-in-loop
-      const page = asList(await api(`/transfers?limit=2000&offset=${offset}`,
-        { cache: false }));
-      all.push(...page);
-      if (page.length < 2000) break;
-    }
-    return all;
-  }
+  // Duplicate detection must be exact: every row, never from the cache.
+  const fetchExisting = async (id) => asList(await api(
+    `/transactions?limit=all&account_id=${encodeURIComponent(id)}`, { cache: false }));
+  const fetchExistingTransfers = async () => asList(
+    await api('/transfers?limit=all', { cache: false }));
 
   async function ensureExistingTx(ids) {
     const wanted = [...new Set(ids.filter(Boolean).map(String))]
@@ -385,7 +366,7 @@ export default function StatementImport({
     const other = mapped ? accountBankMismatch(mapped, bankId) : null;
     if (!other) return null;
     return `${sideLabel ? `${sideLabel} ` : ''}${label} rows are mapped to `
-      + `“${mapped.name}”, which looks like a ${bankShortLabel(other)} account. `
+      + `“${userText(mapped.name)}”, which looks like a ${bankShortLabel(other)} account. `
       + `Choose your ${label} account for the ${label} rows — import is blocked `
       + 'until the account matches the bank.';
   };
@@ -424,7 +405,7 @@ export default function StatementImport({
       } else push(mismatchMessage(row.toBankId, row.toBankLabel, toMapped, 'To:'));
       if (fromMapped && toMapped && String(fromMapped.id) === String(toMapped.id)) {
         push(`A ${row.fromBankLabel} → ${row.toBankLabel} transfer is mapped to `
-          + `the same account (“${fromMapped.name}”) on both sides. Choose two `
+          + `the same account (“${userText(fromMapped.name)}”) on both sides. Choose two `
           + 'different accounts — import is blocked.');
       }
     }
@@ -503,7 +484,7 @@ export default function StatementImport({
   const importWord = isRobotTransfers ? 'transfer' : 'transaction';
 
   const accountOptions = accounts.map((a) => (
-    <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>
+    <option key={a.id} value={a.id}>{userText(a.name)} ({a.currency})</option>
   ));
 
   const renderMappingGroup = ({
@@ -727,7 +708,7 @@ export default function StatementImport({
                             <td data-label="Include">
                               <input type="checkbox" checked={Boolean(row.include)}
                                 disabled={row.imported}
-                                aria-label={`Include ${row.description}`}
+                                aria-label={`Include ${userText(row.description)}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
                             <td className="date-cell" data-label="Date">{fmtDate(row.date)}
@@ -737,11 +718,11 @@ export default function StatementImport({
                             </td>
                             <td data-label="From"><strong>{row.fromBankLabel}</strong>
                               {row.fromAccountHint && <div className="muted small">{row.fromAccountHint}</div>}
-                              {fromMapped && <div className="muted small">→ {fromMapped.name}</div>}
+                              {fromMapped && <div className="muted small">→ {userText(fromMapped.name)}</div>}
                             </td>
                             <td data-label="To"><strong>{row.toBankLabel}</strong>
                               {row.toAccountHint && <div className="muted small">{row.toAccountHint}</div>}
-                              {toMapped && <div className="muted small">→ {toMapped.name}</div>}
+                              {toMapped && <div className="muted small">→ {userText(toMapped.name)}</div>}
                             </td>
                             <td className="amount-cell" data-label="Amount"><strong>{money(row.amountCents, row.currency || currency)}</strong></td>
                             <td data-label="Description">
@@ -798,7 +779,7 @@ export default function StatementImport({
                             <td data-label="Include">
                               <input type="checkbox" checked={Boolean(row.include)}
                                 disabled={row.imported}
-                                aria-label={`Include ${row.description}`}
+                                aria-label={`Include ${userText(row.description)}`}
                                 onChange={(e) => updateRow(idx, { include: e.target.checked })} />
                             </td>
                             <td className="date-cell" data-label="Date">{fmtDate(row.date)}</td>
@@ -808,7 +789,7 @@ export default function StatementImport({
                                   <div className="muted small">{row.accountHint}</div>
                                 )}
                                 {mapped && (
-                                  <div className="muted small">→ {mapped.name}</div>
+                                  <div className="muted small">→ {userText(mapped.name)}</div>
                                 )}
                               </td>
                             )}
@@ -843,7 +824,7 @@ export default function StatementImport({
                                 aria-label="Type"
                                 onChange={(e) => changeType(idx, e.target.value)}>
                                 {types.map((t) => (
-                                  <option key={t.id} value={t.id}>{t.name}</option>
+                                  <option key={t.id} value={t.id}>{presetText(t.name)}</option>
                                 ))}
                               </select>
                             </td>
@@ -854,7 +835,7 @@ export default function StatementImport({
                                   subtype_id: e.target.value, category_id: '',
                                 })}>
                                 {subs.map((s) => (
-                                  <option key={s.id} value={s.id}>{s.name}</option>
+                                  <option key={s.id} value={s.id}>{presetText(s.name)}</option>
                                 ))}
                               </select>
                             </td>
@@ -864,7 +845,7 @@ export default function StatementImport({
                                 onChange={(e) => updateRow(idx, { category_id: e.target.value })}>
                                 <option value="">No category</option>
                                 {cats.map((c) => (
-                                  <option key={c.id} value={c.id}>{c.name}</option>
+                                  <option key={c.id} value={c.id}>{presetText(c.name)}</option>
                                 ))}
                               </select>
                             </td>
@@ -882,7 +863,7 @@ export default function StatementImport({
             <div className={`alert ${result.failed.length ? 'alert-warn' : 'alert-ok'}`} role="status">
               <strong>
                 Imported {result.created.length} {importWord}{result.created.length === 1 ? '' : 's'}
-                {!isRobot && account ? ` into ${account.name}` : ''}
+                {!isRobot && account ? ` into ${userText(account.name)}` : ''}
                 {isRobotTx ? ' into the mapped bank accounts' : ''}.
               </strong>
               {result.failed.length > 0 && (
@@ -890,7 +871,7 @@ export default function StatementImport({
                   <div>{result.failed.length} row{result.failed.length === 1 ? '' : 's'} failed and {result.failed.length === 1 ? 'was' : 'were'} not imported — they stay selected above so you can retry:</div>
                   <ul className="statement-errors">
                     {result.failed.map((f, i) => (
-                      <li key={i}>{fmtDate(f.row.date)} · {f.row.description}: {f.message}</li>
+                      <li key={i}>{fmtDate(f.row.date)} · {userText(f.row.description)}: {f.message}</li>
                     ))}
                   </ul>
                 </>

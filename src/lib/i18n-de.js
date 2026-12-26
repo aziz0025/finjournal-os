@@ -2100,7 +2100,6 @@ export const I18N_ENTRIES_DE = [
   ["Note: account currency is {0}; calculator amounts are in {1} — convert the balance if needed.", "Hinweis: Kontowährung ist {0}; Rechnerbeträge sind in {1} — rechnen Sie das Guthaben bei Bedarf um."],
   ["Note: amounts in {0} were excluded from base-currency totals because no exchange rate is recorded for them. Add a dated rate in Settings to include them.", "Hinweis: Beträge in {0} wurden aus Basiswährungssummen ausgeschlossen, weil kein Wechselkurs für sie erfasst ist. Fügen Sie in den Einstellungen einen datierten Kurs hinzu, um sie einzubeziehen."],
   ["Note: no exchange rate is set for {0}, so those amounts are excluded from the base-currency totals.", "Hinweis: Für {0} ist kein Wechselkurs gesetzt, daher sind diese Beträge aus den Basiswährungssummen ausgeschlossen."],
-  ["Note: only the newest 2,000 transactions could be checked, so older rows in this period may be missing.", "Hinweis: Nur die neuesten 2.000 Transaktionen konnten geprüft werden, daher können ältere Zeilen in diesem Zeitraum fehlen."],
   ["Notes", "Notizen"],
   ["Nothing in this report", "Nichts in diesem Bericht"],
   ["Nothing matches", "Nichts passt"],
@@ -4744,4 +4743,5 @@ export const I18N_ENTRIES_DE = [
   ["Tokens written by the AI", "Von der KI geschriebene Tokens"],
   ["Usage", "Nutzung"],
   ["Usage per user", "Nutzung pro Benutzer"],
+  ["There is no exchange rate between {0} and {1} for this date. Add it in Settings under Exchange rates, then save again.", "Für dieses Datum gibt es keinen Wechselkurs zwischen {0} und {1}. Füge ihn in den Einstellungen unter Wechselkurse hinzu und speichere dann erneut."],
 ];

@@ -33,7 +33,7 @@ export function prefetchEndpointsFor(view, modules = {}, month = currentMonth())
     case 'finance':
       return modules.finance ? [
         '/accounts', '/categories?include_archived=true',
-        '/transactions?limit=2000', '/transfers?limit=2000',
+        '/transactions?limit=all', '/transfers?limit=all',
         '/goals', '/debts', '/finance/summary', '/exchange-rates',
         `/finance/calendar?month=${month}`,
         '/finance/types?include_archived=true',
@@ -52,7 +52,7 @@ export function prefetchEndpointsFor(view, modules = {}, month = currentMonth())
       return modules.shopping ? ['/shopping/lists', '/shopping/overview'] : [];
     case 'trading':
       return modules.trading ? [
-        '/trades?limit=2000', '/trades/analytics', '/trading-accounts',
+        '/trades?limit=all', '/trades/analytics', '/trading-accounts',
         '/trading/symbols',
       ] : [];
     case 'reports':

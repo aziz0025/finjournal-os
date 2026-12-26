@@ -5,6 +5,7 @@ import { parseNumber, sanitizeNumericInput, toggleSign } from '../numeric.js';
 import { describeError } from '../api.js';
 import { groupCategories } from '../financeTypes.js';
 import { getLocale, isRtl, translateText } from '../lib/i18n.js';
+import { presetText } from '../lib/userText.js';
 
 const PATHS = {
   dashboard: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
@@ -1117,10 +1118,10 @@ export function CategorySelect({
       onChange={(e) => onChange(e.target.value)}>
       <option value="">{placeholder}</option>
       {groups.map((g) => (
-        <optgroup key={g.label} label={g.label}>
+        <optgroup key={g.label} label={presetText(g.label)}>
           {g.options.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.icon ? `${c.icon} ` : ''}{c.name}{c.archived ? ' (archived)' : ''}
+              {c.icon ? `${c.icon} ` : ''}{presetText(c.name)}{c.archived ? ' (archived)' : ''}
             </option>
           ))}
         </optgroup>

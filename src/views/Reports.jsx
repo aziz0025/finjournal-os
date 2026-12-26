@@ -12,6 +12,7 @@ import {
 } from '../utils.js';
 import { DateInput, Empty, ErrorBox, Field, Icon, Loading, MonthPicker, SectionHead, Stat, toneOf, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart, DonutChart, MonthlyBars, BreakdownChart } from '../components/charts.jsx';
+import { presetText, userText } from '../lib/userText.js';
 
 const SCOPES = [
   { id: 'finance', label: 'Finance', module: 'finance' },
@@ -87,7 +88,7 @@ function BreakdownTable({ title, rows, base, signed = false }) {
         </tr></thead>
         <tbody>{rows.map((r, i) => (
           <tr key={`${r.name}-${i}`}>
-            <td><strong>{r.direction ? directionLabel(r.direction) : r.name}</strong></td>
+            <td><strong>{r.direction ? directionLabel(r.direction) : presetText(r.name)}</strong></td>
             {hasSplit && <>
               <td className="pos">{r.received !== undefined ? fmtSignedMoney(r.received, base, 'receive') : '—'}</td>
               <td className="neg">{r.paid !== undefined ? fmtSignedMoney(r.paid, base, 'payment') : '—'}</td>
@@ -264,8 +265,8 @@ export default function Reports({ user, modules }) {
             ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
             : { start, end, slug: `${start}-to-${end}`, label: `${fmtDate(start)} – ${fmtDate(end)}` };
         const fetched = period === 'month'
-          ? asList(await api(`/transactions?month=${month}&limit=2000`))
-          : asList(await api('/transactions?limit=2000'));
+          ? asList(await api(`/transactions?month=${month}&limit=all`))
+          : asList(await api('/transactions?limit=all'));
         const inRange = fetched.filter((t) => {
           const d = String(t.date || '').slice(0, 10);
           return d >= range.start && d <= range.end;
@@ -278,10 +279,8 @@ export default function Reports({ user, modules }) {
           amount: t.amount, currency: t.currency || base,
           account: t.account_name || t.account_id, notes: t.notes || '',
         }));
-        const capped = fetched.length >= 2000
-          ? ' Note: only the newest 2,000 transactions could be checked, so older rows in this period may be missing.' : '';
         setNotice(downloadCsv(`FinJournal-OS-Transactions-${range.slug}.csv`, rows)
-          ? `Exported ${countLabel(rows.length, 'transaction')} for ${range.label}.${capped}`
+          ? `Exported ${countLabel(rows.length, 'transaction')} for ${range.label}.`
           : `No transactions to export for ${range.label}.`);
       } else if (kind === 'shopping') {
         // Lists dated in the chosen period, one row per item with its
@@ -313,7 +312,7 @@ export default function Reports({ user, modules }) {
           ? `Exported ${countLabel(rows.length, 'shopping item')} for ${range.label}.`
           : `No shopping items to export for ${range.label}.`);
       } else {
-        const rows = asList(await api('/trades?limit=2000')).map((t) => ({
+        const rows = asList(await api('/trades?limit=all')).map((t) => ({
           instrument: t.instrument, direction: t.direction, entry_price: t.entry_price ?? '', exit_price: t.exit_price ?? '',
           stop_loss: t.stop_loss ?? '', take_profit: t.take_profit ?? '', lot_size: t.lot_size ?? '', risk_amount: t.risk_amount ?? '',
           profit_loss: t.profit_loss ?? '', currency: t.currency || base, risk_reward: t.risk_reward ?? '',
@@ -523,7 +522,7 @@ export default function Reports({ user, modules }) {
             <div className="fj-print-meta">
               <div className="fj-meta-item">
                 <span className="fj-meta-label">Prepared for</span>
-                <span className="fj-meta-value">{report.prepared_for?.name || report.generated_for?.name || user?.full_name || '—'}
+                <span className="fj-meta-value">{userText(report.prepared_for?.name || report.generated_for?.name || user?.full_name) || '—'}
                   {(report.prepared_for?.email || report.generated_for?.email || user?.email)
                     ? <> ({String(report.prepared_for?.email || report.generated_for?.email || user.email)
                       .split('@').map((part, i, arr) => (
@@ -550,7 +549,7 @@ export default function Reports({ user, modules }) {
               <p className="muted" style={{ marginTop: 4 }}>
                 {report.period?.start && report.period?.end
                   ? `${fmtDate(report.period.start)} – ${fmtDate(report.period.end)} · ` : ''}
-                Prepared for {report.generated_for?.name || user?.full_name || 'you'}
+                Prepared for {userText(report.generated_for?.name || user?.full_name) || 'you'}
                 {report.generated_for?.email || user?.email ? ` (${report.generated_for?.email || user.email})` : ''}
               </p>
             </div>
@@ -585,7 +584,9 @@ export default function Reports({ user, modules }) {
                   <div className="grid grid-2 report-charts" style={{ marginTop: 16 }} key={chartKey}>
                     <CashFlowChart rows={normalizeDebtRows(fin.monthly || [])} base={base} />
                     <DonutChart
-                      rows={expenseCategories}
+                      rows={expenseCategories.map((c) => ({
+                        ...c, name: presetText(c.name ?? c.category ?? c.category_name),
+                      }))}
                       base={base} title="Spending by category" sub="Expense categories in this period."
                       emptyTitle="No categorised spending" emptyHint="Categorised expenses in this period will appear here." />
                   </div>
@@ -608,9 +609,9 @@ export default function Reports({ user, modules }) {
                           const typeName = c.type_name || c.type || '—';
                           return (
                             <tr key={`${c.category}-${typeName}-${i}`}>
-                              <td><strong>{c.category || c.category_name || c.name || 'Uncategorised'}</strong></td>
-                              <td><span className={`badge badge-${typeKeyOf(typeName)}`}>{typeName}</span></td>
-                              <td>{c.subtype_name || c.subtype || '—'}</td>
+                              <td><strong>{presetText(c.category || c.category_name || c.name) || 'Uncategorised'}</strong></td>
+                              <td><span className={`badge badge-${typeKeyOf(typeName)}`}>{presetText(typeName)}</span></td>
+                              <td>{presetText(c.subtype_name || c.subtype || '—')}</td>
                               <td>{dir ? <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(dir)}</span> : '—'}</td>
                               <td style={{ color: typeColor(typeName) }}>
                                 <strong>{dir ? fmtSignedMoney(c.amount, base, dir) : fmtMoney(c.amount, base)}</strong>
@@ -658,7 +659,7 @@ export default function Reports({ user, modules }) {
                         <tbody>
                           {fin.accounts.map((a) => (
                             <tr key={a.id || a.name}>
-                              <td><strong>{a.name}</strong></td>
+                              <td><strong>{userText(a.name)}</strong></td>
                               <td>{a.type || '—'}</td>
                               <td>{a.currency || '—'}</td>
                               <td>{fmtMoney(a.balance, a.currency || base)}</td>
@@ -732,7 +733,7 @@ export default function Reports({ user, modules }) {
                     <BreakdownChart title="By instrument" base={base}
                       rows={(trd.by_instrument || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By strategy" base={base}
-                      rows={(trd.by_strategy || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
+                      rows={(trd.by_strategy || []).map((r) => ({ name: userText(r.name), value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By session" base={base}
                       rows={(trd.by_session || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                   </div>
@@ -781,7 +782,7 @@ export default function Reports({ user, modules }) {
                                   </>
                                 )}
                               </td>
-                              <td>{[t.strategy, t.session].filter(Boolean).join(' · ') || '—'}</td>
+                              <td>{[userText(t.strategy), t.session].filter(Boolean).join(' · ') || '—'}</td>
                             </tr>
                           ))}
                           <tr>
@@ -1286,9 +1287,9 @@ function ShoppingReportSection({ section }) {
       </div>
       {lists.length ? lists.map((list) => (
         <div className="card print-block" style={{ marginTop: 16 }} key={list.id}>
-          <h3>{list.name}</h3>
+          <h3>{userText(list.name)}</h3>
           <p className="muted small" style={{ marginTop: 4 }}>
-            {[list.date ? fmtDate(list.date) : null, list.store || null]
+            {[list.date ? fmtDate(list.date) : null, userText(list.store) || null]
               .filter(Boolean).join(' · ') || 'No date or store'}
             {` · ${list.checked_items ?? 0} of ${list.total_items ?? list.items?.length ?? 0} checked`}
             {` · ${list.remaining_items ?? 0} remaining`}
@@ -1302,7 +1303,7 @@ function ShoppingReportSection({ section }) {
               <tbody>{list.items.map((item) => (
                 <tr key={item.id}>
                   <td><strong>{item.name}</strong>
-                    {item.note ? <div className="muted small">{item.note}</div> : null}</td>
+                    {item.note ? <div className="muted small">{userText(item.note)}</div> : null}</td>
                   <td>{item.quantity}</td>
                   <td>{item.unit || '—'}</td>
                   <td>{item.type || '—'}</td>

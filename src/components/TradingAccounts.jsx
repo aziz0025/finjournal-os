@@ -6,6 +6,7 @@ import {
   accountLabel, fmtGrowthPct, fmtLeverage, movementKindLabel, movementSignedAmount,
 } from '../tradingMeta.js';
 import { ConfirmDelete, CurrencySelect, DateInput, Empty, ErrorBox, Field, Icon, Loading, Modal, toneOf, NumericInput } from './ui.jsx';
+import { userText } from '../lib/userText.js';
 
 /**
  * Trading -> Accounts (v9.1). Manual records of your broker accounts:
@@ -160,7 +161,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                 {a.notes && (
                   <p className="muted small acct-notes">
                     <span className="stat-label" style={{ display: 'block', marginBottom: 4 }}>Notes</span>
-                    {a.notes}
+                    {userText(a.notes)}
                   </p>
                 )}
 
@@ -171,7 +172,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
                       onClick={() => act(a,
                         () => api(`/trading-accounts/${a.id}/default`, { method: 'POST' }),
-                        `${accountLabel(a)} is now your default trading account.`)}>
+                        `${userText(accountLabel(a))} is now your default trading account.`)}>
                       Set default
                     </button>
                   )}
@@ -181,7 +182,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                     onClick={() => act(a,
                       () => api(`/trading-accounts/${a.id}`,
                         { method: 'PATCH', body: { archived: !a.archived } }),
-                      a.archived ? `${accountLabel(a)} unarchived.` : `${accountLabel(a)} archived.`)}>
+                      a.archived ? `${userText(accountLabel(a))} unarchived.` : `${userText(accountLabel(a))} archived.`)}>
                     {a.archived ? 'Unarchive' : 'Archive'}
                   </button>
                   <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
@@ -218,7 +219,7 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
           }} />
       )}
       {deleting && (
-        <ConfirmDelete name={accountLabel(deleting)}
+        <ConfirmDelete name={userText(accountLabel(deleting))}
           note="The account record and its money movements are deleted. Archiving keeps the record if you may need it again. This cannot be undone."
           onCancel={() => setDeleting(null)}
           onConfirm={async () => {
@@ -422,7 +423,7 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
   }
 
   return (
-    <Modal title={`Movements — ${accountLabel(account)}`} wide
+    <Modal title={`Movements — ${userText(accountLabel(account))}`} wide
       dismissible={!busy && !deleting}
       onClose={() => { if (!busy && !deleting) onClose(); }}>
       <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
@@ -478,7 +479,7 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
                     <td className={`amount-cell ${toneOf(signed)}`} data-label="Amount">
                       <strong>{signed > 0 ? '+' : ''}{fmtMoney(signed, ccy)}</strong>
                     </td>
-                    <td className="small movements-note" data-label="Note">{m.note || '—'}</td>
+                    <td className="small movements-note" data-label="Note">{userText(m.note) || '—'}</td>
                     <td className="movements-actions actions-cell" data-label=""><span className="row row-actions">
                       <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => startEdit(m)}>Edit</button>
                       <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setDeleting(m)}>Delete</button>

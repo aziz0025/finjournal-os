@@ -18,6 +18,7 @@ import {
 } from '../tradingMeta.js';
 import { createLazyView } from '../components/lazyView.jsx';
 import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
+import { userText } from '../lib/userText.js';
 
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
@@ -136,7 +137,7 @@ export default function Trading({ user, sub, onSubChange }) {
   const journalFiltersRef = useRef(EMPTY_FILTERS);
 
   const fetchJournal = useCallback(async (filters) => {
-    const params = new URLSearchParams({ limit: '2000' });
+    const params = new URLSearchParams({ limit: 'all' });
     if (filters.account) params.set('account_id', filters.account);
     if (filters.status) params.set('status', filters.status);
     if (filters.orderType) params.set('order_type', filters.orderType);
@@ -169,7 +170,7 @@ export default function Trading({ user, sub, onSubChange }) {
       ? `/trades/analytics?account_id=${encodeURIComponent(analyticsAccountRef.current)}`
       : '/trades/analytics';
     const [t, a, acc, sym] = await Promise.allSettled([
-      api('/trades?limit=2000'), api(analyticsPath), api('/trading-accounts'),
+      api('/trades?limit=all'), api(analyticsPath), api('/trading-accounts'),
       fetchSymbols(),
     ]);
     if (sym.status === 'fulfilled') { setSymbols(sym.value); setSymbolsError(''); }
@@ -242,8 +243,8 @@ export default function Trading({ user, sub, onSubChange }) {
   const accountById = new Map(accounts.map((a) => [String(a.id), a]));
   const accountNameOf = (t) => {
     const acc = accountById.get(String(t.trading_account_id));
-    if (acc) return accountLabel(acc);
-    if (t.trading_account) return accountLabel(t.trading_account);
+    if (acc) return userText(accountLabel(acc));
+    if (t.trading_account) return userText(accountLabel(t.trading_account));
     return t.trading_account_id ? `Account ${t.trading_account_id}` : 'No account';
   };
   // Server filters first; the same checks client-side keep legacy rows
@@ -334,14 +335,14 @@ export default function Trading({ user, sub, onSubChange }) {
                 <option value="">All accounts</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {accountLabel(a)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                    {userText(accountLabel(a))}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
                   </option>
                 ))}
               </select>
             </Field>
             <p className="muted small">
               {analyticsAccount
-                ? `Showing analytics for ${accountLabel(accountById.get(String(analyticsAccount)))} only. Win rate excludes cancelled trades.`
+                ? `Showing analytics for ${userText(accountLabel(accountById.get(String(analyticsAccount))))} only. Win rate excludes cancelled trades.`
                 : 'Showing all accounts together. Win rate excludes cancelled trades.'}
             </p>
           </div>
@@ -361,7 +362,7 @@ export default function Trading({ user, sub, onSubChange }) {
                 <option value="">All accounts</option>
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {accountLabel(a)}{a.archived ? ' (archived)' : ''}
+                    {userText(accountLabel(a))}{a.archived ? ' (archived)' : ''}
                   </option>
                 ))}
               </select>
@@ -446,7 +447,7 @@ export default function Trading({ user, sub, onSubChange }) {
                     )}
                   </td>
                   <td className="small journal-strategy">
-                    <span className="journal-strategy-name" title={t.strategy || undefined}>{t.strategy || '—'}</span>
+                    <span className="journal-strategy-name" title={userText(t.strategy) || undefined}>{userText(t.strategy) || '—'}</span>
                     <div className="muted journal-session" title={`${t.session || ''}${t.close_session ? ` → ${t.close_session}` : ''}` || undefined}>{t.session || ''}{t.close_session ? ` → ${t.close_session}` : ''}</div>
                   </td>
                   <td className="small">{t.emotions || '—'}</td>
@@ -514,7 +515,7 @@ export default function Trading({ user, sub, onSubChange }) {
                     </div>
                     {t.notes && (
                       <div className="trade-card-notes">
-                        <span className="stat-label">Notes</span>{t.notes}
+                        <span className="stat-label">Notes</span>{userText(t.notes)}
                       </div>
                     )}
                     {(t.attachment_count ?? t.attachments?.length ?? t.screenshot_url) ? (
@@ -601,7 +602,7 @@ export default function Trading({ user, sub, onSubChange }) {
       {viewShot && (
         <Modal title={`${viewShot.instrument} — chart screenshot`} wide onClose={() => setViewShot(null)}>
           <AuthImage className="screenshot" src={viewShot.screenshot_url} alt={`Screenshot for ${viewShot.instrument} trade`} />
-          {viewShot.notes && <p className="muted" style={{ marginTop: 12 }}>{viewShot.notes}</p>}
+          {viewShot.notes && <p className="muted" style={{ marginTop: 12 }}>{userText(viewShot.notes)}</p>}
         </Modal>
       )}
     </div>
@@ -1009,14 +1010,14 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
               <option value="">Choose account</option>
               {(accounts || []).map((a) => (
                 <option key={a.id} value={a.id}>
-                  {accountLabel(a)}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
+                  {userText(accountLabel(a))}{a.is_default ? ' (default account)' : ''}{a.archived ? ' (archived)' : ''}
                 </option>
               ))}
             </select>
             {!isEdit && (
               <span className="muted small">
                 {explicitDefault
-                  ? `No account is preselected. Your default account is ${accountLabel(explicitDefault)} (labelled in the list) — choose it, or another account, explicitly.`
+                  ? `No account is preselected. Your default account is ${userText(accountLabel(explicitDefault))} (labelled in the list) — choose it, or another account, explicitly.`
                   : 'No account is preselected, and no default account is set in Trading → Accounts — choose the account for this trade.'}
               </span>
             )}

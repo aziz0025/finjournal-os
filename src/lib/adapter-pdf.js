@@ -68,6 +68,7 @@
 import {
   getDirection, getLanguage, getNumberLocale, translateText,
 } from './i18n.js';
+import { presetText, userText } from './userText.js';
 import { fmtDate as localeFmtDate } from './money.js';
 import {
   REPORT_LOGO_HEIGHT, REPORT_LOGO_JPEG_BASE64, REPORT_LOGO_WIDTH,
@@ -241,6 +242,7 @@ export function sanitizePdfText(value) {
   const source = getLanguage() === 'de'
     ? translateText(String(value ?? '')) : String(value ?? '');
   return source
+    .replace(/[\u2068\u2069]/g, '') // userText() marks
     .replace(/[‐-―−]/g, '-')
     .replace(/[‘’‚]/g, "'")
     .replace(/[“”„]/g, '"')
@@ -1023,7 +1025,7 @@ function headerBlock(layout, report, scopeTitle, base) {
   layout.y += 12;
   // Meta ledger: name only, never the email address.
   const meta = [
-    ['Prepared for', prepared.name || '-'],
+    ['Prepared for', userText(prepared.name) || '-'],
     ['Base currency', base || '-'],
     ['Period', range],
     ['Generated', cleanGeneratedLabel(report) || '-'],
@@ -1214,7 +1216,7 @@ function breakdownTable(layout, title, rows, base) {
       return [
         isDirection
           ? (row.direction === 'receive' ? 'Receive (+)' : 'Payment (-)')
-          : row.name,
+          : presetText(row.name),
         { text: fmtSigned(row.receive), color: num(row.receive) ? POS : INK },
         {
           text: num(row.payment) ? fmtSigned(-Math.abs(num(row.payment))) : fmtNum(0),
@@ -1305,7 +1307,7 @@ function financeSection(layout, report, fin, base, number) {
 
   const spending = (fin.spending_by_category || fin.category_spending || [])
     .map((row) => ({
-      name: row.category_name || row.name || 'Uncategorized',
+      name: presetText(row.category_name || row.name) || 'Uncategorized',
       amount: num(row.amount) || 0,
       count: row.count ?? 0,
     })).filter((row) => row.amount > 0);
@@ -1349,9 +1351,9 @@ function financeSection(layout, report, fin, base, number) {
         const amount = num(row.amount) || 0;
         const kind = String(row.kind || row.type_key || '').toLowerCase();
         return [
-          { text: row.category_name || row.name || 'Uncategorized', bold: true },
-          row.type_name || row.type || '-',
-          row.subtype_name || row.subtype || '-',
+          { text: presetText(row.category_name || row.name) || 'Uncategorized', bold: true },
+          presetText(row.type_name || row.type || '-'),
+          presetText(row.subtype_name || row.subtype || '-'),
           row.direction ? titleCase(row.direction) : '-',
           {
             text: kind === 'income' ? fmtSigned(amount) : fmtNum(Math.abs(amount)),
@@ -1451,7 +1453,7 @@ function financeSection(layout, report, fin, base, number) {
     layout.table(
       ['Account', 'Type', 'Currency', 'Balance (native)', `Balance (${base})`],
       accounts.map((account) => [
-        { text: account.name || '-', bold: true },
+        { text: userText(account.name) || '-', bold: true },
         titleCase(account.type),
         account.currency || '',
         {
@@ -1528,17 +1530,18 @@ function tradingSection(layout, report, trading, base, number) {
     ['By session', trading.by_session],
   ]) {
     if (!rows?.length) continue;
+    const nameOf = title === 'By strategy' ? userText : String;
     layout.block((l) => { const layout = l;
     layout.subheading(title, 88);
     horizontalBars(layout,
-      rows.map((row) => ({ name: row.name || '-', value: num(row.net_pnl) || 0 })),
+      rows.map((row) => ({ name: nameOf(row.name || '-'), value: num(row.net_pnl) || 0 })),
       base);
     });
     layout.block((l) => { const layout = l;
     layout.table(
       ['Name', 'Trades', 'Win rate', `Net PnL (${base})`],
       rows.map((row) => [
-        { text: row.name || '-', bold: true },
+        { text: nameOf(row.name || '-'), bold: true },
         String(row.trades ?? 0),
         fmtPct(row.win_rate),
         { text: fmtSigned(row.net_pnl), color: toneColor(row.net_pnl), bold: true },
@@ -1645,7 +1648,7 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
     items.map((item) => {
       const status = statusLabel(item.status);
       return [
-        { text: item.name || item.title || titleCase(item.kind) || '-', bold: true },
+        { text: userText(item.name || item.title) || titleCase(item.kind) || '-', bold: true },
         titleCase(item.kind),
         fmtNum(item.planned_base ?? item.planned),
         fmtNum(item.actual_amount ?? item.actual),
@@ -1791,7 +1794,7 @@ function shoppingSection(layout, shopping, number) {
     const meta = [list.date ? formatReportDate(list.date) : null, list.store || null]
       .filter(Boolean).join(' - ');
     layout.subheading(
-      `${list.name || 'Shopping list'}${meta ? ` (${meta})` : ''} - `
+      `${userText(list.name) || 'Shopping list'}${meta ? ` (${meta})` : ''} - `
       + `${list.checked_items ?? 0} of ${list.total_items ?? items.length} checked, `
       + `${list.remaining_items ?? 0} remaining`, 50);
     if (!items.length) {

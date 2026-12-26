@@ -2100,7 +2100,6 @@ export const I18N_ENTRIES_FA = [
   ["Note: account currency is {0}; calculator amounts are in {1} — convert the balance if needed.", "توجه: ارز حساب {0} است؛ مبالغ ماشین‌حساب به {1} هستند — در صورت نیاز موجودی را تبدیل کنید."],
   ["Note: amounts in {0} were excluded from base-currency totals because no exchange rate is recorded for them. Add a dated rate in Settings to include them.", "توجه: مبالغ به {0} از مجموع‌های ارز پایه حذف شدند چون نرخ ارزی برایشان ثبت نشده است. برای شامل کردنشان در تنظیمات نرخ تاریخ‌دار اضافه کنید."],
   ["Note: no exchange rate is set for {0}, so those amounts are excluded from the base-currency totals.", "توجه: برای {0} نرخ ارز تنظیم نشده است، پس آن مبالغ از مجموع‌های ارز پایه حذف شده‌اند."],
-  ["Note: only the newest 2,000 transactions could be checked, so older rows in this period may be missing.", "توجه: فقط جدیدترین ۲٬۰۰۰ تراکنش بررسی شدند، پس ردیف‌های قدیمی‌تر این دوره ممکن است کم باشند."],
   ["Notes", "یادداشت‌ها"],
   ["Nothing in this report", "در این گزارش چیزی نیست"],
   ["Nothing matches", "چیزی مطابق نیست"],
@@ -4744,4 +4743,5 @@ export const I18N_ENTRIES_FA = [
   ["Tokens written by the AI", "توکن نوشته‌شده توسط هوش مصنوعی"],
   ["Usage", "مصرف"],
   ["Usage per user", "مصرف هر کاربر"],
+  ["There is no exchange rate between {0} and {1} for this date. Add it in Settings under Exchange rates, then save again.", "برای این تاریخ نرخ ارز بین {0} و {1} وجود ندارد. آن را در تنظیمات، بخش نرخ‌های ارز اضافه کنید و دوباره ذخیره کنید."],
 ];
