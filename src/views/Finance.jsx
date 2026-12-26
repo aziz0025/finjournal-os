@@ -598,7 +598,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           </td>
                           <td data-label="Account">{t.account_name || accountName(t.account_id)}</td>
                           <td data-label="Direction"><span className={`badge ${d.direction === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(d.direction)}</span></td>
-                          {/* Amount in its TYPE colour (v13.19.10), sign kept. */}
+                          {/* Amount in its TYPE colour (v13.19.11), sign kept. */}
                           <td className="amount-cell" data-label="Amount" style={{ color: typeColor(d.type || d.typeName) }}>
                             <strong>{fmtSignedMoney(t.amount, t.currency || base, d.direction)}</strong>
                             {(t.currency || base) !== base && (() => {

@@ -16,14 +16,14 @@ import { I18N_ENTRIES_FA } from '../src/lib/i18n-fa.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '13.19.10');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.10');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.10');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.10'/);
-  assert.match(read('index.html'), /name="app-version" content="13\.19\.10"/);
+  assert.equal(APP_VERSION, '13.19.11');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.11');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.11');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13\.19\.11'/);
+  assert.match(read('index.html'), /name="app-version" content="13\.19\.11"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.10');
+  assert.equal(stamps[stamps.length - 1], '13.19.11');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 

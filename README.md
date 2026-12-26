@@ -1859,7 +1859,7 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
-## Upgrade to v13.19.10 (Pure black big box, inner boxes 5%, frontend only)
+## Upgrade to v13.19.11 (Pure black big box, inner boxes 5%, frontend only)
 
 Frontend only; schema stays 13.18.1; the `market-prices` bundle
 stays v13.19.2, redeploy still pending. All background and the
@@ -1869,9 +1869,9 @@ Hairline borders at 40%, borderless mother candle at 15%,
 three-letter months and type-coloured amounts kept; print/PDF
 unchanged.
 
-Deploy: upload the files in `UPLOAD-LIST-v13.19.10.txt`, wait
+Deploy: upload the files in `UPLOAD-LIST-v13.19.11.txt`, wait
 ~1 minute for GitHub Pages, hard-refresh once, confirm the app
-shows 13.19.10.
+shows 13.19.11.
 
 ## Upgrade to v13.19.9 (Three-letter months, amount type colours, 10% box fill, frontend only)
 

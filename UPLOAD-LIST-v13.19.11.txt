@@ -1,0 +1,87 @@
+FinJournal OS SITE edition v13.19.11 — GitHub upload list
+Exactly one 5% inner layer (no double-stacking), frontend
+only. No data, SQL, Edge Function or secret change;
+schema_version stays 13.18.1. The market-prices Edge bundle
+stays v13.19.2 (its Supabase redeploy is still pending).
+
+Changes: inner boxes nested inside another inner box (list
+rows in cards, empty-state boxes in chart cards, breakdown
+rows) are transparent, so every inner area renders exactly
+one rgba(0,205,198,0.05) layer over black; page and big
+shared section box stay pure black #000000.
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: it updates itself, starts on Home, shows
+13.19.11.
+
+README.md
+UPLOAD-LIST-v13.19.11.txt
+index.html
+package-lock.json
+package.json
+public/sw.js
+public/version.json
+src/components/charts.jsx
+src/components/ui.jsx
+src/lib/compute.js
+src/lib/i18n.js
+src/lib/money.js
+src/styles.css
+src/utils.js
+src/views/Finance.jsx
+tests/parity.test.js
+tests/v121.test.js
+tests/v128-pdf.test.js
+tests/v129-pdf.test.js
+tests/v130-pdf.test.js
+tests/v1301-print.test.js
+tests/v131-colors.test.js
+tests/v13100-analytics-range-grouped-panels.test.js
+tests/v13101-modern-borderless-panels.test.js
+tests/v13102-edit-keeps-place.test.js
+tests/v13110-debts.test.js
+tests/v13111-debt-increase.test.js
+tests/v13112-colors.test.js
+tests/v13113-jet-black.test.js
+tests/v13160-home-guide-recovery.test.js
+tests/v13170-trilingual.test.js
+tests/v13172-inline-logo.test.js
+tests/v13173-kpi-cards.test.js
+tests/v13174-kpi-cards-cache.test.js
+tests/v13175-shared-section-box.test.js
+tests/v13176-shared-section-box-all-pages.test.js
+tests/v13177-shopping-hierarchy.test.js
+tests/v13178-shopping-type-category-items.test.js
+tests/v13179-market-live-ticks.test.js
+tests/v13181-market-usoil-time.test.js
+tests/v13182-load-speed.test.js
+tests/v13183-stage1-visual-fixes.test.js
+tests/v13184-journal-table-overflow.test.js
+tests/v13190-stage2-consistency.test.js
+tests/v13191-live-verification-fixes.test.js
+tests/v131910-black-big-box-inner-5.test.js
+tests/v131911-single-inner-layer.test.js
+tests/v13192-market-public-fallback.test.js
+tests/v13193-screenshot-fixes.test.js
+tests/v13195-framed-mother-candles.test.js
+tests/v13196-sharp-mother-box.test.js
+tests/v13197-teal-identity.test.js
+tests/v13198-cyan-identity.test.js
+tests/v13199-three-letter-months-type-amounts-box-fill.test.js
+tests/v132-colors.test.js
+tests/v133-colors.test.js
+tests/v1331-backup-restore.test.js
+tests/v1332-restore-pgrst204.test.js
+tests/v1333-restore-pgrst204-retry.test.js
+tests/v134-shopping.test.js
+tests/v135-shopping-templates.test.js
+tests/v136-statement-import.test.js
+tests/v1361-bulk-delete.test.js
+tests/v1371-single-file-revert.test.js
+tests/v1372-robot-csv.test.js
+tests/v1373-convert-entry.test.js
+tests/v1374-finance-filter.test.js
+tests/v1375-finance-filtered-calculations.test.js
+tests/v1376-responsive.test.js
+tests/v1380-redesign.test.js
+tests/v1390-frontend-excellence.test.js

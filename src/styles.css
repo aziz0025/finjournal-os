@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.10}
+:root{--fj-css-version:13.19.11}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5219,7 +5219,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:13.19.10}
+:root{--fj-css-version:13.19.11}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5317,16 +5317,16 @@ tbody tr:hover{background:var(--surface-2)}
 }
 
 /* ============================================================
-   v13.19.10 — Pure black background and big box; only inner
+   v13.19.11 — Pure black background and big box; only inner
    boxes at 5% (user: «تمام پس زمینه سیاه متعلق باشه اون بزرگ
    هم سیاه متعلق باشه فقد اون باکس های که داخل باکس بزرگ
-   است با شفافیت ۵ درصد»). Supersedes the v13.19.10 10% fill:
+   است با شفافیت ۵ درصد»). Supersedes the v13.19.11 10% fill:
    page, sidebar, shared section boxes, dashboard big panels
    and dialogs are #000000; boxes inside the big box fill
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:13.19.10}
+:root{--fj-css-version:13.19.11}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5404,4 +5404,58 @@ tbody tr:hover{background:var(--surface-2)}
     background:rgba(0,205,198,0.05)!important}
   /* Big box stays pure black even nested in another box. */
   .section-box .hero,.card .section-box{background:#000000!important}
+}
+
+/* ============================================================
+   v13.19.11 — Exactly ONE 5% inner layer, never stacked.
+   Live pixel check: big panels/page pure black and ordinary
+   inner cards ~5% were right, but inner boxes nested inside
+   another inner box rendered ~10% (list rows inside cards,
+   empty-state boxes inside chart cards, breakdown list rows
+   inside breakdown cards): parent 5% + child 5%. Fix: any
+   inner box inside another inner box is transparent, so the
+   single parent 5% layer shows through and every inner area
+   renders rgba(0,205,198,0.05) over black exactly once.
+   Big box/page stay #000000. Screen only; print untouched.
+   ============================================================ */
+:root{--fj-css-version:13.19.11}
+@media screen{
+  :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
+    .quick-action,.strip-item,.session-card,.acct-card,
+    .budget-card,.plan-card,.shopping-list-card,.type-tab,
+    .tool-card,.system-card,.debt-card,.debt-group,.debt-summary,
+    .debt-toolbar,.debt-merge-option,.debt-group-empty,
+    .skeleton-block,.alert,.alert-info,.alert-warn,.alert-error,
+    .alert-ok,.danger-card,.msg-ai,.cal-day,.help-card,.guide-card,
+    .guide-toc,.chart-card,.chart-empty,.chart-empty-box,.empty,
+    .adherence-empty-panel,.market-quote,.report-appendix-box,
+    .report-footer-box,.admin-user-entry,.link-row,.cat-row,
+    .list-item,.work-day,.day-choice-row,.icon-choice,.tool-chip,
+    .attach-tile,.skeleton-panel,.attach-panel,
+    .statement-bank-group,.subtype-block)
+  :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
+    .quick-action,.strip-item,.session-card,.acct-card,
+    .budget-card,.plan-card,.shopping-list-card,.type-tab,
+    .tool-card,.system-card,.debt-card,.debt-group,.debt-summary,
+    .debt-toolbar,.debt-merge-option,.debt-group-empty,
+    .skeleton-block,.alert,.alert-info,.alert-warn,.alert-error,
+    .alert-ok,.danger-card,.msg-ai,.cal-day,.help-card,.guide-card,
+    .guide-toc,.chart-card,.chart-empty,.chart-empty-box,.empty,
+    .adherence-empty-panel,.market-quote,.report-appendix-box,
+    .report-footer-box,.admin-user-entry,.link-row,.cat-row,
+    .list-item,.work-day,.day-choice-row,.icon-choice,.tool-chip,
+    .attach-tile,.skeleton-panel,.attach-panel,
+    .statement-bank-group,.subtype-block){
+    background:transparent!important}
+  /* Big box stays pure black even when it also carries an
+     inner-box class (card+section-box, report appendix/footer). */
+  body,.app,.sidebar,.main,.section-box,.hero,.modal,
+  .auth-card,.sheet,.picker-popover,.bottom-nav{
+    background:#000000!important}
+  /* Hover/active tints inside an inner box must not add a
+     second layer either. */
+  :is(.card,.table-wrap,.chart-card,.section-box) tbody tr:hover,
+  :is(.card,.chart-card) .list-item:hover,
+  :is(.card,.chart-card) .cat-row:hover{
+    background:transparent!important}
 }
