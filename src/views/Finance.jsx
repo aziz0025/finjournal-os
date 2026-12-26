@@ -564,7 +564,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                 {transactionRows.length ? (
                   <>
                   <Scrollable innerClassName="table-wrap card-table-wrap" label="Transactions table"><table className="tx-table card-table">
-                    <thead><tr><th>Date</th><th>Description</th><th>Type / Subtype / Category</th><th>Account</th><th>Direction</th><th>Amount</th><th /></tr></thead>
+                    <thead><tr><th>Date</th><th>Description</th><th>Type / Subtype / Category</th><th>Account</th><th>Direction</th><th className="amount-cell">Amount</th><th /></tr></thead>
                     <tbody>{transactionRows.slice(0, txLimit).map((t) => {
                       const d = describeTransaction(t, data.hierarchy);
                       if (t.__transfer) {
@@ -643,14 +643,14 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   action={addBtn('transfers', 'New transfer')} />
                 {filteredTransfers.length ? (
                   <Scrollable innerClassName="table-wrap card-table-wrap" label="Transfers table"><table className="transfer-table card-table">
-                    <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th>Amount</th><th>Fee</th><th>Description</th><th /></tr></thead>
+                    <thead><tr><th>Date</th><th>From</th><th>To</th><th>Category</th><th className="amount-cell">Amount</th><th className="amount-cell">Fee</th><th>Description</th><th /></tr></thead>
                     <tbody>{filteredTransfers.map((t) => (
                       <tr key={t.id} data-row-key={`transfers-${t.id}`} className={highlightKey === `transfers-${t.id}` ? 'row-just-saved' : undefined}><td className="date-cell" data-label="Date">{fmtDate(t.date)}</td><td data-label="From">{userText(t.from_account_name || accountName(t.from_account_id))}</td><td data-label="To">{userText(t.to_account_name || accountName(t.to_account_id))}</td>
                         <td data-label="Category">{presetText(t.category_name || (t.category_id ? categoryName(t.category_id) : '—'))}</td>
                         <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, t.from_currency || t.currency || data.accounts.find((a) => String(a.id) === String(t.from_account_id))?.currency || base)}</strong>
                           {t.to_amount != null && (
                             <div className="muted small">→ {fmtMoney(t.to_amount, t.to_currency || data.accounts.find((a) => String(a.id) === String(t.to_account_id))?.currency || base)}
-                              {t.exchange_rate != null ? ` · rate ${fmtRate(t.exchange_rate)}` : ''}</div>
+                              {t.exchange_rate != null && <div>{`rate ${fmtRate(t.exchange_rate)}`}</div>}</div>
                           )}</td>
                         <td className="amount-cell" data-label="Fee">{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td data-label="Description">{userText(t.description) || '—'}</td>
                         <td className="actions-cell" data-label="">{rowActions('transfers', t)}</td></tr>))}

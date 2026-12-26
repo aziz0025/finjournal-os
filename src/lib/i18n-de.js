@@ -3774,7 +3774,7 @@ export const I18N_ENTRIES_DE = [
   ["· latest {0}", "· neueste {0}"],
   ["· page {0} of {1}", "· Seite {0} von {1}"],
   ["· Paid {0} of {1}", "· Bezahlt {0} von {1}"],
-  ["· rate {0}", "· Kurs {0}"],
+  ["rate {0}", "Kurs {0}"],
   ["· Received {0} · Paid {1} · Net {2}{3}", "· Erhalten {0} · Bezahlt {1} · Netto {2}{3}"],
   ["· Received {0} of {1}", "· Erhalten {0} von {1}"],
   ["· Remaining {0}", "· Verbleibend {0}"],

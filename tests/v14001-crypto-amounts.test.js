@@ -3,10 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { roundMoney, moneyTolerance, plainNumber } from '../src/lib/roundMoney.js';
-import { fmtRate } from '../src/utils.js';
+import { fmtRate, buildCsv } from '../src/utils.js';
+import { formatMoney } from '../src/lib/compute.js';
 import { planDebtIncrease, planDebtIncreaseEdit, debtRemaining, debtStatus,
   encodeRecordOnlyIncrease, parseRecordOnlyIncreases } from '../src/lib/debts.js';
-import { accountFilteredMovement } from '../src/lib/finance-filter.js';
+import { accountDisplayAmount, accountDisplayTotals, accountFilteredMovement,
+  debtDisplayAmounts, goalDisplayAmounts, selectedAccountTotals } from '../src/lib/finance-filter.js';
 import * as i18n from '../src/lib/i18n.js';
 
 test('200 EUR at 0.00002168157998 arrives as BTC, not as 0', () => {
@@ -54,4 +56,36 @@ test('filtered movement of a BTC account keeps its digits', () => {
 
 test('no two-decimal rounding is left in the transfer form', () => {
   assert.doesNotMatch(readFileSync(new URL('../src/views/Finance.jsx', import.meta.url), 'utf8'), /\* 100\) \/ 100/);
+});
+
+/* v14.0.2 — the account card and the totals showed 0.00 BTC. */
+test('BTC account card and totals show the real balance', () => {
+  const account = { id: 2, currency: 'BTC', opening_balance: 0.0001 };
+  const payload = { ...account, balance: 0.00226816, balance_base: 104.61 };
+  const fx = { convertBetween: (v) => v, toBaseOrNone: (v) => v };
+  const card = accountDisplayAmount(account, payload, [], [], new Map(), fx, {});
+  assert.equal(card.display_amount, 0.00226816);
+  assert.equal(card.opening_balance_included, 0.0001);
+  const shown = [{ ...payload, ...card }];
+  assert.equal(accountDisplayTotals(shown, {}).total_balance_by_currency.BTC, 0.00226816);
+  assert.equal(selectedAccountTotals([payload], {}).total_balance_by_currency.BTC, 0.00226816);
+});
+
+test('BTC goal and debt cards show the real amounts', () => {
+  const fx = { convertBetween: (v) => v, toBaseOrNone: (v) => v };
+  const goal = goalDisplayAmounts({ id: 1, currency: 'BTC', target_amount: 0.01, current_amount: 0.0025 }, [], null, fx, {});
+  assert.equal(goal.display_amount, 0.0025);
+  assert.equal(goal.display_remaining, 0.0075);
+  const debt = debtDisplayAmounts({ id: 1, currency: 'BTC', amount: 0.004, paid_amount: 0.001 }, [], null, fx, {});
+  assert.deepEqual([debt.display_amount, debt.display_paid_amount, debt.display_remaining], [0.004, 0.001, 0.003]);
+});
+
+test('CSV export and the AI summary keep crypto digits', async () => {
+  await i18n.setLanguage('en');
+  const csv = buildCsv([{ date: '2026-12-26', description: 'x', direction: 'receive', amount: 0.00216816, currency: 'BTC' },
+    { date: '2026-12-26', description: 'y', direction: 'receive', amount: 5, currency: 'EUR' }]);
+  assert.equal(csv.match(/0\.00216816/g).length, 2);
+  assert.match(csv, /5\.00/);
+  assert.equal(formatMoney(0.00216816, 'BTC'), '0.00216816 BTC');
+  assert.equal(formatMoney(5, 'EUR'), '5.00 EUR');
 });

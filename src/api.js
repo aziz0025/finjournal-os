@@ -5579,7 +5579,7 @@ const MOVEMENT_KINDS = ['deposit', 'withdrawal', 'bonus', 'fee', 'adjustment'];
 function serializeMovement(movement) {
   return {
     id: movement.id, trading_account_id: movement.trading_account_id,
-    kind: movement.kind, amount: r2(movement.amount), date: movement.date,
+    kind: movement.kind, amount: r8(movement.amount), date: movement.date,
     note: movement.note || '', created_at: movement.created_at || null,
   };
 }
