@@ -19,6 +19,9 @@ import {
  * deploy — the Dashboard crash). Every other page loads through the
  * retryable loader and is preloaded in the background after idle. */
 import Dashboard from './views/Dashboard.jsx';
+import LaunchScreen from './components/LaunchScreen.jsx';
+import { preloadCharts } from './components/lazyCharts.jsx';
+import { LAUNCH_FADE_MS, launchWindow, prepareLaunch } from './lib/launch.js';
 import {
   hashFor, normalizeLaunchHash, parseHash, routeFromLocation,
 } from './routing.js';
@@ -158,6 +161,12 @@ export default function App() {
   const [checking, setChecking] = useState(Boolean(getToken()));
   const [checkError, setCheckError] = useState('');
   const [checkAttempt, setCheckAttempt] = useState(0);
+  // v14.2.0 start screen: 'on' (the light rises while Home and the
+  // main pages load) → 'leaving' (fades over the finished Home) →
+  // 'done'. Only for a signed-in start of the app.
+  const [launch, setLaunch] = useState(() => (getToken() ? 'on' : 'done'));
+  const [launchProgress, setLaunchProgress] = useState(0);
+  const launchStart = React.useRef(0); // 0 = the moment the page opened
   // Launch rule (v13.17.9): a fresh launch/reopen/refresh always
   // starts on Home — main.jsx already normalized the initial hash
   // to #/dashboard via replaceState before render, and this initial
@@ -196,6 +205,8 @@ export default function App() {
     if (!getToken()) { setChecking(false); return; }
     let cancelled = false;
     setChecking(true); setCheckError('');
+    if (checkAttempt) launchStart.current = performance.now();
+    setLaunch('on');
     api('/auth/me')
       .then((res) => { if (!cancelled) setUser(res?.user || res); })
       .catch((err) => {
@@ -267,6 +278,32 @@ export default function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.email]);
+  // v14.2.0: load behind the start screen (after setCacheUser above,
+  // so everything lands in this user's cache), then let it go.
+  useEffect(() => {
+    if (checking || launch !== 'on') return undefined;
+    if (!user) { setLaunch('done'); return undefined; } // sign-in or connection card
+    let cancelled = false;
+    const timers = [];
+    const wait = (ms) => new Promise((resolve) => { timers.push(setTimeout(resolve, ms)); });
+    const { least, most } = launchWindow(performance.now(), {
+      startedAt: launchStart.current,
+      calm: Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    });
+    const ready = prepareLaunch({
+      modules: effectiveModules, loaders: VIEW_LOADERS, apiFn: api, preloadCharts,
+      onProgress: setLaunchProgress, isCancelled: () => cancelled,
+    });
+    Promise.race([Promise.all([ready, wait(least)]), wait(most)])
+      .then(() => { if (!cancelled) setLaunch('leaving'); });
+    return () => { cancelled = true; timers.forEach(clearTimeout); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checking, launch, user?.id]);
+  useEffect(() => {
+    if (launch !== 'leaving') return undefined;
+    const timer = setTimeout(() => setLaunch('done'), LAUNCH_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [launch]);
   // A mutation invalidated the cache: quietly re-warm main data.
   useEffect(() => {
     if (!user) return undefined;
@@ -354,14 +391,8 @@ export default function App() {
     }
   };
 
-  if (checking) {
-    return (
-      <div className="auth-wrap"><Depths />
-        <div className="dawn" role="status" aria-label="Loading FinJournal OS…" aria-busy="true">
-          <BrandLogo className="dawn-logo" /><strong data-no-translate>FinJournal OS</strong>
-        </div>
-      </div>
-    );
+  if (checking || launch === 'on') {
+    return <><LaunchScreen key="launch" progress={launchProgress} startedAt={launchStart.current} /></>;
   }
   if (!user && checkError) {
     return (
@@ -386,6 +417,8 @@ export default function App() {
   if (!user) return <Auth onLogin={handleLogin} />; // launch already normalized to Home; sign-in lands on Dashboard
 
   return (
+    <>
+    {launch === 'leaving' && <LaunchScreen key="launch" progress={1} startedAt={launchStart.current} leaving />}
     <div className="shell">
       <a className="skip-link" href="#main-content"
         onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>
@@ -520,5 +553,6 @@ export default function App() {
         );
       })()}
     </div>
+    </>
   );
 }

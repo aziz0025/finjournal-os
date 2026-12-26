@@ -1858,6 +1858,18 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.2.0 (start of the app)
+
+No SQL and no Edge Function change; upload the files only.
+
+1. The start screen stays 3 to 5 seconds while the light rises.
+2. In that time Home, then Finance, Trading and Reports are really
+   loaded, so Home opens complete.
+3. A thin line shows the progress. On a slow connection the app opens
+   after 5 seconds once the session is confirmed; the rest follows in
+   the background.
+4. Only a fresh start shows it, never a change of page.
+
 ## Upgrade to v14.1.0 (out of the depths)
 
 No SQL and no Edge Function change; upload the files only.

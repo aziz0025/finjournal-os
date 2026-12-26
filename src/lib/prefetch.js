@@ -74,7 +74,7 @@ export const PREFETCH_ORDER = [
   'shopping', 'guide', 'market', 'clock', 'settings', 'ai', 'admin',
 ];
 
-function connectionAllowsPrefetch() {
+export function connectionAllowsPrefetch() {
   try {
     const conn = navigator.connection;
     if (!conn) return true;
