@@ -410,3 +410,34 @@
 
 /* desktop shows the ring, so its card drops the duplicate bar */
 @media screen and (min-width:1101px){.kpi-ring-card .kpi-ring-text .progress{display:none}}
+
+/* Reports (v14.0.3): where a table has too little room (phone, tablet,
+   narrow panels), each row becomes a small card: the name on top and
+   "label over value" pairs in columns below, so nothing is squeezed or
+   drawn over its neighbour. It follows the room of the table itself,
+   not the screen. Print keeps the real table. */
+@media screen{
+  .table-wrap:has(>table.report-cards){container-type:inline-size}
+  .table-wrap.table-plain:has(>table.report-cards){padding-inline:0!important}
+  .table-wrap.print-block:has(>table.report-cards){padding:10px 16px}
+  @container (max-width:920px){
+    table.report-cards,table.report-cards tbody{display:block;width:100%}
+    table.report-cards thead{display:none}
+    table.report-cards tbody tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+      gap:10px 16px;padding:14px 0;border-bottom:1px solid var(--border)}
+    table.report-cards tbody tr:first-child{padding-top:4px}
+    table.report-cards tbody tr:last-child{border-bottom:0;padding-bottom:4px}
+    table.report-cards tbody tr>td{display:block;width:auto!important;min-width:0;padding:0;
+      border:0;text-align:start!important;font-size:.9375rem;line-height:1.45;
+      white-space:normal!important;overflow-wrap:anywhere}
+    table.report-cards tbody tr>td:first-child{grid-column:1/-1;font-weight:600}
+    table.report-cards tbody tr>td:empty{display:none}
+    table.report-cards td[data-label]::before{content:attr(data-label);display:block;
+      margin-bottom:2px;color:var(--faint);font-size:.75rem;font-weight:500;line-height:1.4}
+  }
+  @container (max-width:460px){
+    table.report-cards tbody tr{grid-template-columns:repeat(2,minmax(0,1fr))}
+    /* an odd last value takes the whole line */
+    table.report-cards tbody tr>td:last-child:nth-child(even){grid-column:1/-1}
+  }
+}

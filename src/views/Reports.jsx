@@ -79,7 +79,7 @@ function BreakdownTable({ title, rows, base, signed = false }) {
   return (
     <div className="card print-block">
       <h3>{title}</h3>
-      <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact fit-table">
+      <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact fit-table report-cards">
         <thead><tr>
           <th>{title.replace(/^By /, '')}</th>
           {hasSplit && <><th>Received (+)</th><th>Paid (−)</th></>}
@@ -90,16 +90,17 @@ function BreakdownTable({ title, rows, base, signed = false }) {
           <tr key={`${r.name}-${i}`}>
             <td><strong>{r.direction ? directionLabel(r.direction) : presetText(r.name)}</strong></td>
             {hasSplit && <>
-              <td className="pos">{r.received !== undefined ? fmtSignedMoney(r.received, base, 'receive') : '—'}</td>
-              <td className="neg">{r.paid !== undefined ? fmtSignedMoney(r.paid, base, 'payment') : '—'}</td>
+              <td data-label="Received (+)" className="pos">{r.received !== undefined ? fmtSignedMoney(r.received, base, 'receive') : '—'}</td>
+              <td data-label="Paid (−)" className="neg">{r.paid !== undefined ? fmtSignedMoney(r.paid, base, 'payment') : '—'}</td>
             </>}
-            <td className={title === 'By type' ? '' : signed || r.direction ? (r.direction === 'receive' || r.amount > 0 ? 'pos' : r.amount < 0 ? 'neg' : '') : ''}
+            <td data-label="Amount" className={title === 'By type' ? '' : r.direction ? (r.direction === 'receive' ? 'pos' : 'neg')
+              : signed ? (r.amount > 0 ? 'pos' : r.amount < 0 ? 'neg' : '') : ''}
               style={title === 'By type' ? { color: typeColor(r.name) } : undefined}>
               <strong>{r.direction
                 ? fmtSignedMoney(r.amount, base, r.direction)
                 : fmtMoney(/debt|saving/i.test(String(r.name)) ? Math.abs(r.amount) : r.amount, base)}</strong>
             </td>
-            {hasCount && <td>{r.count || '—'}</td>}
+            {hasCount && <td data-label="Transactions">{r.count || '—'}</td>}
           </tr>
         ))}</tbody>
       </table></div>
@@ -602,7 +603,7 @@ export default function Reports({ user, modules }) {
                   {byCategory.length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>By category</h3>
-                      <div className="table-wrap table-plain fj-table-category"><table className="table-compact fit-table">
+                      <div className="table-wrap table-plain fj-table-category"><table className="table-compact fit-table report-cards">
                         <thead><tr><th>Category</th><th>Type</th><th>Subtype</th><th>Direction</th><th>Amount</th></tr></thead>
                         <tbody>{byCategory.map((c, i) => {
                           const dir = normalizeDirection(c.direction);
@@ -610,10 +611,10 @@ export default function Reports({ user, modules }) {
                           return (
                             <tr key={`${c.category}-${typeName}-${i}`}>
                               <td><strong>{presetText(c.category || c.category_name || c.name) || 'Uncategorised'}</strong></td>
-                              <td><span className={`badge badge-${typeKeyOf(typeName)}`}>{presetText(typeName)}</span></td>
-                              <td>{presetText(c.subtype_name || c.subtype || '—')}</td>
-                              <td>{dir ? <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(dir)}</span> : '—'}</td>
-                              <td style={{ color: typeColor(typeName) }}>
+                              <td data-label="Type"><span className={`badge badge-${typeKeyOf(typeName)}`}>{presetText(typeName)}</span></td>
+                              <td data-label="Subtype">{presetText(c.subtype_name || c.subtype || '—')}</td>
+                              <td data-label="Direction">{dir ? <span className={`badge ${dir === 'receive' ? 'badge-receive' : 'badge-payment'}`}>{directionLabel(dir)}</span> : '—'}</td>
+                              <td data-label="Amount" style={{ color: typeColor(typeName) }}>
                                 <strong>{dir ? fmtSignedMoney(c.amount, base, dir) : fmtMoney(c.amount, base)}</strong>
                               </td>
                             </tr>
@@ -624,7 +625,7 @@ export default function Reports({ user, modules }) {
                   )}
 
                   {(fin.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block fj-table-monthly" style={{ marginTop: 16 }}><table className="fit-table">
+                    <div className="table-wrap print-block fj-table-monthly" style={{ marginTop: 16 }}><table className="fit-table report-cards">
                       <thead><tr>
                         <th>Month</th><th>Income</th><th>Expenses</th>
                         {monthlyHasSaving && <th>Saving</th>}
@@ -635,16 +636,16 @@ export default function Reports({ user, modules }) {
                       <tbody>{fin.monthly.map((m) => (
                         <tr key={m.month}>
                           <td><strong>{monthLabel(m.month)}</strong></td>
-                          <td className="pos">{fmtMoney(m.income, base)}</td>
-                          <td className="neg">{fmtMoney(m.expense, base)}</td>
-                          {monthlyHasSaving && <td className="saving-text">{fmtMoney(Math.abs(Number(firstDefined(m.saving, m.savings, 0))), base)}</td>}
-                          {monthlyHasDebt && <td className="debt-text">{fmtMoney(debtMovement(m).gross ?? debtMagnitude(m) ?? 0, base)}</td>}
+                          <td data-label="Income" className="pos">{fmtMoney(m.income, base)}</td>
+                          <td data-label="Expenses" className="neg">{fmtMoney(m.expense, base)}</td>
+                          {monthlyHasSaving && <td data-label="Saving" className="saving-text">{fmtMoney(Math.abs(Number(firstDefined(m.saving, m.savings, 0))), base)}</td>}
+                          {monthlyHasDebt && <td data-label="Debt movement" className="debt-text">{fmtMoney(debtMovement(m).gross ?? debtMagnitude(m) ?? 0, base)}</td>}
                           {monthlyHasDebtSplit && <>
-                            <td className="debt-text">{fmtMoney(debtMovement(m).received || 0, base)}</td>
-                            <td className="debt-text">{fmtMoney(debtMovement(m).paid || 0, base)}</td>
-                            <td>{fmtDebtNet(debtMovement(m).net, base)}</td>
+                            <td data-label="Debt received" className="debt-text">{fmtMoney(debtMovement(m).received || 0, base)}</td>
+                            <td data-label="Debt paid" className="debt-text">{fmtMoney(debtMovement(m).paid || 0, base)}</td>
+                            <td data-label="Debt net">{fmtDebtNet(debtMovement(m).net, base)}</td>
                           </>}
-                          <td className={toneOf(m.net)}><strong>{fmtMoney(m.net, base)}</strong></td>
+                          <td data-label="Net" className={toneOf(m.net)}><strong>{fmtMoney(m.net, base)}</strong></td>
                         </tr>
                       ))}</tbody>
                     </table></div>
@@ -654,16 +655,16 @@ export default function Reports({ user, modules }) {
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Account balances</h3>
                       <p className="muted small">Current balances in each account's own currency and converted to {base}.</p>
-                      <div className="table-wrap table-plain fj-table-accounts"><table className="table-compact fit-table">
+                      <div className="table-wrap table-plain fj-table-accounts"><table className="table-compact fit-table report-cards">
                         <thead><tr><th>Account</th><th>Type</th><th>Currency</th><th>Balance (native)</th><th>Balance ({base})</th></tr></thead>
                         <tbody>
                           {fin.accounts.map((a) => (
                             <tr key={a.id || a.name}>
                               <td><strong>{userText(a.name)}</strong></td>
-                              <td>{a.type || '—'}</td>
-                              <td>{a.currency || '—'}</td>
-                              <td>{fmtMoney(a.balance, a.currency || base)}</td>
-                              <td>{(() => {
+                              <td data-label="Type">{a.type || '—'}</td>
+                              <td data-label="Currency">{a.currency || '—'}</td>
+                              <td data-label="Balance (native)">{fmtMoney(a.balance, a.currency || base)}</td>
+                              <td data-label={`Balance (${base})`}>{(() => {
                                 const conv = accountBaseBalance(a, base, { missingCurrencies: fxMissing });
                                 return conv !== null
                                   ? <strong>{fmtMoney(conv, base)}</strong>
@@ -673,7 +674,7 @@ export default function Reports({ user, modules }) {
                           ))}
                           <tr>
                             <td><strong>Total</strong></td><td /><td /><td />
-                            <td><strong>{fmtMoney(fin.accounts_total_base
+                            <td data-label={`Balance (${base})`}><strong>{fmtMoney(fin.accounts_total_base
                               ?? fin.accounts.reduce((sum, a) => sum
                                 + (accountBaseBalance(a, base, { missingCurrencies: fxMissing }) ?? 0), 0), base)}</strong>
                               {fxMissing.length > 0 && <div className="muted small">excludes unconverted {fxMissing.join(', ')}</div>}</td>
@@ -738,13 +739,13 @@ export default function Reports({ user, modules }) {
                       rows={(trd.by_session || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                   </div>
                   {(trd.monthly || []).length > 0 && (
-                    <div className="table-wrap print-block fj-table-pnl" style={{ marginTop: 16 }}><table className="fit-table">
+                    <div className="table-wrap print-block fj-table-pnl" style={{ marginTop: 16 }}><table className="fit-table report-cards">
                       <thead><tr><th>Month</th><th>Trades</th><th>Net PnL</th></tr></thead>
                       <tbody>{trd.monthly.map((m) => (
                         <tr key={m.month}>
                           <td><strong>{monthLabel(m.month)}</strong></td>
-                          <td>{m.trades ?? '—'}</td>
-                          <td className={toneOf(m.net_pnl)}><strong>{fmtMoney(m.net_pnl, base)}</strong></td>
+                          <td data-label="Trades">{m.trades ?? '—'}</td>
+                          <td data-label="Net PnL" className={toneOf(m.net_pnl)}><strong>{fmtMoney(m.net_pnl, base)}</strong></td>
                         </tr>
                       ))}</tbody>
                     </table></div>
@@ -753,7 +754,7 @@ export default function Reports({ user, modules }) {
                   {(trd.trades || []).length > 0 && (
                     <div className="card print-block" style={{ marginTop: 16 }}>
                       <h3>Trade register</h3>
-                      <div className="table-wrap table-plain fj-table-trades"><table className="table-compact fit-table">
+                      <div className="table-wrap table-plain fj-table-trades"><table className="table-compact fit-table report-cards">
                         <thead><tr>
                           <th>Date</th><th>Instrument</th><th>Dir.</th><th>Entry</th><th>Exit</th>
                           <th>Lot</th><th>PnL</th><th>Strategy · Session</th>
@@ -762,12 +763,12 @@ export default function Reports({ user, modules }) {
                           {trd.trades.slice(0, 100).map((t) => (
                             <tr key={t.id}>
                               <td className="date-cell">{fmtDate(t.date)}</td>
-                              <td><strong>{t.instrument}</strong></td>
-                              <td>{t.direction === 'sell' ? 'Sell' : 'Buy'}</td>
-                              <td>{t.entry_price ?? '—'}</td>
-                              <td>{t.exit_price ?? '—'}</td>
-                              <td>{t.lot_size ?? '—'}</td>
-                              <td className={reportTradeStatus(t) === 'closed' ? toneOf(t.profit_loss ?? t.pnl) : ''}>
+                              <td data-label="Instrument"><strong>{t.instrument}</strong></td>
+                              <td data-label="Dir.">{t.direction === 'sell' ? 'Sell' : 'Buy'}</td>
+                              <td data-label="Entry">{t.entry_price ?? '—'}</td>
+                              <td data-label="Exit">{t.exit_price ?? '—'}</td>
+                              <td data-label="Lot">{t.lot_size ?? '—'}</td>
+                              <td data-label="PnL" className={reportTradeStatus(t) === 'closed' ? toneOf(t.profit_loss ?? t.pnl) : ''}>
                                 {reportTradeStatus(t) !== 'closed'
                                   ? TRADE_STATUS_LABELS[reportTradeStatus(t)] : (
                                   <>
@@ -782,12 +783,12 @@ export default function Reports({ user, modules }) {
                                   </>
                                 )}
                               </td>
-                              <td>{[userText(t.strategy), t.session].filter(Boolean).join(' · ') || '—'}</td>
+                              <td data-label="Strategy · Session">{[userText(t.strategy), t.session].filter(Boolean).join(' · ') || '—'}</td>
                             </tr>
                           ))}
                           <tr>
                             <td><strong>Total</strong></td><td /><td /><td /><td /><td />
-                            <td className={toneOf(payloadNetPnlBase(trd).value)}>
+                            <td data-label="PnL" className={toneOf(payloadNetPnlBase(trd).value)}>
                               <strong>{payloadNetPnlBase(trd).value === null ? '—' : fmtMoney(payloadNetPnlBase(trd).value, base)}</strong>
                               {fxExcludedNote(fxMissing, payloadNetPnlBase(trd).excluded, base) && (
                                 <div className="muted small">{fxExcludedNote(fxMissing, payloadNetPnlBase(trd).excluded, base)}</div>
@@ -1239,12 +1240,12 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
       )}
       {rows.length ? (
         <div className="card print-block" style={{ marginTop: 16 }}>
-          <div className={`table-wrap table-plain ${work ? 'fj-table-work' : 'fj-table-module'}`}><table className="table-compact fit-table">
+          <div className={`table-wrap table-plain ${work ? 'fj-table-work' : 'fj-table-module'}`}><table className="table-compact fit-table report-cards">
             <thead><tr>{columns.map((k) => <th key={k}>{COLUMN_LABELS[k] || k}</th>)}</tr></thead>
             <tbody>{rows.map((row, i) => (
               <tr key={row.id || i}>
-                {columns.map((k) => (
-                  <td key={k}>{k === 'name' || k === 'title' ? <strong>{cell(row, k)}</strong> : cell(row, k)}</td>
+                {columns.map((k, n) => (
+                  <td key={k} data-label={n ? COLUMN_LABELS[k] || k : undefined}>{k === 'name' || k === 'title' ? <strong>{cell(row, k)}</strong> : cell(row, k)}</td>
                 ))}
               </tr>
             ))}</tbody>
@@ -1298,7 +1299,7 @@ function ShoppingReportSection({ section }) {
             {` · ${list.remaining_items ?? 0} remaining`}
           </p>
           {(list.items || []).length ? (
-            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table">
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table report-cards">
               <thead><tr>
                 <th>Item</th><th>Quantity</th><th>Unit</th><th>Type</th>
                 <th>Category</th><th>Checked</th>
@@ -1307,11 +1308,11 @@ function ShoppingReportSection({ section }) {
                 <tr key={item.id}>
                   <td><strong>{item.name}</strong>
                     {item.note ? <div className="muted small">{userText(item.note)}</div> : null}</td>
-                  <td>{item.quantity}</td>
-                  <td>{item.unit || '—'}</td>
-                  <td>{item.type || '—'}</td>
-                  <td>{item.category || '—'}</td>
-                  <td>{item.checked
+                  <td data-label="Quantity">{item.quantity}</td>
+                  <td data-label="Unit">{item.unit || '—'}</td>
+                  <td data-label="Type">{item.type || '—'}</td>
+                  <td data-label="Category">{item.category || '—'}</td>
+                  <td data-label="Checked">{item.checked
                     ? <span className="badge badge-income">Checked</span>
                     : <span className="badge badge-pending">Remaining</span>}</td>
                 </tr>
@@ -1335,14 +1336,14 @@ function ShoppingReportSection({ section }) {
         .map(([key, title, label]) => (
           <div className="card print-block" style={{ marginTop: 16 }} key={key}>
             <h3>{title}</h3>
-            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table">
+            <div className="table-wrap table-plain fj-table-module"><table className="table-compact fit-table report-cards">
               <thead><tr><th>{label}</th><th>Items</th><th>Checked</th><th>Remaining</th></tr></thead>
               <tbody>{section[key].map((row) => (
                 <tr key={row.name}>
                   <td><strong>{row.name}</strong></td>
-                  <td>{row.total_items}</td>
-                  <td>{row.checked_items}</td>
-                  <td>{row.remaining_items}</td>
+                  <td data-label="Items">{row.total_items}</td>
+                  <td data-label="Checked">{row.checked_items}</td>
+                  <td data-label="Remaining">{row.remaining_items}</td>
                 </tr>
               ))}</tbody>
             </table></div>
