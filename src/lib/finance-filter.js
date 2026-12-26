@@ -122,6 +122,7 @@
  * are excluded from base totals and counted as fx_excluded, never 1:1.
  * ===================================================================== */
 
+import { roundMoney } from './roundMoney.js';
 const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
@@ -613,7 +614,8 @@ export function accountFilteredMovement(account, transactions, transfers, accoun
     }
   }
   return {
-    receive: r2(receive), payment: r2(payment), net: r2(receive - payment),
+    receive: roundMoney(receive, account?.currency), payment: roundMoney(payment, account?.currency),
+    net: roundMoney(receive - payment, account?.currency),
     receive_base: r2(receiveBase), payment_base: r2(paymentBase),
     net_base: r2(receiveBase - paymentBase),
     count, fx_excluded_count: excluded,

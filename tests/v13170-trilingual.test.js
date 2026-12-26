@@ -371,7 +371,7 @@ test('v13.17.0 preservation: design, navigation, strict M5 RR>=3 background', ()
   assert.match(css, /\[dir="rtl"\]/);
   assert.match(css, /overflow-wrap|hyphens/);
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '14.0.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.0');
-  assert.match(read('src/utils.js'), /APP_VERSION = '14.0.0'/);
+  assert.equal(pkg.version, '14.0.1');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.1');
+  assert.match(read('src/utils.js'), /APP_VERSION = '14.0.1'/);
 });

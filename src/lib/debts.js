@@ -16,6 +16,8 @@
  * never converted 1:1.
  */
 
+import { moneyTolerance, roundMoney } from './roundMoney.js';
+
 export const DEBT_DIRECTIONS = ['owed_by_me', 'owed_to_me'];
 
 export const normalizeDebtDirection = (direction) => (
@@ -32,17 +34,19 @@ const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
-const r2 = (v) => Math.round((num(v) + Number.EPSILON) * 100) / 100;
+const r2 = (v) => roundMoney(v, null); // base-currency totals
+// History lines in notes name no currency, so they keep 8 decimals.
+const r8 = (v) => roundMoney(v, 'BTC');
 
 /** Exact signed remaining: amount - paid (negative means overpaid). */
 export function debtRemaining(debt) {
   if (debt?.remaining_amount != null && Number.isFinite(Number(debt.remaining_amount))) {
-    return r2(debt.remaining_amount);
+    return roundMoney(debt.remaining_amount, debt.currency);
   }
   if (debt?.remaining != null && Number.isFinite(Number(debt.remaining))) {
-    return r2(debt.remaining);
+    return roundMoney(debt.remaining, debt.currency);
   }
-  return r2(num(debt?.amount) - num(debt?.paid_amount));
+  return roundMoney(num(debt?.amount) - num(debt?.paid_amount), debt?.currency);
 }
 
 /** Remaining still to settle, never negative (for totals/progress). */
@@ -55,12 +59,12 @@ export const debtRemainingOpen = (debt) => Math.max(0, debtRemaining(debt));
  */
 export function debtStatus(debt, today) {
   const remaining = debtRemaining(debt);
-  if (remaining <= 0.005) return { key: 'settled', label: 'Settled' };
+  if (remaining <= moneyTolerance(debt?.currency)) return { key: 'settled', label: 'Settled' };
   const due = String(debt?.due_date || '').slice(0, 10);
   if (due && today && due < String(today).slice(0, 10)) {
     return { key: 'overdue', label: 'Overdue' };
   }
-  if (num(debt?.paid_amount) > 0.005) {
+  if (num(debt?.paid_amount) > moneyTolerance(debt?.currency)) {
     return { key: 'partially_paid', label: 'Partially paid' };
   }
   return { key: 'open', label: 'Open' };
@@ -97,9 +101,9 @@ export function summarizeDebts(debts, baseCurrency = 'EUR', today = null) {
     if (status === 'overdue') bucket.overdueCount += 1;
     const cur = bucket.byCurrency[currency]
       || (bucket.byCurrency[currency] = { amount: 0, paid: 0, remaining: 0, count: 0 });
-    cur.amount = r2(cur.amount + num(debt?.amount));
-    cur.paid = r2(cur.paid + num(debt?.paid_amount));
-    cur.remaining = r2(cur.remaining + remaining);
+    cur.amount = roundMoney(cur.amount + num(debt?.amount), currency);
+    cur.paid = roundMoney(cur.paid + num(debt?.paid_amount), currency);
+    cur.remaining = roundMoney(cur.remaining + remaining, currency);
     cur.count += 1;
     const baseOf = (provided, face) => {
       if (provided != null && Number.isFinite(Number(provided))) return num(provided);
@@ -249,38 +253,40 @@ export const isDebtIncreaseTx = (tx) => (
  * is carried through unchanged.
  */
 export function planDebtIncrease(debt, increaseAmount, { applyToAccount = false } = {}) {
-  const increase = r2(increaseAmount);
-  const amountBefore = r2(debt?.amount);
-  const paid = r2(debt?.paid_amount);
-  const amountAfter = r2(amountBefore + increase);
+  const r = (v) => roundMoney(v, debt?.currency);
+  const increase = r(increaseAmount);
+  const amountBefore = r(debt?.amount);
+  const paid = r(debt?.paid_amount);
+  const amountAfter = r(amountBefore + increase);
   const owedToMe = normalizeDebtDirection(debt?.direction) === 'owed_to_me';
   return {
     increase,
     amountBefore,
     amountAfter,
     paidAmount: paid,
-    remainingBefore: r2(amountBefore - paid),
-    remainingAfter: r2(amountAfter - paid),
+    remainingBefore: r(amountBefore - paid),
+    remainingAfter: r(amountAfter - paid),
     accountDelta: applyToAccount ? (owedToMe ? -increase : increase) : 0,
   };
 }
 
 /** Exact edit/delete arithmetic for one history entry. */
 export function planDebtIncreaseEdit(debt, entryAmount, nextAmount) {
-  const before = r2(entryAmount);
-  const after = r2(nextAmount);
-  const totalBefore = r2(debt?.amount);
-  const paid = r2(debt?.paid_amount);
-  const totalAfter = r2(totalBefore - before + after);
+  const r = (v) => roundMoney(v, debt?.currency);
+  const before = r(entryAmount);
+  const after = r(nextAmount);
+  const totalBefore = r(debt?.amount);
+  const paid = r(debt?.paid_amount);
+  const totalAfter = r(totalBefore - before + after);
   return {
     entryBefore: before,
     entryAfter: after,
-    delta: r2(after - before),
+    delta: r(after - before),
     amountBefore: totalBefore,
     amountAfter: totalAfter,
     paidAmount: paid,
-    remainingBefore: r2(totalBefore - paid),
-    remainingAfter: r2(totalAfter - paid),
+    remainingBefore: r(totalBefore - paid),
+    remainingAfter: r(totalAfter - paid),
   };
 }
 
@@ -293,7 +299,7 @@ export function encodeRecordOnlyIncrease(entry) {
   const payload = {
     id: String(entry.id),
     date: String(entry.date || '').slice(0, 10),
-    amount: r2(entry.amount),
+    amount: r8(entry.amount),
     notes: String(entry.notes || ''),
   };
   return `[[FJ-DEBT-INCREASE ${JSON.stringify(payload)}]]`;
@@ -310,7 +316,7 @@ export function parseRecordOnlyIncreases(notes) {
         entries.push({
           id: String(parsed.id),
           date: String(parsed.date || '').slice(0, 10),
-          amount: r2(parsed.amount),
+          amount: r8(parsed.amount),
           notes: String(parsed.notes || ''),
         });
       }
@@ -345,6 +351,7 @@ export function notesWithRecordOnlyIncreases(userNotes, entries) {
  * always created in the debt currency).
  */
 export function debtIncreaseHistory(debt, transactions = [], accountNames = null) {
+  const r = (v) => roundMoney(v, debt?.currency);
   const linked = (transactions || []).filter(
     (tx) => tx?.debt_id != null && String(tx.debt_id) === String(debt?.id),
   );
@@ -356,7 +363,7 @@ export function debtIncreaseHistory(debt, transactions = [], accountNames = null
     transaction_id: tx.id,
     kind: 'increase',
     applied: true,
-    amount: r2(tx.amount),
+    amount: r(tx.amount),
     currency: tx.currency || debt?.currency,
     date: String(tx.date || tx.occurred_on || '').slice(0, 10),
     account_id: tx.account_id ?? null,
@@ -380,15 +387,15 @@ export function debtIncreaseHistory(debt, transactions = [], accountNames = null
   const entries = [...applied, ...recordOnly]
     .sort((a, b) => String(a.date).localeCompare(String(b.date))
       || String(a.id).localeCompare(String(b.id)));
-  const increaseTotal = r2(entries.reduce((sum, e) => sum + e.amount, 0));
-  const appliedIncreaseTotal = r2(applied.reduce((sum, e) => sum + e.amount, 0));
-  const recordOnlyIncreaseTotal = r2(recordOnly.reduce((sum, e) => sum + e.amount, 0));
+  const increaseTotal = r(entries.reduce((sum, e) => sum + e.amount, 0));
+  const appliedIncreaseTotal = r(applied.reduce((sum, e) => sum + e.amount, 0));
+  const recordOnlyIncreaseTotal = r(recordOnly.reduce((sum, e) => sum + e.amount, 0));
   const initialTx = debt?.opening_transaction_id
     ? linked.find((tx) => String(tx.id) === String(debt.opening_transaction_id)
       && tx.debt_event === 'opening' && !isDebtIncreaseTx(tx)) || null
     : null;
-  const total = r2(debt?.amount);
-  const initialAmount = r2(total - increaseTotal);
+  const total = r(debt?.amount);
+  const initialAmount = r(total - increaseTotal);
   const initialApplied = Boolean(initialTx);
   return {
     entries,
@@ -402,7 +409,7 @@ export function debtIncreaseHistory(debt, transactions = [], accountNames = null
     // record-only increase portion, and the initial portion that has
     // not been applied to any account yet (Apply to account applies
     // exactly this remainder, never the whole total twice).
-    appliedAmount: r2((initialApplied ? initialAmount : 0) + appliedIncreaseTotal),
+    appliedAmount: r((initialApplied ? initialAmount : 0) + appliedIncreaseTotal),
     recordOnlyAmount: recordOnlyIncreaseTotal,
     unappliedAmount: initialApplied ? 0 : Math.max(0, initialAmount),
   };

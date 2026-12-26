@@ -21,6 +21,7 @@
  * Supabase; those routes return explanatory errors/status instead.
  * ===================================================================== */
 
+import { moneyDigits, moneyTolerance, plainNumber, roundMoney } from './lib/roundMoney.js';
 import { supabase, isConfigured } from './lib/supabase.js';
 import { LOGO_REPORT_DATA_URI } from './lib/logo-data.js';
 import {
@@ -2854,8 +2855,8 @@ async function validateDebtIncreaseTxEdit(ctx, existing, values) {
   }
   if (values.debt_id && sameId(values.debt_id, existing.debt_id)) {
     const plan = planDebtIncreaseEdit(debt, existing.amount, values.amount);
-    if (plan.amountAfter < plan.paidAmount - 0.005) {
-      validationError(`That would make the debt total less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${r2(plan.paidAmount).toFixed(2)} ${debt.currency}). Remove a repayment first.`);
+    if (plan.amountAfter < plan.paidAmount - moneyTolerance(debt.currency)) {
+      validationError(`That would make the debt total less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${moneyText(plan.paidAmount, debt.currency)} ${debt.currency}). Remove a repayment first.`);
     }
   }
 }
@@ -2909,14 +2910,14 @@ async function adoptOrCreateOpening(ctx, debt) {
   const history = await debtHistory(ctx, debt);
   const applyAmount = history.entries.length
     ? history.unappliedAmount : debt.amount;
-  if (!(applyAmount > 0.005)) {
+  if (!(applyAmount > moneyTolerance(debt.currency))) {
     return { tx: null, adopted: false, alreadyApplied: true };
   }
   const direction = debtOpeningDirection(debt.direction);
   const candidates = (await loadTransactions(ctx))
     .filter((tx) => sameId(tx.debt_id, debt.id) && !tx.debt_event
       && tx.direction === direction && tx.currency === debt.currency
-      && Math.abs(tx.amount - applyAmount) <= 0.005)
+      && Math.abs(tx.amount - applyAmount) <= moneyTolerance(debt.currency))
     .sort(byCreated);
   if (candidates.length) {
     const candidate = candidates[0];
@@ -3096,7 +3097,7 @@ async function debtUpdate(ctx, id, body) {
  * can be edited/deleted below. */
 async function debtIncrease(ctx, id, body) {
   const debt = mapDebt(await getOwned(ctx, 'debts', id));
-  const amount = r2(positiveAmount(body?.amount, 'Increase amount'));
+  const amount = roundMoney(positiveAmount(body?.amount, 'Increase amount'), debt.currency);
   if (!(amount > 0)) validationError('Increase amount must be greater than zero.');
   const applyToAccount = truthy(body?.apply_to_account)
     && !truthy(body?.record_only);
@@ -3169,18 +3170,23 @@ async function findDebtIncreaseEntry(ctx, debt, entryId) {
   if (!entry) notFound('That history entry could not be found. Refresh the debts list and try again.');
   return entry;
 }
+/* "300.00" for money, "0.00431" for crypto, in error messages. */
+const moneyText = (value, currency) => {
+  const n = roundMoney(value, currency);
+  return moneyDigits(currency) === 2 ? n.toFixed(2) : plainNumber(n);
+};
 function assertIncreaseEditKeepsPaid(debt, plan) {
-  if (plan.amountAfter < plan.paidAmount - 0.005) {
-    validationError(`That would make the debt total (${r2(plan.amountAfter).toFixed(2)} ${debt.currency}) less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${r2(plan.paidAmount).toFixed(2)} ${debt.currency}). Remove a repayment first.`);
+  if (plan.amountAfter < plan.paidAmount - moneyTolerance(debt.currency)) {
+    validationError(`That would make the debt total (${moneyText(plan.amountAfter, debt.currency)} ${debt.currency}) less than the ${debt.direction === 'owed_to_me' ? 'received' : 'paid'} amount (${moneyText(plan.paidAmount, debt.currency)} ${debt.currency}). Remove a repayment first.`);
   }
-  if (!(plan.amountAfter > 0.005)) {
+  if (!(plan.amountAfter > moneyTolerance(debt.currency))) {
     validationError('That would leave the debt with no amount. Delete the whole debt instead.');
   }
 }
 async function debtIncreaseUpdate(ctx, id, entryId, body) {
   const debt = mapDebt(await getOwned(ctx, 'debts', id));
   const entry = await findDebtIncreaseEntry(ctx, debt, entryId);
-  const amount = r2(positiveAmount(body?.amount, 'Increase amount'));
+  const amount = roundMoney(positiveAmount(body?.amount, 'Increase amount'), debt.currency);
   if (!(amount > 0)) validationError('Increase amount must be greater than zero.');
   const applyToAccount = has(body, 'apply_to_account') || has(body, 'record_only')
     ? truthy(body?.apply_to_account) && !truthy(body?.record_only)
@@ -3288,8 +3294,8 @@ async function debtPayment(ctx, id, body) {
   // like (v13.21.1).
   const inDebtCurrency = (await fxFor(ctx)).convertBetween(amount, currency, debt.currency, date);
   if (inDebtCurrency === null) missingRateError(currency, debt.currency);
-  if (inDebtCurrency > remaining + 0.005) {
-    validationError(`The payment is more than the remaining amount (${r2(Math.max(remaining, 0)).toFixed(2)} ${debt.currency}).`);
+  if (inDebtCurrency > remaining + moneyTolerance(debt.currency)) {
+    validationError(`The payment is more than the remaining amount (${moneyText(Math.max(remaining, 0), debt.currency)} ${debt.currency}).`);
   }
   const { type, subtype } = await debtSubtype(ctx, debt.direction);
   const values = {

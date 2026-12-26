@@ -18,7 +18,7 @@ function contrast(a, b) {
 }
 
 test('v13.14.5 version in every copy', () => {
-  assert.equal(APP_VERSION, '14.0.0');
+  assert.equal(APP_VERSION, '14.0.1');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',

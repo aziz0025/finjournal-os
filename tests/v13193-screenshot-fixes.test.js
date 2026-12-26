@@ -19,10 +19,10 @@ const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
 test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.0.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.0.0');
-  assert.match(read('index.html'), /name="app-version" content="14.0.0"/);
+  assert.equal(APP_VERSION, '14.0.1');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.0.1');
+  assert.equal(JSON.parse(read('package.json')).version, '14.0.1');
+  assert.match(read('index.html'), /name="app-version" content="14.0.1"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
