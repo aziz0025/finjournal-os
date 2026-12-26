@@ -1,4 +1,4 @@
-/* FinJournal OS v13.19.5 — service worker (safe cache + update).
+/* FinJournal OS v13.19.6 — service worker (safe cache + update).
    Supersedes the v13.15.3 network-passthrough worker, which was
    registered only from Market and could neither speed up repeat
    visits nor coordinate an update — a stale cached document/chunk
@@ -26,7 +26,7 @@
    the Market chart/signals; this worker only does safe caching
    and update recovery. */
 
-const SW_VERSION = '13.19.5';
+const SW_VERSION = '13.19.6';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];

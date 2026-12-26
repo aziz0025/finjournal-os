@@ -1859,6 +1859,23 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.6 (Sharp mother box, 15% fill, frontend only)
+
+Mother-candle box is now a sharp-cornered rectangle with its
+colour at 15% transparency (user request) — no data, SQL, Edge
+Function or secret change (schema_version stays 13.18.1; the
+`market-prices` bundle stays v13.19.2, redeploy still pending):
+
+- Cash flow, Money composition, Planned vs actual and Work hours:
+  the mother frame is a rectangle with sharp corners
+  (border-radius 0), fill bright blue `#35A2F5` at 15% opacity
+  (`rgba(53,162,245,0.15)`), blue border kept. Inner bars,
+  tooltips, Net line and alignment unchanged.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.6.txt`, wait
+for Pages, open the app: it updates itself, starts on Home,
+shows 13.19.6.
+
 ## Upgrade to v13.19.5 (Framed mother candles, frontend only)
 
 User chose the first mother-candle sample («بنظرم این بهتر است») —

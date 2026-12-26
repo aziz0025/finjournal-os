@@ -298,15 +298,15 @@ export const signedBarShape = (orientation) => (props) => {
   return <path d={roundedBarPath(x, y, width, height, 4, corners)} fill={fill} />;
 };
 
-/* ---------------- mother candles (v13.19.5, user's chosen sample) ----------------
+/* ---------------- mother candles (v13.19.6, user's chosen sample) ----------------
  * Wherever several series share one category, each category gets
- * ONE big framed mother candle: a tall rounded outline (bright
- * blue #35A2F5 border, Jet Black #0A0A0A inside) whose height is
- * the largest series value, with the series bars side by side
- * inside it in series order, bottom-aligned, rounded tops,
- * heights proportional to values. One dummy Bar carries the
- * category maximum and its shape draws frame + inner bars.
- * Zero values draw no inner bar but stay in tooltip/legend;
+ * ONE big framed mother candle: a tall sharp-cornered rectangle
+ * (bright blue #35A2F5 border, fill #35A2F5 at 15% transparency)
+ * whose height is the largest series value, with the series bars
+ * side by side inside it in series order, bottom-aligned,
+ * rounded tops, heights proportional to values. One dummy Bar
+ * carries the category maximum and its shape draws frame + inner
+ * bars. Zero values draw no inner bar but stay in tooltip/legend;
  * debt values arrive as positive magnitudes, never negative. */
 const motherCandleShape = (series) => (props) => {
   const { x, y, width, height, payload } = props;
@@ -320,8 +320,8 @@ const motherCandleShape = (series) => (props) => {
   return (
     <g>
       <rect x={f.x} y={f.y} width={f.width} height={f.height}
-        rx={f.radius} ry={f.radius}
-        fill="#0A0A0A" stroke="#35A2F5" strokeWidth={1.5} />
+        rx={0} ry={0}
+        fill="rgba(53,162,245,0.15)" stroke="#35A2F5" strokeWidth={1.5} />
       {layout.bars.map((b) => (
         <path key={b.key} fill={b.fill}
           d={roundedBarPath(b.x, b.y, b.width, b.height,

@@ -31,7 +31,7 @@ const view = read('src/views/Shopping.jsx');
 const delta = read('upgrade-v13.17.8.sql');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '13.19.5');
+  assert.equal(APP_VERSION, '13.19.6');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -40,13 +40,13 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
     'edge-functions/delete-account.ts', 'edge-functions/send-email.ts',
     'edge-functions/market-prices.ts']) {
-    assert.ok(/13\.(?:18\.[1234]|19\.[12345])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
+    assert.ok(/13\.(?:18\.[1234]|19\.[123456])/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.5');
-  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.5'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
+  assert.match(read('public/sw.js'), /SW_VERSION = '13.19.6'/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)]
     .map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '13.19.5');
+  assert.equal(stamps[stamps.length - 1], '13.19.6');
   // Cache self-update preserved.
   assert.match(read('src/lib/serviceWorker.js'), /fj-css-version/);
 });

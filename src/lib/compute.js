@@ -37,7 +37,7 @@
 
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '13.19.5';
+export const APP_VERSION = '13.19.6';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */

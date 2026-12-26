@@ -1,7 +1,7 @@
-// FinJournal OS v13.19.5 — framed mother candles (user replied
+// FinJournal OS v13.19.6 — framed mother candles (user replied
 // «بنظرم این بهتر است» to the first sample): one tall rounded
-// outline frame per category (bright blue border, Jet Black
-// inside, height = largest series value) with the series bars
+// rectangle frame per category (bright blue border, 15%
+// blue fill, sharp corners, height = largest series value) with the series bars
 // side by side inside it, bottom-aligned, rounded tops.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,15 +11,15 @@ import { APP_VERSION, framedCandleLayout } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const charts = read('src/components/charts.jsx');
 
-test('v13.19.5 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.5');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.5');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.5');
-  assert.match(read('index.html'), /name="app-version" content="13.19.5"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.5/);
+test('v13.19.6 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.6');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.6');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.6');
+  assert.match(read('index.html'), /name="app-version" content="13.19.6"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:13\.19\.6/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
-  assert.ok(read('UPLOAD-LIST-v13.19.5.txt').includes('13.19.5'));
+  assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
 });
 
 test('framed layout: frame + inner bars count, order, geometry', () => {
@@ -56,7 +56,7 @@ test('framed layout: frame + inner bars count, order, geometry', () => {
 
 test('shape renders blue frame + inner bars on all four charts', () => {
   assert.match(charts, /<rect x=\{f\.x\} y=\{f\.y\} width=\{f\.width\} height=\{f\.height\}/);
-  assert.match(charts, /fill="#0A0A0A" stroke="#35A2F5" strokeWidth=\{1\.5\}/);
+  assert.match(charts, /fill="rgba\(53,162,245,0\.15\)" stroke="#35A2F5" strokeWidth=\{1\.5\}/);
   assert.match(charts, /layout\.bars\.map/);
   assert.ok(!charts.includes('nestedCandleOrder'));
   assert.ok(!charts.includes('nested candles'), 'subtitle wording updated');
