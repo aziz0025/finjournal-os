@@ -509,7 +509,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
       empty={!hasAny ? 'No cash-flow data yet' : null}
       emptyHint="Record income and expenses and your monthly cash flow will chart here."
       footer={<MotherLegend series={series} />}>
-      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
+      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="16%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={signedDomain}
@@ -525,7 +525,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
-          maxBarSize={64} isAnimationActive={false} />
+          maxBarSize={120} isAnimationActive={false} />
         <Line type="monotone" dataKey="net" name="Net" stroke={CH.net} strokeWidth={2.6}
           dot={data.length <= 14 ? { r: 3.2, fill: '#ffffff', stroke: CH.net, strokeWidth: 2 } : false}
           activeDot={{ r: 5.5, fill: CH.net, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
@@ -566,7 +566,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       empty={!hasAny ? 'No composition data yet' : null}
       emptyHint="Once transactions are recorded, each month’s make-up will nest here as mother candles."
       footer={<MotherLegend series={series} />}>
-      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="34%">
+      <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="18%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisMoney(base)} domain={[0, padTop]}
@@ -578,7 +578,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
-          maxBarSize={64} isAnimationActive={false} />
+          maxBarSize={120} isAnimationActive={false} />
       </ComposedChart>
     </ChartCard>
   );
@@ -924,7 +924,7 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
     <ChartCard title={title} sub={sub}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
       footer={<MotherLegend series={series} />}>
-      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: angled ? 8 : 0 }} barCategoryGap="30%">
+      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: angled ? 8 : 0 }} barCategoryGap="16%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xProps} padding={{ left: 12, right: 8 }}
           interval={angled ? 'preserveStartEnd' : 0} minTickGap={angled ? 20 : 6}
@@ -937,7 +937,7 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
         <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
-          maxBarSize={64} isAnimationActive={false} />
+          maxBarSize={120} isAnimationActive={false} />
       </BarChart>
     </ChartCard>
   );
@@ -1124,7 +1124,7 @@ export function WorkHoursChart({
     <ChartCard title={title} sub={sub}
       empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}
       footer={<MotherLegend series={series} />}>
-      <BarChart data={data} margin={{ top: 28, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
+      <BarChart data={data} margin={{ top: 28, right: 12, left: 4, bottom: 0 }} barCategoryGap="16%">
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data.length)} />
         <YAxis {...yProps} tickFormatter={axisHours} width={46} domain={[0, yTop]}
@@ -1138,7 +1138,7 @@ export function WorkHoursChart({
             label={{ value: `Contract ${fmtH(contract)}`, position: 'insideTopRight', offset: 6, fill: '#a7b6ca', fontSize: 12, fontWeight: 500 }} />
         )}
         <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
-          maxBarSize={64} isAnimationActive={false} />
+          maxBarSize={120} isAnimationActive={false} />
       </BarChart>
     </ChartCard>
   );

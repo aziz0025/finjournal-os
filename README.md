@@ -1859,6 +1859,28 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v13.19.4 (Blank paired charts fix + wider mother candles, frontend only)
+
+Regression fix — no data, SQL, Edge Function or secret change
+(schema_version stays 13.18.1; the `market-prices` bundle stays
+v13.19.2, redeploy still pending), 1px box border unchanged:
+
+- Root cause: the v13.19.3 alignment layer made paired chart
+  cards flex columns with chart boxes `flex:1;height:auto`, and
+  gave min-heights to empty/sm/lg/dynamic boxes but not to the
+  default-size chart box. Its ResponsiveContainer collapsed to
+  zero height, so Net cash flow / Balance trend (and TrendArea,
+  MonthlyBars, Planned vs actual, Work hours) rendered blank.
+  Default boxes now reserve 280px (240px on phones), keeping
+  equal top/bottom alignment.
+- Mother candles are wider: maxBarSize 64 -> 120 and category
+  gap 30/34% -> 16/18% on Cash flow, Money composition,
+  Planned vs actual and Work hours; nested width ratios kept.
+
+Deploy: upload the files in `UPLOAD-LIST-v13.19.4.txt`, wait
+for Pages, open the app: it updates itself, starts on Home,
+shows 13.19.4.
+
 ## Upgrade to v13.19.3 (Screenshot fixes, frontend only)
 
 The user's five screenshot fixes — no data, SQL, Edge Function

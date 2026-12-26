@@ -9,7 +9,7 @@ import { APP_VERSION } from '../src/utils.js';
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 
-test('v13.14.5 version', () => assert.equal(APP_VERSION, '13.19.3'));
+test('v13.14.5 version', () => assert.equal(APP_VERSION, '13.19.4'));
 
 test('PGRST204 detail names table.column', () => {
   assert.equal(

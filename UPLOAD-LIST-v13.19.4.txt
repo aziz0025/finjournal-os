@@ -1,0 +1,95 @@
+FinJournal OS SITE edition v13.19.4 — GitHub upload list
+Regression fix + wider mother candles, frontend only. No data,
+SQL, Edge Function or secret change; schema_version stays
+13.18.1. The market-prices Edge bundle stays v13.19.2 (its
+Supabase redeploy is still pending, unchanged).
+
+Fix: default-size chart boxes in paired/flex cards collapsed
+to zero height under the v13.19.3 alignment layer (Net cash
+flow / Balance trend blank). They now reserve 280px (240px
+phones), equal top/bottom kept. Mother candles wider:
+maxBarSize 64 -> 120, category gap 30/34% -> 16/18%.
+
+Deploy: upload the changed text files below, wait for Pages,
+open the app: it updates itself, starts on Home, shows
+13.19.4. Tests 481/481, production build OK.
+
+Changed files:
+README.md
+UPLOAD-LIST-v13.19.4.txt
+index.html
+package-lock.json
+package.json
+public/sw.js
+public/version.json
+src/components/charts.jsx
+src/lib/compute.js
+src/lib/money.js
+src/styles.css
+src/utils.js
+tests/date-inputs.test.js
+tests/date.test.js
+tests/money.test.js
+tests/parity.test.js
+tests/restore.test.js
+tests/roles.test.js
+tests/transfer-form.test.js
+tests/v121.test.js
+tests/v125-fixes.test.js
+tests/v1251-fixes.test.js
+tests/v1252-fixes.test.js
+tests/v126-frontend.test.js
+tests/v126-outputs.test.js
+tests/v128-pdf.test.js
+tests/v129-pdf.test.js
+tests/v130-pdf.test.js
+tests/v1301-print.test.js
+tests/v131-colors.test.js
+tests/v13100-analytics-range-grouped-panels.test.js
+tests/v13101-modern-borderless-panels.test.js
+tests/v13102-edit-keeps-place.test.js
+tests/v13110-debts.test.js
+tests/v13111-debt-increase.test.js
+tests/v13112-colors.test.js
+tests/v13113-jet-black.test.js
+tests/v13121-market-ig-error.test.js
+tests/v13141-zero-snapshot-recovery.test.js
+tests/v13144-btc-tiny-quote.test.js
+tests/v13160-home-guide-recovery.test.js
+tests/v13161-launch-home.test.js
+tests/v13170-trilingual.test.js
+tests/v13172-inline-logo.test.js
+tests/v13173-kpi-cards.test.js
+tests/v13174-kpi-cards-cache.test.js
+tests/v13175-shared-section-box.test.js
+tests/v13176-shared-section-box-all-pages.test.js
+tests/v13177-shopping-hierarchy.test.js
+tests/v13178-shopping-type-category-items.test.js
+tests/v13179-market-live-ticks.test.js
+tests/v13180-market-details-only.test.js
+tests/v13181-market-usoil-time.test.js
+tests/v13182-load-speed.test.js
+tests/v13183-stage1-visual-fixes.test.js
+tests/v13184-journal-table-overflow.test.js
+tests/v13190-stage2-consistency.test.js
+tests/v13191-live-verification-fixes.test.js
+tests/v13192-market-public-fallback.test.js
+tests/v13193-screenshot-fixes.test.js
+tests/v13194-chart-box-collapse.test.js
+tests/v132-colors.test.js
+tests/v133-colors.test.js
+tests/v1331-backup-restore.test.js
+tests/v1332-restore-pgrst204.test.js
+tests/v1333-restore-pgrst204-retry.test.js
+tests/v134-shopping.test.js
+tests/v135-shopping-templates.test.js
+tests/v136-statement-import.test.js
+tests/v1361-bulk-delete.test.js
+tests/v1371-single-file-revert.test.js
+tests/v1372-robot-csv.test.js
+tests/v1373-convert-entry.test.js
+tests/v1374-finance-filter.test.js
+tests/v1375-finance-filtered-calculations.test.js
+tests/v1376-responsive.test.js
+tests/v1380-redesign.test.js
+tests/v1390-frontend-excellence.test.js

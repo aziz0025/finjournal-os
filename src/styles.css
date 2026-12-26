@@ -5111,7 +5111,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:13.19.3}
+:root{--fj-css-version:13.19.4}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5179,4 +5179,30 @@ tbody tr:hover{background:var(--surface-2)}
 @media print{
   path[fill="#2080df"]{fill:rgba(32,128,223,.4)!important}
   .legend-dot[style*="rgb(32, 128, 223)"]{background:rgba(32,128,223,.4)!important}
+}
+
+/* v13.19.4 — plain chart-box collapse fix. The v13.19.3 pair
+   layer set flex:1;height:auto on every chart box and gave
+   min-height to empty/sm/lg/dynamic boxes, but NOT to the
+   default-size .chart-box (Net cash flow, Balance trend,
+   TrendArea, MonthlyBars, PlannedActual, WorkHours). With
+   height:auto its only content is ResponsiveContainer at
+   height:100% of nothing, so the flex row sized to titles+
+   footer and the chart collapsed to 0 — blank card body.
+   Default boxes now reserve the same 280px as the empty box
+   (240px on phones, matching the base phone chart height),
+   so paired cards keep equal top/bottom and always render. */
+@media screen{
+  .chart-pair .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+  .dash-main-grid .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+  .grid>.chart-card .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+  .report-charts .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+  .report-breakdown-charts .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic){
+    min-height:280px}
+  @media(max-width:640px){
+    .chart-pair .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+    .dash-main-grid .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic),
+    .grid>.chart-card .chart-box:not(.chart-box-sm):not(.chart-box-lg):not(.chart-box-dynamic){
+      min-height:240px}
+  }
 }

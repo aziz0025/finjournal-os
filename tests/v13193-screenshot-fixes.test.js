@@ -18,14 +18,14 @@ const layer = css.slice(css.indexOf('v13.19.3 — Screenshot fixes'));
 const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
-test('v13.19.3 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '13.19.3');
-  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.3');
-  assert.equal(JSON.parse(read('package.json')).version, '13.19.3');
-  assert.match(read('index.html'), /name="app-version" content="13.19.3"/);
+test('v13.19.4 stamps; Edge bundle untouched at v13.19.2', () => {
+  assert.equal(APP_VERSION, '13.19.4');
+  assert.equal(JSON.parse(read('public/version.json')).version, '13.19.4');
+  assert.equal(JSON.parse(read('package.json')).version, '13.19.4');
+  assert.match(read('index.html'), /name="app-version" content="13.19.4"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
-  assert.ok(read('UPLOAD-LIST-v13.19.3.txt').includes('13.19.3'));
+  assert.ok(read('UPLOAD-LIST-v13.19.4.txt').includes('13.19.4'));
 });
 
 test('alignment: equal columns + stretch + reserved subtitle space', () => {
