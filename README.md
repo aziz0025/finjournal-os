@@ -1858,6 +1858,12 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.17.0 (one card per kind of plan)
+
+- Planning, Budgets, Home and the reports (page, PDF and email) show spending, income, saving, debt and trading each with its own plan. They are no longer added up into one total.
+- A card is red only when spending passes its limit, green when a target is reached.
+- No SQL and no Edge Function change.
+
 ## Upgrade to v14.16.0 (charts: new look and corrected figures)
 
 - New look: lines from teal to violet with a fading area, bars with depth and rounded ends, thicker rings.

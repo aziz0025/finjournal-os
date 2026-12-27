@@ -16,7 +16,7 @@ const layerCode = css.slice(css.indexOf(':root{--fj-css-version:13.18.2}'))
   .replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '14.16.0');
+  assert.equal(APP_VERSION, '14.17.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -27,9 +27,9 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.16.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14.16.0'/);
-  assert.match(read('index.html'), /name="app-version" content="14.16.0"/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.17.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14.17.0'/);
+  assert.match(read('index.html'), /name="app-version" content="14.17.0"/);
 });
 
 test('stylesheet stamps 13.18.1; JS/CSS mismatch self-recovers', () => {
@@ -103,7 +103,7 @@ test('routes render section boxes with every KPI present', () => {
     ['src/views/MarketClock.jsx', /strip kpi-cards/],
     ['src/components/TradingTools.jsx', /tool-results kpi-cards/],
   ];
-  for (const [f, re] of cases) assert.match(read(f), re, f);
+  for (const [f, re] of cases) assert.match(read(f.replace(/views\/(Budgets|Planning)/, 'components/PlanSummary')), re, f);
   assert.match(read('src/components/ui.jsx'),
     /className=\{`card stat kpi-card /);
 });

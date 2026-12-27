@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { isTargetKind, targetBarTone } from '../lib/planTone.js';
+import { planGroups } from '../lib/planSummary.js';
+import { PlanSummary } from '../components/PlanSummary.jsx';
 import { api, asList, describeError } from '../api.js';
 import {
-  adherenceDisplay, adherenceItems, convertedToBase, currentMonth, differenceLabel,
+  adherenceDisplay, adherenceItems, convertedToBase, currentMonth, 
   fmtDate, fmtMoney, humanLabel, monthLabel, optionalId, optionalText,
-  overallTotals, parseNumber, positiveAmountError, subtypeOptions,
+  parseNumber, positiveAmountError, subtypeOptions,
 } from '../utils.js';
 import {
-  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { BudgetBars, ProgressRing, TrendArea } from '../components/charts.jsx';
 import { presetText, userText } from '../lib/userText.js';
 
@@ -115,14 +117,10 @@ export default function Budgets({ user }) {
     && (kindFilter === 'all' || b.kind === kindFilter));
   const kindsPresent = BUDGET_KINDS.filter((k) => budgets.some((b) => b.kind === k.id && (showArchived || !b.archived)));
 
-  // Overall (monthly/yearly) budgets already cover the detail budgets:
-  // totals exclude them (no double-count) and they are shown apart.
-  const totals = useMemo(() => overallTotals(
-    byKind.length ? byKind : budgets.filter((b) => !b.archived).map((b) => ({
-      kind: b.kind,
-      planned: Number(b.planned_base ?? b.planned_amount ?? 0),
-      actual: Number(b.actual_amount ?? 0),
-    }))), [byKind, budgets]);
+  // One card per kind; overall (monthly/yearly) rows stay apart.
+  const groups = useMemo(() => planGroups(
+    byKind.length ? byKind : budgets.filter((r) => !r.archived)), [byKind, budgets]);
+
   const adherence = adherenceItems(overview?.adherence, budgets);
 
   const alerts = useMemo(() => {
@@ -139,7 +137,6 @@ export default function Budgets({ user }) {
   }, [overview, budgets]);
 
   const fxMissing = overview?.fx_missing_currencies || [];
-  const exceededCount = budgets.filter((b) => !b.archived && statusOf(b).cls === 'status-exceeded').length;
 
   async function act(fn, okMessage, { rethrow = false } = {}) {
     setBusy(true); setError('');
@@ -212,27 +209,7 @@ export default function Budgets({ user }) {
 
       {loading ? <Loading label="Loading budgets…" /> : !overview ? null : (
         <section className="section-box page-section-box" aria-label="Budgets">
-          <div className="kpi-grid kpi-cards">
-            <div className="card stat kpi-card kpi-ring-card">
-              <div className="kpi-ring-text">
-                <p className="stat-label">Overall progress · {monthLabel(month)}</p>
-                <p className="stat-value">{`${Math.round(totals.progress)}%`}</p>
-                <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
-              </div>
-              <div className="kpi-ring-side">
-                <ProgressRing percent={totals.progress} size={82} sub="of plan" />
-                <span className="kpi-ring-caption">of plan</span>
-              </div>
-            </div>
-            <Stat label="Total planned" value={fmtMoney(totals.planned, base)}
-              sub={totals.overall ? 'Detail budgets only — overall budget shown separately below' : 'Across all active budgets shown'} />
-            <Stat label="Total actual" value={fmtMoney(totals.actual, base)}
-              tone={totals.actual > totals.planned && totals.planned > 0 ? 'neg' : ''}
-              sub={`${exceededCount ? `${exceededCount} budget${exceededCount === 1 ? '' : 's'} exceeded` : 'No budget exceeded'}${totals.overall ? ` · overall budget actual ${fmtMoney(totals.overall.actual, base)} of ${fmtMoney(totals.overall.planned, base)} (separate, not added)` : ''}`} />
-            <Stat label="Remaining" value={fmtMoney(totals.remaining, base)}
-              tone={totals.remaining < 0 ? 'neg' : 'pos'}
-              sub={differenceLabel(-totals.remaining, { ahead: 'Over plan overall', behind: 'Still available against plan', exact: 'Exactly on plan' })} />
-          </div>
+          <PlanSummary groups={groups} items={budgets} base={base} />
 
           {!(adherence.best || adherence.worst) && budgets.length > 0 && (
             <div className="card adherence-empty-panel" style={{ marginTop: 16 }}>
