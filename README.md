@@ -1858,6 +1858,15 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.6.0 (reports: days of the month, real all time)
+
+The Cash flow chart of a one-month report (page, print and PDF) shows
+every day of that month. All time runs from the first to the last
+record instead of the last ten years.
+
+Upload the files in `UPLOAD-LIST-v14.6.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.5.0 (real size per user)
 
 Admin -> Project & system divided the whole database, mostly its own

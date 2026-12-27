@@ -42,7 +42,7 @@ import {
   workSummary, workReport, normalizeSymbolName, displaySymbolName,
   riskAmountFromSymbol, tradeStatus, tradeResult, tradeEffectiveDate,
   tradeRiskReward, sessionLabelAt, marketClock, tradingAccountPayload,
-  tradeAnalytics, resolveReportPeriod, buildAiSummary,
+  tradeAnalytics, resolveReportPeriod, recordedPeriod, reportDays, dailyFinanceEntries, buildAiSummary,
   formatMoney,
 } from './lib/compute.js';
 import {
@@ -6467,6 +6467,23 @@ async function aiChat(ctx, body) {
 
 /* ---------------- reports ---------------- */
 
+/** Dates of every record an all-time report of this scope covers. */
+async function reportRecordDates(ctx, scope) {
+  const covers = (module, own) => (scope === own || scope === 'combined') && moduleEnabled(ctx, module);
+  const [transactions, trades, work, shopping] = await Promise.all([
+    covers('finance', 'finance') ? loadTransactions(ctx) : [],
+    covers('trading', 'trading') ? loadTrades(ctx) : [],
+    covers('work') ? loadWorkEntries(ctx) : [],
+    covers('shopping') ? loadShopping(ctx) : null,
+  ]);
+  return [
+    ...transactions.map((tx) => tx.date),
+    ...trades.map(tradeEffectiveDate),
+    ...work.map((entry) => entry.date),
+    ...(shopping?.lists || []).filter((list) => !isTemplateList(list))
+      .map((list) => list.date || list.created_at),
+  ];
+}
 async function buildReport(ctx, params) {
   const scope = params.scope || 'combined';
   if (!['finance', 'trading', 'combined'].includes(scope)) {
@@ -6478,8 +6495,15 @@ async function buildReport(ctx, params) {
   if (scope === 'trading' && !moduleEnabled(ctx, 'trading')) {
     fail(403, 'The trading module is not enabled for your account. Please contact the administrator.', 'module_disabled');
   }
-  const period = resolveReportPeriod(params, ctx.today);
+  let period = resolveReportPeriod(params, ctx.today);
   if (period.error) validationError(period.error);
+  const allTime = period.type === 'all';
+  if (allTime) period = recordedPeriod(period, await reportRecordDates(ctx, scope), ctx.today);
+  // Charts of an all-time report start and end with their own records.
+  const chartMonths = (dates) => {
+    const { start, end } = recordedPeriod(period, dates, ctx.today);
+    return monthRange(start.slice(0, 7), end.slice(0, 7));
+  };
   const includeAttachments = truthy(params.include_attachments);
   const fx = await freshFx(ctx);
   const context = await financeContext(ctx);
@@ -6492,7 +6516,8 @@ async function buildReport(ctx, params) {
     ]);
     const rows = allTransactions.filter((tx) => inPeriod(tx.date));
     const totals = financeTotals(rows, context.typesById, context.subtypesById, fx);
-    const monthKeys = monthRange(period.start.slice(0, 7), period.end.slice(0, 7));
+    const monthKeys = chartMonths(rows.map((tx) => tx.date));
+    const days = reportDays(period);
     const accountPayloads = accounts.map((account) => serializeAccount(
       account, allTransactions, transfers, fx, ctx.today,
     ));
@@ -6504,6 +6529,8 @@ async function buildReport(ctx, params) {
       category_spending: spendingByCategory(rows, context, fx),
       breakdowns: financeBreakdowns(rows, context.typesById, context.subtypesById, fx),
       monthly: monthlyFinanceEntries(rows, monthKeys, context.typesById, context.subtypesById, fx),
+      // One month (or less): the chart shows each of its days.
+      daily: days && dailyFinanceEntries(rows, days, context.typesById, context.subtypesById, fxQuiet(fx)),
       accounts: accountPayloads,
       total_balance_base: r2(accountPayloads.reduce((sum, p) => sum + (p.balance_base ?? 0), 0)),
       fx_excluded_accounts: [...new Set(accountPayloads
@@ -6547,7 +6574,7 @@ async function buildReport(ctx, params) {
           opened_at: trade.opened_at, closed_at: trade.closed_at,
         };
       });
-    const monthKeys = monthRange(period.start.slice(0, 7), period.end.slice(0, 7));
+    const monthKeys = chartMonths(periodTrades.map(tradeEffectiveDate));
     const monthly = monthKeys.map((month) => {
       const rows = periodTrades.filter((t) => monthKeyOf(tradeEffectiveDate(t)) === month);
       const closed = rows.filter((t) => tradeStatus(t) === 'closed' && t.profit_loss !== null);
@@ -6576,7 +6603,7 @@ async function buildReport(ctx, params) {
     const budgetCtx = await budgetContext(ctx);
     if (moduleEnabled(ctx, 'budget')) {
       const payloads = (await ownRows(ctx, 'budgets')).map(mapBudget)
-        .filter((b) => !b.archived && overlapsPeriod(b, period.start, period.end, ctx.today))
+        .filter((b) => !b.archived && (allTime || overlapsPeriod(b, period.start, period.end, ctx.today)))
         .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
       budgets = {
         items: payloads, budgets: payloads,
@@ -6589,7 +6616,7 @@ async function buildReport(ctx, params) {
     }
     if (moduleEnabled(ctx, 'planning')) {
       const payloads = (await ownRows(ctx, 'plans')).map(mapPlan)
-        .filter((p) => !p.archived && overlapsPeriod(p, period.start, period.end, ctx.today))
+        .filter((p) => !p.archived && (allTime || overlapsPeriod(p, period.start, period.end, ctx.today)))
         .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
       planning = {
         items: payloads, plans: payloads,

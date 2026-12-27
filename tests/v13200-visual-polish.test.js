@@ -8,21 +8,21 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf(':root{--fj-css-version', css.indexOf('Full-app visual polish')), css.indexOf('iPad screenshot fixes'));
 
 test('v14.4.0 stamps everywhere; Edge bundle untouched', () => {
-  assert.equal(APP_VERSION, '14.5.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.5.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.5.0');
-  assert.match(read('index.html'), /name="app-version" content="14\.5\.0"/);
-  assert.match(read('public/sw.js'), /14\.5\.0/);
+  assert.equal(APP_VERSION, '14.6.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.6.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.6.0');
+  assert.match(read('index.html'), /name="app-version" content="14\.6\.0"/);
+  assert.match(read('public/sw.js'), /14\.6\.0/);
   const stamps = [...css.matchAll(/--fj-css-version:"?([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.5.0');
+  assert.equal(stamps[stamps.length - 1], '14.6.0');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
-  assert.ok(read('UPLOAD-LIST-v14.5.0.txt').includes('14.5.0'));
-  assert.ok(read('README.md').includes('## Upgrade to v14.5.0'));
+  assert.ok(read('UPLOAD-LIST-v14.6.0.txt').includes('14.6.0'));
+  assert.ok(read('README.md').includes('## Upgrade to v14.6.0'));
 });
 
 test('polish layer is screen-only and keeps approved identity', () => {
   assert.ok(layer.length > 8000, 'polish layer present');
-  assert.match(layer, /:root\{--fj-css-version:"14\.5\.0"\}\n@media screen\{/);
+  assert.match(layer, /:root\{--fj-css-version:"14\.6\.0"\}\n@media screen\{/);
   assert.doesNotMatch(layer, /@media print/);
   assert.doesNotMatch(layer, /linear-gradient|radial-gradient|box-shadow:[^;]*#/i);
   // No new fill that could stack a second 5%/10% layer.

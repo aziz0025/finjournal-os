@@ -38,7 +38,7 @@
 import { moneyDigits, roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '14.5.0';
+export const APP_VERSION = '14.6.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -701,6 +701,16 @@ export function monthlyFinanceEntries(transactions, monthKeys, typesById, subtyp
     const totals = financeTotals(rows, typesById, subtypesById, fx);
     return { month, label: monthLabel(month), ...totals };
   });
+}
+
+/** The same figures per day, for a report of one month (v14.6.0). */
+export function dailyFinanceEntries(transactions, days, typesById, subtypesById, fx) {
+  const byDay = new Map(days.map((day) => [day, []]));
+  for (const tx of transactions) byDay.get(String(tx.date).slice(0, 10))?.push(tx);
+  return days.map((date) => ({
+    date, month: date.slice(0, 7),
+    ...financeTotals(byDay.get(date), typesById, subtypesById, fx),
+  }));
 }
 
 /* ---------------- account balances / goal & debt effects ---------------- */
@@ -2184,6 +2194,11 @@ export function tradeAnalytics(trades, fx, timeZone) {
 
 export function resolveReportPeriod(params, today) {
   const period = params.period || 'month';
+  // Open here; the report narrows it to its first and last record
+  // (recordedPeriod below).
+  if (period === 'all') {
+    return { type: 'all', start: '0000-01-01', end: '9999-12-31', label: 'All time' };
+  }
   if (period === 'month') {
     const month = params.month || today.slice(0, 7);
     if (!parseMonth(month)) return { error: 'Month must be in YYYY-MM format (year 1900-2200).' };
@@ -2212,7 +2227,19 @@ export function resolveReportPeriod(params, today) {
     }
     return { type: 'custom', start, end, label: `${start} to ${end}` };
   }
-  return { error: 'Period must be month, year or custom.' };
+  return { error: 'Period must be month, year, custom or all.' };
+}
+/** All time, from the first to the last of these dates (v14.6.0). */
+export function recordedPeriod(period, dates, today) {
+  if (period.type !== 'all') return period;
+  const known = dates.filter(Boolean).map((d) => String(d).slice(0, 10)).sort();
+  return { ...period, start: known[0] || today, end: known[known.length - 1] || today };
+}
+/** Every day of a period of at most one month; null when longer. */
+export function reportDays(period) {
+  const count = daysBetween(period.start, period.end) + 1;
+  if (period.type === 'all' || period.type === 'year' || !(count >= 1 && count <= 31)) return null;
+  return Array.from({ length: count }, (_, i) => addDays(period.start, i));
 }
 
 /* ---------------- AI data summary ---------------- */
