@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 /* FinJournal OS v14.1.0 — light rising out of the dark.
  * A black horizon with light behind it, and a few motes drifting up.
@@ -69,7 +69,9 @@ export default function Depths({ variant = 'page' }) {
   }, [variant]);
   // The dawn is timed from the moment the page opened, so the start
   // screen, the session check and the sign-in form share one sunrise.
-  const since = variant === 'page' ? { '--dawn': -Math.round(performance.now()) } : undefined;
+  // Fixed once: a later render must not shift the running sunrise.
+  const [since] = useState(() => (variant === 'page'
+    ? { '--dawn': -Math.round(performance.now()) } : undefined));
   return (
     <div className={`depths depths-${variant}`} style={since} aria-hidden="true">
       <div className="depths-sky"><div className="depths-light" /><div className="depths-arc" /></div>

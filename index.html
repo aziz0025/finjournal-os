@@ -11,7 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="app-version" content="14.1.0" />
+    <meta name="app-version" content="14.2.0" />
     <meta name="description" content="FinJournal OS — personal finance and manual Forex trading journal (Supabase Edition)" />
     <title>FinJournal OS</title>
     <style>
@@ -29,7 +29,12 @@
       .boot-shell > * { position: relative; }
       /* v14.1.0: the light rises from below the horizon; the same
          dawn goes on in the app (src/depths.css, .depths-page). */
-      .boot-shell-brand, .boot-shell-sub { animation: boot-emerge 1.4s ease-out backwards; }
+      .boot-shell-brand { animation: boot-emerge 1.4s ease-out backwards; }
+      /* v14.2.0: the name already stands where the start screen puts
+         it (under the logo), so nothing jumps when the app takes over;
+         "Loading…" only shows when the first download is slow. */
+      .boot-shell-brand { top: 37px; }
+      .boot-shell .boot-shell-sub { position: absolute; top: calc(50% + 74px); animation: boot-emerge .8s ease-out 2.5s backwards; }
       .boot-shell-bar {
         position: absolute; inset: 0;
         -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%, #000 62%, transparent);
