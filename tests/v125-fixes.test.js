@@ -181,10 +181,10 @@ test('api.js guards: #1/#2 admin, #4 calendar, #5 seeds/archived, #6 deleteRows'
   // #11 lowercase + widened allowlist.
   assert.match(api, /TRADING_ACCOUNT_TYPES = \['real', 'demo', 'cent', 'standard', 'ecn', 'prop', 'other'\]/);
   assert.match(api, /\.toLowerCase\(\)/);
-  // #1 real counts + proportional db estimate + total estimate.
+  // #1 real counts; measured size per user since v14.5.0.
   assert.match(api, /records: hasCounts|records,\n/);
-  assert.match(api, /Math\.floor\(\(databaseBytes \* records\) \/ totalRecords\)/);
-  assert.match(api, /total_estimate_bytes: dbEstimate === null/);
+  assert.doesNotMatch(api, /databaseBytes \* records|estimate_bytes/);
+  assert.match(api, /rpc\('user_data_sizes'\)/);
   assert.doesNotMatch(api, /records: null, trades: null, transactions: null/);
   // #2 backups status from RPC rows.
   assert.match(api, /users_with_backups: storageRows\.length/);

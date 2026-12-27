@@ -386,6 +386,29 @@ console.log('== v11.1 -> v11.2 delta (0005, legacy vocab, 0006 x2, upgrade-v11.2
   await db.close();
 }
 
+// --- Scenario G: real size per user (0037) -------------------------------
+{
+  const db = new PGlite();
+  await db.exec(STUB);
+  await db.exec(SETUP);
+  await seedUsers(db);
+  await asUser(db, ADMIN);
+  const read = async () => Object.fromEntries((await db.query('select * from public.user_data_sizes()')).rows
+    .map((r) => [r.user_id, Number(r.data_bytes)]));
+  const before = await read();
+  check('every account is listed', Object.keys(before).length === 4);
+  await db.exec('reset role');
+  await db.exec(`insert into public.goals (user_id, name, target_amount, notes)
+    values ('${USER}', 'Car', 100, repeat('abcdefghij', 20))`);
+  await asUser(db, ADMIN);
+  const after = await read();
+  check('only the owner of a new row grows, by its size',
+    after[USER] - before[USER] > 200 && after[USER] - before[USER] < 600 && after[OTHER] === before[OTHER]);
+  await asUser(db, USER);
+  await expectFail(db, 'a normal user cannot read the sizes', 'select * from public.user_data_sizes()');
+  await db.close();
+}
+
 // --- Scenario E: AI usage is Owner-only (0035) ----------------------------
 {
   const db = new PGlite();

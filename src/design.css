@@ -450,3 +450,12 @@
   .market-stale-badge{color:var(--ink-2)!important}
   .market-section .market-quotes{margin-top:16px!important}
 }
+
+/* ---------- v14.5.0: real size per user (seven columns) ---------- */
+@media screen and (min-width:701px){
+  .user-size-table th:nth-child(1),.user-size-table td:nth-child(1){width:23%!important}
+  .user-size-table th:nth-child(2),.user-size-table td:nth-child(2){width:17%!important}
+  .user-size-table th:nth-child(n+3),.user-size-table td:nth-child(n+3){width:12%!important}
+  .user-size-table td,.user-size-table td .muted{white-space:normal!important}
+  .user-size-table .storage-bar{min-width:0!important;width:100%}
+}

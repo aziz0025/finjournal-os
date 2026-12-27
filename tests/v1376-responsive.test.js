@@ -8,7 +8,7 @@ const css = read('src/styles.css');
 const v1376 = css.slice(css.indexOf('v13.7.6 — responsive tables'), css.indexOf('/* v13.17.3 — trilingual UI'));
 
 test('v13.14.5 version in every copy, no stale 13.7.5', () => {
-  assert.equal(APP_VERSION, '14.4.0');
+  assert.equal(APP_VERSION, '14.5.0');
   for (const f of ['src/lib/money.js', 'src/lib/compute.js', 'src/utils.js',
     'package.json', 'package-lock.json',
     'edge-functions/admin-actions.ts', 'edge-functions/ai-assistant.ts',
@@ -59,7 +59,7 @@ test('v13.7.6 every wide table is card or fit layout', () => {
     'src/views/FinanceAnalytics.jsx': ['monthly-table card-table card-table-wide'],
     'src/views/WorkHours.jsx': ['work-table card-table', 'work-report-table card-table'],
     'src/components/AdminTools.jsx': ['audit-table card-table'],
-    'src/components/SystemPanel.jsx': ['storage-table card-table'],
+    'src/components/SystemPanel.jsx': ['storage-table user-size-table card-table'],
     'src/components/TradingAccounts.jsx': ['acct-movements-table card-table'],
     'src/components/StatementImport.jsx': ['card-table card-table-wide'],
     'src/components/DeleteAllTransactions.jsx': ['bulk-delete-table card-table'],
