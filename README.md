@@ -1858,6 +1858,20 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.4.0 (the bird)
+
+The new logo everywhere (menu, sign-in, Home, reports, browser tab and
+home-screen icon), and the bird flies in the middle of the start screen
+while the app loads. No SQL and no Edge Function change: only upload the
+files in `UPLOAD-LIST-v14.4.0.txt`. An app already on an iPhone/iPad
+home screen keeps its old icon until it is removed and added again.
+
+Also fixed: the app took its own stylesheet for outdated and loaded
+itself again, up to twice, at the start of every session.
+
+The pictures are generated from `assets/finjournal-os-bird-logo.png`
+with `scripts/build-logo-assets.py` and `scripts/build-bird-flight.py`.
+
 ## Upgrade to v14.3.0 (steady Market prices)
 
 IG allows only a few requests a minute. One shared price for all

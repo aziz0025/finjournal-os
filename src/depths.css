@@ -38,19 +38,14 @@
   .auth-submit-btn{box-shadow:0 0 34px rgba(0,205,198,.28)}
   @media(max-width:960px){.auth-tagline{display:block}}
   @media(max-width:640px){.auth-shell.auth-section-box{background:transparent!important}}
-  .launch{position:fixed;inset:0;z-index:500;display:grid;place-content:center;background:#000;
-    transition:opacity .8s ease-in-out}
-  .launch .dawn{position:relative;z-index:1;transition:transform .8s ease-in,opacity .5s}
-  .launch-leaving{opacity:0;pointer-events:none}
-  .launch-leaving .dawn{opacity:0;transform:translateY(-18px)}
-  .launch>.depths{transition:transform .8s ease-in}
-  .launch-leaving>.depths{transform:translateY(-14vh)}
+  .launch{position:fixed;inset:0;z-index:500;display:grid;place-content:center;overflow:hidden;background:#000}
+  .launch .dawn{position:relative;z-index:1}
+  .launch-leaving{pointer-events:none;animation:launch-fade .8s ease-in-out both}
+  @keyframes launch-fade{to{opacity:0}}
   .dawn{display:grid;justify-items:center;gap:16px;text-align:center}
-  .dawn-logo{animation:depths-emerge 1.6s cubic-bezier(.16,.8,.24,1) backwards}
   .dawn-line{width:132px;height:2px;border-radius:2px;overflow:hidden;background:rgba(0,205,198,.16)}
   .dawn-line i{display:block;height:100%;background:var(--accent,#00cdc6);transform-origin:left;transition:transform .35s ease-out}
   [dir="rtl"] .dawn-line i{transform-origin:right}
-  .dawn .dawn-logo{width:76px!important;height:76px!important;flex-basis:76px!important}
   .dawn strong{font-size:1.25rem;font-weight:600;color:var(--ink)}
 
   /* ---------- Inside the app ---------- */
@@ -84,10 +79,8 @@
   [dir="rtl"] .sidebar .nav button.active{background-image:linear-gradient(270deg,rgba(0,205,198,.16),transparent)!important}
 
   @media(prefers-reduced-motion:reduce){
-    .depths-light,.depths-page .depths-sky,.auth-shell.auth-section-box,.dawn-logo,
+    .depths-light,.depths-page .depths-sky,.auth-shell.auth-section-box,
     .main .section-box,.hero-balance{animation:none!important}
-    .launch,.launch .dawn,.launch>.depths{transition:none}
-    .launch-leaving .dawn,.launch-leaving>.depths{transform:none}
   }
   @media(prefers-contrast:more){.depths,.shell::before{display:none}}
 }

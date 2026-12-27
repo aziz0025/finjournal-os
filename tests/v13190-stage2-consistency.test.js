@@ -2,7 +2,7 @@
 // Frontend only; approved 1px box border kept, no accent lines.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { APP_VERSION } from '../src/utils.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -10,13 +10,13 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('v13.19.0 — Stage 2'));
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '14.3.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.3.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.3.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14\.3\.0'/);
-  assert.match(read('index.html'), /name="app-version" content="14\.3\.0"/);
-  const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.3.0');
+  assert.equal(APP_VERSION, '14.4.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.4.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.4.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14\.4\.0'/);
+  assert.match(read('index.html'), /name="app-version" content="14\.4\.0"/);
+  const stamps = [...css.matchAll(/--fj-css-version:"?([\d.]+)/g)].map((m) => m[1]);
+  assert.equal(stamps[stamps.length - 1], '14.4.0');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -66,19 +66,6 @@ test('accordion, guide, admin, skeleton, picker hooks present', () => {
   assert.ok(layer.includes('.picker-day-blank{background:transparent!important'));
   assert.ok(read('index.html').includes('boot-shell'));
   assert.ok(read('index.html').includes('background: #000000'));
-});
-
-test('apple-touch-icon ships via base64 text + deploy decode', () => {
-  assert.ok(existsSync(new URL('../public/apple-touch-icon.png.b64.txt', import.meta.url)));
-  const b64 = read('public/apple-touch-icon.png.b64.txt').replace(/\s/g, '');
-  const png = Buffer.from(b64, 'base64');
-  assert.equal(png.subarray(1, 4).toString(), 'PNG');
-  // Pages workflow file cannot be pushed by the GitHub App
-  // (403), so the touch icon points at the deployed favicon.svg
-  // instead of the missing PNG; b64 source kept for a future
-  // workflow restore.
-  assert.ok(read('index.html').includes('rel="apple-touch-icon" href="./favicon.svg"'));
-  assert.ok(!read('index.html').includes('apple-touch-icon.png'));
 });
 
 test('net debt display never negative; market deduped', () => {
