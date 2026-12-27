@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.13.0 (order status in the Trade planner)
+
+Trading → Tools → Trade planner has an "Order status" list under the
+order type: Pending, Open or Closed. Open asks for the opening time;
+Closed also asks for the closing time, how it closed, the exit price and
+the profit or loss, which are filled in from the plan.
+
+Upload the files in `UPLOAD-LIST-v14.13.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.12.0 (live rate in transfers)
 
 A transfer between two currencies (EUR, USD, GBP, JPY, CHF, BTC) fills the

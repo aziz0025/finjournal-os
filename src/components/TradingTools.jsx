@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '../api.js';
 import {
-  browserTimezone, fmtMoney, fmtNum, fxMissingOf, parseNumber, tradeFxMissing,
+  browserTimezone, fmtMoney, fmtNum, fxMissingOf, numOrNull, parseNumber, tradeFxMissing,
   tradePnlBase,
 } from '../utils.js';
-import { sessionsAt } from '../sessions.js';
+import { sessionsAt, toWallInput, wallTimeToDate } from '../sessions.js';
 import { selectableSymbols } from '../symbols.js';
-import { CurrencySelect, ErrorBox, Field, Icon, NumericInput, Progress, SectionHead } from './ui.jsx';
+import { CurrencySelect, DateTimeInput, ErrorBox, Field, Icon, NumericInput, Progress, SectionHead } from './ui.jsx';
 import {
-  ORDER_TYPE_GROUPS, accountLabel, directionOfOrderType,
+  CLOSE_REASONS, ORDER_TYPE_GROUPS, accountLabel, directionOfOrderType,
   fmtLeverage, orderTypeLabel, tradeStatusOf,
 } from '../tradingMeta.js';
 import {
@@ -19,7 +19,8 @@ import {
 import { userText } from '../lib/userText.js';
 import { convertAmount } from '../lib/tradeFx.js';
 import { formatMarketDateTime } from '../lib/market.js';
-import { toolRate } from '../lib/marketRates.js';
+import { toolRate, tradeRate } from '../lib/marketRates.js';
+import { plannedExit, plannedPnl, plannedTradeError } from '../lib/plannedTrade.js';
 import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
 
 /**
@@ -32,6 +33,10 @@ import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
  * localStorage, keyed by the signed-in user's email.
  */
 
+const NEW_ORDER = {
+  status: 'pending', openedAt: '', closedAt: '', reason: 'take_profit',
+  exit: null, pnl: null, // null = calculated
+};
 const SESSIONS = ['Sydney', 'Tokyo', 'London', 'New York', 'Overlap', 'Other'];
 const n = (v) => {
   const x = parseNumber(v);
@@ -186,6 +191,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const [planBusy, setPlanBusy] = useState(false);
   const [planError, setPlanError] = useState('');
   const [planNotice, setPlanNotice] = useState('');
+  /* v14.13.0: status of the planned order. Not remembered on the device:
+     an old "closed" must never slip into the next plan. */
+  const [planOrder, setPlanOrder] = useState(NEW_ORDER);
+  const setOrder = (key) => (value) => setPlanOrder((o) => ({ ...o, [key]: value }));
 
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(form)); } catch { /* private mode */ }
@@ -249,7 +258,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   }, [accounts]);
   // Session auto from the current time in the Settings timezone.
   const planTimezone = user?.timezone || browserTimezone();
-  const autoPlanSession = sessionsAt(new Date()).primary;
+  const planStatus = planOrder.status;
+  const planOpenedAt = planStatus === 'pending' ? null : wallTimeToDate(planOrder.openedAt, planTimezone);
+  const planClosedAt = planStatus === 'closed' ? wallTimeToDate(planOrder.closedAt, planTimezone) : null;
+  const autoPlanSession = sessionsAt(planOpenedAt || new Date()).primary;
   const effectivePlanSession = form.planSessionAuto === false && form.planSession
     ? form.planSession : autoPlanSession;
   const symbolsSynced = useRef(false);
@@ -453,6 +465,26 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     contractSize: planContract,
   });
   const score = checklistScore(form.checklist);
+  // A closed order: the exit follows Take Profit / Stop Loss and the
+  // result follows the exit until the user types another value.
+  const planExit = planOrder.exit ?? plannedExit(planOrder.reason, {
+    takeProfit: form.planTakeProfit, stopLoss: form.planStopLoss });
+  const planPnlRate = tradeRate({
+    symbol: { name: form.planSymbol, currency: planPreset.quoteCurrency }, target: planCurrency,
+    price: n(planExit), date: planOrder.closedAt.slice(0, 10),
+    today: toWallInput(new Date(), planTimezone).slice(0, 10), fx: rates, snapshot: market.snapshot,
+  }).rate;
+  const autoPlanPnl = convertAmount(plannedPnl({
+    entry: form.planEntry, exit: planExit, lots: planSizing.lots,
+    contractSize: positiveOr(planOverride.contractSize, planPreset.contractSize),
+    direction: directionOfOrderType(form.planOrderType || 'buy_limit'),
+  }), planPnlRate);
+  const planPnl = planOrder.pnl ?? (autoPlanPnl === null ? '' : String(autoPlanPnl));
+
+  function choosePlanStatus(status) {
+    const now = toWallInput(new Date(), planTimezone);
+    setPlanOrder((o) => ({ ...o, status, openedAt: o.openedAt || now, closedAt: o.closedAt || now }));
+  }
 
   function useCalculatorValues() {
     setForm((f) => ({
@@ -479,6 +511,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       setPlanError('Calculated lot size is zero — check balance, risk and stop distance first.');
       return;
     }
+    const orderError = plannedTradeError({
+      status: planStatus, openedAt: planOpenedAt, closedAt: planClosedAt, exit: planExit, pnl: planPnl });
+    if (orderError) { setPlanError(orderError); return; }
     const notes = [
       `Planned trade · Bias: ${form.planBias} · Session: ${effectivePlanSession}`,
       `SMC checklist ${score.score}/${score.total} (${score.grade})`,
@@ -500,23 +535,31 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           instrument: form.planSymbol,
           order_type: form.planOrderType || 'buy_limit',
           direction: directionOfOrderType(form.planOrderType || 'buy_limit'),
-          status: 'pending', result: null, open_profit_loss: null,
+          status: planStatus, result: null, open_profit_loss: null,
           entry_price: n(form.planEntry), stop_loss: n(form.planStopLoss),
           take_profit: n(form.planTakeProfit) || null,
           lot_size: planSizing.lots, risk_amount: planSizing.actualRisk,
           currency: planCurrency, strategy: form.planStrategy,
           session: effectivePlanSession, notes, emotions: '',
-          opened_at: new Date().toISOString(), closed_at: null,
-          exit_price: null, profit_loss: null,
+          opened_at: (planOpenedAt || new Date()).toISOString(),
+          closed_at: planClosedAt ? planClosedAt.toISOString() : null,
+          close_session: planClosedAt ? sessionsAt(planClosedAt).primary : null,
+          close_reason: planStatus === 'closed' ? planOrder.reason : null,
+          exit_price: planStatus === 'closed' ? numOrNull(planExit) : null,
+          profit_loss: planStatus === 'closed' ? numOrNull(planPnl) : null,
         },
       });
       await onPlannedSaved?.(); // journal refresh before the success notice
-      setPlanNotice(`Pending ${orderTypeLabel(form.planOrderType || 'buy_limit')} order on `
-        + `${form.planSymbol} saved to your journal${planAccount ? ` (${userText(accountLabel(planAccount))})` : ''}. `
-        + 'Activate it there when the order fills.');
+      const where = planAccount ? ` (${userText(accountLabel(planAccount))})` : '';
+      const type = orderTypeLabel(form.planOrderType || 'buy_limit');
+      setPlanNotice(planStatus === 'pending'
+        ? `Pending ${type} order on ${form.planSymbol} saved to your journal${where}. Activate it there when the order fills.`
+        : planStatus === 'open' ? `Open ${type} trade on ${form.planSymbol} saved to your journal${where}. Close it there when it is done.`
+          : `Closed ${type} trade on ${form.planSymbol} saved to your journal${where}.`);
+      setPlanOrder(NEW_ORDER);
     } catch (e) {
       // Graceful: the plan stays on screen, nothing is lost.
-      setPlanError(`Could not save the pending order: ${describeError(e)} `
+      setPlanError(`Could not save the order: ${describeError(e)} `
         + 'Your plan is still here — check the connection/server and try again.');
     } finally { setPlanBusy(false); }
   }
@@ -829,7 +872,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       {/* ---------- trade planner ---------- */}
       <section className="card tool-card tool-card-flat tools-planner" style={{ marginTop: 16 }}>
         <SectionHead title="Trade planner"
-          sub="Plan before you click: bias, levels, size and an SMC confluence check. Save it as a pending order in your journal." />
+          sub="Plan before you click: bias, levels, size and an SMC confluence check. Save it to your journal as a pending, open or closed order." />
         <ErrorBox message={planError} />
         {planNotice && (
           <div className="alert alert-ok" role="status">
@@ -851,6 +894,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   <option>Bullish</option><option>Bearish</option><option>Neutral</option>
                 </select>
               </Field>
+              <div className="plan-order">
               <Field label="Order type">
                 <select value={form.planOrderType || 'buy_limit'}
                   onChange={(e) => setForm((f) => ({
@@ -864,6 +908,14 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   ))}
                 </select>
               </Field>
+              <Field label="Order status">
+                <select value={planStatus} onChange={(e) => choosePlanStatus(e.target.value)}>
+                  <option value="pending">Pending</option>
+                  <option value="open">Open</option>
+                  <option value="closed">Closed</option>
+                </select>
+              </Field>
+              </div>
               <Field label="Trading account">
                 <select value={form.planAccountId}
                   onChange={(e) => (e.target.value
@@ -885,6 +937,35 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                       : 'No account selected, and no default account is set in Trading → Accounts.'}
                 </span>
               </Field>
+              {planStatus !== 'pending' && (
+                <div className="field-span form-grid plan-status">
+                  <Field label="Opened at" span>
+                    <DateTimeInput value={planOrder.openedAt} ariaLabel="Opened at" onChange={setOrder('openedAt')} />
+                  </Field>
+                  {planStatus === 'closed' && (<>
+                    <Field label="Closed at" span>
+                      <DateTimeInput value={planOrder.closedAt} ariaLabel="Closed at" onChange={setOrder('closedAt')} />
+                    </Field>
+                    <Field label="How did it close?">
+                      <select value={planOrder.reason}
+                        onChange={(e) => setPlanOrder((o) => ({ ...o, reason: e.target.value, exit: null, pnl: null }))}>
+                        {CLOSE_REASONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                      </select>
+                    </Field>
+                    <NumField label="Exit price" value={planExit} onChange={setOrder('exit')} />
+                    <Field label={`Profit / loss (${planCurrency})`}>
+                      <NumericInput signed value={planPnl} onChange={setOrder('pnl')} placeholder="e.g. 120 or -45" />
+                      <span className="muted small">
+                        {autoPlanPnl !== null
+                          ? `Calculated from entry, exit and lot size: ${money(autoPlanPnl, planCurrency)}`
+                          : planPnlRate === null && !market.loading
+                            ? `No exchange rate from ${planPreset.quoteCurrency} to ${planCurrency} for this date: add one in Settings → Exchange rates, or type the amount yourself.`
+                            : 'Enter the exit price to calculate the profit or loss.'}
+                      </span>
+                    </Field>
+                  </>)}
+                </div>
+              )}
               <Field label="Session">
                 <select value={effectivePlanSession}
                   onChange={(e) => setForm((f) => ({
@@ -903,7 +984,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                           onClick={() => setForm((f) => ({ ...f, planSessionAuto: true, planSession: '' }))}>
                           Use auto ({autoPlanSession})
                         </button></>
-                    : `Auto from the current time in ${planTimezone} (Settings timezone).`}
+                    : planOpenedAt ? `Auto from the opening time in ${planTimezone} (Settings timezone).`
+                      : `Auto from the current time in ${planTimezone} (Settings timezone).`}
                 </span>
               </Field>
               <NumField label="Entry / trigger price" value={form.planEntry} onChange={set('planEntry')} />
@@ -965,12 +1047,15 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </div>
             <button type="button" className="btn btn-gold tool-save" disabled={planBusy} onClick={savePlanned}>
               <Icon name="plus" size={16} />
-              {planBusy ? 'Saving pending order…' : 'Save as pending order'}
+              {planBusy ? 'Saving…' : planStatus === 'pending' ? 'Save as pending order'
+                : planStatus === 'open' ? 'Save as open trade' : 'Save as closed trade'}
             </button>
             <p className="muted small" style={{ marginTop: 12 }}>
-              Saved to the Trade journal as a pending {orderTypeLabel(form.planOrderType || 'buy_limit')}
-              {' '}order with your lot size, risk amount and this checklist in the notes.
-              Activate it there when it fills. Nothing is placed with any broker.
+              {planStatus === 'pending'
+                ? 'Saved to the Trade journal as a pending order with your lot size, risk amount and this checklist in the notes. Activate it there when it fills. Nothing is placed with any broker.'
+                : planStatus === 'open'
+                  ? 'Saved to the Trade journal as an open trade with your lot size, risk amount and this checklist in the notes. Close it there when it is done. Nothing is placed with any broker.'
+                  : 'Saved to the Trade journal as a closed trade with its profit or loss and this checklist in the notes. It counts in your statistics and account balance.'}
             </p>
           </div>
         </div>

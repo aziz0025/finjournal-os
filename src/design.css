@@ -539,3 +539,7 @@
   /* A long rate warning wraps inside its card. */
   .badge.fx-warning{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:start}
 }
+@media screen{
+  /* Trade planner: order status directly under the order type. */
+  .plan-order{display:grid;gap:16px;align-content:start;min-width:0}
+}
