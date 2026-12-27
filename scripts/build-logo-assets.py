@@ -1,31 +1,20 @@
 #!/usr/bin/env python3
-"""Generate every FinJournal OS logo/icon asset (v13.17.5).
+"""Generate every FinJournal OS logo/icon asset (v14.4.0).
 
-Sources (kept verbatim in assets/):
-  assets/finjournal-os-logo-transparent.png  1102x1102 RGBA
-  assets/finjournal-os-logo.jpg              1600x1600 black badge
+Source (kept verbatim): assets/finjournal-os-bird-logo.png
+Only the bird is used; the name beside it is always real text.
 
 Outputs:
-  public/logo.png                  512 transparent (dark UI: sidebar,
-                                   sign-in/register, Home)
-  public/logo-report.png           256 on black (print/email report
-                                   header badge)
-  public/favicon-16/32/48.png, public/favicon.ico (16+32+48),
   public/favicon.svg               embedded 64px raster, black ground
-  public/apple-touch-icon.png      180 on black
-  public/icon-192/384/512.png      PWA "any", black ground
-  public/icon-maskable-192/512.png PWA "maskable": logo inside the
-                                   safe zone, black ground
-  src/lib/report-logo.js           192px JPEG (base64) embedded in
-                                   the generated report PDF header
-  src/lib/logo-data.js             inline base64 data URIs (UTF-8 JS)
-                                   for in-app/header/login/Home/print/
-                                   email logo, so text-only deploys need
-                                   no binary logo push
+  public/apple-touch-icon.png      180 on black (iPhone/iPad home
+                                   screen; iOS does not read SVG)
+  public/icon-192/512.png          PWA "any", black ground
+  public/icon-maskable-512.png     PWA "maskable": inside safe zone
+  src/lib/report-logo.js           192px JPEG for the report PDF
+  src/lib/logo-data.js             inline data URIs: transparent bird
+                                   (header/sign-in/Home), black badge
+                                   (report print/email)
 
-The white book in the logo needs a dark ground, so every icon/PWA/
-report asset is composited on pure black (#000000, the app
-background); only the in-app logo keeps transparency.
 Requires Pillow:  python3 scripts/build-logo-assets.py
 """
 import base64
@@ -36,7 +25,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
-SRC = Image.open(ROOT / "assets/finjournal-os-logo-transparent.png").convert("RGBA")
+SRC = Image.open(ROOT / "assets/finjournal-os-bird-logo.png").convert("RGBA")
+SRC = SRC.crop((0, 0, SRC.width, 1540))  # without the lettering
 
 # Trim the transparent margin, keep a small even pad, square it.
 bbox = SRC.getchannel("A").getbbox()
@@ -65,22 +55,12 @@ def save(img: Image.Image, name: str) -> None:
 
 
 PUBLIC.mkdir(exist_ok=True)
-# Flat-colour mark: palette quantisation keeps alpha and cuts the
-# in-app logo from ~107 KB to ~20 KB with no visible banding.
-save(logo.resize((512, 512), Image.LANCZOS)
-     .quantize(colors=256, method=Image.FASTOCTREE), "logo.png")
-save(on_black(256, 0.82), "logo-report.png")
-for size in (16, 32, 48):
-    save(on_black(size, 0.92), f"favicon-{size}.png")
-on_black(48, 0.92).save(PUBLIC / "favicon.ico",
-                        sizes=[(16, 16), (32, 32), (48, 48)])
-print("wrote", PUBLIC / "favicon.ico", "(16, 32, 48)")
 save(on_black(180, 0.80), "apple-touch-icon.png")
-for size in (192, 384, 512):
-    save(on_black(size, 0.80), f"icon-{size}.png")
 for size in (192, 512):
+    save(on_black(size, 0.80), f"icon-{size}.png")
+for size in (512,):
     # Maskable safe zone is the centred circle of diameter 80%;
-    # 64% keeps the wide book clear of every mask shape.
+    # 64% keeps the feathers clear of every mask shape.
     save(on_black(size, 0.64), f"icon-maskable-{size}.png")
 
 # favicon.svg: same mark as an embedded raster so the long-standing
@@ -101,10 +81,10 @@ on_black(192, 0.82).save(buf, format="JPEG", quality=88)
 b64 = base64.b64encode(buf.getvalue()).decode()
 lines = "\n".join(f"  '{b64[i:i + 76]}'" for i in range(0, len(b64), 76))
 (ROOT / "src/lib/report-logo.js").write_text(
-    "/* FinJournal OS v13.17.5 — report header logo (generated).\n"
+    "/* FinJournal OS v14.4.0 — report header logo (generated).\n"
     " * 192x192 JPEG of the chosen logo on black, embedded by\n"
     " * scripts/build-logo-assets.py from\n"
-    " * assets/finjournal-os-logo-transparent.png so the generated\n"
+    " * assets/finjournal-os-bird-logo.png so the generated\n"
     " * report PDF carries the logo with no network fetch. Do not\n"
     " * edit by hand; regenerate instead. */\n"
     "export const REPORT_LOGO_WIDTH = 192;\n"
@@ -128,16 +108,14 @@ def _js_const(name, value):
         f"  '{x}'" for x in lines) + ";\n"
 
 _logo_uri = _data_uri(
-    logo.resize((256, 256), Image.LANCZOS)
-        .quantize(colors=256, method=Image.FASTOCTREE), optimize=True)
-_report_uri = _data_uri(on_black(256, 0.82).quantize(colors=256, method=Image.FASTOCTREE), optimize=True)
+    logo.resize((168, 168), Image.LANCZOS), optimize=True)
+_report_uri = _data_uri(on_black(120, 0.92).quantize(colors=256), optimize=True)
 (ROOT / "src/lib/logo-data.js").write_text(
-    "/* FinJournal OS v13.17.5 — inline logo (generated).\n"
+    "/* FinJournal OS v14.4.0 — inline logo (generated).\n"
     " * Base64 data URIs in UTF-8 JS: transparent mark for the dark\n"
     " * UI (header/login/Home) and black badge for report print/\n"
     " * email. Generated by scripts/build-logo-assets.py; do not\n"
-    " * edit by hand. Binary PWA icons remain in public/ for the\n"
-    " * full package. */\n"
+    " * edit by hand. */\n"
     + _js_const("LOGO_DATA_URI", _logo_uri)
     + _js_const("LOGO_REPORT_DATA_URI", _report_uri))
 print("wrote", ROOT / "src/lib/logo-data.js", len(_logo_uri), len(_report_uri))

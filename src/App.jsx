@@ -163,8 +163,9 @@ export default function App() {
   const [checkAttempt, setCheckAttempt] = useState(0);
   // v14.2.0 start screen: 'on' (the light rises while Home and the
   // main pages load) → 'leaving' (fades over the finished Home) →
-  // 'done'. Only for a signed-in start of the app.
-  const [launch, setLaunch] = useState(() => (getToken() ? 'on' : 'done'));
+  // 'done'. Without a session there is nothing to load: the bird just
+  // flies on over the sign-in page ('leaving' at once).
+  const [launch, setLaunch] = useState(() => (getToken() ? 'on' : 'leaving'));
   const [launchProgress, setLaunchProgress] = useState(0);
   const launchStart = React.useRef(0); // 0 = the moment the page opened
   // Launch rule (v13.17.9): a fresh launch/reopen/refresh always
@@ -282,7 +283,7 @@ export default function App() {
   // so everything lands in this user's cache), then let it go.
   useEffect(() => {
     if (checking || launch !== 'on') return undefined;
-    if (!user) { setLaunch('done'); return undefined; } // sign-in or connection card
+    if (!user) { setLaunch('leaving'); return undefined; } // sign-in or connection card
     let cancelled = false;
     const timers = [];
     const wait = (ms) => new Promise((resolve) => { timers.push(setTimeout(resolve, ms)); });
@@ -414,11 +415,13 @@ export default function App() {
       </div>
     );
   }
-  if (!user) return <Auth onLogin={handleLogin} />; // launch already normalized to Home; sign-in lands on Dashboard
+  const farewell = launch === 'leaving'
+    && <LaunchScreen key="launch" progress={1} startedAt={launchStart.current} leaving />;
+  if (!user) return <>{farewell}<Auth onLogin={handleLogin} /></>; // launch already normalized to Home; sign-in lands on Dashboard
 
   return (
     <>
-    {launch === 'leaving' && <LaunchScreen key="launch" progress={1} startedAt={launchStart.current} leaving />}
+    {farewell}
     <div className="shell">
       <a className="skip-link" href="#main-content"
         onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>

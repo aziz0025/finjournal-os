@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
-    <link rel="apple-touch-icon" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -11,7 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="app-version" content="14.3.0" />
+    <meta name="app-version" content="14.4.0" />
     <meta name="description" content="FinJournal OS — personal finance and manual Forex trading journal (Supabase Edition)" />
     <title>FinJournal OS</title>
     <style>
@@ -30,11 +30,12 @@
       /* v14.1.0: the light rises from below the horizon; the same
          dawn goes on in the app (src/depths.css, .depths-page). */
       .boot-shell-brand { animation: boot-emerge 1.4s ease-out backwards; }
-      /* v14.2.0: the name already stands where the start screen puts
-         it (under the logo), so nothing jumps when the app takes over;
-         "Loading…" only shows when the first download is slow. */
-      .boot-shell-brand { top: 37px; }
-      .boot-shell .boot-shell-sub { position: absolute; top: calc(50% + 74px); animation: boot-emerge .8s ease-out 2.5s backwards; }
+      /* The name stands where the start screen puts it (under the
+         bird), so nothing jumps when the app takes over; "Loading…"
+         only shows when the first download is slow. */
+      .boot-shell { gap: 16px; }
+      .boot-shell::after { content: ""; height: 2px; }
+      .boot-shell .boot-shell-sub { position: absolute; top: calc(50% + 150px); animation: boot-emerge .8s ease-out 2.5s backwards; }
       .boot-shell-bar {
         position: absolute; inset: 0;
         -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%, #000 62%, transparent);
@@ -53,6 +54,25 @@
       @media (prefers-reduced-motion: reduce) {
         .boot-shell-bar, .boot-shell-brand, .boot-shell-sub { animation: none; }
       }
+      /* v14.4.0: the bird of the logo. It rises from the horizon,
+         flies to its place above the name, and leaves over the
+         opened page. Used by this first paint AND by the app
+         (src/components/FlyingBird.jsx), which goes on at the same
+         moment of the flight. Only transforms move, so it stays
+         smooth while the app loads. */
+      .bird { --size: min(230px, 56vw); direction: ltr; width: var(--size); height: var(--size); margin: 0 auto; }
+      .bird-cell { width: 100%; height: 100%; overflow: hidden; }
+      .bird-cell img { display: block; width: 1600%; max-width: none; height: 100%; user-select: none; -webkit-user-drag: none; }
+      @media (prefers-reduced-motion: no-preference) {
+        .bird-x { animation: bird-x 2.3s cubic-bezier(.3,.55,.35,1) calc(var(--flown, 0) * -1ms) both; }
+        .bird-y { animation: bird-y 2.3s cubic-bezier(.45,.05,.25,1) calc(var(--flown, 0) * -1ms) both; }
+        .bird-cell { animation: bird-hover 2.6s ease-in-out calc(var(--flown, 0) * -1ms) infinite; }
+        .bird-cell img { animation: bird-beat .8s steps(16) calc(var(--flown, 0) * -1ms) infinite; }
+      }
+      @keyframes bird-x { from { transform: translateX(calc(-50vw - 60%)); } to { transform: none; } }
+      @keyframes bird-y { from { transform: translateY(46vh) rotate(-26deg) scale(.4); } 78% { transform: translateY(-16px) rotate(-7deg) scale(1.02); } to { transform: none; } }
+      @keyframes bird-hover { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-5px); } }
+      @keyframes bird-beat { to { transform: translateX(-100%); } }
     </style>
     <script>
       /* v13.16.0 boot watchdog (preserved in v13.18.3): if this
@@ -91,7 +111,7 @@
     </script>
   </head>
   <body>
-    <div id="root"><div class="boot-shell" role="status" aria-label="Loading FinJournal OS"><div class="boot-shell-bar" aria-hidden="true"></div><div class="boot-shell-brand">FinJournal OS</div><div class="boot-shell-sub">Loading…</div></div></div>
+    <div id="root"><div class="boot-shell" role="status" aria-label="Loading FinJournal OS"><div class="boot-shell-bar" aria-hidden="true"></div><div class="bird" aria-hidden="true"><div class="bird-x"><div class="bird-y"><div class="bird-cell"><img src="./src/assets/bird-flight.webp" alt="" fetchpriority="high" /></div></div></div></div><div class="boot-shell-brand">FinJournal OS</div><div class="boot-shell-sub">Loading…</div></div></div>
     <script type="module" src="./src/main.jsx"></script>
     <noscript>FinJournal OS needs JavaScript enabled.</noscript>
   </body>

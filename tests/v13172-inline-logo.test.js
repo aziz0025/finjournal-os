@@ -6,7 +6,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { buildReportEmail, buildReportPdfBlob }
   from '../src/lib/adapter-pdf.js';
 import { APP_VERSION } from '../src/utils.js';
@@ -34,7 +33,7 @@ const report = {
 };
 
 test('v13.18.1 version in every copy (logo preserved)', () => {
-  assert.equal(APP_VERSION, '14.3.0');
+  assert.equal(APP_VERSION, '14.4.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -44,70 +43,36 @@ test('v13.18.1 version in every copy (logo preserved)', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.3.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14.3.0'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.4.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14.4.0'/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
 });
 
-test('v13.17.2 source logo kept verbatim in assets/', () => {
-  const sha = (p) => createHash('sha256').update(bytes(p)).digest('hex');
-  assert.equal(sha('assets/finjournal-os-logo-transparent.png'),
-    'fea251d0f23ea04afa07233266bdcef96cd4933eac8e7ec0def170e3e5c4d5f4');
-  assert.equal(sha('assets/finjournal-os-logo.jpg'),
-    '98fd490912c5ebba498db1fefceb6522752e6caa633762e159d90085cfac0abd');
-  assert.deepEqual(pngSize('assets/finjournal-os-logo-transparent.png'),
-    [1102, 1102]);
+// v14.4.0: the bird replaced the v13.17.2 mark; only files the site
+// really uses are kept (they are pushed as real PNGs now).
+test('v14.4.0 source logo and generated icon sizes', () => {
+  assert.deepEqual(pngSize('assets/finjournal-os-bird-logo.png'), [1658, 1924]);
+  for (const [f, size] of Object.entries({
+    'public/apple-touch-icon.png': 180, 'public/icon-192.png': 192,
+    'public/icon-512.png': 512, 'public/icon-maskable-512.png': 512,
+  })) assert.deepEqual(pngSize(f), [size, size], f);
+  assert.match(read('public/favicon.svg'), /data:image\/png;base64,/);
 });
 
-test('v13.17.2 generated icon sizes exact', () => {
-  const expected = {
-    'public/logo.png': [512, 512],
-    'public/logo-report.png': [256, 256],
-    'public/favicon-16.png': [16, 16],
-    'public/favicon-32.png': [32, 32],
-    'public/favicon-48.png': [48, 48],
-    'public/apple-touch-icon.png': [180, 180],
-    'public/icon-192.png': [192, 192],
-    'public/icon-384.png': [384, 384],
-    'public/icon-512.png': [512, 512],
-    'public/icon-maskable-192.png': [192, 192],
-    'public/icon-maskable-512.png': [512, 512],
-  };
-  for (const [f, size] of Object.entries(expected)) {
-    assert.deepEqual(pngSize(f), size, f);
-  }
-  // In-app logo keeps transparency (palette tRNS chunk).
-  assert.ok(bytes('public/logo.png').includes(Buffer.from('tRNS')));
-  // favicon.ico carries 16+32+48.
-  const ico = bytes('public/favicon.ico');
-  assert.equal(ico.readUInt16LE(2), 1);
-  assert.equal(ico.readUInt16LE(4), 3);
-  assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48]);
-  // favicon.svg embeds the new mark, old gradient FJ is gone.
-  const svg = read('public/favicon.svg');
-  assert.match(svg, /data:image\/png;base64,/);
-  assert.doesNotMatch(svg, /linearGradient|#14b8a6/);
-});
-
-test('v13.17.2 manifest + index.html icon wiring', () => {
+test('v14.4.0 manifest + index.html icon wiring', () => {
   const manifest = JSON.parse(read('public/manifest.webmanifest'));
   assert.equal(manifest.background_color, '#000000');
   assert.equal(manifest.theme_color, '#000000');
   assert.equal(manifest.display, 'standalone');
-  // v13.19.0: PNG icons cannot be pushed by the GitHub App and
-  // 404 live, so the manifest references only the deployed
-  // favicon.svg (PNG sources remain in public/ locally).
-  assert.deepEqual(manifest.icons, [{
-    purpose: 'any', sizes: 'any', src: './favicon.svg',
-    type: 'image/svg+xml',
-  }]);
-  assert.deepEqual(pngSize('public/apple-touch-icon.png'), [180, 180]);
+  for (const icon of manifest.icons) {
+    assert.equal(pngSize(icon.src.replace('./', 'public/')).join('x'), icon.sizes);
+  }
+  assert.ok(manifest.icons.some((icon) => icon.purpose === 'maskable'));
   const html = read('index.html');
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
-  assert.doesNotMatch(html, /favicon-32\.png|favicon\.ico/);
-  assert.match(html, /rel="apple-touch-icon" href="\.\/favicon\.svg"/);
-  assert.match(html, /name="app-version" content="14.3.0"/);
+  assert.match(html, /rel="apple-touch-icon" href="\.\/apple-touch-icon\.png"/);
+  assert.match(html, /name="app-version" content="14.4.0"/);
 });
 
 test('v13.17.2 logo in sidebar/header, sign-in/register and Home', () => {

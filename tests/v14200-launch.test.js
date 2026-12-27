@@ -54,7 +54,7 @@ test('disabled modules are not loaded', async () => {
   assert.ok(!calls.some((p) => p.startsWith('/trad') || p.startsWith('/reports')));
 });
 
-test('the start screen goes for good and only a signed-in start shows it', () => {
-  assert.match(app, /getToken\(\) \? 'on' : 'done'/);
+test('the start screen goes for good and only a signed-in start waits', () => {
+  assert.match(app, /getToken\(\) \? 'on' : 'leaving'/);
   assert.match(app, /setLaunch\('done'\), LAUNCH_FADE_MS/);
 });
