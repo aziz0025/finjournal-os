@@ -1858,6 +1858,15 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.14.0 (files in the Trade planner)
+
+The Trade planner takes chart screenshots and PDF files, like the trade
+form: choose, drop or paste them (Ctrl+V). They are uploaded when the
+order is saved and shown with it in the journal.
+
+Upload the files in `UPLOAD-LIST-v14.14.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.13.0 (order status in the Trade planner)
 
 Trading → Tools → Trade planner has an "Order status" list under the

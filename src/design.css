@@ -543,3 +543,15 @@
   /* Trade planner: order status directly under the order type. */
   .plan-order{display:grid;gap:16px;align-content:start;min-width:0}
 }
+@media screen{
+  /* Files of the planned order, above the save button. */
+  .plan-files{margin:16px 0}
+  .plan-files .attach-panel-head>div{flex:1 1 100%!important}
+  .plan-files .attach-meta{padding-inline:0}
+  .plan-files .attach-actions{flex-direction:column;align-items:stretch}
+  .plan-files .attach-actions .btn{flex:none;width:100%}
+  .attach-paste{display:block;margin-top:4px}
+}
+@media screen and (hover:none){
+  .attach-paste{display:none} /* no Ctrl+V on a touch screen */
+}

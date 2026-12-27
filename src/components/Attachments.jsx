@@ -147,6 +147,31 @@ export async function uploadQueueItem(tradeId, item, onProgress) {
   return apiUpload(`/trades/${tradeId}/attachments`, fd, onProgress);
 }
 
+/** Upload the waiting files of a trade that was just saved. Uploaded
+    files leave the queue; returns how many could not be uploaded. */
+export async function uploadQueue(tradeId, queue, setQueue) {
+  let failed = 0;
+  for (const q of queue.filter((x) => x.status !== 'uploading')) {
+    const patch = (change) => setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, ...change } : x)));
+    const invalid = validateFile(q.file);
+    if (invalid) {
+      failed += 1;
+      patch({ status: 'error', error: invalid });
+      continue;
+    }
+    patch({ status: 'uploading', progress: 0, error: null });
+    try {
+      await uploadQueueItem(tradeId, q, (progress) => patch({ progress })); // eslint-disable-line no-await-in-loop
+      setQueue((list) => list.filter((x) => x.key !== q.key));
+      if (q.previewUrl) URL.revokeObjectURL(q.previewUrl);
+    } catch (e) {
+      failed += 1;
+      patch({ status: 'error', progress: 0, error: describeError(e) });
+    }
+  }
+  return failed;
+}
+
 /* ---------------- caption picker ---------------- */
 
 function CaptionPicker({ choice, custom, onChange, disabled }) {
@@ -365,7 +390,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
   }, []);
 
   const load = useCallback(async () => {
-    if (!tradeId) return;
+    if (!tradeId) { setExisting([]); return; }
     setLoading(true);
     try {
       const data = await api(`/trades/${tradeId}/attachments`);
@@ -436,6 +461,25 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
     }
   }
 
+  // A chart screenshot from the clipboard (Ctrl+V / ⌘V). An open dialog
+  // takes it before a panel behind it.
+  const panelRef = useRef(null);
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  useEffect(() => {
+    const onPaste = (e) => {
+      const files = [...(e.clipboardData?.files || [])];
+      // Text with a picture of it (Word, Excel) stays a text paste.
+      if (!files.length || !panelRef.current || e.clipboardData.getData('text/plain')) return;
+      const dialog = [...document.querySelectorAll('[role="dialog"]')].pop();
+      if (dialog && !dialog.contains(panelRef.current)) return;
+      e.preventDefault();
+      addFilesRef.current(files);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
+
   async function removeExisting(att) {
     setBusyAttId(att.id);
     try {
@@ -465,7 +509,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
   }
 
   return (
-    <div className="attach-panel">
+    <div className="attach-panel" ref={panelRef}>
       <div className="attach-panel-head">
         <div style={{ minWidth: 0, flex: 1 }}>
           <h4>Attachments{totalCount ? ` (${totalCount} of ${MAX_FILES})` : ''}</h4>
@@ -491,6 +535,7 @@ export function AttachmentsPanel({ tradeId, queue, setQueue, onChanged }) {
         onDrop={(e) => { e.preventDefault(); setDrag(false); addFiles(e.dataTransfer.files); }}>
         <strong><Icon name="paperclip" size={16} /> {adding ? 'Preparing files…' : 'Drop files here or click to choose'}</strong>
         <span className="small">PNG, JPG, WebP, GIF or PDF — select several at once</span>
+        <span className="small attach-paste">You can also paste a screenshot with Ctrl+V.</span>
         <input ref={inputRef} type="file" multiple accept={ACCEPT}
           onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
       </div>

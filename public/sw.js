@@ -26,7 +26,7 @@
    the Market chart/signals; this worker only does safe caching
    and update recovery. */
 
-const SW_VERSION = '14.13.0';
+const SW_VERSION = '14.14.0';
 const ASSET_CACHE = `finjournal-assets-v${SW_VERSION}`;
 const SHELL_CACHE = `finjournal-shell-v${SW_VERSION}`;
 const CURRENT_CACHES = [ASSET_CACHE, SHELL_CACHE];
