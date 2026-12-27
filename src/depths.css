@@ -38,16 +38,10 @@
   .auth-submit-btn{box-shadow:0 0 34px rgba(0,205,198,.28)}
   @media(max-width:960px){.auth-tagline{display:block}}
   @media(max-width:640px){.auth-shell.auth-section-box{background:transparent!important}}
-  /* v14.4.0: leaving, only the dark and the name fade; the bird stays
-     bright and flies out over the opened page. */
-  .launch{position:fixed;inset:0;z-index:500;display:grid;place-content:center;overflow:hidden}
-  .launch::before{content:"";position:absolute;inset:0;background:#000}
+  .launch{position:fixed;inset:0;z-index:500;display:grid;place-content:center;overflow:hidden;background:#000}
   .launch .dawn{position:relative;z-index:1}
-  .launch-leaving{pointer-events:none}
-  .launch-leaving::before,.launch-leaving>.depths,.launch-leaving .dawn>:not(.bird){animation:launch-fade .8s ease-in-out both}
-  .launch-leaving .bird{animation:bird-away 1.3s cubic-bezier(.5,-.12,.75,.6) both}
+  .launch-leaving{pointer-events:none;animation:launch-fade .8s ease-in-out both}
   @keyframes launch-fade{to{opacity:0}}
-  @keyframes bird-away{to{transform:translate(calc(50vw + 80%),-58vh) rotate(-16deg) scale(.7)}}
   .dawn{display:grid;justify-items:center;gap:16px;text-align:center}
   .dawn-line{width:132px;height:2px;border-radius:2px;overflow:hidden;background:rgba(0,205,198,.16)}
   .dawn-line i{display:block;height:100%;background:var(--accent,#00cdc6);transform-origin:left;transition:transform .35s ease-out}
@@ -87,7 +81,6 @@
   @media(prefers-reduced-motion:reduce){
     .depths-light,.depths-page .depths-sky,.auth-shell.auth-section-box,
     .main .section-box,.hero-balance{animation:none!important}
-    .launch-leaving .bird{animation:launch-fade .4s both}
   }
   @media(prefers-contrast:more){.depths,.shell::before{display:none}}
 }

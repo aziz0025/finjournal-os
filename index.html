@@ -54,24 +54,33 @@
       @media (prefers-reduced-motion: reduce) {
         .boot-shell-bar, .boot-shell-brand, .boot-shell-sub { animation: none; }
       }
-      /* v14.4.0: the bird of the logo. It rises from the horizon,
-         flies to its place above the name, and leaves over the
-         opened page. Used by this first paint AND by the app
-         (src/components/FlyingBird.jsx), which goes on at the same
-         moment of the flight. Only transforms move, so it stays
-         smooth while the app loads. */
+      /* v14.4.0: the bird of the logo. It is in the middle from the
+         first moment and flies there: left and right, a little up and
+         down, turning round at each side. Used by this first paint
+         AND by the app (src/components/FlyingBird.jsx), which goes on
+         at the same moment of the flight. Only transforms move, so it
+         stays smooth while the app loads. */
       .bird { --size: min(230px, 56vw); direction: ltr; width: var(--size); height: var(--size); margin: 0 auto; }
       .bird-cell { width: 100%; height: 100%; overflow: hidden; }
       .bird-cell img { display: block; width: 1600%; max-width: none; height: 100%; user-select: none; -webkit-user-drag: none; }
       @media (prefers-reduced-motion: no-preference) {
-        .bird-x { animation: bird-x 2.3s cubic-bezier(.3,.55,.35,1) calc(var(--flown, 0) * -1ms) both; }
-        .bird-y { animation: bird-y 2.3s cubic-bezier(.45,.05,.25,1) calc(var(--flown, 0) * -1ms) both; }
-        .bird-cell { animation: bird-hover 2.6s ease-in-out calc(var(--flown, 0) * -1ms) infinite; }
-        .bird-cell img { animation: bird-beat .8s steps(16) calc(var(--flown, 0) * -1ms) infinite; }
+        .bird { --at: calc(var(--flown, 0) * -1ms); animation: boot-emerge .5s ease-out var(--at) backwards; }
+        .bird-x { animation: bird-x 3.6s var(--at) infinite; }
+        .bird-y { animation: bird-y 1.8s ease-in-out var(--at) infinite; }
+        .bird-cell { animation: bird-turn 3.6s ease-in-out var(--at) infinite, bird-tilt 1.8s ease-in-out var(--at) infinite; }
+        .bird-cell img { animation: bird-beat .8s steps(16) var(--at) infinite; }
       }
-      @keyframes bird-x { from { transform: translateX(calc(-50vw - 60%)); } to { transform: none; } }
-      @keyframes bird-y { from { transform: translateY(46vh) rotate(-26deg) scale(.4); } 78% { transform: translateY(-16px) rotate(-7deg) scale(1.02); } to { transform: none; } }
-      @keyframes bird-hover { 0%, 100% { transform: translateY(5px); } 50% { transform: translateY(-5px); } }
+      /* Middle, right, left, middle: slower near each side. */
+      @keyframes bird-x {
+        0%, 100% { transform: none; }
+        0% { animation-timing-function: cubic-bezier(.61,1,.88,1); }
+        25% { transform: translateX(min(21vw, 210px)); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+        75% { transform: translateX(max(-21vw, -210px)); animation-timing-function: cubic-bezier(.12,0,.39,0); }
+      }
+      @keyframes bird-y { 0%, 100% { transform: translateY(4px); } 50% { transform: translateY(-34px); } }
+      /* It always looks where it flies. */
+      @keyframes bird-turn { 0%, 22.5% { scale: 1 1; } 27.5%, 72.5% { scale: -1 1; } 77.5%, 100% { scale: 1 1; } }
+      @keyframes bird-tilt { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(7deg); } }
       @keyframes bird-beat { to { transform: translateX(-100%); } }
     </style>
     <script>

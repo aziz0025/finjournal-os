@@ -5,9 +5,7 @@ import { LAUNCH_MIN_MS } from '../lib/launch.js';
 
 /* FinJournal OS v14.2.0 — start screen: the sunrise, the bird and a
  * thin line that follows the real loading (never faster than the
- * sunrise itself, so it does not stand full while the light rises).
- * v14.4.0: leaving, the dark fades and the bird flies away over the
- * opened page. */
+ * sunrise itself, so it does not stand full while the light rises). */
 export default function LaunchScreen({ progress = 0, startedAt = 0, leaving = false }) {
   const [age, setAge] = useState(() => performance.now() - startedAt);
   useEffect(() => {

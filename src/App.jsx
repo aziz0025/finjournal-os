@@ -163,8 +163,8 @@ export default function App() {
   const [checkAttempt, setCheckAttempt] = useState(0);
   // v14.2.0 start screen: 'on' (the light rises while Home and the
   // main pages load) → 'leaving' (fades over the finished Home) →
-  // 'done'. Without a session there is nothing to load: the bird just
-  // flies on over the sign-in page ('leaving' at once).
+  // 'done'. Without a session there is nothing to load: the start
+  // screen fades over the sign-in page at once.
   const [launch, setLaunch] = useState(() => (getToken() ? 'on' : 'leaving'));
   const [launchProgress, setLaunchProgress] = useState(0);
   const launchStart = React.useRef(0); // 0 = the moment the page opened

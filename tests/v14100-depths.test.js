@@ -14,7 +14,7 @@ test('the layer is loaded last and shows on screen only', () => {
 
 test('reduced motion stops every animation of the layer', () => {
   const calm = css.slice(css.indexOf('prefers-reduced-motion'));
-  for (const name of ['.depths-light', '.depths-sky', '.auth-shell', '.launch-leaving .bird', '.section-box', '.hero-balance']) {
+  for (const name of ['.depths-light', '.depths-sky', '.auth-shell', '.section-box', '.hero-balance']) {
     assert.ok(calm.includes(name), name);
   }
   assert.match(read('src/components/Depths.jsx'), /prefers-reduced-motion: reduce/);

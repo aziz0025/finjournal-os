@@ -91,5 +91,6 @@ tests/v1375-finance-filtered-calculations.test.js
 tests/v1376-responsive.test.js
 tests/v1380-redesign.test.js
 tests/v1390-frontend-excellence.test.js
+tests/v14100-depths.test.js
 tests/v14200-launch.test.js
 tests/v14400-flying-bird.test.js

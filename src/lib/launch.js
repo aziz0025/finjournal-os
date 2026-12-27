@@ -10,8 +10,8 @@ import { connectionAllowsPrefetch, prefetchEndpointsFor } from './prefetch.js';
 
 export const LAUNCH_MIN_MS = 3000;
 export const LAUNCH_MAX_MS = 5000;
-/** The dark fades and the bird flies away over the opened page. */
-export const LAUNCH_FADE_MS = 1300;
+/** The start screen fades this long over the opened page. */
+export const LAUNCH_FADE_MS = 800;
 /** Main pages prepared during the start, most used first. */
 export const LAUNCH_VIEWS = ['finance', 'trading', 'reports'];
 

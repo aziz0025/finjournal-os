@@ -41,7 +41,7 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
   }
   assert.equal(JSON.parse(read('public/version.json')).version, '14.4.0');
   assert.match(read('public/sw.js'), /SW_VERSION = '14.4.0'/);
-  const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)]
+  const stamps = [...css.matchAll(/--fj-css-version:"?([\d.]+)/g)]
     .map((m) => m[1]);
   assert.equal(stamps[stamps.length - 1], '14.4.0');
   assert.match(read('src/lib/serviceWorker.js'), /fj-css-version/);

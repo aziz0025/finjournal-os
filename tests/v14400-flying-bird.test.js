@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { transformSync } from 'esbuild';
+import { APP_VERSION } from '../src/utils.js';
 import { LAUNCH_FADE_MS } from '../src/lib/launch.js';
 
 const bytes = (p) => readFileSync(new URL(`../${p}`, import.meta.url));
@@ -28,14 +30,30 @@ test('the same bird is in the first paint and in the app', () => {
   assert.match(read('src/components/LaunchScreen.jsx'), /<FlyingBird since=\{startedAt\} \/>/);
 });
 
-test('it leaves over the opened page, and is gone after that', () => {
-  const [, seconds] = css.match(/\.launch-leaving \.bird\{animation:bird-away ([\d.]+)s/);
+test('it flies in the middle of the page and never comes from or goes to a corner', () => {
+  const x = html.match(/@keyframes bird-x \{[\s\S]*?\n {6}\}/)[0];
+  assert.match(x, /0%, 100% \{ transform: none; \}/);
+  assert.match(x, /25% \{ transform: translateX\(min\(21vw, 210px\)\)/);
+  assert.match(x, /75% \{ transform: translateX\(max\(-21vw, -210px\)\)/);
+  assert.match(html, /@keyframes bird-turn \{[^\n]*scale: -1 1/);
+  assert.doesNotMatch(css + html, /bird-away/);
+});
+
+test('the start screen is gone when its fade is over', () => {
+  const [, seconds] = css.match(/launch-fade ([\d.]+)s/);
   assert.equal(Number(seconds) * 1000, LAUNCH_FADE_MS);
-  assert.match(css, /\.launch-leaving\{pointer-events:none\}/);
+  assert.match(css, /\.launch-leaving\{pointer-events:none/);
 });
 
 test('reduced motion: the bird sits still', () => {
-  const rule = html.slice(html.indexOf('prefers-reduced-motion: no-preference'), html.indexOf('@keyframes bird-x'));
-  assert.equal((rule.match(/animation:/g) || []).length, 4);
-  assert.equal((html.match(/animation: bird-/g) || []).length, 4);
+  const rest = html.slice(0, html.indexOf('prefers-reduced-motion: no-preference'));
+  assert.doesNotMatch(rest, /animation: bird-/);
+});
+
+test('the built stylesheet still carries the exact version', () => {
+  // Without quotes the build shortened 14.4.0 to 14.40; the app then
+  // took itself for outdated and reloaded at every start.
+  const { code } = transformSync(read('src/styles.css'), { loader: 'css', minify: true });
+  const last = [...code.matchAll(/--fj-css-version:([^;}]+)/g)].at(-1)[1];
+  assert.equal(last, `"${APP_VERSION}"`);
 });

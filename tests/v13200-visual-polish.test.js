@@ -13,7 +13,7 @@ test('v14.4.0 stamps everywhere; Edge bundle untouched', () => {
   assert.equal(JSON.parse(read('package.json')).version, '14.4.0');
   assert.match(read('index.html'), /name="app-version" content="14\.4\.0"/);
   assert.match(read('public/sw.js'), /14\.4\.0/);
-  const stamps = [...css.matchAll(/--fj-css-version:([0-9.]+)/g)].map((m) => m[1]);
+  const stamps = [...css.matchAll(/--fj-css-version:"?([0-9.]+)/g)].map((m) => m[1]);
   assert.equal(stamps[stamps.length - 1], '14.4.0');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
   assert.ok(read('UPLOAD-LIST-v14.4.0.txt').includes('14.4.0'));
@@ -22,7 +22,7 @@ test('v14.4.0 stamps everywhere; Edge bundle untouched', () => {
 
 test('polish layer is screen-only and keeps approved identity', () => {
   assert.ok(layer.length > 8000, 'polish layer present');
-  assert.match(layer, /:root\{--fj-css-version:14\.4\.0\}\n@media screen\{/);
+  assert.match(layer, /:root\{--fj-css-version:"14\.4\.0"\}\n@media screen\{/);
   assert.doesNotMatch(layer, /@media print/);
   assert.doesNotMatch(layer, /linear-gradient|radial-gradient|box-shadow:[^;]*#/i);
   // No new fill that could stack a second 5%/10% layer.

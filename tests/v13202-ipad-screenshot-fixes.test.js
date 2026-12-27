@@ -16,7 +16,7 @@ test('v14.4.0 stamps; Edge bundle untouched at v13.19.2', () => {
   assert.equal(JSON.parse(read('public/version.json')).version, '14.4.0');
   assert.equal(JSON.parse(read('package.json')).version, '14.4.0');
   assert.match(read('index.html'), /name="app-version" content="14\.4\.0"/);
-  const stamps = [...css.matchAll(/--fj-css-version:([0-9.]+)/g)].map((m) => m[1]);
+  const stamps = [...css.matchAll(/--fj-css-version:"?([0-9.]+)/g)].map((m) => m[1]);
   assert.equal(stamps[stamps.length - 1], '14.4.0');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
   assert.ok(read('UPLOAD-LIST-v14.4.0.txt').includes('14.4.0'));

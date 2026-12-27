@@ -42,7 +42,7 @@ test('v13.18.1 schema/edge copies; frontend moved to v13.18.2', () => {
   assert.match(read('public/sw.js'), /SW_VERSION = '14\.4\.0'/);
   assert.match(read('index.html'), /name="app-version" content="14\.4\.0"/);
   const stamps = [...read('src/styles.css')
-    .matchAll(/--fj-css-version:([\d.]+)/g)].map((m) => m[1]);
+    .matchAll(/--fj-css-version:"?([\d.]+)/g)].map((m) => m[1]);
   assert.equal(stamps[stamps.length - 1], '14.4.0');
   assert.ok(bundle.startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
