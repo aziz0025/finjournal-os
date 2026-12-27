@@ -310,6 +310,7 @@ export function invariantReason(s) {
   if (/^&[a-z]+;$/.test(s)) return 'HTML entity';
   if (/^\{\d+\} beginbfchar \{\d+\} endbfchar$/.test(s)) return 'PDF syntax';
   if (/^@media print\{@page\{/.test(s) || s === ', persian') return 'CSS';
+  if (/^=\?UTF-8\?B\?\{\d+\}\?=$/.test(s) || /^\{\d+\}; charset="utf-8"$/.test(s)) return 'email syntax';
   if (/^%PDF-/.test(s) || /^\[\] [\d.]+ d$/.test(s)) return 'PDF syntax';
   if (s.startsWith('<') && s.includes('>')) {
     const textOnly = s.replace(/<[^>]*>/g, ' ')

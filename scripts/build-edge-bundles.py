@@ -33,7 +33,8 @@ def shared(extra: tuple[str, ...] = ()) -> tuple[str, str]:
     imports, parts = [], []
     for name in ("cors.ts", "supabase.ts", *extra):
         src = (FN / "_shared" / name).read_text()
-        imports += re.findall(r"^import\s+.*;\n", src, flags=re.M)
+        imports += [line for line in re.findall(r"^import\s+.*;\n", src, flags=re.M)
+                    if 'from "./' not in line]
         src = re.sub(r"^import\s+.*;\n", "", src, flags=re.M)
         src = re.sub(r"^export\s+", "", src, flags=re.M)
         parts.append(f"// ---- inlined _shared/{name} ----\n{src}")
@@ -45,6 +46,8 @@ def bundle(name: str) -> str:
     extra = tuple(dict.fromkeys(
         m for m in re.findall(r'\.\./_shared/([\w.-]+\.ts)', src)
         if m not in ("cors.ts", "supabase.ts")))
+    if "email.ts" in extra:
+        extra = ("mime.ts", *extra)
     # Drop imports of shared helpers; keep external imports (npm/https).
     src = re.sub(r'import\s*\{[^}]*\}\s*from\s*"\.\./_shared/[^"]+";\n', "", src)
     version = json.loads((ROOT / "package.json").read_text())["version"]

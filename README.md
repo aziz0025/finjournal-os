@@ -1858,6 +1858,13 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## After v14.7.0: Persian emails (Edge Functions only)
+
+A report emailed in Persian arrived as raw text ("=d8=b2...") without
+its PDF, because the mail library broke the long subject. Deploy
+`edge-functions/send-email.ts` and `edge-functions/admin-actions.ts`.
+No SQL and no app upload.
+
 ## Upgrade to v14.7.0 (report buttons in three languages)
 
 - The PDF (download, email, print on iPad/iPhone) is fully German or

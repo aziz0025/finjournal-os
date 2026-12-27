@@ -200,7 +200,7 @@ test('Edge admin-actions enforces the matrix + transfer_ownership', () => {
   assert.match(fn, /ownership_received/);
   assert.match(fn, /ownership_transferred/);
   const bundle = read('edge-functions/admin-actions.ts');
-  assert.match(bundle, /FinJournal OS v13.18.1 — admin-actions/);
+  assert.match(bundle, /FinJournal OS v[\d.]+ — admin-actions/);
   assert.match(bundle, /transfer_ownership/);
 });
 

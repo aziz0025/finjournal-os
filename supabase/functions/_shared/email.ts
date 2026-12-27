@@ -19,6 +19,7 @@
 // from the request body.
 
 import { SMTPClient } from "https://deno.land/x/denomailer@1.6.0/mod.ts";
+import { mimePart, mimeSubject } from "./mime.ts";
 
 /** Trimmed env value (Dashboard secrets often pick up stray spaces). */
 function env(name: string): string {
@@ -223,15 +224,22 @@ async function sendViaSmtp(email: OutgoingEmail): Promise<boolean> {
         password: smtpPassword(),
       },
     },
+    client: {
+      warning: "log",
+      // After denomailer's own (broken) encoding of the subject.
+      preprocessors: [(mail) => ({ ...mail, subject: mimeSubject(email.subject) })],
+    },
   });
   try {
     await client.send({
       from,
       to: email.to,
       subject: email.subject,
-      content: email.text ??
-        "FinJournal OS notification (open the app for details).",
-      html: email.html,
+      mimeContent: [
+        mimePart("text/plain", email.text ??
+          "FinJournal OS notification (open the app for details)."),
+        mimePart("text/html", email.html),
+      ],
       attachments: email.attachmentBase64 && email.attachmentFilename
         ? [{
           filename: email.attachmentFilename,
