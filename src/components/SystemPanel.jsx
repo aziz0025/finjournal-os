@@ -25,8 +25,8 @@ import { Empty, ErrorBox, Icon, Loading, SectionHead } from './ui.jsx';
                          last_seen_at }],
               storage: [{ id, name, email, attachments_bytes,
                           attachments_count, records, trades,
-                          transactions, db_estimate_bytes,
-                          total_estimate_bytes }] },
+                          transactions, data_bytes, backups_bytes,
+                          used_bytes }] },
      notes: [string], generated_at
    }
    limit_bytes/used_percent are null when the plan limit is unknown;
@@ -133,9 +133,9 @@ export default function SystemPanel({ refreshKey = 0 }) {
   const users = data?.users || {};
   const online = Array.isArray(users.online) ? users.online : [];
   const perUser = [...(Array.isArray(users.storage) ? users.storage : [])]
-    .sort((a, b) => Number(b.total_estimate_bytes || 0) - Number(a.total_estimate_bytes || 0));
-  const maxUserTotal = Math.max(1, ...perUser.map((u) => Number(u.total_estimate_bytes || 0)));
-  const sumUserTotal = perUser.reduce((n, u) => n + Number(u.total_estimate_bytes || 0), 0);
+    .sort((a, b) => Number(b.used_bytes || 0) - Number(a.used_bytes || 0));
+  const maxUserTotal = Math.max(1, ...perUser.map((u) => Number(u.used_bytes || 0)));
+  const sumUserTotal = perUser.reduce((n, u) => n + Number(u.used_bytes || 0), 0);
   const dbPct = usedPercent(database);
   const storagePct = usedPercent(storage);
   const appParts = [
@@ -186,6 +186,12 @@ export default function SystemPanel({ refreshKey = 0 }) {
                 {dbPct !== null && <Row label="Plan limit used" value={pctText(dbPct)} />}
                 {num(database.limit_bytes) !== null && (
                   <Row label="Plan limit" value={fmtBytes(database.limit_bytes)} />
+                )}
+                {num(database.user_data_bytes) !== null && (
+                  <>
+                    <Row label="Data of all users" value={fmtBytes(database.user_data_bytes)} />
+                    <Row label="Database system files" value={fmtBytes(database.system_bytes)} />
+                  </>
                 )}
                 <Row label="Records" value={localNum(database.records_total)} />
                 <Row label="Tables" value={localNum(database.tables_count)} />
@@ -281,12 +287,12 @@ export default function SystemPanel({ refreshKey = 0 }) {
           </div>
 
           <SectionHead title="Storage per user"
-            sub="Attachments are measured exactly; database share is an estimate from record counts." />
+            sub="The measured size of each user’s own data and files. The database’s own system files belong to nobody and are not counted here." />
           {perUser.length ? (
-            <div className="table-wrap card-table-wrap"><table className="storage-table card-table">
+            <div className="table-wrap card-table-wrap"><table className="storage-table user-size-table card-table">
               <thead><tr>
-                <th>User</th><th>Attachments</th><th>Records</th>
-                <th>Database (estimate)</th><th>Total (estimate)</th><th>Share</th>
+                <th>User</th><th>Records</th><th>Data</th>
+                <th>Personal backups</th><th>Attachments</th><th>Total</th><th>Share</th>
               </tr></thead>
               <tbody>
                 {perUser.map((u) => (
@@ -295,17 +301,19 @@ export default function SystemPanel({ refreshKey = 0 }) {
                       <strong data-no-translate>{u.name || '—'}</strong>
                       <div className="muted small" data-no-translate>{u.email}</div>
                     </td>
-                    <td className="amount-cell" data-label="Attachments">{fmtBytes(u.attachments_bytes)}
-                      <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>
                     <td className="amount-cell" data-label="Records">{localNum(u.records ?? (u.trades != null && u.transactions != null ? u.trades + u.transactions : null))}
                       <div className="muted small">{`${localNum(u.trades)} trades · ${localNum(u.transactions)} transactions`}</div></td>
-                    <td className="amount-cell" data-label="Database (estimate)">{fmtBytes(u.db_estimate_bytes)}</td>
-                    <td className="amount-cell" data-label="Total (estimate)"><strong>{fmtBytes(u.total_estimate_bytes)}</strong></td>
+                    <td className="amount-cell" data-label="Data">{fmtBytes(u.data_bytes)}</td>
+                    <td className="amount-cell" data-label="Personal backups">{fmtBytes(u.backups_bytes)}
+                      <div className="muted small">{countText(u.backups_count, 'backup')}</div></td>
+                    <td className="amount-cell" data-label="Attachments">{fmtBytes(u.attachments_bytes)}
+                      <div className="muted small">{countText(u.attachments_count, 'file')}</div></td>
+                    <td className="amount-cell" data-label="Total"><strong>{fmtBytes(u.used_bytes)}</strong></td>
                     <td data-label="Share">
                       <div className="storage-bar" aria-hidden="true">
-                        <div style={{ width: `${Math.max(2, (Number(u.total_estimate_bytes || 0) / maxUserTotal) * 100)}%` }} />
+                        <div style={{ width: `${Math.max(2, (Number(u.used_bytes || 0) / maxUserTotal) * 100)}%` }} />
                       </div>
-                      <div className="muted small">{pctText(num(u.total_estimate_bytes) !== null && sumUserTotal > 0 ? (Number(u.total_estimate_bytes) / sumUserTotal) * 100 : null)} of total</div>
+                      <div className="muted small">{pctText(num(u.used_bytes) !== null && sumUserTotal > 0 ? (Number(u.used_bytes) / sumUserTotal) * 100 : null)} of total</div>
                     </td>
                   </tr>
                 ))}

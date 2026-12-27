@@ -1858,6 +1858,17 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.5.0 (real size per user)
+
+Admin -> Project & system divided the whole database, mostly its own
+system files, among the users by their number of records. It now shows
+the measured size of each user's data and files, and the system files
+on their own line.
+
+1. Run `upgrade-v14.5.0.sql` in the Supabase SQL Editor (after
+   `upgrade-v14.3.0.sql`). Additive: one read-only function for staff.
+2. Upload the files in `UPLOAD-LIST-v14.5.0.txt`. No Edge Function change.
+
 ## Upgrade to v14.4.0 (the bird)
 
 The new logo everywhere (menu, sign-in, Home, reports, browser tab and

@@ -7152,9 +7152,10 @@ async function adminEmailTest(ctx) {
 }
 
 async function adminSystem(ctx) {
-  const [statsResult, storageResult, profiles] = await Promise.all([
+  const [statsResult, storageResult, sizesResult, profiles] = await Promise.all([
     supabase.rpc('project_stats'),
     supabase.rpc('user_storage_stats'),
+    supabase.rpc('user_data_sizes'),
     selectAll('profiles'),
   ]);
   const stats = statsResult.data || {};
@@ -7177,9 +7178,12 @@ async function adminSystem(ctx) {
   const databaseBytes = num(stats.database_size_bytes);
   // user_storage_stats (v12.5+) returns counts only across the user
   // tables; on an older schema the count fields are absent and stay
-  // null rather than a fake 0. DB share is proportional to records
-  // (floored, like Ubuntu estimate_db_share).
-  const totalRecords = storageRows.reduce((sum, row) => sum + num(row.records_count), 0);
+  // null rather than a fake 0. v14.5.0: the size of a user's data is
+  // measured (user_data_sizes), never a share of the whole database —
+  // most of that is the database's own system files.
+  const sizes = Array.isArray(sizesResult.data)
+    ? new Map(sizesResult.data.map((row) => [row.user_id, num(row.data_bytes)])) : null;
+  const userDataBytes = sizes ? [...sizes.values()].reduce((sum, v) => sum + v, 0) : null;
   const lastBackupAt = storageRows.reduce((latest, row) => (
     row.last_backup_at && (!latest || row.last_backup_at > latest)
       ? row.last_backup_at : latest), null);
@@ -7189,10 +7193,7 @@ async function adminSystem(ctx) {
   const storagePayload = storageRows.map((row) => {
     const hasCounts = row.records_count !== undefined && row.records_count !== null;
     const records = hasCounts ? num(row.records_count) : null;
-    const dbEstimate = hasCounts
-      ? (databaseBytes && totalRecords && records
-        ? Math.floor((databaseBytes * records) / totalRecords) : 0)
-      : null;
+    const dataBytes = sizes ? (sizes.get(row.user_id) ?? 0) : null;
     return {
       id: row.user_id, name: row.name || '', email: row.email,
       attachments_count: num(row.attachment_count),
@@ -7211,19 +7212,18 @@ async function adminSystem(ctx) {
         ? num(row.shopping_lists_count) : null,
       shopping_items: row.shopping_items_count != null
         ? num(row.shopping_items_count) : null,
-      db_estimate_bytes: dbEstimate,
+      data_bytes: dataBytes,
       total_bytes: num(row.total_bytes),
-      total_estimate_bytes: dbEstimate === null
-        ? num(row.total_bytes)
-        : num(row.attachment_bytes) + dbEstimate + num(row.backup_bytes),
+      used_bytes: dataBytes === null ? null : dataBytes + num(row.total_bytes),
     };
-  }).sort((a, b) => b.total_estimate_bytes - a.total_estimate_bytes);
+  }).sort((a, b) => num(b.used_bytes) - num(a.used_bytes));
   const notes = [
     'Supabase edition: host CPU, memory, disk and uptime belong to the '
       + 'Supabase platform and are not available to the app.',
     'Whole-server backups are managed in the Supabase Dashboard '
       + '(Database → Backups); users keep personal backups in the app.',
   ];
+  if (!sizes) notes.push('Sizes per user need the latest database update (upgrade-v14.5.0.sql).');
   if (statsResult.error) notes.push('Project statistics RPC is unavailable; counts may be incomplete.');
   return {
     users_total: profiles.length,
@@ -7234,6 +7234,9 @@ async function adminSystem(ctx) {
     users_rejected: byStatus.rejected,
     database: {
       size_bytes: databaseBytes, limit_bytes: null, used_percent: null,
+      user_data_bytes: userDataBytes,
+      system_bytes: userDataBytes === null || !databaseBytes
+        ? null : Math.max(0, databaseBytes - userDataBytes),
       records_total: stats.records_total ?? null,
       tables_count: stats.tables ? Object.keys(stats.tables).length : null,
       largest_table: null, connected: !statsResult.error,

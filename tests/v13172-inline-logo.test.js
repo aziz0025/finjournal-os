@@ -33,7 +33,7 @@ const report = {
 };
 
 test('v13.18.1 version in every copy (logo preserved)', () => {
-  assert.equal(APP_VERSION, '14.4.0');
+  assert.equal(APP_VERSION, '14.5.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -43,8 +43,8 @@ test('v13.18.1 version in every copy (logo preserved)', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.4.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14.4.0'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.5.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14.5.0'/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
 });
@@ -72,7 +72,7 @@ test('v14.4.0 manifest + index.html icon wiring', () => {
   const html = read('index.html');
   assert.match(html, /rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg"/);
   assert.match(html, /rel="apple-touch-icon" href="\.\/apple-touch-icon\.png"/);
-  assert.match(html, /name="app-version" content="14.4.0"/);
+  assert.match(html, /name="app-version" content="14.5.0"/);
 });
 
 test('v13.17.2 logo in sidebar/header, sign-in/register and Home', () => {
