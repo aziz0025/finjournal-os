@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { isTargetKind, planTone } from '../lib/planTone.js';
+import { savingsRates } from '../lib/savingsRate.js';
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, LineChart, Line, ComposedChart,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, LabelList,
@@ -762,6 +763,66 @@ export function NetAreaChart({
           strokeLinejoin="round" fill={`url(#${uid}-area)`} dot={lineDot(data.length)}
           activeDot={{ r: 5.5, fill: CH.blue, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </AreaChart>
+    </ChartCard>
+  );
+}
+
+const ratePct = (v, digits = 1) => new Intl.NumberFormat(getNumberLocale(), {
+  style: 'percent', minimumFractionDigits: digits, maximumFractionDigits: digits,
+}).format((Math.abs(v) < 0.05 ? 0 : v) / 100);
+/** What share of each month's income was left. rows: [{month,income,expense}] */
+export function SavingsRateChart({ rows, base, title = 'Savings rate' }) {
+  const uid = useUid();
+  const { months, average } = savingsRates(rows);
+  // One month far below zero would flatten all others: drawn at -100%.
+  const data = months.map((r) => ({
+    ...r, label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
+    shown: r.rate === null ? null : Math.max(-100, r.rate),
+  }));
+  const rated = data.filter((r) => r.rate !== null);
+  const best = rated.length > 1 ? rated.reduce((a, b) => (b.rate > a.rate ? b : a)) : null;
+  const worst = rated.length > 1 ? rated.reduce((a, b) => (b.rate < a.rate ? b : a)) : null;
+  const axis = niceMoneyAxis(rated.map((r) => r.shown));
+  return (
+    <ChartCard title={title} sub="How much of each month's income was left after expenses." unit="%"
+      empty={!rated.length ? 'No income recorded yet' : null}
+      emptyHint="Record income and expenses and your savings rate will chart here."
+      footer={(
+        <>
+          <div className="chart-foot-stats">
+            <span><i className="legend-dash" aria-hidden="true" />Average <strong>{ratePct(average ?? 0)}</strong></span>
+            {best && best !== worst && (
+              <>
+                <span>Best <strong className={best.rate < 0 ? 'neg' : 'pos'}>{best.tooltipLabel} · {ratePct(best.rate)}</strong></span>
+                <span>Lowest <strong className={worst.rate < 0 ? 'neg' : ''}>{worst.tooltipLabel} · {ratePct(worst.rate)}</strong></span>
+              </>
+            )}
+          </div>
+          {rated.some((r) => r.rate < -100) && (
+            <p className="muted small chart-foot-note">Months below −100% are drawn at −100%.</p>
+          )}
+        </>
+      )}>
+      <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
+        {chartDefs(uid)}
+        <CartesianGrid {...gridProps} />
+        <XAxis dataKey="label" {...xCatFor(data)} />
+        <YAxis {...yProps} {...axis} tickFormatter={(v) => ratePct(v, 0)} width={50} />
+        <Tooltip cursor={cursorBar} content={(
+          <ChartTooltip rename={() => 'Savings rate'} formatValue={(v, e, row) => ratePct(row.rate)}
+            footer={(row) => [
+              ['Income', fmtMoney(row.income, base)], ['Expenses', fmtMoney(row.expense, base)],
+              ['Left over', fmtMoney(row.left, base)],
+            ]} />
+        )} />
+        <ReferenceLine y={0} stroke={CH.axis} />
+        <Bar dataKey="shown" name="Savings rate" shape={signedBarShape('vertical', uid)} maxBarSize={28} {...ANIM}>
+          {data.map((r) => <Cell key={r.month} fill={fillOf(uid, (r.rate ?? 0) >= 0 ? 'pos' : 'neg')} />)}
+        </Bar>
+        {average !== null && average >= -100 && (
+          <ReferenceLine y={average} stroke="#e6edf5" strokeDasharray="5 5" strokeWidth={1.4} />
+        )}
+      </BarChart>
     </ChartCard>
   );
 }

@@ -83,7 +83,7 @@ function lazyChart(name, size, opts = {}) {
 }
 
 export const CashFlowChart = lazyChart('CashFlowChart', 'chart-box-lg', { title: 'Cash flow' });
-export const CompositionChart = lazyChart('CompositionChart', 'chart-box-sm', { title: 'Money composition' });
+export const SavingsRateChart = lazyChart('SavingsRateChart', '', { title: 'Savings rate', foot: true });
 export const NetAreaChart = lazyChart('NetAreaChart', '', { title: 'Net cash flow', foot: true });
 export const TrendArea = lazyChart('TrendArea', '', {
   title: 'Planned vs actual trend',

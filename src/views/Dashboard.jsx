@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Depths from '../components/Depths.jsx';
 import {
-  CashFlowChart, CompositionChart, DonutChart, NetAreaChart, TrendArea,
+  CashFlowChart, DonutChart, NetAreaChart, SavingsRateChart, TrendArea,
 } from '../components/lazyCharts.jsx';
 import { whenIdle } from '../lib/prefetch.js';
 import { directionLabel } from '../financeTypes.js';
@@ -302,9 +302,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           </div>
           <div className="dash-main-grid" style={{ marginTop: 16 }}>
             <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
-            <CompositionChart rows={normalizeDebtRows(summary.cashflow || [])} base={base}
-              title="Money composition"
-              sub="Every movement of the month, side by side." />
+            <SavingsRateChart rows={summary.cashflow || []} base={base} />
           </div>
           {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).length > 0 && (
             <div className="card" style={{ marginTop: 16 }}>
