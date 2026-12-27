@@ -50,6 +50,29 @@ function hasIgPrice(quote?: MarketQuote | null): boolean {
   return quote?.price_source === "snapshot" && typeof quote.mid === "number";
 }
 
+/** IG sends the time of a last price without its date, so on a Sunday
+ *  Friday's close looked like Saturday. Steps back to a day on which
+ *  the market traded (New York time, as the market week). */
+function lastTradedTime(iso: unknown, symbol?: string): unknown {
+  if (symbol === "BTCUSD") return iso; // trades at weekends too
+  let at = typeof iso === "string" ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(at)) return iso;
+  for (let i = 0; i < 5; i += 1) {
+    const p: Record<string, string> = {};
+    for (const part of new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", weekday: "short", month: "2-digit",
+      day: "2-digit", hour: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(at))) p[part.type] = part.value;
+    const evening = Number(p.hour) >= 17;
+    const holiday = ["12-25", "01-01"].includes(`${p.month}-${p.day}`);
+    const closed = p.weekday === "Sat" || (p.weekday === "Sun" && !evening)
+      || (holiday && (!evening || p.weekday === "Fri"));
+    if (!closed) break;
+    at -= 86_400_000;
+  }
+  return new Date(at).toISOString();
+}
+
 /** A closed market keeps the last price it had, untouched, until IG
  *  says it is open again. */
 export function keepLastWhenClosed(
@@ -59,14 +82,15 @@ export function keepLastWhenClosed(
   // No status and no price tells nothing: a closed market stays closed.
   const unknown = !quote.status && !hasIgPrice(quote) && last?.market_closed === true;
   if (!closed && !unknown) return { ...quote, market_closed: false };
-  const kept = { ...last, status: quote.status ?? last?.status, market_closed: true } as MarketQuote;
+  const kept = { ...last, status: quote.status ?? last?.status, market_closed: true,
+    update_time: lastTradedTime(last?.update_time, quote.symbol) } as MarketQuote;
   if (hasIgPrice(last)) {
     if (last!.market_closed === true) return kept;
     // Just closed. If nobody was watching near the close, IG's own
     // closing price is newer than ours.
     if (now - lastAt <= CLOSING_PRICE_MS || !hasIgPrice(quote)) return kept;
   }
-  return { ...quote, market_closed: true };
+  return { ...quote, market_closed: true, update_time: lastTradedTime(quote.update_time, quote.symbol) };
 }
 
 /** 1, 2, then 5 minutes when IG refuses; 10, 20, 40, 60 s otherwise. */

@@ -36,7 +36,7 @@ test('required MonthPickers still show a month and have no All time option', () 
 
 test('Reports period options include All time', () => {
   assert.match(reports, /\{ id: 'all', label: 'All time' \}/);
-  // Since v14.14.0 the API finds the first and last record itself.
+  // Since v14.15.0 the API finds the first and last record itself.
   assert.match(reports, /const p = \{ scope, period \};/);
   assert.doesNotMatch(reports, /3650/);
   assert.match(reports, /period === 'all' \? 'All time'/);

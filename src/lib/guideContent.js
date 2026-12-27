@@ -182,6 +182,7 @@ export const GUIDE_SECTIONS = [
     ],
     rules: [
       'Session times account for daylight-saving changes in each market’s city.',
+      'Session times follow the forex market week: Sunday 17:00 to Friday 17:00 New York time, closed on 25 December and 1 January.',
     ],
     link: { view: 'clock', label: 'Open Market Clock' },
   },

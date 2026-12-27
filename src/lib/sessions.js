@@ -17,12 +17,17 @@
  * 08:00–17:00 GMT in winter and 07:00–16:00 GMT in summer).
  * A session is open at its opening minute and closed at its closing
  * minute (08:00 open, 17:00 closed).
+ * A session is only open while the forex market itself is open
+ * (marketHours.js): on Monday morning Sydney starts with the market
+ * week, and nothing is open on 25 December or 1 January.
  *
  * Stored labels match the backend (app/sessions.py) exactly: a single
  * session name, "<A>–<B> overlap" for two or more centres, and
  * "Off-hours" when none is open. Legacy "Overlap"/"Other" remain in
  * SESSION_NAMES for manual override of older trades.
  */
+
+import { forexMarketAt } from './marketHours.js';
 
 export const SESSION_DEFS = [
   { name: 'Sydney', city: 'Sydney', timezone: 'Australia/Sydney', openHour: 7, closeHour: 16 },
@@ -92,7 +97,7 @@ export function toWallInput(value, timeZone) {
   }
 }
 
-/** Is one session definition open at this instant? */
+/** Do the local hours of a session include this instant? */
 export function isSessionOpen(def, date) {
   const p = zonedParts(date, def.timezone);
   if (p.weekday === 0 || p.weekday === 6) return false; // weekend in that centre
@@ -111,7 +116,7 @@ export function sessionsAt(date) {
   if (!d || Number.isNaN(d.getTime())) {
     return { open: [], primary: 'Off-hours', label: 'Off-hours', isOverlap: false };
   }
-  const open = SESSION_DEFS.filter((def) => isSessionOpen(def, d)).map((def) => def.name);
+  const open = !forexMarketAt(d).open ? [] : SESSION_DEFS.filter((def) => isSessionOpen(def, d)).map((def) => def.name);
   return {
     open,
     primary: open.length === 0 ? 'Off-hours'
