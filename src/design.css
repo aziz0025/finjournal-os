@@ -532,3 +532,10 @@
 @media screen and (max-width:1000px){
   .tools .tools-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* ---------- v14.11.0: source of a trade's exchange rate ---------- */
+@media screen{
+  .auto-rate-source{display:block;margin-top:4px}
+  /* A long rate warning wraps inside its card. */
+  .badge.fx-warning{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:start}
+}

@@ -496,7 +496,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           <p className={`stat-value ${toneOf(mainAmount)}`}>{fmtMoney(mainAmount, a.currency)}</p>
                           {a.currency !== base && (mainBase != null && !fxExcluded
                             ? <p className="muted small">≈ {fmtMoney(mainBase, base)}{filterActive ? ' from the filtered entries' : ' at the latest rate'}</p>
-                            : <p><span className="badge badge-pending fx-warning">No {a.currency} exchange rate for some entries — excluded from {base} totals, add a rate in Settings</span></p>)}
+                            : <p><span className="badge badge-pending fx-warning">{`No ${a.currency} exchange rate for some entries — excluded from ${base} totals, add a rate in Settings`}</span></p>)}
                           {movement && (
                             <p className="muted small">
                               {filterActive ? 'Filtered entries' : 'All entries'} · {periodLabel}:{' '}

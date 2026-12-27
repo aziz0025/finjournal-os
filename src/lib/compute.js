@@ -38,7 +38,7 @@
 import { moneyDigits, roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '14.10.0';
+export const APP_VERSION = '14.11.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -359,6 +359,7 @@ export class FxContext {
   /** Convert amount in `currency` to base; null when no rate applies. */
   toBaseOrNone(amount, currency, onDate) {
     if (amount === null || amount === undefined) return null;
+    if (num(amount) === 0) return 0; // zero needs no rate (v14.11.0)
     if (!currency || currency === this.base_currency) return num(amount);
     const rate = this.rate(currency, onDate);
     if (rate === null) {
@@ -371,6 +372,7 @@ export class FxContext {
   /** Convert a base amount into `currency`; null when no rate applies. */
   fromBaseOrNone(amount, currency, onDate) {
     if (amount === null || amount === undefined) return null;
+    if (num(amount) === 0) return 0; // zero needs no rate (v14.11.0)
     if (!currency || currency === this.base_currency) return num(amount);
     const rate = this.rate(currency, onDate);
     if (rate === null) {

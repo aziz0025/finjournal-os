@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError, fetchMarketPrices } from '../api.js';
+import { api, describeError } from '../api.js';
 import {
   browserTimezone, fmtMoney, fmtNum, fxMissingOf, parseNumber, tradeFxMissing,
   tradePnlBase,
@@ -17,9 +17,10 @@ import {
   pipMoves, pipValue, positionSize, presetFor, riskReward,
 } from '../tradingTools.js';
 import { userText } from '../lib/userText.js';
-import { convertAmount, symbolCurrencyRate } from '../lib/tradeFx.js';
+import { convertAmount } from '../lib/tradeFx.js';
 import { formatMarketDateTime } from '../lib/market.js';
 import { toolRate } from '../lib/marketRates.js';
+import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
 
 /**
  * Trading -> Tools (v9). Manual-journal companion calculators:
@@ -31,7 +32,6 @@ import { toolRate } from '../lib/marketRates.js';
  * localStorage, keyed by the signed-in user's email.
  */
 
-const RATE_REFRESH_MS = 60_000; // the server shares one Market snapshot
 const SESSIONS = ['Sydney', 'Tokyo', 'London', 'New York', 'Overlap', 'Other'];
 const n = (v) => {
   const x = parseNumber(v);
@@ -207,25 +207,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const planCurrency = planAccount ? currencyOf(planAccount) : calcCurrency;
   const planPreset = presetForSymbol(form.planSymbol) || preset;
   const needsRate = new Set([quote, planPreset.quoteCurrency, calcCurrency, planCurrency, baseCurrency]).size > 1;
-  const [market, setMarket] = useState({ snapshot: null, loading: true });
-  useEffect(() => {
-    if (!needsRate) return undefined;
-    let cancelled = false;
-    let timer = 0;
-    const run = async () => {
-      if (document.visibilityState !== 'hidden') {
-        try {
-          const snapshot = await fetchMarketPrices({ action: 'snapshot' });
-          if (!cancelled) setMarket({ snapshot, loading: false });
-        } catch { // keep the last rate; Settings is the fallback
-          if (!cancelled) setMarket((m) => ({ ...m, loading: false }));
-        }
-      }
-      if (!cancelled) timer = window.setTimeout(run, RATE_REFRESH_MS);
-    };
-    run();
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [needsRate]);
+  const market = useMarketSnapshot(needsRate);
   const rateInfo = (from, to, symbol, price) => toolRate({
     snapshot: market.snapshot, fx: rates, from, to, symbol, price,
   });
@@ -513,12 +495,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         body: {
           trading_account_id: planAccount ? planAccount.id : null,
           symbol_id: planPreset.id ?? null,
-          // The journal recalculates the risk with your dated rates; without
-          // one, the amount planned here is kept.
-          risk_auto: symbolCurrencyRate({
-            symbol: { name: form.planSymbol, currency: planPreset.quoteCurrency },
-            target: planCurrency, price: n(form.planStopLoss), fx: rates,
-          }) !== null,
+          risk_auto: true,
           session_auto: false,
           instrument: form.planSymbol,
           order_type: form.planOrderType || 'buy_limit',

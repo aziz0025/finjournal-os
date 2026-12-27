@@ -30,6 +30,13 @@ export const convertAmount = (amount, rate) => (
   amount === null || amount === undefined || rate === null
     ? null : Math.round(amount * rate * 100) / 100);
 
+/** The rate a trade's risk was recorded with: recorded risk ÷ the same risk
+    in the symbol's currency. 1:1 is an old unconverted amount, not a rate. */
+export function recordedRate(rawRisk, riskAmount) {
+  const rate = Number(riskAmount) / Number(rawRisk);
+  return Number.isFinite(rate) && rate > 0 && Math.abs(rate - 1) > 1e-6 ? rate : null;
+}
+
 /* ---------------- period filter (journal + analytics) ---------------- */
 
 export const ALL_TIME = { mode: 'all', month: '', year: '' };

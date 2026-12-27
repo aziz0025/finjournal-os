@@ -1858,6 +1858,18 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.11.0 (live rate in the trade form)
+
+Logging, editing and closing a trade uses the live Market rate when
+Settings has no exchange rate for a trade of the last 7 days. The form
+shows where the rate comes from. An edited trade keeps its recorded rate.
+
+Finance: a long exchange-rate warning stays inside its card, and an empty
+account no longer asks for a rate.
+
+Upload the files in `UPLOAD-LIST-v14.11.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.10.0 (tools in the account's currency)
 
 Trading → Tools shows every amount in the trading account's currency, for

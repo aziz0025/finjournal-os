@@ -45,7 +45,7 @@ import {
   tradeAnalytics, resolveReportPeriod, recordedPeriod, reportDays, dailyFinanceEntries, buildAiSummary,
   formatMoney,
 } from './lib/compute.js';
-import { convertAmount, symbolCurrencyRate } from './lib/tradeFx.js';
+import { convertAmount, recordedRate, symbolCurrencyRate } from './lib/tradeFx.js';
 import {
   buildTarGz, parseTarGz, parseBackupArchiveBytes, BackupArchiveError,
   normalizeArchiveEntryName, looksLikeTar, gzipBytes,
@@ -5895,10 +5895,16 @@ async function applyTradeAutomation(ctx, values, symbol, existing = null) {
         symbol, target: values.currency, price: values.stop_loss,
         date: String(values.opened_at || '').slice(0, 10), fx: await freshFx(ctx),
       }));
-      // No exchange rate: keep the recorded risk of an unchanged trade.
-      const unchanged = existing && ['entry_price', 'stop_loss', 'lot_size', 'currency', 'symbol_id']
-        .every((key) => String(existing[key] ?? '') === String(values[key] ?? ''));
-      values.risk_amount = converted ?? (unchanged ? existing.risk_amount : null);
+      // No exchange rate: keep the recorded risk of an unchanged trade,
+      // else the rate it was recorded with (v14.11.0).
+      const same = (keys) => existing
+        && keys.every((key) => String(existing[key] ?? '') === String(values[key] ?? ''));
+      const recorded = same(['currency', 'symbol_id'])
+        ? recordedRate(riskAmountFromSymbol(symbol, existing.entry_price, existing.stop_loss,
+          existing.lot_size), existing.risk_amount) : null;
+      values.risk_amount = converted
+        ?? (same(['entry_price', 'stop_loss', 'lot_size', 'currency', 'symbol_id'])
+          ? existing.risk_amount : convertAmount(risk, recorded));
     }
   }
   if (values.session_auto) {
