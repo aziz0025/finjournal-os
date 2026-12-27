@@ -459,3 +459,44 @@
   .user-size-table td,.user-size-table td .muted{white-space:normal!important}
   .user-size-table .storage-bar{min-width:0!important;width:100%}
 }
+
+/* ---------- v14.8.0 Trading ----------
+   The journal table fits its box, so the buttons have their own column
+   and never lie on the profit; narrower screens get the trade cards. */
+@media screen{
+  .journal-table{min-width:0!important}
+  .journal-table th:nth-child(1),.journal-table td:nth-child(1){width:11.5%}
+  .journal-table th:nth-child(2),.journal-table td:nth-child(2){width:17%}
+  .journal-table th:nth-child(3),.journal-table td:nth-child(3){width:12.5%}
+  .journal-table th:nth-child(4),.journal-table td:nth-child(4){width:5%}
+  .journal-table th:nth-child(5),.journal-table td:nth-child(5){width:9%}
+  .journal-table th:nth-child(6),.journal-table td:nth-child(6){width:6.5%}
+  .journal-table th:nth-child(7),.journal-table td:nth-child(7){width:11%}
+  .journal-table th:nth-child(8),.journal-table td:nth-child(8){width:12.5%}
+  .journal-table th:nth-child(9),.journal-table td:nth-child(9){width:5%}
+  .journal-table th:nth-child(10),.journal-table td:nth-child(10){width:10%}
+  .journal-table th:nth-child(10){white-space:normal}
+  .journal-table th:last-child,.journal-table td:last-child,
+  [dir="rtl"] .journal-table th:last-child,[dir="rtl"] .journal-table td:last-child{
+    position:static;background:transparent}
+  .journal-actions{flex-direction:column;align-items:stretch;gap:2px}
+  .journal-actions .btn{min-height:32px;white-space:normal;line-height:1.2}
+  .journal-entry-line{overflow:visible!important;text-overflow:clip!important}
+  .auto-rate-note{display:block;margin-top:4px}
+  .auto-rate-note>[dir]{display:inline-block}
+  .analytics-filter{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+  .analytics-filter p{grid-column:1/-1}
+}
+@media screen and (max-width:1300px){
+  .journal-table-region{display:none!important}
+  .journal-cards{display:grid!important;grid-template-columns:minmax(0,1fr);gap:14px}
+}
+@media screen and (min-width:1000px) and (max-width:1300px){
+  .journal-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media screen and (max-width:700px){
+  .tool-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tool-chip{padding:8px 4px;white-space:nowrap;overflow-wrap:normal}
+  .analytics-filter{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .analytics-filter .field:first-child{grid-column:1/-1}
+}

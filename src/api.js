@@ -45,6 +45,7 @@ import {
   tradeAnalytics, resolveReportPeriod, recordedPeriod, reportDays, dailyFinanceEntries, buildAiSummary,
   formatMoney,
 } from './lib/compute.js';
+import { convertAmount, symbolCurrencyRate } from './lib/tradeFx.js';
 import {
   buildTarGz, parseTarGz, parseBackupArchiveBytes, BackupArchiveError,
   normalizeArchiveEntryName, looksLikeTar, gzipBytes,
@@ -5885,10 +5886,20 @@ function validateTradeState(values) {
     validationError('The close time cannot be before the open time.');
   }
 }
-function applyTradeAutomation(ctx, values, symbol) {
+async function applyTradeAutomation(ctx, values, symbol, existing = null) {
   if (values.risk_auto && symbol) {
     const risk = riskAmountFromSymbol(symbol, values.entry_price, values.stop_loss, values.lot_size);
-    if (risk !== null) values.risk_amount = risk;
+    if (risk !== null) {
+      // v14.8.0: the symbol's currency becomes the trade's currency.
+      const converted = convertAmount(risk, symbolCurrencyRate({
+        symbol, target: values.currency, price: values.stop_loss,
+        date: String(values.opened_at || '').slice(0, 10), fx: await freshFx(ctx),
+      }));
+      // No exchange rate: keep the recorded risk of an unchanged trade.
+      const unchanged = existing && ['entry_price', 'stop_loss', 'lot_size', 'currency', 'symbol_id']
+        .every((key) => String(existing[key] ?? '') === String(values[key] ?? ''));
+      values.risk_amount = converted ?? (unchanged ? existing.risk_amount : null);
+    }
   }
   if (values.session_auto) {
     values.session = values.opened_at ? sessionLabelAt(new Date(values.opened_at)) : 'Other';
@@ -6014,7 +6025,7 @@ async function tradeValues(ctx, body, existing = null) {
   validateTradeState(values);
   // Manual risk wins over automation when explicitly sent.
   const riskExplicit = has(body, 'risk_amount') && !isBlank(body.risk_amount);
-  if (!riskExplicit) applyTradeAutomation(ctx, values, symbol);
+  if (!riskExplicit) await applyTradeAutomation(ctx, values, symbol, existing);
   else if (values.session_auto) {
     values.session = values.opened_at ? sessionLabelAt(new Date(values.opened_at)) : values.session;
     values.close_session = values.closed_at ? sessionLabelAt(new Date(values.closed_at)) : null;
@@ -6061,9 +6072,19 @@ function tradeDbValues(values) {
     source: 'manual',
   };
 }
+/** v14.8.0: only trades of a period (closing day, else opening day). */
+function tradesInRange(trades, query) {
+  const start = cleanDate(query.get('start'));
+  const end = cleanDate(query.get('end'));
+  if (!start && !end) return trades;
+  return trades.filter((trade) => {
+    const date = tradeEffectiveDate(trade);
+    return date && (!start || date >= start) && (!end || date <= end);
+  });
+}
 async function tradesList(ctx, query) {
   const { limit, offset } = parseLimitOffset(query);
-  let rows = await loadTrades(ctx);
+  let rows = tradesInRange(await loadTrades(ctx), query);
   const status = query.get('status');
   if (status) {
     const normalized = status === 'planned' ? 'pending' : status;
@@ -6209,14 +6230,14 @@ async function tradeTransition(ctx, id, body) {
   validateTradeState(merged);
   const symbol = await resolveSymbol(ctx, merged.instrument, merged.symbol_id);
   if (symbol) merged.symbol_id = symbol.id;
-  applyTradeAutomation(ctx, merged, symbol);
+  await applyTradeAutomation(ctx, merged, symbol, existing);
   const row = await updateRow('trades', id, tradeDbValues(merged));
   const fx = await freshFx(ctx);
   const [payload] = await serializeTrades(ctx, [mapTrade(row)], fx);
   return payload;
 }
 async function tradesAnalyticsRoute(ctx, query) {
-  let trades = await loadTrades(ctx);
+  let trades = tradesInRange(await loadTrades(ctx), query);
   const accountId = query.get('account_id') || query.get('trading_account_id');
   if (accountId) {
     await getOwned(ctx, 'trading_accounts', accountId);

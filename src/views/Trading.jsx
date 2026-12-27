@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob, asList, describeError } from '../api.js';
 import {
   browserTimezone, countLabel, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
-  fxMissingOf, numOrNull, parseNumber, pnlCurrency, pnlCurrencyLabel,
+  currentMonth, fxMissingOf, numOrNull, parseNumber, pnlCurrency, pnlCurrencyLabel,
   tradeFxMissing, tradePnlBase,
 } from '../utils.js';
 import { SESSION_NAMES, sessionForDateTime, toWallInput, wallTimeToDate } from '../sessions.js';
@@ -17,8 +17,9 @@ import {
   orderTypeOf, resultLabel, resultOf, statusLabel, tradeStatusOf,
 } from '../tradingMeta.js';
 import { createLazyView } from '../components/lazyView.jsx';
-import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
+import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 import { userText } from '../lib/userText.js';
+import { ALL_TIME, convertAmount, periodRange, ratesContext, symbolCurrencyRate } from '../lib/tradeFx.js';
 
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
@@ -105,6 +106,51 @@ function statusBadgeClass(t, status) {
   return 'badge badge-archived';
 }
 
+
+/** v14.8.0: how an automatic amount became the trade's currency. */
+function AutoRateNote({ symbol, amount, rate, currency }) {
+  if (!symbol?.currency || symbol.currency === currency || amount === null) return null;
+  return (
+    <span className="muted small auto-rate-note">
+      {rate === null
+        ? `No exchange rate from ${symbol.currency} to ${currency} for this date: add one in Settings → Exchange rates, or type the amount yourself.`
+        : <span dir="ltr" data-no-translate>{`${fmtMoney(amount, symbol.currency)} → ${fmtMoney(convertAmount(amount, rate), currency)} (1 ${symbol.currency} = ${fmtNum(rate, 5)} ${currency})`}</span>}
+    </span>
+  );
+}
+
+/** v14.8.0: all time, one month or one year — the same choice for the
+ *  journal and the analytics. A trade belongs to the day it closed
+ *  (an open or pending one to the day it was opened). */
+function PeriodFields({ period, years, onChange }) {
+  return (
+    <>
+      <Field label="Period">
+        <select value={period.mode} onChange={(e) => onChange({
+          mode: e.target.value,
+          month: period.month || currentMonth(),
+          year: period.year || String(years[0]),
+        })}>
+          <option value="all">All time</option>
+          <option value="month">Month</option>
+          <option value="year">Year</option>
+        </select>
+      </Field>
+      {period.mode === 'month' && (
+        <Field label="Month"><MonthPicker required value={period.month} ariaLabel="Choose a month"
+          onChange={(v) => v && onChange({ ...period, month: v })} /></Field>
+      )}
+      {period.mode === 'year' && (
+        <Field label="Year">
+          <select value={period.year} onChange={(e) => onChange({ ...period, year: e.target.value })}>
+            {years.map((y) => <option key={y} value={String(y)} data-no-translate>{y}</option>)}
+          </select>
+        </Field>
+      )}
+    </>
+  );
+}
+
 const EMPTY_FILTERS = { account: '', status: '', orderType: '', result: '' };
 
 export default function Trading({ user, sub, onSubChange }) {
@@ -113,6 +159,9 @@ export default function Trading({ user, sub, onSubChange }) {
   const [journalTrades, setJournalTrades] = useState([]);
   const [accounts, setAccounts] = useState([]);
   const [accountsError, setAccountsError] = useState('');
+  const [rates, setRates] = useState(null);
+  const [period, setPeriod] = useState(ALL_TIME);
+  const periodRef = useRef(ALL_TIME);
   const [symbols, setSymbols] = useState([]);
   const [symbolsLoaded, setSymbolsLoaded] = useState(false);
   const [symbolsError, setSymbolsError] = useState('');
@@ -145,9 +194,19 @@ export default function Trading({ user, sub, onSubChange }) {
     if (filters.status) params.set('status', filters.status);
     if (filters.orderType) params.set('order_type', filters.orderType);
     if (filters.result) params.set('result', filters.result);
+    const range = periodRange(periodRef.current);
+    if (range) { params.set('start', range.start); params.set('end', range.end); }
+    const asked = periodRef.current;
     const data = await api(`/trades?${params.toString()}`);
-    setJournalTrades(asList(data));
+    if (periodRef.current === asked) setJournalTrades(asList(data));
   }, []);
+
+  const analyticsPath = () => {
+    const params = new URLSearchParams(periodRange(periodRef.current) || {});
+    if (analyticsAccountRef.current) params.set('account_id', analyticsAccountRef.current);
+    const query = params.toString();
+    return `/trades/analytics${query ? `?${query}` : ''}`;
+  };
 
   // silent refreshes (after saves/movements) must not unmount the tab
   // or an open modal behind a spinner.
@@ -169,16 +228,14 @@ export default function Trading({ user, sub, onSubChange }) {
       }
       setAccountsError('');
     }
-    const analyticsPath = analyticsAccountRef.current
-      ? `/trades/analytics?account_id=${encodeURIComponent(analyticsAccountRef.current)}`
-      : '/trades/analytics';
-    const [t, a, acc, sym] = await Promise.allSettled([
-      api('/trades?limit=all'), api(analyticsPath), api('/trading-accounts'),
-      fetchSymbols(),
+    const [t, a, acc, sym, fxRates] = await Promise.allSettled([
+      api('/trades?limit=all'), api(analyticsPath()), api('/trading-accounts'),
+      fetchSymbols(), api('/exchange-rates'),
     ]);
     if (sym.status === 'fulfilled') { setSymbols(sym.value); setSymbolsError(''); }
     else setSymbolsError(describeError(sym.reason));
     setSymbolsLoaded(true);
+    if (fxRates.status === 'fulfilled') setRates(ratesContext(fxRates.value));
     if (t.status === 'fulfilled') setTrades(asList(t.value));
     if (a.status === 'fulfilled') setAnalytics(a.value);
     if (acc.status === 'fulfilled') { setAccounts(asList(acc.value)); setAccountsError(''); }
@@ -191,7 +248,7 @@ export default function Trading({ user, sub, onSubChange }) {
       analyticsAccountRef.current = '';
       setAnalyticsAccount('');
       try {
-        setAnalytics(await api('/trades/analytics'));
+        setAnalytics(await api(analyticsPath()));
         failed = [t].find((r) => r.status === 'rejected');
       } catch { /* keep original failure */ }
     }
@@ -214,20 +271,31 @@ export default function Trading({ user, sub, onSubChange }) {
     setJournalFilters(next);
     try { await fetchJournal(next); } catch (e) { setError(describeError(e)); }
   }
+  async function changePeriod(next) {
+    periodRef.current = next;
+    setPeriod(next);
+    setJournalLimit(100);
+    try {
+      const [stats] = await Promise.all([
+        api(analyticsPath()), fetchJournal(journalFiltersRef.current),
+      ]);
+      // A slower answer for an earlier choice never replaces this one.
+      if (periodRef.current === next) setAnalytics(stats);
+      setError('');
+    } catch (e) { setError(describeError(e)); }
+  }
   async function changeAnalyticsAccount(value) {
     analyticsAccountRef.current = value;
     setAnalyticsAccount(value);
     try {
-      setAnalytics(await api(value
-        ? `/trades/analytics?account_id=${encodeURIComponent(value)}`
-        : '/trades/analytics'));
+      setAnalytics(await api(analyticsPath()));
       setError('');
     } catch (e) {
       if (e?.status === 404 && value) {
         analyticsAccountRef.current = '';
         setAnalyticsAccount('');
         setError('');
-        try { setAnalytics(await api('/trades/analytics')); } catch { /* load() will surface */ }
+        try { setAnalytics(await api(analyticsPath())); } catch { /* load() will surface */ }
       } else setError(describeError(e));
     }
   }
@@ -266,10 +334,14 @@ export default function Trading({ user, sub, onSubChange }) {
   const shown = shownAll.slice(0, journalLimit);
   const base = analytics?.base_currency || userBase;
   const fxMissing = fxMissingOf(analytics);
-  const analyticsTrades = analyticsAccount
-    ? trades.filter((t) => String(t.trading_account_id ?? '') === String(analyticsAccount))
-    : trades;
-  const filtersActive = Boolean(filter || journalFilters.account || journalFilters.status
+  const range = periodRange(period);
+  const tradeDay = (t) => String(t.closed_at || t.opened_at || '').slice(0, 10);
+  const analyticsTrades = trades.filter((t) => (!analyticsAccount
+      || String(t.trading_account_id ?? '') === String(analyticsAccount))
+    && (!range || (tradeDay(t) >= range.start && tradeDay(t) <= range.end)));
+  const years = [...new Set([currentMonth().slice(0, 4), period.year,
+    ...trades.map((t) => tradeDay(t).slice(0, 4))].filter(Boolean))].sort().reverse();
+  const filtersActive = Boolean(filter || period.mode !== 'all' || journalFilters.account || journalFilters.status
     || journalFilters.orderType || journalFilters.result);
 
   // Shared by the desktop table and the narrow-screen trade cards.
@@ -326,7 +398,7 @@ export default function Trading({ user, sub, onSubChange }) {
       {tab === 'tools' ? (
         <TradingTools key={user?.email || 'default'} user={user} analytics={analytics}
           trades={trades} accounts={accounts} symbols={symbols}
-          baseCurrency={base} onPlannedSaved={() => load(true)} />
+          baseCurrency={base} rates={rates} onPlannedSaved={() => load(true)} />
       ) : loading ? <Loading /> : tab === 'accounts' ? (
         <TradingAccounts accounts={accounts} accountsError={accountsError}
           baseCurrency={base} onChanged={(deletedAccountId) => load(true, { deletedAccountId })} onNotice={setNotice} />
@@ -343,6 +415,7 @@ export default function Trading({ user, sub, onSubChange }) {
                 ))}
               </select>
             </Field>
+            <PeriodFields period={period} years={years} onChange={changePeriod} />
             <p className="muted small">
               {analyticsAccount
                 ? `Showing analytics for ${userText(accountLabel(accountById.get(String(analyticsAccount))))} only. Win rate excludes cancelled trades.`
@@ -359,6 +432,7 @@ export default function Trading({ user, sub, onSubChange }) {
               <input placeholder="Search" value={filter}
                 onChange={(e) => setFilter(e.target.value)} />
             </Field>
+            <PeriodFields period={period} years={years} onChange={changePeriod} />
             <Field label="Account">
               <select value={journalFilters.account}
                 onChange={(e) => changeJournalFilters({ ...journalFilters, account: e.target.value })}>
@@ -398,7 +472,12 @@ export default function Trading({ user, sub, onSubChange }) {
             {filtersActive && (
               <div className="field"><span>&nbsp;</span>
                 <button type="button" className="btn btn-ghost"
-                  onClick={() => { setFilter(''); changeJournalFilters(EMPTY_FILTERS); }}>
+                  onClick={() => {
+                    setFilter('');
+                    journalFiltersRef.current = EMPTY_FILTERS;
+                    setJournalFilters(EMPTY_FILTERS);
+                    changePeriod(ALL_TIME);
+                  }}>
                   Clear filters
                 </button>
               </div>
@@ -407,7 +486,7 @@ export default function Trading({ user, sub, onSubChange }) {
           {shownAll.length ? (
             <>
             <Scrollable className="journal-table-region" innerClassName="table-wrap" label="Trade journal table"><table className="journal-table">
-              <thead><tr><th>Opened</th><th>Instrument</th><th>Account</th><th>Order</th><th>Entry → Exit</th><th>Lot</th><th>SL / TP</th><th>RR</th><th>PnL</th><th>Strategy / Session</th><th>Emotions</th><th>Files</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Opened</th><th>Instrument</th><th>Entry → Exit</th><th>Lot</th><th>SL / TP</th><th>RR</th><th>PnL</th><th>Strategy / Session</th><th>Files</th><th>Actions</th></tr></thead>
               <tbody>{shown.map((t) => {
                 const status = tradeStatusOf(t);
                 const orderType = orderTypeOf(t);
@@ -420,13 +499,13 @@ export default function Trading({ user, sub, onSubChange }) {
                   <td>
                     <strong>{t.instrument}</strong>
                     <span className="journal-badges">
+                      <span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span>
                       <span className={statusBadgeClass(t, status)}>{statusLabel(status)}</span>
                       <CloseResultBadges result={result} closeReason={closeReason} />
                     </span>
+                    <div className="muted small journal-account">{accountNameOf(t)}</div>
                     {t.notes && <div className="muted small journal-notes" data-no-translate>{t.notes}</div>}
                   </td>
-                  <td className="small journal-account">{accountNameOf(t)}</td>
-                  <td><span className={`badge badge-order-${orderType}`}>{orderTypeLabel(orderType)}</span></td>
                   <td className="num-cell journal-entry">
                     <span className="journal-entry-line">{fmtNum(t.entry_price, 5)}</span>
                     <span className="journal-entry-line muted">{t.exit_price != null && status === 'closed'
@@ -435,7 +514,7 @@ export default function Trading({ user, sub, onSubChange }) {
                         : status === 'cancelled' ? '→ cancelled' : '→ open'}</span>
                   </td>
                   <td className="num-cell">{t.lot_size ?? '—'}</td>
-                  <td className="small num-cell">{t.stop_loss ?? '—'} / {t.take_profit ?? '—'}</td>
+                  <td className="small num-cell">{t.stop_loss ?? '—'}<br />{t.take_profit ?? '—'}</td>
                   <td className="num-cell">{t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`}
                     {(t.mae != null || t.mfe != null) && <div className="muted small">MAE {t.mae ?? '—'} · MFE {t.mfe ?? '—'}</div>}</td>
                   <td className={`num-cell ${toneOf(pnl)}`}>
@@ -452,8 +531,8 @@ export default function Trading({ user, sub, onSubChange }) {
                   <td className="small journal-strategy">
                     <span className="journal-strategy-name" title={userText(t.strategy) || undefined}>{userText(t.strategy) || '—'}</span>
                     <div className="muted journal-session" title={sessionRoute(t) || undefined}>{sessionRoute(t)}</div>
+                    {t.emotions && <div className="muted">{t.emotions}</div>}
                   </td>
-                  <td className="small">{t.emotions || '—'}</td>
                   <td>{tradeFiles(t)}</td>
                   <td><span className="journal-actions">{tradeActions(t, status)}</span></td>
                 </tr>);
@@ -542,14 +621,14 @@ export default function Trading({ user, sub, onSubChange }) {
       )}
 
       {editing && <TradeForm item={editing.item} accounts={accounts} symbols={symbols}
-        symbolsError={symbolsError} symbolsLoaded={symbolsLoaded} timezone={user?.timezone || browserTimezone()} base={base}
+        symbolsError={symbolsError} symbolsLoaded={symbolsLoaded} rates={rates} timezone={user?.timezone || browserTimezone()} base={base}
         onClose={() => setEditing(null)}
         onSaved={async () => { await load(true); setEditing(null); setNotice('Trade saved.'); }}
         onAttachmentsChanged={() => load(true)} />}
       {transition && (
         <TransitionModal trade={transition.trade} action={transition.action} base={base}
           account={accountById.get(String(transition.trade.trading_account_id))}
-          symbols={symbols} timezone={user?.timezone || browserTimezone()}
+          symbols={symbols} rates={rates} timezone={user?.timezone || browserTimezone()}
           onClose={() => setTransition(null)}
           onDone={() => {
             setTransition(null);
@@ -639,7 +718,7 @@ function ConfirmAction({ title, body, confirmLabel, danger, onConfirm, onCancel 
 }
 
 /** Activate a pending order / close an open trade (transition endpoint). */
-function TransitionModal({ trade, action, base, account, symbols = [], timezone, onClose, onDone }) {
+function TransitionModal({ trade, action, base, account, symbols = [], rates = null, timezone, onClose, onDone }) {
   const tz = timezone || browserTimezone();
   const now = toWallInput(new Date(), tz);
   const [form, setForm] = useState({
@@ -657,14 +736,19 @@ function TransitionModal({ trade, action, base, account, symbols = [], timezone,
   // Auto PnL suggestion from the trade's symbol (exit + lot + direction);
   // fills the field until the user types their own value.
   const symbol = findSymbol(symbols, { id: trade.symbol_id, name: trade.instrument });
-  const suggestedPnl = action === 'close' ? autoPnl({
+  const rawPnl = action === 'close' ? autoPnl({
     symbol, entry: trade.entry_price, exit: form.exit_price,
     lots: trade.lot_size, direction: directionOfOrderType(orderTypeOf(trade)),
   }) : null;
+  const pnlRate = symbolCurrencyRate({
+    symbol, target: ccy, price: parseNumber(form.exit_price),
+    date: form.closed_at.slice(0, 10), fx: rates,
+  });
+  const suggestedPnl = convertAmount(rawPnl, pnlRate);
   useEffect(() => {
-    if (pnlTouched || suggestedPnl === null) return;
-    setForm((f) => (String(suggestedPnl) === String(f.profit_loss)
-      ? f : { ...f, profit_loss: String(suggestedPnl) }));
+    if (pnlTouched) return;
+    const next = suggestedPnl === null ? '' : String(suggestedPnl);
+    setForm((f) => (next === String(f.profit_loss) ? f : { ...f, profit_loss: next }));
   }, [suggestedPnl, pnlTouched]);
   const closeSession = form.closed_at ? sessionForDateTime(form.closed_at, tz) : null;
   const closeResult = derivedResult({
@@ -729,6 +813,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], timezone,
                     )}
                   </span>
                 )}
+                <AutoRateNote symbol={symbol} amount={rawPnl} rate={pnlRate} currency={ccy} />
               </Field>
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>
@@ -760,7 +845,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], timezone,
   );
 }
 
-function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoaded = false, timezone, base, onClose, onSaved, onAttachmentsChanged }) {
+function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoaded = false, rates = null, timezone, base, onClose, onSaved, onAttachmentsChanged }) {
   const tz = timezone || browserTimezone();
   const isEdit = Boolean(item?.id);
   // New trades NEVER preselect a real account — not even the default
@@ -879,23 +964,33 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
   }
 
   /* Auto risk / RR / PnL — live from symbol + prices + lot. */
-  const computedRisk = autoRiskAmount({
+  const rawRisk = autoRiskAmount({
     symbol: selectedSymbol, entry: form.entry_price,
     stopLoss: form.stop_loss, lots: form.lot_size,
   });
+  const riskRate = symbolCurrencyRate({
+    symbol: selectedSymbol, target: form.currency, price: parseNumber(form.stop_loss),
+    date: form.opened_at.slice(0, 10), fx: rates,
+  });
+  const computedRisk = convertAmount(rawRisk, riskRate);
   const effectiveRisk = form.risk_auto ? computedRisk : numOrNull(form.risk_amount);
   const rr = rewardRiskRatio({
     entry: form.entry_price, stopLoss: form.stop_loss,
     takeProfit: form.take_profit, direction,
   });
-  const suggestedPnl = autoPnl({
+  const rawPnl = autoPnl({
     symbol: selectedSymbol, entry: form.entry_price, exit: form.exit_price,
     lots: form.lot_size, direction,
   });
+  const pnlRate = symbolCurrencyRate({
+    symbol: selectedSymbol, target: form.currency, price: parseNumber(form.exit_price),
+    date: (form.closed_at || form.opened_at).slice(0, 10), fx: rates,
+  });
+  const suggestedPnl = convertAmount(rawPnl, pnlRate);
   useEffect(() => {
-    if (status !== 'closed' || pnlTouched || suggestedPnl === null) return;
-    setForm((f) => (String(suggestedPnl) === String(f.profit_loss)
-      ? f : { ...f, profit_loss: String(suggestedPnl) }));
+    if (status !== 'closed' || pnlTouched) return;
+    const next = suggestedPnl === null ? '' : String(suggestedPnl);
+    setForm((f) => (next === String(f.profit_loss) ? f : { ...f, profit_loss: next }));
   }, [status, pnlTouched, suggestedPnl]);
 
   /* Auto session from opened_at in the user's timezone. */
@@ -1110,11 +1205,12 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
               <span className="muted small">
                 {form.risk_auto
                   ? (computedRisk !== null
-                    ? `|entry − SL| ÷ pip × pip value × lots = ${fmtMoney(computedRisk, form.currency)}`
+                    ? `|entry − SL| ÷ pip × pip value × lots = ${fmtMoney(rawRisk, selectedSymbol?.currency || form.currency)}`
                     : 'Calculated from symbol, entry, stop loss and lot size.')
                   : 'Manual override — tick Auto to recalculate from the symbol.'}
               </span>
             </span>
+            {form.risk_auto && <AutoRateNote symbol={selectedSymbol} amount={rawRisk} rate={riskRate} currency={form.currency} />}
           </div>
           <div className="field">
             <span>Risk : reward (auto)</span>
@@ -1152,6 +1248,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
                     )}
                   </span>
                 )}
+                <AutoRateNote symbol={selectedSymbol} amount={rawPnl} rate={pnlRate} currency={form.currency} />
               </Field>
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>

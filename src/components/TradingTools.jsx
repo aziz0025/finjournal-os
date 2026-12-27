@@ -17,6 +17,7 @@ import {
   pipMoves, pipValue, positionSize, presetFor, riskReward,
 } from '../tradingTools.js';
 import { userText } from '../lib/userText.js';
+import { convertAmount, symbolCurrencyRate } from '../lib/tradeFx.js';
 
 /**
  * Trading -> Tools (v9). Manual-journal companion calculators:
@@ -144,7 +145,7 @@ function GrowthSparkline({ series, currency }) {
   );
 }
 
-export default function TradingTools({ user, analytics, trades, accounts = [], symbols = [], baseCurrency = 'EUR', onPlannedSaved }) {
+export default function TradingTools({ user, analytics, trades, accounts = [], symbols = [], rates = null, baseCurrency = 'EUR', onPlannedSaved }) {
   const storageKey = `finjournal-os:trading-tools:${user?.email || 'default'}`;
   const [form, setForm] = useState(() => {
     const base = defaults(baseCurrency);
@@ -166,6 +167,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const presetForSymbol = (name) => instruments.find((p) => p.symbol === name) || null;
   const preset = presetForSymbol(form.symbol) || instruments[0];
   const quote = preset.quoteCurrency;
+  const currencyRate = (from, to) => (from ? symbolCurrencyRate({
+    symbol: { currency: from }, target: to, fx: rates,
+  }) : null);
   const calcAccount = accounts.find((a) => String(a.id) === String(form.calcAccountId)) || null;
   const planAccount = accounts.find((a) => String(a.id) === String(form.planAccountId)) || null;
   // Preselect the default account for the planner once accounts load
@@ -220,12 +224,19 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols]);
   /** Pull an account's balance + leverage into the sizing calculator. */
+  /* v14.8.0: the calculator works in the symbol's currency, so the
+     account balance is converted into it (unchanged without a rate). */
+  function balanceIn(acc, currency) {
+    const balance = acc.balance ?? acc.equity ?? acc.initial_balance ?? null;
+    const rate = currencyRate(acc.currency, currency);
+    return balance === null ? null : convertAmount(Number(balance), rate ?? 1);
+  }
   function chooseCalcAccount(value) {
     const acc = accounts.find((a) => String(a.id) === String(value));
     setForm((f) => ({
       ...f, calcAccountId: value,
       ...(acc ? {
-        balance: String(acc.balance ?? acc.equity ?? acc.initial_balance ?? f.balance),
+        balance: String(balanceIn(acc, quote) ?? f.balance),
         leverage: String(acc.leverage ?? f.leverage),
         planAccountId: f.planAccountId || String(acc.id),
       } : {}),
@@ -245,6 +256,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         contractSize: String(positiveOr(override.contractSize, p.contractSize)),
         pipSize: String(positiveOr(override.pipSize, p.pipSize)),
         lotStep: String(p.lotStep),
+        ...(calcAccount && p.quoteCurrency !== quote
+          ? { balance: String(balanceIn(calcAccount, p.quoteCurrency) ?? f.balance) } : {}),
         // Example prices only when the symbol has a known preset;
         // a custom Settings symbol keeps the prices already typed.
         ...(p.exampleEntry != null ? {
@@ -356,22 +369,31 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   }, [analytics, trades, baseCurrency]);
 
   /* ---------------- trade planner ---------------- */
+  // v14.8.0: calculator amounts (symbol currency) -> plan currency.
+  // Without a rate the plan stays in the symbol's currency.
   const planPreset = presetForSymbol(form.planSymbol) || preset;
   const planOverride = form.overrides?.[form.planSymbol] || {};
+  const planRate = symbolCurrencyRate({
+    symbol: { name: form.planSymbol, currency: planPreset.quoteCurrency },
+    target: form.planCurrency, price: n(form.planStopLoss), fx: rates,
+  });
+  const planCurrency = planRate === null ? planPreset.quoteCurrency : form.planCurrency;
+  const planBalanceRate = currencyRate(quote, planCurrency) ?? 1;
+  const planContract = positiveOr(planOverride.contractSize, planPreset.contractSize) * (planRate ?? 1);
   const planSizing = useMemo(() => positionSize({
-    balance: n(form.balance),
+    balance: convertAmount(n(form.balance), planBalanceRate),
     riskPct: form.riskMode === 'pct' ? n(form.riskPct) : 0,
-    riskAmount: form.riskMode === 'amount' ? n(form.riskAmount) : 0,
+    riskAmount: form.riskMode === 'amount' ? convertAmount(n(form.riskAmount), planBalanceRate) : 0,
     entry: n(form.planEntry), stopLoss: n(form.planStopLoss),
-    contractSize: positiveOr(planOverride.contractSize, planPreset.contractSize),
+    contractSize: planContract,
     pipSize: positiveOr(planOverride.pipSize, planPreset.pipSize),
     leverage: n(form.leverage), lotStep: planPreset.lotStep,
-  }), [form, planPreset, planOverride.contractSize, planOverride.pipSize]);
+  }), [form, planPreset, planContract, planBalanceRate, planOverride.pipSize]);
   const planRr = riskReward({
     entry: n(form.planEntry), stopLoss: n(form.planStopLoss),
     takeProfits: [n(form.planTakeProfit)].filter((p) => p > 0),
     lots: planSizing.lots,
-    contractSize: positiveOr(planOverride.contractSize, planPreset.contractSize),
+    contractSize: planContract,
   });
   const score = checklistScore(form.checklist);
 
@@ -401,7 +423,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
       `SMC checklist ${score.score}/${score.total} (${score.grade})`,
       score.done.length ? `Confirmed: ${score.done.join(', ')}` : 'Confirmed: none yet',
       score.missing.length ? `Missing: ${score.missing.join(', ')}` : 'Missing: none',
-      `Risk ${money(planSizing.actualRisk, form.planCurrency)} (${planSizing.actualRiskPct.toFixed(2)}%) · `
+      `Risk ${money(planSizing.actualRisk, planCurrency)} (${planSizing.actualRiskPct.toFixed(2)}%) · `
         + `${planSizing.lots} lots · RR ${planRr.rr ? `${planRr.rr.toFixed(2)}R` : '—'}`,
       form.planNotes.trim(),
     ].filter(Boolean).join('\n');
@@ -420,7 +442,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           entry_price: n(form.planEntry), stop_loss: n(form.planStopLoss),
           take_profit: n(form.planTakeProfit) || null,
           lot_size: planSizing.lots, risk_amount: planSizing.actualRisk,
-          currency: form.planCurrency, strategy: form.planStrategy,
+          currency: planCurrency, strategy: form.planStrategy,
           session: effectivePlanSession, notes, emotions: '',
           opened_at: new Date().toISOString(), closed_at: null,
           exit_price: null, profit_loss: null,
@@ -482,7 +504,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   {' '}· leverage {fmtLeverage(calcAccount.leverage)} pulled into the calculator.
                   {' '}<button type="button" className="btn btn-ghost btn-sm" onClick={refreshFromAccount}>Refresh</button>
                   {calcAccount.currency && calcAccount.currency !== quote
-                    ? ` Note: account currency is ${calcAccount.currency}; calculator amounts are in ${quote} — convert the balance if needed.`
+                    ? (currencyRate(calcAccount.currency, quote) === null
+                      ? ` No exchange rate from ${calcAccount.currency} to ${quote}: add one in Settings → Exchange rates, or convert the balance yourself.`
+                      : ` The balance is converted to ${quote} with your exchange rate.`)
                     : ''}
                 </span>
               )}
@@ -843,18 +867,17 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </div>
             <div className="tool-results kpi-cards" style={{ marginTop: 16 }} aria-live="polite">
               <Result hero label="Planned lot size" value={planSizing.lots ? fmtNum(planSizing.lots, 2) : '0.00'}
-                sub={`risk ${money(planSizing.actualRisk, form.planCurrency)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
+                sub={`risk ${money(planSizing.actualRisk, planCurrency)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
               <Result label="Risk : reward" value={planRr.rr ? `${planRr.rr.toFixed(2)}R` : '—'}
-                sub={planRr.targets[0] ? `profit ${money(planRr.targets[0].profit, form.planCurrency)} · break-even ${pct(planRr.breakEvenWinRate)}` : 'add a take profit'} />
+                sub={planRr.targets[0] ? `profit ${money(planRr.targets[0].profit, planCurrency)} · break-even ${pct(planRr.breakEvenWinRate)}` : 'add a take profit'} />
               <Result label="Stop distance" value={`${fmtNum(planSizing.pips, 1)} pips`}
                 sub={fmtNum(planSizing.distance, 5)} />
-              <Result label="Margin estimate" value={money(planSizing.margin, form.planCurrency)}
+              <Result label="Margin estimate" value={money(planSizing.margin, planCurrency)}
                 sub={`at 1:${form.leverage || 1}`} />
             </div>
-            {planPreset.quoteCurrency !== form.planCurrency && (
+            {planRate === null && (
               <p className="muted small" style={{ marginTop: 12 }}>
-                Note: {form.planSymbol} amounts are calculated in {planPreset.quoteCurrency};
-                the saved risk amount uses the currency selected above — convert first if they differ.
+                {`No exchange rate from ${planCurrency} to ${form.planCurrency}, so this plan is calculated and saved in ${planCurrency}.`}
               </p>
             )}
             {planSizing.warnings.map((w) => (
