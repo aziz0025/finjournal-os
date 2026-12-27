@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { gapTone, targetBarTone } from '../lib/planTone.js';
+import { planGroups } from '../lib/planSummary.js';
+import { PlanSummary } from '../components/PlanSummary.jsx';
 import { api, asList, describeError } from '../api.js';
 import {
   adherenceDisplay, adherenceItems, convertedToBase, countLabel, currentMonth,
-  differenceLabel, fmtDate, fmtMoney, fmtSignedMoney, humanLabel, monthLabel,
-  optionalId, optionalText, overallTotals, parseNumber, positiveAmountError,
+  fmtDate, fmtMoney, fmtSignedMoney, humanLabel, monthLabel,
+  optionalId, optionalText, parseNumber, positiveAmountError,
   subtypeOptions,
 } from '../utils.js';
 import {
-  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+  CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { PlannedActualChart, ProgressRing, TrendArea, VarianceChart } from '../components/charts.jsx';
 import { typeColor } from '../financeTypes.js';
 import { descriptionText, presetText, userText } from '../lib/userText.js';
@@ -109,18 +111,12 @@ export default function Planning({ user }) {
     && (kindFilter === 'all' || p.kind === kindFilter));
   const kindsPresent = PLAN_KINDS.filter((k) => plans.some((p) => p.kind === k.id && (showArchived || !p.archived)));
 
-  // Overall (monthly/yearly) plans already cover the detail plans:
-  // totals exclude them (no double-count) and they are shown apart.
-  const totals = useMemo(() => overallTotals(
-    byKind.length ? byKind : plans.filter((p) => !p.archived).map((p) => ({
-      kind: p.kind,
-      planned: Number(p.planned_base ?? p.planned_amount ?? 0),
-      actual: Number(p.actual_amount || 0),
-    }))), [byKind, plans]);
+  // One card per kind; overall (monthly/yearly) rows stay apart.
+  const groups = useMemo(() => planGroups(
+    byKind.length ? byKind : plans.filter((r) => !r.archived)), [byKind, plans]);
 
   const adherence = adherenceItems(overview?.adherence, plans);
   const fxMissing = overview?.fx_missing_currencies || [];
-  const achievedCount = plans.filter((p) => !p.archived && ['achieved', 'exceeded'].includes(p.status)).length;
 
   async function act(fn, okMessage, { rethrow = false } = {}) {
     setBusy(true); setError('');
@@ -200,26 +196,7 @@ export default function Planning({ user }) {
 
       {loading ? <Loading label="Loading plans…" /> : !overview ? null : (
         <section className="section-box page-section-box" aria-label="Planning">
-          <div className="kpi-grid kpi-cards">
-            <div className="card stat kpi-card kpi-ring-card">
-              <div className="kpi-ring-text">
-                <p className="stat-label">Plan adherence · {monthLabel(month)}</p>
-                <p className="stat-value">{`${Math.round(totals.progress)}%`}</p>
-                <p className="muted small stat-sub">{fmtMoney(totals.actual, base)} of {fmtMoney(totals.planned, base)} planned</p>
-              </div>
-              <div className="kpi-ring-side">
-                <ProgressRing percent={totals.progress} size={82} sub="of plan" />
-                <span className="kpi-ring-caption">of plan</span>
-              </div>
-            </div>
-            <Stat label="Total planned" value={fmtMoney(totals.planned, base)}
-              sub={totals.overall ? 'Detail plans only — overall plan shown separately below' : 'Across all active plans shown'} />
-            <Stat label="Total actual" value={fmtMoney(totals.actual, base)}
-              sub={`${achievedCount} plan${achievedCount === 1 ? '' : 's'} achieved or exceeded${totals.overall ? ` · overall plan actual ${fmtMoney(totals.overall.actual, base)} of ${fmtMoney(totals.overall.planned, base)} (separate, not added)` : ''}`} />
-            <Stat accent="debt" label="Difference" value={signed(totals.difference, base)}
-              tone={totals.difference > 0 ? 'pos' : totals.difference < 0 ? 'neg' : ''}
-              sub={differenceLabel(totals.difference)} />
-          </div>
+          <PlanSummary groups={groups} items={plans} base={base} />
 
           <div className="grid grid-2" style={{ marginTop: 16 }}>
             <PlannedActualChart base={base} title={`Planned vs actual by kind · ${monthLabel(month)}`}

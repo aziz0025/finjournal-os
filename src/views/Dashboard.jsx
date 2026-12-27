@@ -4,7 +4,6 @@ import Depths from '../components/Depths.jsx';
 import {
   CashFlowChart, CompositionChart, DonutChart, NetAreaChart, TrendArea,
 } from '../components/lazyCharts.jsx';
-import { ProgressRing } from '../components/progressRing.jsx';
 import { whenIdle } from '../lib/prefetch.js';
 import { directionLabel } from '../financeTypes.js';
 import { api, describeError, peekCached } from '../api.js';
@@ -12,13 +11,15 @@ import {
   selectFinanceHomeAnalytics, selectTradingHomeAnalytics,
 } from '../lib/homeAnalytics.js';
 import {
-  clampPercent, convertToBase, countLabel, currentMonth, debtMagnitude, debtSplitLabel,
+  convertToBase, countLabel, currentMonth, debtMagnitude, debtSplitLabel,
   equityChartRows, fmtHours, fmtMoney, fmtPct, fxExcludedNote, fxMissingOf, humanLabel,
-  monthLabel, normalizeBreakdown, normalizeDebtRows, overallTotals,
+  monthLabel, normalizeBreakdown, normalizeDebtRows,
   payloadNetPnlBase, statusChipClass, today,
 } from '../utils.js';
 import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
 import { SessionStrip } from './MarketClock.jsx';
+import { PlanRows } from '../components/PlanSummary.jsx';
+import { planGroups } from '../lib/planSummary.js';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { presetText, userText } from '../lib/userText.js';
 
@@ -135,22 +136,11 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
     .filter((r) => r.value > 0);
 
   const budgetRows = asRows(budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows);
-  // Overall (monthly/yearly) rows kept separate — never double-counted.
-  const sumRows = (rows, plannedKeys, actualKeys) => rows.length
-    ? overallTotals(rows.map((r) => ({
-      kind: r.kind,
-      planned: Number(firstDefined(...plannedKeys.map((k) => r[k]), 0)),
-      actual: Number(firstDefined(...actualKeys.map((k) => r[k]), 0)),
-    }))) : null;
-  const budgetSums = sumRows(asRows(budgetOverview?.by_kind).length ? asRows(budgetOverview.by_kind) : budgetRows.filter((b) => !b.archived),
-    ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
-  const budgetPlanned = num(firstDefined(budgetOverview?.total_planned, budgetOverview?.planned, budgetOverview?.totals?.planned)) ?? budgetSums?.planned ?? null;
-  const budgetActual = num(firstDefined(budgetOverview?.total_actual, budgetOverview?.actual, budgetOverview?.totals?.actual)) ?? budgetSums?.actual ?? null;
+  // Income, spending and saving each on their own, never one sum.
+  const groupsOf = (o, rows) => planGroups(asRows(o?.by_kind).length ? asRows(o.by_kind) : rows.filter((r) => !r.archived));
+  const budgetGroups = groupsOf(budgetOverview, budgetRows);
   const planRows = asRows(planOverview?.plans || planOverview?.items || planOverview?.rows);
-  const planSums = sumRows(asRows(planOverview?.by_kind).length ? asRows(planOverview.by_kind) : planRows.filter((pl) => !pl.archived),
-    ['planned', 'planned_base', 'planned_amount'], ['actual', 'actual_amount']);
-  const planPlanned = num(firstDefined(planOverview?.total_planned, planOverview?.planned, planOverview?.totals?.planned)) ?? planSums?.planned ?? null;
-  const planActual = num(firstDefined(planOverview?.total_actual, planOverview?.actual, planOverview?.totals?.actual)) ?? planSums?.actual ?? null;
+  const planGroupRows = groupsOf(planOverview, planRows);
   const workHours = num(firstDefined(
     workSummary?.month_totals?.hours, workSummary?.month_hours, workSummary?.hours_this_month,
     workSummary?.total_hours, workSummary?.totals?.hours, workSummary?.hours,
@@ -411,19 +401,8 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               <div className="card budget-card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Budgets</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('budgets')}>Open</button></div>
-                {budgetPlanned !== null ? (
-                  <>
-                    <div className="progress-ring-wrap" style={{ marginTop: 12 }}>
-                      <ProgressRing value={budgetActual ?? 0} max={budgetPlanned} sub="used" />
-                    </div>
-                    <p className="app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}><strong>{fmtMoney(budgetActual ?? 0, base)}</strong>
-                      <span className="muted"> of {fmtMoney(budgetPlanned, base)} planned</span></p>
-                    <Progress value={budgetActual ?? 0} max={budgetPlanned} />
-                    <p className="muted small" style={{ marginTop: 8 }}>
-                      {budgetPlanned > 0 ? `${Math.round(clampPercent(((budgetActual ?? 0) / budgetPlanned) * 100))}% used` : ''}
-                      {budgetRows.length ? ` · ${countLabel(budgetRows.length, 'budget')}` : ''}
-                    </p>
-                  </>
+                {budgetGroups.length ? (
+                  <PlanRows groups={budgetGroups} base={base} />
                 ) : <p className="muted small" style={{ marginTop: 12 }}>{budgetRows.length ? countLabel(budgetRows.length, 'active budget') : 'No budgets yet — set one up to track planned vs actual.'}</p>}
                 {budgetRows.slice(0, 3).map((b, i) => (
                   <div className="list-item" key={b.id || i}>
@@ -438,16 +417,8 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               <div className="card plan-card app-card">
                 <div className="row"><h3 style={{ margin: 0 }}>Planning</h3><span className="spacer" />
                   <button className="btn btn-ghost btn-sm" onClick={() => go('planning')}>Open</button></div>
-                {planPlanned !== null ? (
-                  <>
-                    <p className="app-card-figure kpi-value-wrap" style={{ marginTop: 12 }}><strong>{fmtMoney(planActual ?? 0, base)}</strong>
-                      <span className="muted"> actual of {fmtMoney(planPlanned, base)} planned</span></p>
-                    <Progress value={planActual ?? 0} max={planPlanned} />
-                    <p className="muted small" style={{ marginTop: 8 }}>
-                      Difference {fmtMoney((planActual ?? 0) - planPlanned, base)}
-                      {planRows.length ? ` · ${countLabel(planRows.length, 'plan')}` : ''}
-                    </p>
-                  </>
+                {planGroupRows.length ? (
+                  <PlanRows groups={planGroupRows} base={base} />
                 ) : <p className="muted small" style={{ marginTop: 12 }}>{planRows.length ? countLabel(planRows.length, 'active plan') : 'No plans yet — plan income, expenses and saving ahead.'}</p>}
                 {planRows.slice(0, 3).map((pl, i) => (
                   <div className="list-item" key={pl.id || i}>
@@ -491,7 +462,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 {asRows(shoppingOverview.open_lists).slice(0, 3).map((list) => (
                   <div className="list-item" key={list.id}>
                     <span>{userText(list.name)}</span>
-                    <strong>{list.remaining_items} left</strong>
+                    <strong>{`${list.remaining_items} remaining`}</strong>
                   </div>
                 ))}
               </div>

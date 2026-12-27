@@ -69,6 +69,8 @@ import { moneyDigits } from './roundMoney.js';
 import {
   getDirection, getLanguage, getNumberLocale, shortMonthYear, translateText,
 } from './i18n.js';
+import { gapTone } from './planTone.js';
+import { planGroups, planGroupText } from './planSummary.js';
 import { presetText, userText } from './userText.js';
 import { fmtDate as localeFmtDate } from './money.js';
 import { debtMagnitude } from '../utils.js';
@@ -1227,13 +1229,12 @@ function executiveCards(report, base) {
   if (!fin && !trading) {
     for (const [section, label] of [[report.budgets, 'Budgets'], [report.planning, 'Planning']]) {
       if (section) {
-        cards.push(
-          { label: `${label} planned`, value: fmtMoney(section.planned, base) },
-          { label: `${label} actual`, value: fmtMoney(section.actual, base) },
-          {
-            label: `${label} remaining`, value: fmtSigned(section.remaining, base),
-          },
-        );
+        for (const g of planGroups(section.by_kind || section.items)) {
+          cards.push({
+            label: `${translateText(label)} · ${translateText(g.label)}`,
+            value: fmtMoney(g.actual, base), sub: planGroupText(g, base),
+          });
+        }
       }
     }
     const shopping = report.shopping;
@@ -1733,19 +1734,13 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
   // kept on one page; only a table taller than a page splits.
   layout.block((l) => { const layout = l;
   layout.heading(number, title);
-  const difference = (num(section.actual) || 0) - (num(section.planned) || 0);
-  layout.kpiCards([
-    { label: 'Planned', value: fmtMoney(section.planned, base) },
-    { label: 'Actual', value: fmtMoney(section.actual, base) },
-    {
-      label: 'Difference (actual - planned)', value: fmtSigned(difference, base),
-      sub: `Remaining ${fmtSigned(section.remaining, base)}`,
-    },
-    {
-      label: 'Progress',
-      value: fmtPct(section.progress_percent ?? section.progress),
-    },
-  ], 4);
+  // Income, spending and saving each on their own, never one sum.
+  const groups = planGroups(section.by_kind || section.items);
+  if (groups.length) {
+    layout.kpiCards(groups.map((g) => ({
+      label: g.label, value: fmtMoney(g.actual, base), sub: planGroupText(g, base),
+    })), 3);
+  }
   const items = section.items || section[detailKey] || [];
   if (!items.length) {
     layout.paragraph(`No ${title.toLowerCase()} in this period.`, { color: INK });
@@ -1761,7 +1756,10 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
         titleCase(item.kind),
         fmtNum(item.planned_base ?? item.planned),
         fmtNum(item.actual_amount ?? item.actual),
-        { text: fmtSigned(item.remaining), color: toneColor(item.remaining) },
+        {
+          text: fmtSigned(item.remaining),
+          color: { pos: POS, neg: NEG }[gapTone(item.kind, -(num(item.remaining) || 0))] || INK,
+        },
         fmtPct(item.progress_percent ?? item.progress),
         {
           text: status,
@@ -1775,7 +1773,7 @@ function budgetLikeSection(layout, section, base, number, title, detailKey) {
     [0.24, 0.13, 0.13, 0.13, 0.13, 0.11, 0.13],
     {
       align: ['left', 'left', 'right', 'right', 'right', 'right', 'left'],
-      totals: ['Total', '', fmtNum(section.planned), fmtNum(section.actual),
+      totals: groups.length > 1 ? undefined : ['Total', '', fmtNum(section.planned), fmtNum(section.actual),
         fmtSigned(section.remaining), '', ''],
     },
   );
@@ -2228,6 +2226,9 @@ export function buildReportEmail(
   report, name, filename, appendixNote = '', logoUrl = '',
 ) {
   const tr = translateText;
+  // One line per kind of plan: actual of planned.
+  const planLines = (title, section) => planGroups(section.by_kind || section.items)
+    .map((g) => [`${title} · ${tr(g.label)}`, `${money(g.actual)} / ${money(g.planned)}`]);
   const base = report.base_currency || '';
   const period = report.period || {};
   const range = tr(`${localeFmtDate(period.start)} to ${localeFmtDate(period.end)}`);
@@ -2264,12 +2265,10 @@ export function buildReportEmail(
       [tr('Closed trades'), tr(`${trading.closed_trades ?? 0} of ${trading.total_trades ?? 0}`)]);
   }
   if (report.budgets) {
-    rows.push([tr('Budgets planned / actual'),
-      `${money(report.budgets.planned)} / ${money(report.budgets.actual)}`]);
+    rows.push(...planLines(tr('Budgets'), report.budgets));
   }
   if (report.planning) {
-    rows.push([tr('Planning planned / actual'),
-      `${money(report.planning.planned)} / ${money(report.planning.actual)}`]);
+    rows.push(...planLines(tr('Planning'), report.planning));
   }
   if (report.shopping) {
     const shopping = report.shopping;

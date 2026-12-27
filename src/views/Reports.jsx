@@ -13,6 +13,7 @@ import {
 import { DateInput, Empty, ErrorBox, Field, Icon, Loading, MonthPicker, SectionHead, Stat, toneOf, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart, DonutChart, MonthlyBars, BreakdownChart } from '../components/charts.jsx';
 import { presetText, userText } from '../lib/userText.js';
+import { planGroups, planGroupText } from '../lib/planSummary.js';
 import { tradeEffectiveDate } from '../lib/compute.js';
 import { getLanguage, getNumberLocale, translateText } from '../lib/i18n.js';
 
@@ -1143,6 +1144,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
   // Summary cards wire from totals/section/grouped summary/detail
   // rows (v11.1) — the grouped summary alone left them showing "—".
   const { planned, actual, difference } = reportSectionTotals(section, rows);
+  const groups = work ? [] : planGroups(asList(section?.by_kind).length ? asList(section.by_kind) : rows);
   const sumRows = (keys) => rows.reduce((s, r) => s
     + (Number(keys.map((k) => r?.[k]).find((v) => v != null)) || 0), 0);
   const workedHours = firstDefined(totals.worked_hours, totals.hours, totals.total_hours)
@@ -1221,7 +1223,10 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
               <Stat accent="trading" label="Shifts (work only)" value={shiftCount}
                 sub={`${countLabel(entryCount, 'entry', 'entries')} in total, incl. leave and holidays${unpaidCount ? ` · ${countLabel(unpaidCount, 'unpaid day')}` : ''}`} />
             </>
-          ) : (
+          ) : groups.length ? groups.map((g) => (
+            <Stat key={g.id} label={g.label} value={fmtMoney(g.actual, base)} tone={g.tone}
+              sub={planGroupText(g, base)} />
+          )) : (
             <>
               <Stat accent="trading" label="Planned" value={planned !== undefined ? fmtMoney(planned, base) : '—'}
                 sub={rows.length ? `Across ${countLabel(rows.length, title === 'Budgets' ? 'budget' : 'plan')}` : undefined} />

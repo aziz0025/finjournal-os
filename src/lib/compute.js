@@ -40,7 +40,7 @@ import { getNumberLocale } from './i18n.js';
 import { forexMarketAt, openPart } from './marketHours.js';
 import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.16.0';
+export const APP_VERSION = '14.17.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -1119,8 +1119,8 @@ export function serializeBudget(budget, context, fx, today) {
   } else {
     progress = plannedBase === 0 ? (actual > 0 ? 100 : 0) : (actual / plannedBase) * 100;
     if (BUDGET_TARGET_KINDS.includes(kind)) {
-      status = progress >= 100 ? 'target_reached'
-        : progress >= alertThreshold ? 'near_limit' : 'on_track';
+      // Coming close to a target is good news, never "near the limit".
+      status = progress >= 100 ? 'target_reached' : 'on_track';
     } else if (actual > plannedBase) {
       status = 'exceeded';
       alerts.push('Budget exceeded.');
