@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.9.0 (short trade cards)
+
+On phones and iPads a trade card shows symbol, result, day, prices and
+profit. One touch opens the details and the buttons.
+
+Upload the files in `UPLOAD-LIST-v14.9.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.8.0 (Trading: right currency, period, journal table)
 
 - Automatic profit/loss and risk are converted from the symbol's

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiBlob, asList, describeError } from '../api.js';
 import {
-  browserTimezone, countLabel, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
+  browserTimezone, countLabel, fmtDate, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
   currentMonth, fxMissingOf, numOrNull, parseNumber, pnlCurrency, pnlCurrencyLabel,
   tradeFxMissing, tradePnlBase,
 } from '../utils.js';
@@ -179,6 +179,12 @@ export default function Trading({ user, sub, onSubChange }) {
   const [gallery, setGallery] = useState(null); // {trade, items, index}
   const [filter, setFilter] = useState('');
   const [journalFilters, setJournalFilters] = useState(EMPTY_FILTERS);
+  const [openCards, setOpenCards] = useState(() => new Set()); // trade cards showing their details
+  const toggleCard = (id) => setOpenCards((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
   const [journalLimit, setJournalLimit] = useState(100);
   const TRADING_TABS = ['accounts', 'analytics', 'journal', 'tools'];
   const [tab, setTabState] = useState(TRADING_TABS.includes(sub) ? sub : 'accounts');
@@ -553,7 +559,9 @@ export default function Trading({ user, sub, onSubChange }) {
                   </div>
                 );
                 return (
-                  <article className="card trade-card" key={t.id}>
+                  <article className={`card trade-card${openCards.has(t.id) ? ' is-open' : ''}`} key={t.id}>
+                    <button type="button" className="trade-card-toggle" aria-expanded={openCards.has(t.id)}
+                      onClick={() => toggleCard(t.id)}>
                     <div className="trade-card-head">
                       <div>
                         <span className="trade-symbol">{t.instrument}</span>
@@ -578,6 +586,13 @@ export default function Trading({ user, sub, onSubChange }) {
                         )}
                       </div>
                     </div>
+                    <div className="trade-card-summary">
+                      <span>{fmtDate(t.closed_at || t.opened_at)}</span>
+                      <span dir="ltr" data-no-translate>{fmtNum(t.entry_price, 5)}{t.exit_price != null && status === 'closed' && <> → {fmtNum(t.exit_price, 5)}</>}</span>
+                      <span className="trade-card-more"><span>Details</span><Icon name={openCards.has(t.id) ? 'chevronUp' : 'chevronDown'} size={16} /></span>
+                    </div>
+                    </button>
+                    {openCards.has(t.id) && (<>
                     <div className="trade-card-grid">
                       {field('Entry', fmtNum(t.entry_price, 5))}
                       {field('Exit', t.exit_price != null && status === 'closed'
@@ -604,6 +619,7 @@ export default function Trading({ user, sub, onSubChange }) {
                       <div>{tradeFiles(t)}</div>
                     ) : null}
                     <div className="trade-card-actions">{tradeActions(t, status)}</div>
+                    </>)}
                   </article>
                 );
               })}
