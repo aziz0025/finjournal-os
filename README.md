@@ -1858,6 +1858,19 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.7.0 (report buttons in three languages)
+
+- The PDF (download, email, print on iPad/iPhone) is fully German or
+  Persian; Persian is right-to-left with its own typeface
+  (`src/lib/pdf-font-fa.js`, Vazirmatn, SIL OFL 1.1, made by
+  `scripts/build-pdf-font.py`), loaded only when needed.
+- Desktop print shows every chart, once.
+- CSV files hold category and account names instead of ids, in the
+  app's language. Trades CSV follows the chosen period.
+
+Upload the files in `UPLOAD-LIST-v14.7.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.6.0 (reports: days of the month, real all time)
 
 The Cash flow chart of a one-month report (page, print and PDF) shows

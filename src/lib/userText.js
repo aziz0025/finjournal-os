@@ -32,6 +32,7 @@ export function presetText(value) {
   if (value === null || value === undefined || value === '') return '';
   const text = String(value);
   if (PRESET_NAMES.has(text)) return text;
+  if (PRESET_NAMES.has(text.replace(/ \(no subtype\)$/, ''))) return text;
   const parts = text.split(' · ');
   if (parts.length > 1 && PRESET_NAMES.has(parts[0])) return parts.map(presetText).join(' · ');
   return userText(text);

@@ -67,13 +67,29 @@
 
 import { moneyDigits } from './roundMoney.js';
 import {
-  getDirection, getLanguage, getNumberLocale, translateText,
+  getDirection, getLanguage, getNumberLocale, shortMonthYear, translateText,
 } from './i18n.js';
 import { presetText, userText } from './userText.js';
 import { fmtDate as localeFmtDate } from './money.js';
+import { debtMagnitude } from '../utils.js';
 import {
   REPORT_LOGO_HEIGHT, REPORT_LOGO_JPEG_BASE64, REPORT_LOGO_WIDTH,
 } from './report-logo.js';
+import { hasPersian, visualRuns } from './pdf-persian.js';
+
+/* The Persian font (v14.7.0) is only loaded for a report that needs
+ * it. Without it the PDF of فارسی stays English, as before. */
+let persianFont = null;
+export async function loadPdfFont(report) {
+  if (!persianFont && (getLanguage() === 'fa' || hasPersian(JSON.stringify(report)))) {
+    persianFont = (await import('./pdf-font-fa.js')).default;
+  }
+}
+const isPersianPdf = () => getLanguage() === 'fa' && Boolean(persianFont);
+const pdfLanguage = () => (isPersianPdf() ? 'fa' : getLanguage() === 'de' ? 'de' : 'en');
+const numberLocale = () => ({ de: 'de-DE', fa: 'fa-IR', en: 'en-GB' })[pdfLanguage()];
+/** Capitals of the translated label (a label in capitals has no translation). */
+const capitals = (label) => READY + sanitizePdfText(label).toUpperCase();
 
 const PAGE_W = 595.28; // A4 portrait
 const PAGE_H = 841.89;
@@ -149,7 +165,7 @@ function fmtNum(value, decimals = 2, maxDecimals = decimals) {
   const n = num(value);
   if (n === null) return '-';
   const rounded = Number(n.toFixed(maxDecimals)) + 0; // normalise -0.00
-  return rounded.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', {
+  return rounded.toLocaleString(numberLocale(), {
     minimumFractionDigits: decimals, maximumFractionDigits: maxDecimals,
   });
 }
@@ -162,10 +178,11 @@ function fmtSigned(value, currency) {
   return `${sign}${fmtNum(n, 2, moneyDigits(currency))}${currency ? ` ${currency}` : ''}`;
 }
 const fmtPct = (value) => (num(value) === null ? '-' : `${fmtNum(value)}%`);
+const fmtCount = (value) => (num(value) || 0).toLocaleString(numberLocale());
 function fmtPrice(value) {
   const n = num(value);
   if (n === null) return '-';
-  return n.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 5 });
+  return n.toLocaleString(numberLocale(), { maximumFractionDigits: 5 });
 }
 const fmtHours = (value) => (num(value) === null ? '-' : `${fmtNum(value)} h`);
 /** Compact axis money: 950 EUR / 1.3k EUR / 1.24M EUR (sign kept). */
@@ -174,9 +191,9 @@ function fmtCompact(value, currency) {
   if (n === null) return '-';
   const abs = Math.abs(n);
   let short;
-  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 2 })}M`;
-  else if (abs >= 1000) short = `${(n / 1000).toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: 1 })}k`;
-  else short = n.toLocaleString(getLanguage() === 'de' ? 'de-DE' : 'en-GB', { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
+  if (abs >= 1e6) short = `${(n / 1e6).toLocaleString(numberLocale(), { maximumFractionDigits: 2 })}M`;
+  else if (abs >= 1000) short = `${(n / 1000).toLocaleString(numberLocale(), { maximumFractionDigits: 1 })}k`;
+  else short = n.toLocaleString(numberLocale(), { maximumFractionDigits: abs < 10 && abs % 1 !== 0 ? 1 : 0 });
   return currency ? `${short} ${currency}` : short;
 }
 const toneColor = (value) => (num(value) > 0 ? POS : num(value) < 0 ? NEG : INK);
@@ -185,12 +202,14 @@ const toneColor = (value) => (num(value) > 0 ? POS : num(value) < 0 ? NEG : INK)
 export function formatReportDate(value) {
   const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return String(value || '');
+  if (isPersianPdf()) return localeFmtDate(match[0]);
   const months = getLanguage() === 'de' ? MONTHS_DE : MONTHS;
   const month = months[Number(match[2]) - 1];
   return month ? `${match[3]}/${month}/${match[1]}` : String(value);
 }
 function monthLabel(key, label) {
   const match = String(key || '').match(/^(\d{4})-(\d{2})/);
+  if (match && isPersianPdf()) return shortMonthYear(Number(match[1]), Number(match[2]));
   const names = getLanguage() === 'de' ? MONTH_NAMES_DE : MONTH_NAMES;
   if (match && names[Number(match[2]) - 1]) {
     return `${names[Number(match[2]) - 1]} ${match[1]}`;
@@ -199,6 +218,7 @@ function monthLabel(key, label) {
 }
 const shortMonth = (key) => {
   const match = String(key || '').match(/^(\d{4})-(\d{2})/);
+  if (match && isPersianPdf()) return shortMonthYear(Number(match[1]), Number(match[2]));
   const months = getLanguage() === 'de' ? MONTHS_DE : MONTHS;
   return match && months[Number(match[2]) - 1]
     ? `${months[Number(match[2]) - 1]} '${match[1].slice(2)}` : String(key || '');
@@ -235,13 +255,21 @@ const statusLabel = (value) => ({
 // WinAnsi-safe text: smart punctuation becomes plain ASCII (hyphens,
 // straight quotes), the middle dot and Latin-1 letters are kept and
 // encoded as single WinAnsi bytes below.
+// A line that is translated already starts with this mark: translating
+// its pieces again mixed the languages ("converted bis base").
+const READY = '\u2060';
 export function sanitizePdfText(value) {
-  // v13.17.9: the formal PDF follows Deutsch; فارسی keeps the
-  // English PDF because built-in Helvetica/WinAnsi cannot draw
-  // Persian script (it would become "?"). Print/CSV/email do
-  // follow فارسی. User names that match no label stay unchanged.
-  const source = getLanguage() === 'de'
-    ? translateText(String(value ?? '')) : String(value ?? '');
+  const raw = String(value ?? '');
+  if (raw.startsWith(READY)) return raw.slice(1);
+  const language = pdfLanguage();
+  let source = language === 'en' ? raw : translateText(raw);
+  // The app writes these sentences with a long dash.
+  if (language !== 'en' && source === raw && raw.includes(' - ')) source = translateText(raw.replace(/ - /g, ' — '));
+  if (language === 'fa' && source !== raw) {
+    // Persian digits, but never inside a name such as N26.
+    source = source.replace(/(?<![A-Za-z0-9_@.-])\d+(?![A-Za-z0-9_@])/g,
+      (digits) => digits.replace(/\d/g, (d) => String.fromCharCode(0x6F0 + Number(d))));
+  }
   return source
     .replace(/[\u2068\u2069]/g, '') // userText() marks
     .replace(/[‐-―−]/g, '-')
@@ -253,7 +281,9 @@ export function sanitizePdfText(value) {
     .replace(/→/g, '->')
     .replace(/≤/g, '<=').replace(/≥/g, '>=')
     .replace(/ /g, ' ')
-    .replace(/[^\x20-\x7E\xA0-\xFF€]/g, '?');
+    .replace(/[\u200d-\u200f\u202a-\u202e\u2066-\u2067]/g, '')
+    .replace(persianFont ? /[^\x20-\x7E\xA0-\xFF€\u0600-\u06FF\u200c]/g
+      : /[^\x20-\x7E\xA0-\xFF€]/g, '?');
 }
 const WINANSI_EXTRA = { '€': 0x80 };
 function pdfString(value) {
@@ -265,6 +295,13 @@ function pdfString(value) {
     else out += ch;
   }
   return `(${out})`;
+}
+
+/** Document title: UTF-16 when it is not plain Latin text. */
+function infoString(value) {
+  const clean = sanitizePdfText(value);
+  if (!hasPersian(clean)) return pdfString(READY + clean);
+  return `<feff${[...clean].map((ch) => ch.charCodeAt(0).toString(16).padStart(4, '0')).join('')}>`;
 }
 
 /* Helvetica / Helvetica-Bold advance widths (units per 1000 em) for
@@ -283,17 +320,57 @@ const WIDTHS = {
     556, 611, 611, 278, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556,
     333, 611, 556, 722, 556, 556, 500, 334, 280, 334, 584],
 };
-function textWidth(text, size, font = 'F1', tracking = 0) {
+const latinWidth = (text, font) => {
   const widths = WIDTHS[font] || WIDTHS.F1;
-  const clean = sanitizePdfText(text);
   let total = 0;
-  for (const ch of clean) {
+  for (const ch of text) {
     const code = ch.codePointAt(0);
     total += code >= 32 && code <= 126 ? widths[code - 32] : 556;
   }
-  return (total / 1000) * size + tracking * Math.max(0, clean.length - 1);
+  return total;
+};
+const persianGlyphs = (text, font) => {
+  const { glyphs } = persianFont[font === 'F2' ? 'F4' : 'F3'];
+  return [...text].map((ch) => glyphs[ch] || [0, 0]);
+};
+/** The line as it is drawn: runs with their font, width and content. */
+function lineRuns(clean, size, font, tracking) {
+  if (!persianFont || !hasPersian(clean)) {
+    return [{
+      font, content: pdfString(READY + clean),
+      width: (latinWidth(clean, font) / 1000) * size + tracking * Math.max(0, clean.length - 1),
+      tracking,
+    }];
+  }
+  return visualRuns(clean, isPersianPdf()).map(({ text, persian }) => {
+    if (!persian) {
+      return { font, content: pdfString(READY + text), width: (latinWidth(text, font) / 1000) * size };
+    }
+    const glyphs = persianGlyphs(text, font);
+    return {
+      font: font === 'F2' ? 'F4' : 'F3',
+      content: `<${glyphs.map(([id]) => id.toString(16).padStart(4, '0')).join('')}>`,
+      width: (glyphs.reduce((total, [, width]) => total + width, 0) / 1000) * size,
+    };
+  });
+}
+function textWidth(text, size, font = 'F1', tracking = 0) {
+  return lineRuns(sanitizePdfText(text), size, font, tracking)
+    .reduce((total, run) => total + run.width, 0);
+}
+/** PDF operators for one clean line at x, baseline y. */
+function textOps(clean, x, y, { size, font, color, tracking = 0 }) {
+  let at = x;
+  return lineRuns(clean, size, font, tracking).map((run) => {
+    const op = `BT /${run.font} ${size} Tf ${run.tracking || 0} Tc ${rgb(color)} rg `
+      + `${at.toFixed(1)} ${y.toFixed(1)} Td ${run.content} Tj ET`;
+    at += run.width;
+    return op;
+  }).join('\n');
 }
 function wrapText(text, maxWidth, size, font = 'F1', tracking = 0) {
+  // Every piece is measured and returned as ready: translated once.
+  const widthOf = (piece) => textWidth(READY + piece, size, font, tracking);
   const words = sanitizePdfText(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [''];
   const lines = [];
@@ -301,9 +378,12 @@ function wrapText(text, maxWidth, size, font = 'F1', tracking = 0) {
   const pushLongWord = (word) => {
     // A single over-long word is hard-split, never clipped.
     let rest = word;
-    while (textWidth(rest, size, font, tracking) > maxWidth && rest.length > 1) {
+    while (widthOf(rest) > maxWidth && rest.length > 1) {
       let cut = rest.length - 1;
-      while (cut > 1 && textWidth(rest.slice(0, cut), size, font, tracking) > maxWidth) cut -= 1;
+      while (cut > 1 && widthOf(rest.slice(0, cut)) > maxWidth) cut -= 1;
+      // Better after a hyphen than in the middle of a syllable.
+      const hyphen = rest.lastIndexOf('-', cut - 1);
+      if (hyphen > 2) cut = hyphen + 1;
       lines.push(rest.slice(0, cut));
       rest = rest.slice(cut);
     }
@@ -311,21 +391,21 @@ function wrapText(text, maxWidth, size, font = 'F1', tracking = 0) {
   };
   for (const word of words) {
     const candidate = line ? `${line} ${word}` : word;
-    if (textWidth(candidate, size, font, tracking) <= maxWidth) {
+    if (widthOf(candidate) <= maxWidth) {
       line = candidate;
     } else {
       if (line) lines.push(line);
-      line = textWidth(word, size, font, tracking) > maxWidth ? pushLongWord(word) : word;
+      line = widthOf(word) > maxWidth ? pushLongWord(word) : word;
     }
   }
   if (line) lines.push(line);
-  return lines.length ? lines : [''];
+  return lines.length ? lines.map((piece) => READY + piece) : [''];
 }
 const truncate = (text, maxWidth, size, font = 'F1') => {
-  const clean = sanitizePdfText(text);
+  const clean = READY + sanitizePdfText(text);
   if (textWidth(clean, size, font) <= maxWidth) return clean;
   let cut = clean;
-  while (cut.length > 1 && textWidth(`${cut}...`, size, font) > maxWidth) {
+  while (cut.length > 2 && textWidth(`${cut}...`, size, font) > maxWidth) {
     cut = cut.slice(0, -1);
   }
   return `${cut}...`;
@@ -380,6 +460,17 @@ class Layout {
     this.bottom = BOTTOM; // measure passes raise this to a tall page
     this.pending = []; // deferred heading/intro, kept with next block
     this.blockDepth = 0;
+    this.rtl = isPersianPdf(); // فارسی: the page is mirrored
+  }
+
+  /** Left edge of something `width` wide, mirrored in فارسی. */
+  left(x, width = 0) { return this.rtl ? PAGE_W - x - width : x; }
+
+  /** Charts run from left to right in every language, as on screen. */
+  chart(draw) {
+    const { rtl } = this;
+    this.rtl = false;
+    try { draw(); } finally { this.rtl = rtl; }
   }
 
   /** Scaled spacing. */
@@ -467,7 +558,8 @@ class Layout {
     try { run(this); } finally { this.density = base; }
   }
 
-  rect(x, top, width, height, fill, stroke = null, lineWidth = 0.5) {
+  rect(x0, top, width, height, fill, stroke = null, lineWidth = 0.5) {
+    const x = this.left(x0, width);
     const y = PAGE_H - top - height;
     let op = '';
     if (fill) op += `${rgb(fill)} rg `;
@@ -477,7 +569,8 @@ class Layout {
     this.page.ops.push(op);
   }
 
-  roundedRect(x, top, width, height, radius, fill, stroke = null, lineWidth = 0.6) {
+  roundedRect(x0, top, width, height, radius, fill, stroke = null, lineWidth = 0.6) {
+    const x = this.left(x0, width);
     const r = Math.min(radius, width / 2, height / 2);
     const y0 = PAGE_H - top - height; // bottom
     const y1 = PAGE_H - top; // top
@@ -501,8 +594,8 @@ class Layout {
   line(x1, top1, x2, top2, color = BORDER, width = 0.5, dash = null) {
     this.page.ops.push(
       `${rgb(color)} RG ${width} w ${dash ? `[${dash}] 0 d ` : ''}`
-      + `${x1.toFixed(1)} ${(PAGE_H - top1).toFixed(1)} m `
-      + `${x2.toFixed(1)} ${(PAGE_H - top2).toFixed(1)} l S${dash ? ' [] 0 d' : ''}`,
+      + `${this.left(x1).toFixed(1)} ${(PAGE_H - top1).toFixed(1)} m `
+      + `${this.left(x2).toFixed(1)} ${(PAGE_H - top2).toFixed(1)} l S${dash ? ' [] 0 d' : ''}`,
     );
   }
 
@@ -516,7 +609,8 @@ class Layout {
     this.page.ops.push(ops.join(' '));
   }
 
-  circle(cx, top, radius, fill, stroke = null, lineWidth = 0.8) {
+  circle(cx0, top, radius, fill, stroke = null, lineWidth = 0.8) {
+    const cx = this.left(cx0);
     const cy = PAGE_H - top;
     const k = radius * 0.5523;
     const p = (px, py) => `${px.toFixed(1)} ${py.toFixed(1)}`;
@@ -533,7 +627,8 @@ class Layout {
   }
 
   /** Donut slice between two angles (radians, 0 = east, CCW positive). */
-  donutSlice(cx, top, rOuter, rInner, a0, a1, fill) {
+  donutSlice(cx0, top, rOuter, rInner, a0, a1, fill) {
+    const cx = this.left(cx0);
     const cy = PAGE_H - top;
     const steps = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 36)));
     const point = (r, a) => `${(cx + r * Math.cos(a)).toFixed(1)} ${(cy + r * Math.sin(a)).toFixed(1)}`;
@@ -556,14 +651,12 @@ class Layout {
   } = {}) {
     const clean = sanitizePdfText(str);
     if (!clean) return;
+    const lineWidth = textWidth(READY + clean, size, font, tracking);
     let drawX = x;
-    if (align === 'right') drawX = x + width - textWidth(clean, size, font, tracking);
-    else if (align === 'center') drawX = x + (width - textWidth(clean, size, font, tracking)) / 2;
-    const baseline = PAGE_H - top - size;
-    this.page.ops.push(
-      `BT /${font} ${size} Tf ${tracking} Tc ${rgb(color)} rg `
-      + `${drawX.toFixed(1)} ${baseline.toFixed(1)} Td ${pdfString(clean)} Tj ET`,
-    );
+    if (align === 'right') drawX = x + width - lineWidth;
+    else if (align === 'center') drawX = x + (width - lineWidth) / 2;
+    this.page.ops.push(textOps(clean, this.left(drawX, lineWidth), PAGE_H - top - size * (this.rtl ? 0.92 : 1),
+      { size, font, color, tracking }));
   }
 
   paragraph(str, { size = 8.8, leading = 10.8, color = GREY, spaceAfter = 4 } = {}) {
@@ -611,7 +704,7 @@ class Layout {
     for (let i = 0; i < cards.length; i += cols) {
       const row = cards.slice(i, i + cols);
       const prepared = row.map((card) => {
-        const labelLines = wrapText(String(card.label).toUpperCase(),
+        const labelLines = wrapText(capitals(card.label),
           cardW - pad * 2, 7, 'F2', 0.35);
         const valueSize = fitSize(card.value, cardW - pad * 2, valueStart, 9);
         const valueLines = wrapText(card.value, cardW - pad * 2, valueSize, 'F2');
@@ -698,17 +791,21 @@ class Layout {
     const xs = [MARGIN];
     widths.forEach((w) => xs.push(xs[xs.length - 1] + w));
     const leading = fontSize + Math.max(1.1, 1.9 * this.density);
-    const cellLines = (cell, col, bold) => wrapText(
+    const cellLines = (cell, col, bold, size = fontSize) => wrapText(
       typeof cell === 'object' && cell !== null ? cell.text : cell,
-      widths[col] - 10, fontSize, bold ? 'F2' : 'F1',
+      widths[col] - 10, size, bold ? 'F2' : 'F1',
     );
-    const rowHeight = (cells, bold) => Math.max(
+    const rowHeight = (cells, bold, size = fontSize) => Math.max(
       ...cells.map((cell, col) => cellLines(cell, col,
-        bold || (typeof cell === 'object' && cell !== null && cell.bold)).length), 1,
+        bold || (typeof cell === 'object' && cell !== null && cell.bold), size).length), 1,
     ) * leading + this.sp(3.4);
 
+    // A header word is never split: the header gets smaller instead.
+    const headerSize = Math.min(...headers.map((cell, col) => String(sanitizePdfText(cell)).split(/\s+/)
+      .reduce((size, word) => fitSize(READY + word, widths[col] - 10, size, 6), fontSize)));
     const drawRow = (cells, { header = false, bold = false, zebra = false } = {}) => {
-      const height = rowHeight(cells, header || bold);
+      const size = header ? headerSize : fontSize;
+      const height = rowHeight(cells, header || bold, size);
       const top = this.y;
       if (header) this.rect(MARGIN, top, CONTENT_W, height, MAIN);
       else if (bold) this.rect(MARGIN, top, CONTENT_W, height, SURFACE);
@@ -716,11 +813,11 @@ class Layout {
       cells.forEach((cell, col) => {
         const obj = typeof cell === 'object' && cell !== null ? cell : {};
         const cellAlign = align[col] || 'left';
-        cellLines(cell, col, header || bold || obj.bold).forEach((lineText, k) => {
+        cellLines(cell, col, header || bold || obj.bold, size).forEach((lineText, k) => {
           const x = cellAlign === 'right' ? xs[col] : xs[col] + 5;
           const width = cellAlign === 'left' ? 0 : widths[col] - 5;
           this.text(lineText, x, top + this.sp(1.7) + k * leading, {
-            size: fontSize,
+            size,
             font: header || bold || obj.bold ? 'F2' : 'F1',
             color: header ? NAVY : (obj.color || INK),
             align: cellAlign,
@@ -736,7 +833,7 @@ class Layout {
       return height;
     };
 
-    const headerHeight = rowHeight(headers, true);
+    const headerHeight = rowHeight(headers, true, headerSize);
     const firstRows = rows.slice(0, 2)
       .reduce((s, r) => s + rowHeight(r, false), 0);
     this.ensure(headerHeight + firstRows);
@@ -821,6 +918,7 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base, labe
     .concat(lineValues || []);
   const scale = niceScale(Math.min(0, ...allValues), Math.max(0, ...allValues));
   const yOf = (v) => plotBottom - ((v - scale.lo) / (scale.hi - scale.lo)) * plotH;
+  layout.chart(() => {
   scale.ticks.forEach((tick) => {
     const y = yOf(tick);
     layout.line(plotX0, y, plotX1, y, BORDER, 0.5, tick === 0 ? null : '2 3');
@@ -857,6 +955,7 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base, labe
     const cx = plotX0 + groupW * (i + 0.5);
     layout.text(labels[i], cx - labelW / 2, plotBottom + 5,
       { size: 7.5, color: GREY, align: 'center', width: labelW });
+  });
   });
   legend(layout, legendItems, MARGIN + 12, plotBottom + 18, CONTENT_W - 24);
   layout.y += cardH + layout.sp(6);
@@ -895,7 +994,7 @@ function donut(layout, rows, base) {
       SERIES[i % SERIES.length]);
     angle -= sweep;
   });
-  layout.text('TOTAL', cx - 36, cy - 17,
+  layout.text(capitals('Total'), cx - 36, cy - 17,
     { size: 7.5, font: 'F2', color: GREY, align: 'center', width: 72, tracking: 0.6 });
   const totalText = fmtCompact(total, base);
   layout.text(totalText, cx - 35, cy - 7, {
@@ -950,6 +1049,7 @@ function horizontalBars(layout, rows, base) {
   const xOf = (v) => plotX0 + ((v - scale.lo) / (scale.hi - scale.lo)) * (plotX1 - plotX0);
   const plotTop = top + layout.sp(8);
   const plotBottom = plotTop + rowsH;
+  layout.chart(() => {
   scale.ticks.forEach((tick) => {
     const x = xOf(tick);
     layout.line(x, plotTop, x, plotBottom, BORDER, 0.5, tick === 0 ? null : '2 3');
@@ -976,6 +1076,7 @@ function horizontalBars(layout, rows, base) {
     });
     cy += rowH;
   });
+  });
   layout.y += cardH + layout.sp(6);
 }
 
@@ -995,7 +1096,7 @@ function headerBlock(layout, report, scopeTitle, base) {
   layout.roundedRect(MARGIN, layout.y, CONTENT_W, 34, 3, MAIN);
   const logoIndex = layout.page.images.length;
   layout.page.ops.push(
-    `q 28 0 0 28 ${MARGIN + 8} ${(PAGE_H - layout.y - 31).toFixed(1)} cm `
+    `q 28 0 0 28 ${Number(layout.left(MARGIN + 8, 28).toFixed(1))} ${(PAGE_H - layout.y - 31).toFixed(1)} cm `
     + `/Im${logoIndex} Do Q`,
   );
   layout.page.images.push({
@@ -1006,7 +1107,7 @@ function headerBlock(layout, report, scopeTitle, base) {
     { size: 12.5, font: 'F2', color: NAVY });
   layout.text('Personal finance and trading journal', MARGIN + 44, layout.y + 20,
     { size: 7.5, color: SECONDARY });
-  layout.text('FINANCIAL REPORT', MARGIN, layout.y + 6, {
+  layout.text(capitals('Financial report'), MARGIN, layout.y + 6, {
     size: 7.5, font: 'F2', color: MAIN_DARK, align: 'right',
     width: CONTENT_W - 13, tracking: 0.8,
   });
@@ -1045,7 +1146,7 @@ function headerBlock(layout, report, scopeTitle, base) {
     const rowH = Math.max(...row.map((m) => m.valueLines.length), 1) * 10.5 + layout.sp(6);
     row.forEach((m, j) => {
       const x = MARGIN + j * colW;
-      layout.text(m.label.toUpperCase(), x + 11, my + 1,
+      layout.text(capitals(m.label), x + 11, my + 1,
         { size: 7, font: 'F2', color: GREY, tracking: 0.35 });
       m.valueLines.forEach((lineText, k) => {
         layout.text(lineText, x + 92, my + k * 10.5,
@@ -1080,13 +1181,13 @@ function executiveCards(report, base) {
       },
       {
         label: 'Debt movement', semantic: 'debt',
-        value: fmtMoney(fin.debt_movement_abs ?? fin.debt, base),
+        value: fmtMoney(debtMagnitude(fin), base), // received + paid, as on the page
         sub: `Received ${fmtMoney(fin.debt_received, base)} · Paid `
           + `${fmtMoney(fin.debt_paid, base)} · Net `
           + `${fmtSigned((num(fin.debt_received) || 0) - (num(fin.debt_paid) || 0), base)}`,
       },
       {
-        label: 'Transactions', value: String(fin.transactions_count ?? 0),
+        label: 'Transactions', value: fmtCount(fin.transactions_count),
         sub: `in ${periodText}`,
       },
     );
@@ -1185,7 +1286,7 @@ function tradingCards(trading, base) {
       label: 'Max drawdown',
       value: drawdown === null ? '-' : fmtMoney(-Math.abs(drawdown), base),
     },
-    { label: 'Total trades', value: String(trading.total_trades ?? 0) },
+    { label: 'Total trades', value: fmtCount(trading.total_trades) },
     { label: 'Closed trades', value: String(trading.closed_trades ?? 0) },
     { label: 'Open trades', value: String(trading.open_trades ?? 0) },
     { label: 'Pending trades', value: String(trading.pending_trades ?? 0) },
@@ -1211,7 +1312,7 @@ function breakdownTable(layout, title, rows, base) {
     return num(row.net) || 0;
   };
   layout.table(
-    [title.replace(/^By /, ''), 'Received (+)', 'Paid (-)', `Amount (${base})`, 'Transactions'],
+    [titleCase(title.replace(/^By /, '')), 'Received (+)', 'Paid (-)', `Amount (${base})`, 'Transactions'],
     visible.map((row) => {
       const amount = amountOf(row);
       return [
@@ -1240,7 +1341,7 @@ function breakdownTable(layout, title, rows, base) {
 
 function financeSection(layout, report, fin, base, number) {
   const count = fin.transactions_count ?? 0;
-  let note = `${count} ${count === 1 ? 'transaction' : 'transactions'} in this period. `
+  let note = `${fmtCount(count)} ${count === 1 ? 'transaction' : 'transactions'} in this period. `
     + `Amounts in ${base || 'the base currency'}. Saving and debt are separate from `
     + 'income and expenses; debt is positive, with its direction in the label. '
     + 'Transfers are excluded.';
@@ -1339,7 +1440,7 @@ function financeSection(layout, report, fin, base, number) {
       {
         align: ['left', 'right', 'right', 'right'],
         totals: ['Total', String(sum(spending, 'count')), fmtNum(totalSpending),
-          totalSpending ? '100.00%' : '-'],
+          totalSpending ? fmtPct(100) : '-'],
       },
     );
     });
@@ -1400,7 +1501,7 @@ function financeSection(layout, report, fin, base, number) {
         ? ['Debt movement', 'Debt received', 'Debt paid', 'Debt net']
         : ['Debt movement']),
       'Net'];
-    const fractions = headers.map((h, i) => (i === 0 ? 1.62 : h === 'Debt movement' ? 1.05 : 1));
+    const fractions = headers.map((h, i) => (i === 0 ? 1.62 : h === 'Debt movement' ? 1.3 : 1));
     layout.table(
       headers,
       monthlyActive.map((row) => {
@@ -1490,7 +1591,7 @@ function financeSection(layout, report, fin, base, number) {
 
 function tradingSection(layout, report, trading, base, number) {
   const total = trading.total_trades ?? 0;
-  let note = `${total} ${total === 1 ? 'trade' : 'trades'} in this period `
+  let note = `${fmtCount(total)} ${total === 1 ? 'trade' : 'trades'} in this period `
     + `(${trading.closed_trades ?? 0} closed, ${trading.open_trades ?? 0} open, `
     + `${trading.pending_trades ?? 0} pending, ${trading.cancelled_trades ?? 0} cancelled). `
     + `PnL is shown in ${base || 'the base currency'}, converted at each trade's close-date `
@@ -1608,10 +1709,10 @@ function tradingSection(layout, report, trading, base, number) {
           fmtPrice(trade.exit_price),
           fmtPrice(trade.lot_size),
           pnl,
-          [trade.strategy, trade.session].filter(Boolean).join(' / ') || '-',
+          READY + ([userText(trade.strategy), trade.session].filter(Boolean).map(sanitizePdfText).join(' / ') || '-'),
         ];
       }),
-      [1.28, 1.12, 0.68, 1.18, 0.92, 0.92, 0.55, 1.02, 1.65],
+      [1.2, 1.02, 0.94, 1.22, 0.9, 0.9, 0.5, 0.98, 1.66],
       {
         align: ['left', 'left', 'left', 'left', 'right', 'right', 'right', 'right', 'left'],
         fontSize: 8,
@@ -1983,6 +2084,42 @@ function chooseLayout(report, appendixImages, base, scopeTitle) {
   return best;
 }
 
+/** Embeds one weight of the Persian font; returns its object number. */
+function addPersianFont(addObject, font) {
+  const stream = (dict, bytes) => {
+    const head = new TextEncoder().encode(`<< ${dict} /Length ${bytes.length} >>\nstream\n`);
+    const tail = new TextEncoder().encode('\nendstream');
+    const body = new Uint8Array(head.length + bytes.length + tail.length);
+    body.set(head, 0); body.set(bytes, head.length); body.set(tail, head.length + bytes.length);
+    return addObject(body);
+  };
+  const file = stream(`/Filter /FlateDecode /Length1 ${font.length}`,
+    Uint8Array.from(atob(font.file), (ch) => ch.charCodeAt(0)));
+  const descriptor = addObject(`<< /Type /FontDescriptor /FontName /${font.name} /Flags 4 `
+    + `/FontBBox [${font.bbox.join(' ')}] /ItalicAngle 0 /Ascent ${font.ascent} `
+    + `/Descent ${font.descent} /CapHeight 700 /StemV 80 /FontFile2 ${file} 0 R >>`);
+  const entries = Object.entries(font.glyphs);
+  const descendant = addObject(`<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${font.name} `
+    + '/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> '
+    + `/FontDescriptor ${descriptor} 0 R /CIDToGIDMap /Identity `
+    + `/W [${entries.map(([, [id, width]]) => `${id} [${width}]`).join(' ')}] >>`);
+  // So the text can be searched and copied: glyph -> plain letters.
+  const code = (n) => n.toString(16).padStart(4, '0');
+  const lines = entries.map(([ch, [id]]) => `<${code(id)}> <${[...ch.normalize('NFKC')]
+    .map((c) => code(c.charCodeAt(0))).join('')}>`);
+  const blocks = [];
+  for (let i = 0; i < lines.length; i += 100) {
+    const part = lines.slice(i, i + 100);
+    blocks.push(`${part.length} beginbfchar\n${part.join('\n')}\nendbfchar`);
+  }
+  const unicode = stream('', new TextEncoder().encode('/CIDInit /ProcSet findresource begin\n'
+    + '12 dict begin\nbegincmap\n/CMapName /FJ def\n/CMapType 2 def\n'
+    + '1 begincodespacerange\n<0000> <ffff>\nendcodespacerange\n'
+    + `${blocks.join('\n')}\nendcmap\nend\nend`));
+  return addObject(`<< /Type /Font /Subtype /Type0 /BaseFont /${font.name} /Encoding /Identity-H `
+    + `/DescendantFonts [${descendant} 0 R] /ToUnicode ${unicode} 0 R >>`);
+}
+
 export function buildReportPdfBlob(report, appendixImages = null) {
   const base = report.base_currency
     || report.prepared_for?.base_currency || report.finance?.base_currency || '';
@@ -1997,23 +2134,18 @@ export function buildReportPdfBlob(report, appendixImages = null) {
     // No footer accent segment (v13.2): one neutral hairline.
     ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} 38 m `
       + `${(PAGE_W - MARGIN).toFixed(1)} 38 l S`);
-    const footerText = (str, x, align, width, color = GREY, font = 'F1') => {
+    const put = (str, x, align, size, y, color = GREY, font = 'F1') => {
       const clean = sanitizePdfText(str);
-      const drawX = align === 'right' ? x + width - textWidth(clean, 7.5, font) : x;
-      ops.push(`BT /${font} 7.5 Tf 0 Tc ${rgb(color)} rg ${drawX.toFixed(1)} 26 Td `
-        + `${pdfString(clean)} Tj ET`);
+      const width = textWidth(READY + clean, size, font);
+      ops.push(textOps(clean, layout.left(align === 'right' ? x - width : x, width), y,
+        { size, font, color }));
     };
-    footerText('FinJournal OS | Confidential Financial Report |', MARGIN, 'left', 0);
-    footerText(`Page ${index + 1} of ${totalPages}`,
-      MARGIN + CONTENT_W - 120, 'right', 120, NAVY, 'F2');
+    put('FinJournal OS | Confidential Financial Report', MARGIN, 'left', 7.5, 26);
+    put(`Page ${index + 1} of ${totalPages}`, MARGIN + CONTENT_W, 'right', 7.5, 26, NAVY, 'F2');
     if (index > 0) { // running head
       const headBaseline = PAGE_H - 30;
-      ops.push(`BT /F2 8 Tf 0 Tc ${rgb(NAVY)} rg ${MARGIN} ${headBaseline.toFixed(1)} Td `
-        + `${pdfString('FinJournal OS')} Tj ET`);
-      const title = truncate(reportTitle, CONTENT_W * 0.62, 7.5);
-      ops.push(`BT /F1 7.5 Tf 0 Tc ${rgb(GREY)} rg `
-        + `${(PAGE_W - MARGIN - textWidth(title, 7.5)).toFixed(1)} ${headBaseline.toFixed(1)} Td `
-        + `${pdfString(title)} Tj ET`);
+      put('FinJournal OS', MARGIN, 'left', 8, headBaseline, NAVY, 'F2');
+      put(truncate(reportTitle, CONTENT_W * 0.62, 7.5), PAGE_W - MARGIN, 'right', 7.5, headBaseline);
       // No running-head accent segment (v13.2): one neutral hairline.
       ops.push(`${rgb(BORDER)} RG 0.6 w ${MARGIN} ${(PAGE_H - 37).toFixed(1)} m `
         + `${(PAGE_W - MARGIN).toFixed(1)} ${(PAGE_H - 37).toFixed(1)} l S`);
@@ -2026,7 +2158,10 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   const addObject = (body) => { objects.push(body); return objects.length; };
   const fontRegular = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   const fontBold = addObject('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-  const pagesObjectNumber = 3 + layout.pages.length * 2
+  const usesPersian = layout.pages.some((p) => p.ops.some((op) => /\/F[34] /.test(op)));
+  const persianFonts = usesPersian
+    ? ['F3', 'F4'].map((key) => ` /${key} ${addPersianFont(addObject, persianFont[key])} 0 R`).join('') : '';
+  const pagesObjectNumber = objects.length + 1 + layout.pages.length * 2
     + layout.pages.reduce((total, p) => total + p.images.length, 0);
   const pageObjectNumbers = [];
   for (const pageData of layout.pages) {
@@ -2048,7 +2183,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
       ? ` /XObject << ${imageRefs.map((ref, i) => `/Im${i} ${ref} 0 R`).join(' ')} >>` : '';
     pageObjectNumbers.push(addObject(
       `<< /Type /Page /Parent ${pagesObjectNumber} 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] `
-      + `/Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R >>${xobjects} >> `
+      + `/Resources << /Font << /F1 ${fontRegular} 0 R /F2 ${fontBold} 0 R${persianFonts} >>${xobjects} >> `
       + `/Contents ${contentObject} 0 R >>`,
     ));
   }
@@ -2058,7 +2193,7 @@ export function buildReportPdfBlob(report, appendixImages = null) {
   );
   const catalogObject = addObject(`<< /Type /Catalog /Pages ${pagesObject} 0 R >>`);
   const infoObject = addObject(
-    `<< /Title ${pdfString(`FinJournal OS ${reportTitle}`)} /Author (FinJournal OS) `
+    `<< /Title ${infoString(`FinJournal OS ${reportTitle}`)} /Author (FinJournal OS) `
     + '/Producer (FinJournal OS) >>',
   );
 
@@ -2118,7 +2253,7 @@ export function buildReportEmail(
       [tr('Saving movement'), money(fin.saving, true), 'saving'],
       [tr(fin.debt_label || 'Debt movement (net)'),
         money(fin.debt_movement_abs ?? fin.debt), 'debt'],
-      [tr('Transactions'), String(fin.transactions_count ?? 0)],
+      [tr('Transactions'), fmtCount(fin.transactions_count)],
       [tr('Total balance (all accounts)'),
         money(fin.total_balance_base ?? fin.accounts_total_base, true)]);
   }
