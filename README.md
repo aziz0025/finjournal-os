@@ -1869,7 +1869,8 @@ the old mark, remove and re-add it to the home screen once.
   uses weekend markets, and repairs itself on the first refresh.
 
 1. Redeploy the `market-prices` Edge Function from
-   `edge-functions/market-prices.ts` (Verify JWT stays ON).
+   `edge-functions/market-prices.ts` (keep the Verify JWT switch as it is; the function
+   checks the signed-in user itself).
 2. Upload the files in `UPLOAD-LIST-v14.15.0.txt`. No SQL.
 
 ## Upgrade to v14.14.0 (files in the Trade planner)
