@@ -16,6 +16,7 @@ import {
   consecutiveLosses, drawdownRecovery, expectancy, marginRequired,
   pipMoves, pipValue, positionSize, presetFor, riskReward,
 } from '../tradingTools.js';
+import { createLazyView } from './lazyView.jsx';
 import { userText } from '../lib/userText.js';
 import { convertAmount } from '../lib/tradeFx.js';
 import { formatMarketDateTime } from '../lib/market.js';
@@ -33,6 +34,8 @@ import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
  * localStorage, keyed by the signed-in user's email.
  */
 
+const loadAttachments = () => import('./Attachments.jsx');
+const AttachmentsPanel = createLazyView(loadAttachments, { exportName: 'AttachmentsPanel' }).Component;
 const NEW_ORDER = {
   status: 'pending', openedAt: '', closedAt: '', reason: 'take_profit',
   exit: null, pnl: null, // null = calculated
@@ -194,6 +197,11 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   /* v14.13.0: status of the planned order. Not remembered on the device:
      an old "closed" must never slip into the next plan. */
   const [planOrder, setPlanOrder] = useState(NEW_ORDER);
+  /* v14.14.0: chart screenshots and files, uploaded once the order is
+     saved. planFilesFor is the saved trade when an upload failed: the
+     files can be retried and the order cannot be saved twice. */
+  const [planFiles, setPlanFiles] = useState([]);
+  const [planFilesFor, setPlanFilesFor] = useState(null);
   const setOrder = (key) => (value) => setPlanOrder((o) => ({ ...o, [key]: value }));
 
   useEffect(() => {
@@ -496,6 +504,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     }));
   }
 
+  function finishPlanFiles() {
+    setPlanFiles([]); setPlanFilesFor(null); setPlanError('');
+  }
+
   async function savePlanned() {
     if (planBusy) return;
     setPlanError(''); setPlanNotice('');
@@ -514,6 +526,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     const orderError = plannedTradeError({
       status: planStatus, openedAt: planOpenedAt, closedAt: planClosedAt, exit: planExit, pnl: planPnl });
     if (orderError) { setPlanError(orderError); return; }
+    if (planFiles.some((file) => file.error)) {
+      setPlanError('Remove the files that cannot be attached, then save again.');
+      return;
+    }
     const notes = [
       `Planned trade · Bias: ${form.planBias} · Session: ${effectivePlanSession}`,
       `SMC checklist ${score.score}/${score.total} (${score.grade})`,
@@ -525,7 +541,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     ].filter(Boolean).join('\n');
     setPlanBusy(true);
     try {
-      await api('/trades', {
+      const saved = await api('/trades', {
         method: 'POST',
         body: {
           trading_account_id: planAccount ? planAccount.id : null,
@@ -549,6 +565,13 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           profit_loss: planStatus === 'closed' ? numOrNull(planPnl) : null,
         },
       });
+      let failed = 0;
+      if (planFiles.length) {
+        try {
+          const { uploadQueue } = await loadAttachments();
+          failed = await uploadQueue(saved.id, planFiles, setPlanFiles);
+        } catch { failed = planFiles.length; }
+      }
       await onPlannedSaved?.(); // journal refresh before the success notice
       const where = planAccount ? ` (${userText(accountLabel(planAccount))})` : '';
       const type = orderTypeLabel(form.planOrderType || 'buy_limit');
@@ -557,6 +580,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         : planStatus === 'open' ? `Open ${type} trade on ${form.planSymbol} saved to your journal${where}. Close it there when it is done.`
           : `Closed ${type} trade on ${form.planSymbol} saved to your journal${where}.`);
       setPlanOrder(NEW_ORDER);
+      if (failed) {
+        setPlanFilesFor(saved.id);
+        setPlanError(`The order is saved, but ${failed} of ${planFiles.length} files could not be uploaded. Retry or remove them below.`);
+      }
     } catch (e) {
       // Graceful: the plan stays on screen, nothing is lost.
       setPlanError(`Could not save the order: ${describeError(e)} `
@@ -1045,6 +1072,15 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 );
               })}
             </div>
+            <div className="plan-files">
+              <AttachmentsPanel tradeId={planFilesFor} queue={planFiles}
+                setQueue={setPlanFiles} onChanged={onPlannedSaved} />
+            </div>
+            {planFilesFor ? (
+              <button type="button" className="btn btn-gold tool-save" onClick={finishPlanFiles}>
+                Done — start the next plan
+              </button>
+            ) : (<>
             <button type="button" className="btn btn-gold tool-save" disabled={planBusy} onClick={savePlanned}>
               <Icon name="plus" size={16} />
               {planBusy ? 'Saving…' : planStatus === 'pending' ? 'Save as pending order'
@@ -1057,6 +1093,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   ? 'Saved to the Trade journal as an open trade with your lot size, risk amount and this checklist in the notes. Close it there when it is done. Nothing is placed with any broker.'
                   : 'Saved to the Trade journal as a closed trade with its profit or loss and this checklist in the notes. It counts in your statistics and account balance.'}
             </p>
+            </>)}
           </div>
         </div>
       </section>

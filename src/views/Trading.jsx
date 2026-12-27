@@ -1050,34 +1050,6 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
     }));
   }
 
-  async function uploadQueue(tradeId) {
-    // Loaded on demand so the attachments code stays out of the
-    // journal's initial chunk.
-    const { uploadQueueItem, validateFile } = await import('../components/Attachments.jsx');
-    const pending = queue.filter((q) => q.status !== 'uploading');
-    let failed = 0;
-    for (const q of pending) {
-      const invalid = validateFile(q.file);
-      if (invalid) {
-        failed += 1;
-        setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, status: 'error', error: invalid } : x)));
-        continue;
-      }
-      setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, status: 'uploading', progress: 0, error: null } : x)));
-      try {
-        await uploadQueueItem(tradeId, q, (pct) => // eslint-disable-line no-await-in-loop
-          setQueue((list) => list.map((x) => (x.key === q.key ? { ...x, progress: pct } : x))));
-        setQueue((list) => list.filter((x) => x.key !== q.key));
-        if (q.previewUrl) URL.revokeObjectURL(q.previewUrl);
-      } catch (e) {
-        failed += 1;
-        setQueue((list) => list.map((x) => (x.key === q.key
-          ? { ...x, status: 'error', progress: 0, error: describeError(e) } : x)));
-      }
-    }
-    return failed;
-  }
-
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
@@ -1123,7 +1095,13 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
         { method: savedId ? 'PUT' : 'POST', body });
       const id = saved?.id ?? savedId;
       if (id && id !== savedId) setSavedId(id);
-      const failed = id && queue.length ? await uploadQueue(id) : 0;
+      let failed = 0;
+      if (id && queue.length) {
+        // Loaded on demand so the attachments code stays out of the
+        // journal's initial chunk.
+        const { uploadQueue } = await import('../components/Attachments.jsx');
+        failed = await uploadQueue(id, queue, setQueue);
+      }
       if (failed > 0) {
         // Partial failure: the trade itself is saved. Stay open so the
         // failed files can be retried or removed; closing still keeps
