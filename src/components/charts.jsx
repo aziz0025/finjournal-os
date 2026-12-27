@@ -286,18 +286,38 @@ export const moneyAxisWidth = (values, base) => {
    whole year of months fits a phone; Recharts drops a tick only
    when two would really touch. */
 const yearOf = (label) => /^(\S+)\s’(\S+)$/.exec(String(label ?? ''));
-const xCatFor = (rows) => ({
-  ...xProps,
-  interval: rows.length > 8 ? 'preserveStartEnd' : 0,
-  minTickGap: 6,
-  padding: { left: 4, right: 8 },
-  tickFormatter: (v, i) => {
-    const at = yearOf(v);
-    if (!at) return v;
-    const before = yearOf(rows[i - 1]?.label);
-    return i > 0 && before && before[2] === at[2] ? at[1] : v;
-  },
-});
+/** The ticks of a long axis (v14.6.0), at an even step so no two
+    labels touch: every third day up to the last one of the month;
+    January, April … for more than a year of months. */
+export function axisTicks(rows) {
+  const n = rows.length;
+  if (rows[0]?.date) {
+    if (!rows.every((r) => r.month === rows[0].month) || n <= 12) return null;
+    return rows.filter((r, i) => i === 0 || (i > 1 && (n - 1 - i) % 3 === 0)).map((r) => r.label);
+  }
+  if (n <= 12 || !rows.every((r) => /^\d{4}-\d{2}$/.test(r.month))) return null;
+  const step = n <= 24 ? 3 : n <= 48 ? 6 : 12 * Math.ceil(n / 96);
+  return rows.filter((r) => (Number(r.month.slice(0, 4)) * 12 + Number(r.month.slice(5)) - 1) % step === 0)
+    .map((r) => r.label);
+}
+const xCatFor = (rows) => {
+  const ticks = axisTicks(rows);
+  const shown = ticks || rows.map((r) => r.label);
+  return {
+    ...xProps,
+    ...(ticks ? { ticks } : {}),
+    interval: !ticks && rows.length > 8 ? 'preserveStartEnd' : 0,
+    minTickGap: 6,
+    padding: { left: 4, right: 8 },
+    tickFormatter: (v) => {
+      const at = yearOf(v);
+      if (!at) return v;
+      const i = shown.indexOf(v);
+      const before = yearOf(shown[i - 1]);
+      return i > 0 && before && before[2] === at[2] ? at[1] : v;
+    },
+  };
+};
 /** Category tick with the full label in a <title> (hover/long-press)
     even when the visible text is ellipsised to fit its column. */
 export function CategoryTick({ x, y, payload, maxChars = 30 }) {
@@ -499,14 +519,18 @@ const debtParts = (r) => {
 /* ---------------- cash flow (existing export, upgraded) ---------------- */
 /** Monthly income / expense / saving / debt bars + net line. rows: [{month,income,expense,saving?,debt?,debt_paid?,debt_received?,net}] */
 export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
+  // A one-month report sends a row per day (r.date), v14.6.0.
+  const daily = Boolean(rows?.[0]?.date);
+  const oneMonth = daily && rows.every((r) => r.month === rows[0].month);
   const raw = (rows || []).map((r) => {
     const income = Math.abs(num(r.income));
     const expense = Math.abs(num(r.expense));
     const dp = debtParts(r);
     return {
       ...r,
-      label: shortMonthLabel(r.month),
-      tooltipLabel: monthLabel(r.month),
+      label: !daily ? shortMonthLabel(r.month) : oneMonth
+        ? Number(r.date.slice(8)).toLocaleString(getNumberLocale()) : shortDate(r.date),
+      tooltipLabel: daily ? fmtDate(r.date) : monthLabel(r.month),
       income, expense,
       // Saving is a positive movement in both cash-flow and
       // money-mix; the signed raw value stays for the tooltip so
@@ -523,9 +547,12 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
   const hasSplitDebt = raw.some((r) => r.debt_paid || r.debt_received);
   const hasDebt = !hasSplitDebt && raw.some((r) => r.debt !== 0);
   const hasAny = raw.some((r) => r.income || r.expense || r.saving || r.debt || r.debt_paid || r.debt_received || r.net);
-  const subtitle = sub ?? ((hasSaving || hasDebt || hasSplitDebt)
-    ? 'Income, expenses, saving and debt per month. The line is the net result.'
-    : 'Income and expenses per month. The line is the net result.');
+  const allKinds = hasSaving || hasDebt || hasSplitDebt;
+  const subtitle = sub ?? (daily
+    ? (allKinds ? 'Income, expenses, saving and debt per day. The line is the net result.'
+      : 'Income and expenses per day. The line is the net result.')
+    : (allKinds ? 'Income, expenses, saving and debt per month. The line is the net result.'
+      : 'Income and expenses per month. The line is the net result.'));
   const series = [
     { key: 'income', name: 'Income', fill: CH.income },
     { key: 'expense', name: 'Expenses', fill: CH.expense },
@@ -574,7 +601,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
     const expense = Math.abs(num(r.expense));
     const dp = debtParts(r);
     return {
-      label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
+      month: r.month, label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
       income, expense,
       saving: Math.abs(num(r.saving ?? r.savings ?? 0)),
       savingRaw: num(r.saving ?? r.savings ?? 0),
@@ -844,7 +871,7 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
 export function MonthlyBars({ rows, base, title = 'Monthly PnL', sub, valueKey = 'net_pnl', valueName = 'Net PnL' }) {
   const uid = useUid();
   const data = (rows || []).map((r) => ({
-    label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
+    month: r.month, label: shortMonthLabel(r.month), tooltipLabel: monthLabel(r.month),
     value: num(r[valueKey] ?? r.value ?? r.net ?? 0), trades: r.trades,
   }));
   return (

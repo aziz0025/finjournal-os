@@ -803,7 +803,7 @@ function legendRows(items, maxWidth) {
  * non-negative values; debt is always a positive magnitude. X labels
  * are thinned so they never overlap.
  */
-function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
+function groupedBars(layout, { labels, series, lineValues, lineLabel, base, labelW = 52 }) {
   const plotH = 74 * layout.density;
   const legendItems = [...series.map((s) => ({
     label: s.label, color: typeof s.color === 'function' ? FILL_INCOME : s.color,
@@ -852,11 +852,11 @@ function groupedBars(layout, { labels, series, lineValues, lineLabel, base }) {
       points.forEach(([x, y]) => layout.circle(x, y, 2.2, WHITE, MAIN_LINE, 1.1));
     }
   }
-  const maxLabels = Math.max(2, Math.floor((plotX1 - plotX0) / 52));
+  const maxLabels = Math.max(2, Math.floor((plotX1 - plotX0) / labelW));
   labelIndices(n, maxLabels).forEach((i) => {
     const cx = plotX0 + groupW * (i + 0.5);
-    layout.text(labels[i], cx - 26, plotBottom + 5,
-      { size: 7.5, color: GREY, align: 'center', width: 52 });
+    layout.text(labels[i], cx - labelW / 2, plotBottom + 5,
+      { size: 7.5, color: GREY, align: 'center', width: labelW });
   });
   legend(layout, legendItems, MARGIN + 12, plotBottom + 18, CONTENT_W - 24);
   layout.y += cardH + layout.sp(6);
@@ -1266,14 +1266,21 @@ function financeSection(layout, report, fin, base, number) {
   if (monthlyActive.length) {
     layout.block((l) => { const layout = l;
     layout.subheading('Cash flow', 128);
-    layout.paragraph('Monthly income, expenses, saving and debt, with net as a line. '
-      + 'Debt bars are always positive.', { size: 8.8, spaceAfter: 3.5 });
-    const rows = monthlyAll.length > 1 ? monthlyAll : monthlyActive;
+    // A one-month report shows each day of that month (v14.6.0).
+    const daily = fin.daily?.length ? fin.daily : null;
+    layout.paragraph(daily
+      ? 'Daily income, expenses, saving and debt, with net as a line. Debt bars are always positive.'
+      : 'Monthly income, expenses, saving and debt, with net as a line. Debt bars are always positive.',
+    { size: 8.8, spaceAfter: 3.5 });
+    const rows = daily || (monthlyAll.length > 1 ? monthlyAll : monthlyActive);
+    const oneMonth = daily?.every((r) => r.month === daily[0].month);
     const hasSaving = rows.some((r) => num(r.saving));
     const hasDebtSplit = rows.some((r) => num(r.debt_received) || num(r.debt_paid));
     const hasDebt = !hasDebtSplit && rows.some((r) => num(r.debt_gross ?? r.debt));
     groupedBars(layout, {
-      labels: rows.map((r) => shortMonth(r.month)),
+      labels: rows.map((r) => (!daily ? shortMonth(r.month) : oneMonth
+        ? String(Number(r.date.slice(8))) : `${r.date.slice(8)}.${r.date.slice(5, 7)}.`)),
+      labelW: daily ? 26 : 52,
       base,
       series: [
         { label: 'Income', color: FILL_INCOME, values: rows.map((r) => Math.abs(num(r.income) || 0)) },

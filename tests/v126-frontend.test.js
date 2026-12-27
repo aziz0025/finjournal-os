@@ -34,11 +34,11 @@ test('required MonthPickers still show a month and have no All time option', () 
   assert.match(reports, /<MonthPicker required value=\{month\}/);
 });
 
-test('Reports period options include All time wired to the custom-range API', () => {
+test('Reports period options include All time', () => {
   assert.match(reports, /\{ id: 'all', label: 'All time' \}/);
-  assert.match(reports, /period: period === 'all' \? 'custom' : period/);
-  assert.match(reports, /if \(period === 'all'\) \{ p\.start = allRange\.start; p\.end = allRange\.end; \}/);
-  assert.match(reports, /3650/); // within the API ~10-year custom cap
+  // Since v14.6.0 the API finds the first and last record itself.
+  assert.match(reports, /const p = \{ scope, period \};/);
+  assert.doesNotMatch(reports, /3650/);
   assert.match(reports, /period === 'all' \? 'All time'/);
   assert.match(reports, /'all-time'/);
 });

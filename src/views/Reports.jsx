@@ -25,18 +25,6 @@ const PERIODS = [
   { id: 'custom', label: 'Custom range' },
   { id: 'all', label: 'All time' },
 ];
-/**
- * All time has no dedicated API period (month/year/custom only, and a
- * custom range may span at most ~10 years), so it is wired as the
- * widest custom range the API accepts: the last 3,650 days to today.
- */
-function allTimeRange() {
-  const end = today();
-  const d = new Date(`${end}T00:00:00`);
-  d.setDate(d.getDate() - 3650);
-  const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  return { start, end };
-}
 const firstDefined = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
 /** Normalise a breakdown (array or object map) into display rows. */
@@ -143,15 +131,13 @@ export default function Reports({ user, modules }) {
   }, []);
   const [includeAttachments, setIncludeAttachments] = useState(false);
 
-  const allRange = useMemo(() => allTimeRange(), []);
   const params = useMemo(() => {
-    const p = { scope, period: period === 'all' ? 'custom' : period };
+    const p = { scope, period };
     if (period === 'month') p.month = month;
     if (period === 'year') p.year = year;
     if (period === 'custom') { p.start = start; p.end = end; }
-    if (period === 'all') { p.start = allRange.start; p.end = allRange.end; }
     return p;
-  }, [scope, period, month, year, start, end, allRange]);
+  }, [scope, period, month, year, start, end]);
   const query = useMemo(() => new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString(), [params]);
   // Trade-photo appendix: query param only (the email body schema accepts
@@ -259,7 +245,7 @@ export default function Reports({ user, modules }) {
         // the chosen month, the chosen year, or the custom range —
         // never silently the current month in Year/Custom mode.
         const range = period === 'all'
-          ? { start: allRange.start, end: allRange.end, slug: 'all-time', label: 'All time' }
+          ? { start: '0000-01-01', end: '9999-12-31', slug: 'all-time', label: 'All time' }
           : period === 'month'
           ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
           : period === 'year'
@@ -288,7 +274,7 @@ export default function Reports({ user, modules }) {
         // quantity and unit — a checklist export, no prices.
         const fetched = asList(await api('/shopping/lists'));
         const range = period === 'all'
-          ? { start: allRange.start, end: allRange.end, slug: 'all-time', label: 'All time' }
+          ? { start: '0000-01-01', end: '9999-12-31', slug: 'all-time', label: 'All time' }
           : period === 'month'
           ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
           : period === 'year'
@@ -436,8 +422,7 @@ export default function Reports({ user, modules }) {
           {period === 'all' && (
             <Field label="Range">
               <p className="muted small" style={{ lineHeight: 1.55, margin: 0 }}>
-                All recorded history — {fmtDate(allRange.start)} – {fmtDate(allRange.end)},
-                the widest range the report API accepts.
+                From your first to your last record{rangeLabel && <><br /><strong>{rangeLabel}</strong></>}
               </p>
             </Field>
           )}
@@ -583,7 +568,7 @@ export default function Reports({ user, modules }) {
               ) : (
                 <>
                   <div className="grid grid-2 report-charts" style={{ marginTop: 16 }} key={chartKey}>
-                    <CashFlowChart rows={normalizeDebtRows(fin.monthly || [])} base={base} />
+                    <CashFlowChart rows={normalizeDebtRows(fin.daily || fin.monthly || [])} base={base} />
                     <DonutChart
                       rows={expenseCategories.map((c) => ({
                         ...c, name: presetText(c.name ?? c.category ?? c.category_name),

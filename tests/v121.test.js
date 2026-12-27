@@ -6,7 +6,7 @@ import { APP_VERSION, TYPE_STRUCTURE, DEFAULT_CATEGORIES } from '../src/lib/comp
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('version is 13.14.5', () => {
-  assert.equal(APP_VERSION, '14.5.0');
+  assert.equal(APP_VERSION, '14.6.0');
 });
 
 test('v12.1 seeds: glyphs and semantic palette, no emoji or rainbow', () => {
@@ -50,7 +50,7 @@ test('v12.1 partials: neutral headers/switches, quiet donut, tick/sidebar/journa
   const charts = read('../src/components/charts.jsx');
   assert.match(charts, /DONUT_LEAD_QUIET = 'rgba\(0,205,198,\.55\)'/);
   // v14: labels sit flat, the year shows only where it changes.
-  assert.match(charts, /interval: rows\.length > 8 \? 'preserveStartEnd' : 0/);
+  assert.match(charts, /interval: !ticks && rows\.length > 8 \? 'preserveStartEnd' : 0/);
   assert.doesNotMatch(charts, /interval=\{data\.length > (?:8|10) \? 'preserveStartEnd' : 0\}/);
   const analytics = read('../src/components/TradingAnalytics.jsx');
   assert.match(analytics, /label: chartDateLabel\(p\.date\)/);
