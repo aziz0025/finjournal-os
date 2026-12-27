@@ -555,3 +555,9 @@
 @media screen and (hover:none){
   .attach-paste{display:none} /* no Ctrl+V on a touch screen */
 }
+@media screen{
+  /* Market Clock: state of the whole forex market. */
+  .market-week{margin-bottom:16px}
+  .market-week-next{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:8px 0}
+  .market-week-next strong{font-size:22px;font-variant-numeric:tabular-nums}
+}

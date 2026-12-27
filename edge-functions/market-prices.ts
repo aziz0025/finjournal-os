@@ -348,6 +348,29 @@ function hasIgPrice(quote?: MarketQuote | null): boolean {
   return quote?.price_source === "snapshot" && typeof quote.mid === "number";
 }
 
+/** IG sends the time of a last price without its date, so on a Sunday
+ *  Friday's close looked like Saturday. Steps back to a day on which
+ *  the market traded (New York time, as the market week). */
+function lastTradedTime(iso: unknown, symbol?: string): unknown {
+  if (symbol === "BTCUSD") return iso; // trades at weekends too
+  let at = typeof iso === "string" ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(at)) return iso;
+  for (let i = 0; i < 5; i += 1) {
+    const p: Record<string, string> = {};
+    for (const part of new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", weekday: "short", month: "2-digit",
+      day: "2-digit", hour: "2-digit", hourCycle: "h23",
+    }).formatToParts(new Date(at))) p[part.type] = part.value;
+    const evening = Number(p.hour) >= 17;
+    const holiday = ["12-25", "01-01"].includes(`${p.month}-${p.day}`);
+    const closed = p.weekday === "Sat" || (p.weekday === "Sun" && !evening)
+      || (holiday && (!evening || p.weekday === "Fri"));
+    if (!closed) break;
+    at -= 86_400_000;
+  }
+  return new Date(at).toISOString();
+}
+
 /** A closed market keeps the last price it had, untouched, until IG
  *  says it is open again. */
 function keepLastWhenClosed(
@@ -357,14 +380,15 @@ function keepLastWhenClosed(
   // No status and no price tells nothing: a closed market stays closed.
   const unknown = !quote.status && !hasIgPrice(quote) && last?.market_closed === true;
   if (!closed && !unknown) return { ...quote, market_closed: false };
-  const kept = { ...last, status: quote.status ?? last?.status, market_closed: true } as MarketQuote;
+  const kept = { ...last, status: quote.status ?? last?.status, market_closed: true,
+    update_time: lastTradedTime(last?.update_time, quote.symbol) } as MarketQuote;
   if (hasIgPrice(last)) {
     if (last!.market_closed === true) return kept;
     // Just closed. If nobody was watching near the close, IG's own
     // closing price is newer than ours.
     if (now - lastAt <= CLOSING_PRICE_MS || !hasIgPrice(quote)) return kept;
   }
-  return { ...quote, market_closed: true };
+  return { ...quote, market_closed: true, update_time: lastTradedTime(quote.update_time, quote.symbol) };
 }
 
 /** 1, 2, then 5 minutes when IG refuses; 10, 20, 40, 60 s otherwise. */
@@ -982,9 +1006,28 @@ function logZeroSnapshot(def: SymbolDef, quote: Quote): void {
   });
 }
 
+/** IG's weekend products (IX.D.SUNEURUSD…, "Weekend EUR/USD") are
+ *  separate markets, closed from Monday to Friday. Taking one for the
+ *  real symbol showed EURUSD as closed all week (v14.15.0). */
+export function isWeekendMarket(epic: unknown, name: unknown = ""): boolean {
+  return /^[A-Z]{2}\.D\.SUN(?!\.)/i.test(String(epic ?? ""))
+    || /\b(weekend|sunday)\b/i.test(String(name ?? ""));
+}
+
+/** The symbol's epic of the kind this account uses for its other
+ *  symbols (…CFD.IP or …TODAY.IP): an unknown one fails the bulk call. */
+function likelyEpic(def: SymbolDef, epics: Iterable<unknown>): string {
+  for (const other of epics) {
+    const kind = String(other ?? "").split(".").slice(-2).join(".");
+    const match = kind && def.epics.find((epic) => epic.endsWith(`.${kind}`));
+    if (match) return match;
+  }
+  return def.epics[0];
+}
+
 export function scoreEpicCandidate(def: SymbolDef, market: Record<string, unknown>): number {
   const epic = typeof market.epic === "string" ? market.epic : "";
-  if (!epic) return -1000;
+  if (!epic || isWeekendMarket(epic, market.instrumentName ?? market.name)) return -1000;
   const name = String(market.instrumentName ?? market.name ?? "").toLowerCase();
   let score = 0;
   const idx = def.epics.indexOf(epic);
@@ -1400,7 +1443,16 @@ async function fetchIgSnapshot(
 ): Promise<MarketBody> {
   const now = Date.now();
   const lastAt = Date.parse(last?.fetched_at ?? "") || 0;
-  const lastQuotes = new Map((last?.quotes ?? []).map((q) => [q.symbol, q]));
+  const lastAll = last?.quotes ?? [];
+  const lastQuotes = new Map(lastAll.filter((q) => !isWeekendMarket(q.epic)).map((q) => [q.symbol, q]));
+  // Undo a weekend market remembered by an earlier version.
+  for (const def of SYMBOLS) {
+    const kept = resolvedEpic.get(def.symbol)
+      ?? lastAll.find((q) => q.symbol === def.symbol)?.epic;
+    if (isWeekendMarket(kept)) {
+      resolvedEpic.set(def.symbol, likelyEpic(def, [...lastQuotes.values()].map((q) => q.epic)));
+    }
+  }
   // A cold copy of this function learns the working epics from the
   // shared snapshot instead of searching IG for them again.
   for (const [symbol, q] of lastQuotes) {

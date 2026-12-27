@@ -543,9 +543,28 @@ function logZeroSnapshot(def: SymbolDef, quote: Quote): void {
   });
 }
 
+/** IG's weekend products (IX.D.SUNEURUSD…, "Weekend EUR/USD") are
+ *  separate markets, closed from Monday to Friday. Taking one for the
+ *  real symbol showed EURUSD as closed all week (v14.15.0). */
+export function isWeekendMarket(epic: unknown, name: unknown = ""): boolean {
+  return /^[A-Z]{2}\.D\.SUN(?!\.)/i.test(String(epic ?? ""))
+    || /\b(weekend|sunday)\b/i.test(String(name ?? ""));
+}
+
+/** The symbol's epic of the kind this account uses for its other
+ *  symbols (…CFD.IP or …TODAY.IP): an unknown one fails the bulk call. */
+function likelyEpic(def: SymbolDef, epics: Iterable<unknown>): string {
+  for (const other of epics) {
+    const kind = String(other ?? "").split(".").slice(-2).join(".");
+    const match = kind && def.epics.find((epic) => epic.endsWith(`.${kind}`));
+    if (match) return match;
+  }
+  return def.epics[0];
+}
+
 export function scoreEpicCandidate(def: SymbolDef, market: Record<string, unknown>): number {
   const epic = typeof market.epic === "string" ? market.epic : "";
-  if (!epic) return -1000;
+  if (!epic || isWeekendMarket(epic, market.instrumentName ?? market.name)) return -1000;
   const name = String(market.instrumentName ?? market.name ?? "").toLowerCase();
   let score = 0;
   const idx = def.epics.indexOf(epic);
@@ -961,7 +980,16 @@ async function fetchIgSnapshot(
 ): Promise<MarketBody> {
   const now = Date.now();
   const lastAt = Date.parse(last?.fetched_at ?? "") || 0;
-  const lastQuotes = new Map((last?.quotes ?? []).map((q) => [q.symbol, q]));
+  const lastAll = last?.quotes ?? [];
+  const lastQuotes = new Map(lastAll.filter((q) => !isWeekendMarket(q.epic)).map((q) => [q.symbol, q]));
+  // Undo a weekend market remembered by an earlier version.
+  for (const def of SYMBOLS) {
+    const kept = resolvedEpic.get(def.symbol)
+      ?? lastAll.find((q) => q.symbol === def.symbol)?.epic;
+    if (isWeekendMarket(kept)) {
+      resolvedEpic.set(def.symbol, likelyEpic(def, [...lastQuotes.values()].map((q) => q.epic)));
+    }
+  }
   // A cold copy of this function learns the working epics from the
   // shared snapshot instead of searching IG for them again.
   for (const [symbol, q] of lastQuotes) {

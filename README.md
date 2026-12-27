@@ -1858,6 +1858,21 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.15.0 (exact Market Clock, EURUSD no longer stuck on "Closed")
+
+- **Market Clock:** sessions follow the real forex week (Sunday 17:00 to
+  Friday 17:00 New York time) and are closed on 25 December and 1 January.
+  Before, Sydney showed "Open" one or two hours too early on Sundays.
+  A new card shows whether the market is open and when that changes.
+- **Market:** EURUSD could stay connected to IG's separate weekend market
+  and then showed "Closed" from Monday to Friday. The function now never
+  uses weekend markets, and repairs itself on the first refresh.
+
+1. Redeploy the `market-prices` Edge Function from
+   `edge-functions/market-prices.ts` (keep the Verify JWT switch as it is; the function
+   checks the signed-in user itself).
+2. Upload the files in `UPLOAD-LIST-v14.15.0.txt`. No SQL.
+
 ## Upgrade to v14.14.0 (files in the Trade planner)
 
 The Trade planner takes chart screenshots and PDF files, like the trade

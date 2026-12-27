@@ -37,8 +37,10 @@
 
 import { moneyDigits, roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
+import { forexMarketAt, openPart } from './marketHours.js';
+import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.14.0';
+export const APP_VERSION = '14.15.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -1729,64 +1731,51 @@ export function realizedRiskReward(trade) {
 
 /* ---------------- market sessions ---------------- */
 
-export const MARKET_SESSIONS = [
-  { name: 'Sydney', city: 'Sydney', timeZone: 'Australia/Sydney', open: 7, close: 16 },
-  { name: 'Tokyo', city: 'Tokyo', timeZone: 'Asia/Tokyo', open: 9, close: 18 },
-  { name: 'London', city: 'London', timeZone: 'Europe/London', open: 8, close: 17 },
-  { name: 'New York', city: 'New York', timeZone: 'America/New_York', open: 8, close: 17 },
-];
 export const SESSION_LABELS = ['Sydney', 'Tokyo', 'London', 'New York',
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
   'Off-hours', 'Overlap', 'Other'];
 
-export function openSessionsAt(instant) {
-  const date = instant instanceof Date ? instant : new Date(instant);
-  return MARKET_SESSIONS.filter((session) => {
-    const parts = zonedParts(date, session.timeZone);
-    if (parts.weekday > 4) return false;
-    const minutes = parts.hour * 60 + parts.minute;
-    return minutes >= session.open * 60 && minutes < session.close * 60;
-  }).map((session) => session.name);
-}
-export function sessionLabelAt(instant) {
-  const open = openSessionsAt(instant);
-  if (open.length === 0) return 'Off-hours';
-  if (open.length === 1) return open[0];
-  return `${open.join('–')} overlap`;
-}
-function sessionWindow(session, localDate) {
-  const opens = zonedTimeToUtcISO(localDate, `${String(session.open).padStart(2, '0')}:00`, session.timeZone);
-  const closes = zonedTimeToUtcISO(localDate, `${String(session.close).padStart(2, '0')}:00`, session.timeZone);
-  return { opens_at: opens, closes_at: closes };
-}
+export const sessionLabelAt = (instant) => sessionsAt(instant).primary;
+
+/** Everything the Market Clock shows, for one instant. `changes_at_utc`
+ *  is the next moment any of it changes. */
 export function marketClock(timeZone, now = new Date()) {
   const tz = isValidTimeZone(timeZone) ? timeZone : 'Europe/Berlin';
-  const sessions = MARKET_SESSIONS.map((session) => {
-    const local = zonedParts(now, session.timeZone);
-    const isOpen = openSessionsAt(now).includes(session.name);
+  const market = forexMarketAt(now);
+  const openNow = sessionsAt(now).open;
+  const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
+  const sessions = SESSION_DEFS.map((def) => {
+    const local = zonedParts(now, def.timezone);
+    const hour = (h) => `${String(h).padStart(2, '0')}:00`;
+    const isOpen = openNow.includes(def.name);
+    // The running session, or the next one that really takes place.
     let window = null;
-    for (let offset = -1; offset < 9 && !window; offset += 1) {
+    let shortened = false;
+    for (let offset = 0; offset < 12 && !window; offset += 1) {
       const localDate = addDays(local.date, offset);
       const [y, m, d] = localDate.split('-').map(Number);
-      const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
-      if (weekday > 4) continue;
-      const candidate = sessionWindow(session, localDate);
-      if (isOpen && Date.parse(candidate.opens_at) <= now.getTime()
-        && now.getTime() < Date.parse(candidate.closes_at)) window = candidate;
-      if (!isOpen && Date.parse(candidate.opens_at) > now.getTime()) window = candidate;
+      if ([0, 6].includes(new Date(Date.UTC(y, m - 1, d)).getUTCDay())) continue;
+      const from = Date.parse(zonedTimeToUtcISO(localDate, hour(def.openHour), def.timezone));
+      const to = Date.parse(zonedTimeToUtcISO(localDate, hour(def.closeHour), def.timezone));
+      const part = openPart(from, to);
+      if (part && part.to > now.getTime()) {
+        window = part;
+        shortened = part.from !== from || part.to !== to;
+      }
     }
     return {
-      name: session.name,
-      city: session.city || session.name,
-      timezone: session.timeZone,
-      open_local: `${String(session.open).padStart(2, '0')}:00`,
-      close_local: `${String(session.close).padStart(2, '0')}:00`,
+      name: def.name,
+      city: def.city,
+      timezone: def.timezone,
+      open_local: hour(def.openHour),
+      close_local: hour(def.closeHour),
       open: isOpen,
       is_open: isOpen,
-      opens_at: window?.opens_at || null,
-      closes_at: window?.closes_at || null,
-      opens_at_utc: window?.opens_at || null,
-      closes_at_utc: window?.closes_at || null,
+      shortened,
+      opens_at: iso(window?.from),
+      closes_at: iso(window?.to),
+      opens_at_utc: iso(window?.from),
+      closes_at_utc: iso(window?.to),
       local_time: local.time,
     };
   });
@@ -1810,6 +1799,9 @@ export function marketClock(timeZone, now = new Date()) {
     overlaps,
     open_sessions: openNames,
     current_session: sessionLabelAt(now),
+    market: { is_open: market.open, reason: market.reason, changes_at_utc: iso(market.changesAt) },
+    changes_at_utc: iso(Math.min(market.changesAt, ...sessions.map((s) => Date.parse(
+      s.is_open ? s.closes_at_utc : s.opens_at_utc)).filter(Number.isFinite))),
   };
 }
 
