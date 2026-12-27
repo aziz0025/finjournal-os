@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { APP_VERSION } from '../src/utils.js';
 import {
-  MARKET_LIVE_CACHE_MS, MARKET_LIVE_POLL_MS, MARKET_STALE_AFTER_MS,
+  MARKET_LIVE_POLL_MS, MARKET_STALE_AFTER_MS,
   isSnapshotStale, snapshotBackoffMs, tickDirection,
 } from '../src/lib/market.js';
 import { I18N_ENTRIES } from '../src/lib/i18n-dictionary.js';
@@ -28,7 +28,7 @@ const bundle = read('edge-functions/market-prices.ts');
 const delta = read('upgrade-v13.18.0.sql');
 
 test('v13.18.1 version in every copy, css stamp bumped', () => {
-  assert.equal(APP_VERSION, '14.2.0');
+  assert.equal(APP_VERSION, '14.3.0');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -39,11 +39,11 @@ test('v13.18.1 version in every copy, css stamp bumped', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.2.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14.2.0'/);
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.3.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14.3.0'/);
   const stamps = [...css.matchAll(/--fj-css-version:([\d.]+)/g)]
     .map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.2.0');
+  assert.equal(stamps[stamps.length - 1], '14.3.0');
   assert.match(read('src/lib/serviceWorker.js'), /fj-css-version/);
 });
 
@@ -59,12 +59,10 @@ test('SQL delta: market-only cleanup, ordered after 0031', () => {
   }
 });
 
-test('live cadence constants: 2s poll, 1.5s shared cache, 10s stale', () => {
-  assert.equal(MARKET_LIVE_POLL_MS, 2_000);
-  assert.equal(MARKET_LIVE_CACHE_MS, 1_500);
-  assert.equal(MARKET_STALE_AFTER_MS, 10_000);
-  assert.ok(MARKET_LIVE_CACHE_MS < MARKET_LIVE_POLL_MS);
-  assert.ok(Math.ceil(60_000 / MARKET_LIVE_POLL_MS) <= 31);
+test('live cadence constants: 5s poll, 20s delayed (v14.3.0)', () => {
+  assert.equal(MARKET_LIVE_POLL_MS, 5_000);
+  assert.equal(MARKET_STALE_AFTER_MS, 20_000);
+  assert.ok(Math.ceil(60_000 / MARKET_LIVE_POLL_MS) <= 12);
 });
 
 test('tick direction + backoff (longer on 429, capped)', () => {
@@ -72,17 +70,17 @@ test('tick direction + backoff (longer on 429, capped)', () => {
   assert.equal(tickDirection(2600.5, 2600), 'down');
   assert.equal(tickDirection(2600, 2600), 'flat');
   assert.equal(tickDirection(undefined, 2600), 'flat');
-  assert.equal(snapshotBackoffMs(1), 4_000);
-  assert.equal(snapshotBackoffMs(2), 8_000);
-  assert.equal(snapshotBackoffMs(3), 16_000);
+  assert.equal(snapshotBackoffMs(1), 10_000);
+  assert.equal(snapshotBackoffMs(2), 20_000);
+  assert.equal(snapshotBackoffMs(3), 30_000);
   assert.equal(snapshotBackoffMs(9), 30_000);
   assert.equal(snapshotBackoffMs(1, { rateLimited: true }), 15_000);
   assert.equal(snapshotBackoffMs(2, { rateLimited: true }), 30_000);
   assert.equal(snapshotBackoffMs(9, { rateLimited: true }), 30_000);
 });
 
-test('stale detection: >10s old or missing timestamp is stale', () => {
-  const now = Date.parse('2026-12-22T10:00:20.000Z');
+test('stale detection: >20s old or missing timestamp is stale', () => {
+  const now = Date.parse('2026-12-22T10:00:30.000Z');
   assert.equal(isSnapshotStale('2026-12-22T10:00:18.000Z', now), false);
   assert.equal(isSnapshotStale('2026-12-22T10:00:10.000Z', now), false);
   assert.equal(isSnapshotStale('2026-12-22T10:00:09.000Z', now), true);
@@ -90,7 +88,7 @@ test('stale detection: >10s old or missing timestamp is stale', () => {
   assert.equal(isSnapshotStale('not-a-date', now), true);
 });
 
-test('frontend scheduler: 2s, visible-only, backoff, dedupe, in-flight guard', () => {
+test('frontend scheduler: 5s, visible-only, backoff, dedupe, in-flight guard', () => {
   assert.match(view, /SNAPSHOT_REFRESH_MS = MARKET_LIVE_POLL_MS/);
   assert.match(view, /visibilitychange/);
   assert.match(view, /if \(!autoRefresh \|\| !documentVisible\) return undefined/);
@@ -102,24 +100,19 @@ test('frontend scheduler: 2s, visible-only, backoff, dedupe, in-flight guard', (
   assert.match(view, /poll_after_ms/);
   // No chart/candle/SMC/signal code paths remain in the page.
   assert.doesNotMatch(view, /applyLiveQuoteToCandles|analyzeSmc|market-chart|Import history/);
-  assert.match(view, /market-stale-badge">Stale</);
-  assert.match(view, /Stale price — last update/);
+  assert.match(view, /market-stale-badge">Delayed</);
+  assert.match(view, /market-stale-badge">Closed</);
   assert.match(view, /market-tick is-\$\{tick\?\.direction/);
-  assert.match(view, /Live prices tick every 2 seconds while Market is open/);
-  assert.doesNotMatch(view, /every 5 seconds/);
+  assert.match(view, /Prices update every 5 seconds while a market is open/);
 });
 
-test('edge: 1.5s shared cache, poll hint, failure backoff, probe throttle, 180/min', () => {
+test('edge: shared snapshot, poll hint, failure pause, probe throttle, 180/min', () => {
   for (const src of [edge, bundle]) {
-    assert.match(src, /export const SNAPSHOT_CACHE_MS = 1_500;/);
-    assert.match(src, /export const SNAPSHOT_POLL_AFTER_MS = 2_000;/);
-    assert.match(src, /poll_after_ms: SNAPSHOT_POLL_AFTER_MS/);
-    assert.match(src, /SNAPSHOT_FAILURE_BACKOFF_MS = 10_000/);
-    assert.match(src, /SNAPSHOT_RATE_LIMIT_BACKOFF_MS = 30_000/);
-    assert.match(src, /EPIC_PROBE_INTERVAL_MS = 60_000/);
+    // Timing itself is tested by running it: v14300-market-share.
+    assert.match(src, /await serveMarket\(\{/);
+    assert.match(src, /EPIC_PROBE_INTERVAL_MS = 300_000/);
     assert.match(src, /epicProbeDue\(def\.symbol\)/);
     assert.match(src, /rateLimitOk\(`market-prices:\$\{caller\.id\}`, 180, 60_000\)/);
-    assert.match(src, /cacheFailures/);
     assert.doesNotMatch(src, /igGet\([^)]*\/prices/);
     assert.match(src, /\/markets\?epics=/);
   }
@@ -143,14 +136,14 @@ test('CSS: tick flash, live/stale badges, shared box preserved', () => {
 
 test('trilingual strings for the live-tick UI', () => {
   const byEn = new Map(I18N_ENTRIES.map(([en, de, fa]) => [en, { de, fa }]));
-  for (const en of ['Stale', '· Stale price — last update',
-    'Live prices tick every 2 seconds while Market is open (paused when the tab is hidden).']) {
+  for (const en of ['Delayed', 'Closed',
+    'Prices update every 5 seconds while a market is open. A closed market keeps its last price until it opens again.']) {
     const entry = byEn.get(en);
     assert.ok(entry, en);
     assert.ok(entry.de && entry.fa, en);
   }
   assert.match(read('src/lib/guideContent.js'),
-    /prices tick every 2 seconds/);
+    /prices update every 5 seconds/);
 });
 
 test('chart/SMC/signals/background/Telegram removed, upload list complete', () => {

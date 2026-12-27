@@ -161,7 +161,7 @@ export const GUIDE_SECTIONS = [
     summary: 'Fast read-only live details for exactly 10 symbols: XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100 and USOIL. There is no chart and there are no signals — Market only shows prices, and it cannot place, change or close a trade.',
     steps: [
       'Open Market to see all 10 symbols in one list. Each symbol shows its live price, bid, ask, spread, daily change and change %, high, low, status and updated time.',
-      'While Market is open and Live is on, prices tick every 2 seconds: a price that moves up flashes green and a price that moves down flashes red. Polling pauses while the tab is hidden and resumes when you return; if no fresh price arrives for over 10 seconds it is labelled Stale instead of live. Turn Live off to stop ticking, or press Refresh for one update.',
+      'While Market is open and Live is on, prices update every 5 seconds: a price that moves up flashes green and a price that moves down flashes red. A closed market keeps its last price until it opens again. Updates pause while the tab is hidden and resume when you return; if no fresh price arrives for a while it is labelled Delayed. Turn Live off to stop ticking, or press Refresh for one update.',
       'Closing Market stops all price polling — nothing runs in the background and no alerts are sent.',
     ],
     rules: [

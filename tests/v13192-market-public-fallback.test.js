@@ -27,37 +27,28 @@ const bundle = read('edge-functions/market-prices.ts');
 const view = read('src/views/Market.jsx');
 
 test('v13.19.9 version stamps; market-prices bundle regenerated', () => {
-  assert.equal(APP_VERSION, '14.2.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.2.0');
+  assert.equal(APP_VERSION, '14.3.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.3.0');
   assert.ok(bundle.startsWith(
-    '// FinJournal OS v13.19.2 — market-prices (single-file paste bundle)'));
+    '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
 });
 
 test('allowance-403 upstream failure engages all-symbols fallback', () => {
   for (const src of [edge, bundle]) {
-    // Wrapper: IG snapshot failure -> public fallback snapshot.
-    assert.match(src, /async function fetchSnapshot\(config: IgConfig\)/);
-    assert.match(src, /return await fetchIgSnapshot\(config\);/);
-    assert.match(src, /if \(!isIgUpstreamFailure\(err\)\) throw err;/);
-    assert.match(src, /return fetchPublicFallbackSnapshot\(config, err as IgError\);/);
+    // IG failure without any IG price yet -> public stand-in.
+    assert.match(src, /load: \(last\) => fetchIgSnapshot\(config, last\)/);
+    assert.match(src, /loadFallback: \(\) => fetchPublicFallbackSnapshot\(config\)/);
     assert.match(src, /exceeded-api-key-allowance/);
     // All 10 symbols built from empty quotes + public fill.
     assert.match(src, /const quotes: Quote\[\] = SYMBOLS\.map\(\(def\) => toQuote\(def, null\)\);/);
     assert.match(src, /applyPublicFallback\(quote, pub\);/);
-    // Labelled, with sanitized IG error, 60s cache + poll.
+    // Labelled, with sanitized IG error; the pause is tested in v14300.
     assert.match(src, /fallback: true,/);
     assert.match(src, /source: "Public fallback \(IG unavailable\)"/);
-    assert.match(src, /ig_error: \{ status: igError\.status, code \}/);
-    assert.match(src, /poll_after_ms: FALLBACK_POLL_AFTER_MS,/);
-    assert.match(src, /cache_ms: FALLBACK_SNAPSHOT_CACHE_MS,/);
-    assert.match(src, /FALLBACK_SNAPSHOT_CACHE_MS = 60_000/);
-    assert.match(src, /FALLBACK_POLL_AFTER_MS = 60_000/);
+    assert.match(src, /toError: \(err\) => isIgUpstreamFailure\(err\) \? safeIgError/);
     // Every public source failed -> honest original IG error.
-    assert.match(src, /if \(!quotes\.some\(\(quote\) => quote\.mid !== null\)\) throw igError;/);
-    // Cache honours the declared 60s fresh window.
-    assert.match(src, /hit\.freshMs \?\? freshMs/);
-    assert.match(src, /freshMs: bodyFreshMs/);
+    assert.match(src, /if \(!quotes\.some\(\(quote\) => quote\.mid !== null\)\) return null;/);
   }
 });
 
@@ -97,7 +88,7 @@ test('auth not weakened: fallback only after approved-user checks', () => {
   for (const src of [edge, bundle]) {
     const caller = src.indexOf('const caller = await getCaller(svc, req);');
     const approved = src.indexOf('profile.status !== "approved"');
-    const snapshot = src.indexOf('() => fetchSnapshot(config)');
+    const snapshot = src.lastIndexOf('await serveMarket({');
     assert.ok(caller > -1 && approved > caller && snapshot > approved);
     assert.match(src, /return errorJson\(req, 401, "unauthorized", "Please sign in again\."\);/);
   }

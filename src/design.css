@@ -441,3 +441,12 @@
     table.report-cards tbody tr>td:last-child:nth-child(even){grid-column:1/-1}
   }
 }
+
+/* v14.3.0 Market: the update time is never cut off, and "Closed" /
+   "Delayed" are information, not an alarm. */
+@media screen{
+  .market-detail.market-detail-wrap{flex-wrap:wrap}
+  .market-detail-wrap strong{flex:0 1 auto;margin-inline-start:auto;overflow:visible}
+  .market-stale-badge{color:var(--ink-2)!important}
+  .market-section .market-quotes{margin-top:16px!important}
+}
