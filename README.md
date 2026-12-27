@@ -1858,6 +1858,30 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.8.0 (Trading: right currency, period, journal table)
+
+- Automatic profit/loss and risk are converted from the symbol's
+  currency (set in Settings, e.g. XAUUSD: USD) into the trade's currency, with
+  the pair's own price or the dated exchange rate. Without a rate the
+  field stays empty with a hint. The position size calculator and the
+  trade planner convert the account balance the same way.
+- Trades already saved are not changed. Check automatic amounts of
+  accounts in another currency than the symbol, and correct them with
+  Edit → "Use auto PnL".
+- Journal and Analytics have a period: all time, a month or a year.
+- The journal buttons have their own column; screens up to 1300 px show
+  trade cards. Symbol names stay on one line on phones.
+
+Upload the files in `UPLOAD-LIST-v14.8.0.txt`. No SQL. The Edge Function
+change is the one described next.
+
+## After v14.7.0: Persian emails (Edge Functions only)
+
+A report emailed in Persian arrived as raw text ("=d8=b2...") without
+its PDF, because the mail library broke the long subject. Deploy
+`edge-functions/send-email.ts` and `edge-functions/admin-actions.ts`.
+No SQL and no app upload.
+
 ## Upgrade to v14.7.0 (report buttons in three languages)
 
 - The PDF (download, email, print on iPad/iPhone) is fully German or
