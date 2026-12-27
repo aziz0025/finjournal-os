@@ -522,3 +522,13 @@
   .trade-card-toggle .trade-card-pnl .stat-label,.trade-card-more>span{display:none}
   .trade-card-summary{flex-wrap:nowrap;gap:12px;white-space:nowrap}
 }
+
+/* ---------- v14.10.0: exchange rate of the trading tools ---------- */
+@media screen{
+  p.tool-rate{display:flex;flex-wrap:wrap;gap:4px 14px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+  .tool-rate strong{color:var(--ink)}
+}
+/* iPad portrait: one tool per row, so amounts are not broken. */
+@media screen and (max-width:1000px){
+  .tools .tools-grid{grid-template-columns:minmax(0,1fr)}
+}

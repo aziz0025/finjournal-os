@@ -31,8 +31,8 @@ test('pip moves: persisted string / decimal-comma inputs still compute', () => {
   assert.equal(fallback.move100, 1000);
   assert.equal(pipValue({ contractSize: 100, pipSize: 0.1, lots: 1 }).total, 10);
   const tools = read('../src/components/TradingTools.jsx');
-  assert.match(tools, /pipMoves\(\{ contractSize: effContractSize/);
-  assert.match(tools, /value=\{money\(pipMove100, quote\)\}/);
+  assert.match(tools, /pipMoves\(\{ contractSize: moneyContract/);
+  assert.match(tools, /value=\{cash\(pipMove100\)\}/);
 });
 
 test('old backup counts: core present-but-zero beside positive others needs enrichment', () => {
