@@ -1858,6 +1858,12 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.18.0 (savings rate on Home)
+
+- Home: the chart "Money composition" repeated the one beside it. "Savings rate" takes its place: the share of each month's income left after expenses, with the average.
+- "Money composition" stays in Finance > Analytics.
+- No SQL and no Edge Function change.
+
 ## Upgrade to v14.17.0 (one card per kind of plan)
 
 - Planning, Budgets, Home and the reports (page, PDF and email) show spending, income, saving, debt and trading each with its own plan. They are no longer added up into one total.
