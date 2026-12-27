@@ -500,3 +500,25 @@
   .analytics-filter{grid-template-columns:repeat(2,minmax(0,1fr))}
   .analytics-filter .field:first-child{grid-column:1/-1}
 }
+
+/* ---------- v14.9.0: short trade cards ----------
+   Symbol, result, day and prices; one touch opens the details. */
+@media screen{
+  .journal-cards.journal-cards>.trade-card.trade-card{gap:0;padding:0!important;overflow:hidden}
+  .trade-card-toggle{display:flex;flex-direction:column;gap:10px;width:100%;padding:14px 16px;
+    border:0;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+  .trade-card-toggle:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+  .trade-card-toggle .trade-card-head{width:100%;flex-wrap:nowrap}
+  .trade-card-head>:first-child{min-width:0}
+  .trade-card-toggle .trade-card-pnl{flex:0 0 auto;white-space:nowrap}
+  .trade-card-toggle .trade-card-pnl .badge{white-space:normal}
+  .trade-card-summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;width:100%;
+    color:var(--ink-2);font-size:.8125rem;font-variant-numeric:tabular-nums}
+  .trade-card-more{display:inline-flex;align-items:center;gap:4px;margin-inline-start:auto;color:var(--blue)}
+  .trade-card.is-open>:not(.trade-card-toggle){margin:0 16px 14px}
+}
+@media screen and (max-width:700px){
+  .trade-card-toggle{padding:12px 14px;gap:8px}
+  .trade-card-toggle .trade-card-pnl .stat-label,.trade-card-more>span{display:none}
+  .trade-card-summary{flex-wrap:nowrap;gap:12px;white-space:nowrap}
+}
