@@ -5,7 +5,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.15.0';
+export const APP_VERSION = '14.16.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -214,24 +214,31 @@ export function framedCandleLayout(entries, box) {
   const list = entries || [];
   const max = Math.max(0, ...list.map((e) => Math.abs(Number(e.value) || 0)));
   if (!width || !height || !max || !list.length) return null;
-  const padX = Math.min(10, Math.max(3, width * 0.08));
+  // tight: a year of months on a phone needs every pixel for the bars.
+  const padX = box.tight ? 1 : Math.min(10, Math.max(3, width * 0.08));
   // flush: no inner top/bottom padding, so a bar in a chart starts
   // on the axis and its height reads true against the ticks.
   const padTop = box.flush ? 0 : Math.min(10, Math.max(3, height * 0.05));
   const padBottom = padTop;
-  const gap = Math.min(7, Math.max(2, width * 0.05));
+  const gap = box.tight ? 1 : Math.min(7, Math.max(2, width * 0.05));
   const innerW = Math.max(0, width - padX * 2);
-  const barW = Math.max(2, (innerW - gap * (list.length - 1)) / list.length);
+  // weight: a series may take a wider share of the slot (default 1).
+  const weights = list.map((e) => Number(e.weight) || 1);
+  const unitW = (innerW - gap * (list.length - 1)) / weights.reduce((a, b) => a + b, 0);
+  let nextX = x + padX;
   const baseline = y + height - padBottom;
   const scale = Math.max(0, height - padTop - padBottom) / max;
   const bars = [];
   list.forEach((e, i) => {
     const value = Number(e.value) || 0;
+    const barW = Math.max(2, unitW * weights[i]);
+    const barX = nextX;
+    nextX += barW + gap;
     if (!value || !Number.isFinite(value)) return;
     const h = Math.abs(value) * scale;
     bars.push({
       ...e, value,
-      x: x + padX + i * (barW + gap),
+      x: barX,
       y: value < 0 ? baseline : baseline - h,
       width: barW, height: h, negative: value < 0,
     });

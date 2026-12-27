@@ -80,6 +80,7 @@ export default function FinanceAnalytics({
   const budget = (data?.budget_vs_actual || []).map((b) => ({
     label: `${userText(b.name) || presetText(b.category) || humanLabel(b.kind)}${b.month ? ` · ${monthLabel(b.month)}` : ''}`,
     name: userText(b.name) || presetText(b.category) || humanLabel(b.kind),
+    kind: b.kind,
     planned: Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0)),
     actual: Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0)),
   }));
@@ -263,15 +264,17 @@ export default function FinanceAnalytics({
               rows={Object.values((data?.budget_vs_actual || []).reduce((acc, b) => {
                 const key = b.month || '';
                 if (!key) return acc;
-                acc[key] = acc[key] || { month: key, planned: 0, actual: 0 };
-                acc[key].planned += Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0));
-                acc[key].actual += Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0));
+                acc[key] = acc[key] || { month: key, kinds: [] };
+                let row = acc[key].kinds.find((k) => k.kind === b.kind);
+                if (!row) { row = { kind: b.kind, planned: 0, actual: 0 }; acc[key].kinds.push(row); }
+                row.planned += Number(firstDefined(b.display_planned_base, b.planned_base, b.planned, b.planned_amount, 0));
+                row.actual += Number(firstDefined(b.display_actual, b.actual, b.actual_amount, 0));
                 return acc;
               }, {})).sort((a, b) => String(a.month).localeCompare(String(b.month)))}
               base={base} title={filterActive ? 'Budget trend — filtered actual' : 'Budget trend'}
               sub={filterActive
-                ? 'Total planned vs filtered actual budget per month.'
-                : 'Total planned vs actual budget per month.'} />
+                ? 'Planned against filtered actual, one kind at a time.'
+                : 'Planned against actual, one kind at a time.'} />
           </div>
 
           {(data.by_type || data.by_subtype || data.by_direction) && (

@@ -322,11 +322,11 @@ export default function WorkHours({ user }) {
             {chartMode === 'weekly' ? (
               <WorkHoursChart rows={summary?.weekly || []} contractHours={contractWeek}
                 title={`Hours per week · ${monthLabel(month)}`}
-                sub="Regular hours with overtime stacked on top, against your weekly contract." />
+                sub="Regular hours with overtime beside them, against your weekly contract." />
             ) : (
               <WorkHoursChart rows={summary?.daily || []}
                 title={`Hours per day · ${monthLabel(month)}`}
-                sub="Regular hours with overtime stacked on top, day by day."
+                sub="Regular hours with overtime beside them, day by day."
                 emptyHint="Log a shift and your daily hours will chart here." />
             )}
           </div>

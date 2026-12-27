@@ -1858,6 +1858,15 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.16.0 (charts: new look and corrected figures)
+
+- New look: lines from teal to violet with a fading area, bars with depth and rounded ends, thicker rings.
+- Above-plan income and saving are green; only spending above plan is red (charts, cards and tables).
+- The plan and budget trends follow one kind at a time instead of adding income and spending together.
+- Lines run straight from value to value; Drawdown and R distribution have round axes and readable tooltips.
+- Phone: thicker income and expense bars, smaller tooltips.
+- No SQL and no Edge Function change.
+
 ## Upgrade to v14.15.0 (exact Market Clock, EURUSD no longer stuck on "Closed")
 
 - **Market Clock:** sessions follow the real forex week (Sunday 17:00 to

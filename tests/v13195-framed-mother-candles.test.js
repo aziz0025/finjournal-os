@@ -12,11 +12,11 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const charts = read('src/components/charts.jsx');
 
 test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.15.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.15.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.15.0');
-  assert.match(read('index.html'), /name="app-version" content="14.15.0"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:"14\.15\.0"/);
+  assert.equal(APP_VERSION, '14.16.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.16.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.16.0');
+  assert.match(read('index.html'), /name="app-version" content="14.16.0"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:"14\.16\.0"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -64,5 +64,5 @@ test('shape renders borderless teal frame + inner bars on all four charts', () =
   assert.equal(mothers.length, 4, 'wide candles kept on all four charts');
   // Work hours tooltip footer total + cash-flow Net line kept.
   assert.match(charts, /footer=\{\(row\) => \[\['Total', fmtH\(row\.hours\)\]\]\}/);
-  assert.match(charts, /<Line type="monotone" dataKey="net" name="Net"/);
+  assert.match(charts, /<Line type="linear" dataKey="net" name="Net"/);
 });
