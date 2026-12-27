@@ -179,6 +179,7 @@ const CAPTURE_LABELS = new Set([
   'live', 'real', 'bank', 'wallet', 'cash', 'crypto', 'other', 'fixed',
   'variable', 'needed', 'wanted', 'long', 'short', 'win', 'loss',
   'type', 'subtype', 'category', 'transaction', 'transactions',
+  'trade', 'trades', 'Expenses', 'Saving',
   'transfer', 'transfers', 'entry', 'entries', 'row', 'rows',
   'Account', 'Transaction', 'Transfer', 'Trade', 'Budget', 'Plan',
   'Goal', 'Debt', 'Category', 'Subtype', 'Type', 'Symbol', 'List',
@@ -235,7 +236,7 @@ function translateCapture(value, lang) {
     return clean.split(' · ').map((part) => translateCapture(part, lang)).join(' · ');
   }
   if (/^(Received|Paid|Net|Net movement) [+−-]?[\d\u06F0-\u06F9]/.test(clean)
-    || /^[\d\u06F0-\u06F9]+ [a-z]/.test(clean)
+    || /^[\d\u06F0-\u06F9.,٬٫]+ [a-z]/.test(clean)
     || /^(\w+) \d{4}$/.test(clean) && MONTH_WORDS.includes(clean.split(' ')[0])) return translateText(clean, lang);
   return value;
 }
@@ -286,6 +287,11 @@ export function translateText(text, lang = current) {
   if (!core) return text;
   const wrap = (s) => `${lead}${s}${trail}`;
   if (code === 'fa' && PLAIN_FIGURE.test(core)) return wrap(toPersianDigits(core));
+  // "Dec 2026" (also inside "Trades CSV (Dec 2026)").
+  const monthYear = code === 'fa' && /^([A-Z][a-z]+) (\d{4})$/.exec(core);
+  if (monthYear && exact.get(monthYear[1]) && MONTH_WORDS.includes(monthYear[1])) {
+    return wrap(`${translateText(monthYear[1], code)} ${toPersianDigits(monthYear[2])}`);
+  }
 
   // Text the user typed (lib/userText.js) is set aside, the rest is
   // translated, and it goes back exactly as it was.
@@ -369,7 +375,8 @@ export function translateText(text, lang = current) {
         MONTH_NAME_SET.has(word) ? firstThreeLetters(translated) : translated);
     }
   }
-  if (replaced !== core) return remember(replaced);
+  // A date is read in one kind of digit: "دسامبر ۲۰۲۶", not "دسامبر 2026".
+  if (replaced !== core) return remember(code === 'fa' ? toPersianDigits(replaced) : replaced);
   return remember(core);
 }
 

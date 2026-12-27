@@ -7,11 +7,11 @@ const reports = readFileSync(new URL('../src/views/Reports.jsx', import.meta.url
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 
 test('v13.11.0 print: iOS opens generated PDF, desktop window.print', () => {
-  assert.equal(APP_VERSION, '14.6.0');
+  assert.equal(APP_VERSION, '14.7.0');
   assert.match(reports, /async function printReport\(\)/);
   assert.match(reports, /iPhone\|iPad\|iPod/);
   assert.match(reports, /MacIntel.*maxTouchPoints > 1/);
-  assert.match(reports, /if \(!isIOS\) \{ window\.print\(\); return; \}/);
+  assert.match(reports, /if \(!isIOS\) \{[\s\S]*?setPrinting\(true\);[\s\S]*?window\.print\(\);\s*return;\s*\}/);
   // viewer opened synchronously inside the tap, then PDF blob loaded
   assert.ok(reports.indexOf("window.open('', '_blank')") < reports.indexOf("apiBlob(`/reports/pdf?${query}${appendixQuery}`", reports.indexOf('printReport')));
   assert.match(reports, /navigator\.canShare\(\{ files: \[file\] \}\)/);

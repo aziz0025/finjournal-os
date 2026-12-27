@@ -52,7 +52,7 @@ import {
   backupCountsNeedEnrichment, mergeBackupCounts, dataJsonCounts, findArchiveEntry,
 } from './lib/adapter-backup.js';
 import {
-  buildReportPdfBlob, buildReportEmail, formatReportDate as fmtReportDate,
+  buildReportPdfBlob, buildReportEmail, formatReportDate as fmtReportDate, loadPdfFont,
 } from './lib/adapter-pdf.js';
 import {
   applyRestoreDefaults, dropRestorePayloadColumn, pruneRestoreValues,
@@ -6756,6 +6756,7 @@ async function reportPdf(ctx, params) {
       width: converted?.width || 0, height: converted?.height || 0,
     });
   }
+  await loadPdfFont(report);
   const blob = buildReportPdfBlob(report, appendix);
   return {
     blob,

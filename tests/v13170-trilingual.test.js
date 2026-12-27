@@ -289,10 +289,10 @@ async function pdfText(blob) {
     .replace(/\\([()\\])/g, '$1');
 }
 
-test('v13.17.0 report email/PDF: DE localised, FA email RTL + PDF stays English', async () => {
+test('v13.17.0 report email/PDF: DE localised, FA email RTL, PDF English without the font', async () => {
   await i18n.setLanguage('de');
   const deEmail = pdf.buildReportEmail(report, 'Test User', 'report.pdf');
-  assert.match(deEmail.subject, /Kombiniert-Bericht/);
+  assert.match(deEmail.subject, /Kombinierter Bericht/);
   assert.match(deEmail.text, /Hallo Test User,/);
   assert.match(deEmail.text, /Einkommen: 1\.234,56 EUR/);
   assert.match(deEmail.html, /dir="ltr" lang="de"/);
@@ -307,8 +307,8 @@ test('v13.17.0 report email/PDF: DE localised, FA email RTL + PDF stays English'
   assert.match(faEmail.html, /dir="rtl" lang="fa"/);
   assert.match(faEmail.text, /سلام Test User،/);
   assert.match(faEmail.text, /درآمد:/);
-  // Built-in Helvetica/WinAnsi cannot draw Persian: labels stay
-  // English instead of becoming question marks.
+  // Until the Persian typeface is loaded (tests/v14700-*), labels
+  // stay English instead of becoming question marks.
   assert.equal(pdf.sanitizePdfText('Income'), 'Income');
   const faPdf = await pdfText(pdf.buildReportPdfBlob(report, null));
   assert.match(faPdf, /FINANCIAL REPORT/);
@@ -371,7 +371,7 @@ test('v13.17.0 preservation: design, navigation, strict M5 RR>=3 background', ()
   assert.match(css, /\[dir="rtl"\]/);
   assert.match(css, /overflow-wrap|hyphens/);
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '14.6.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.6.0');
-  assert.match(read('src/utils.js'), /APP_VERSION = '14.6.0'/);
+  assert.equal(pkg.version, '14.7.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.7.0');
+  assert.match(read('src/utils.js'), /APP_VERSION = '14.7.0'/);
 });

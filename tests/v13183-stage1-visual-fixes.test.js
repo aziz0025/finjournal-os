@@ -16,14 +16,14 @@ import { I18N_ENTRIES_FA } from '../src/lib/i18n-fa.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v13.19.9 stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '14.6.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.6.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.6.0');
-  assert.match(read('public/sw.js'), /SW_VERSION = '14\.6\.0'/);
-  assert.match(read('index.html'), /name="app-version" content="14\.6\.0"/);
+  assert.equal(APP_VERSION, '14.7.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.7.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.7.0');
+  assert.match(read('public/sw.js'), /SW_VERSION = '14\.7\.0'/);
+  assert.match(read('index.html'), /name="app-version" content="14\.7\.0"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:"?([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.6.0');
+  assert.equal(stamps[stamps.length - 1], '14.7.0');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
 });
 
@@ -123,9 +123,9 @@ test('market: no Unknown cards before data; paused/stale labels consistent', () 
   assert.ok(m.includes("late ? 'Delayed' : status"));
 });
 
-test('report footer second separator in PDF; colours untouched', () => {
+test('report footer in PDF; colours untouched', () => {
   assert.ok(read('src/lib/adapter-pdf.js')
-    .includes("footerText('FinJournal OS | Confidential Financial Report |'"));
+    .includes("FinJournal OS | Confidential Financial Report'"));
   assert.ok(read('src/views/Reports.jsx')
     .includes('rgba(0,205,198,.4)') || read('src/views/Reports.jsx').includes('.4)'));
 });

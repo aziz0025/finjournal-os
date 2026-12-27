@@ -13,6 +13,8 @@ import {
 import { DateInput, Empty, ErrorBox, Field, Icon, Loading, MonthPicker, SectionHead, Stat, toneOf, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart, DonutChart, MonthlyBars, BreakdownChart } from '../components/charts.jsx';
 import { presetText, userText } from '../lib/userText.js';
+import { tradeEffectiveDate } from '../lib/compute.js';
+import { getLanguage, getNumberLocale, translateText } from '../lib/i18n.js';
 
 const SCOPES = [
   { id: 'finance', label: 'Finance', module: 'finance' },
@@ -69,7 +71,7 @@ function BreakdownTable({ title, rows, base, signed = false }) {
       <h3>{title}</h3>
       <div className="table-wrap table-plain fj-table-breakdown"><table className="table-compact fit-table report-cards">
         <thead><tr>
-          <th>{title.replace(/^By /, '')}</th>
+          <th>{title.replace(/^By (.)/, (all, first) => first.toUpperCase())}</th>
           {hasSplit && <><th>Received (+)</th><th>Paid (−)</th></>}
           <th>Amount</th>
           {hasCount && <th>Transactions</th>}
@@ -112,23 +114,7 @@ export default function Reports({ user, modules }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useNotice();
   const [busy, setBusy] = useState(''); // pdf | email | csv-*
-  const [chartKey, setChartKey] = useState(0);
-  // Recharts sizes itself to its container; remount the report charts
-  // when print starts/ends so they measure the printed page width
-  // (stacked, full width) instead of the screen grid width.
-  useEffect(() => {
-    const bump = () => setChartKey((k) => k + 1);
-    window.addEventListener('beforeprint', bump);
-    window.addEventListener('afterprint', bump);
-    const mq = window.matchMedia('print');
-    const onChange = (e) => { if (e.matches) bump(); };
-    if (mq.addEventListener) mq.addEventListener('change', onChange);
-    return () => {
-      window.removeEventListener('beforeprint', bump);
-      window.removeEventListener('afterprint', bump);
-      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
-    };
-  }, []);
+  const [printing, setPrinting] = useState(false);
   const [includeAttachments, setIncludeAttachments] = useState(false);
 
   const params = useMemo(() => {
@@ -196,7 +182,14 @@ export default function Reports({ user, modules }) {
   async function printReport() {
     const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
       || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (!isIOS) { window.print(); return; }
+    if (!isIOS) {
+      // The charts take their paper size first, then the page prints.
+      setPrinting(true);
+      window.addEventListener('afterprint', () => setPrinting(false), { once: true });
+      await new Promise((resolve) => { setTimeout(resolve, 700); });
+      window.print();
+      return;
+    }
     // Open the viewer tab synchronously (inside the tap) so Safari
     // does not block it after the PDF request finishes.
     const viewer = window.open('', '_blank');
@@ -228,9 +221,7 @@ export default function Reports({ user, modules }) {
     try {
       // No recipient is ever sent: the server emails the signed-in account address.
       const res = await api(`/reports/email${includeAttachments ? '?include_attachments=true' : ''}`, { method: 'POST', body: params, timeoutMs: 120000 });
-      let text = res?.message || `Report sent to ${res?.sent_to || user?.email}.`;
-      if (res?.sent_to && !text.includes(res.sent_to)) text += ` Sent to ${res.sent_to}.`;
-      setNotice(text);
+      setNotice(`Report sent to ${res?.sent_to || user?.email}.`);
     } catch (e) {
       // Precise server message + error_code + hint — never a generic failure.
       setError(`Could not email the report: ${describeError(e)}`);
@@ -240,54 +231,41 @@ export default function Reports({ user, modules }) {
   async function exportCsv(kind) {
     setBusy(`csv-${kind}`); setError(''); setNotice('');
     try {
+      // Every CSV covers the SAME period its button names (v11.1).
+      const range = period === 'all'
+        ? { start: '0000-01-01', end: '9999-12-31', slug: 'all-time' }
+        : period === 'month' ? { start: `${month}-01`, end: `${month}-31`, slug: month }
+        : period === 'year' ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year) }
+        : { start, end, slug: `${start}-to-${end}` };
+      const inRange = (date) => {
+        const d = String(date || '').slice(0, 10);
+        return d && d >= range.start && d <= range.end;
+      };
       if (kind === 'transactions') {
-        // The CSV covers the SAME period the button names (v11.1):
-        // the chosen month, the chosen year, or the custom range —
-        // never silently the current month in Year/Custom mode.
-        const range = period === 'all'
-          ? { start: '0000-01-01', end: '9999-12-31', slug: 'all-time', label: 'All time' }
-          : period === 'month'
-          ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
-          : period === 'year'
-            ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
-            : { start, end, slug: `${start}-to-${end}`, label: `${fmtDate(start)} – ${fmtDate(end)}` };
-        const fetched = period === 'month'
-          ? asList(await api(`/transactions?month=${month}&limit=all`))
-          : asList(await api('/transactions?limit=all'));
-        const inRange = fetched.filter((t) => {
-          const d = String(t.date || '').slice(0, 10);
-          return d >= range.start && d <= range.end;
-        });
-        const rows = inRange.map((t) => ({
+        // The rows carry ids; the file must show the names.
+        const [transactions, accounts, categories] = (await Promise.all([
+          api(period === 'month' ? `/transactions?month=${month}&limit=all` : '/transactions?limit=all'),
+          api('/accounts'), api('/categories?include_archived=true'),
+        ])).map(asList);
+        const nameIn = (list, id) => list.find((x) => String(x.id) === String(id))?.name || '';
+        const rows = transactions.filter((t) => inRange(t.date)).map((t) => ({
           date: t.date, description: t.description || '',
           type: t.type_name || t.type || '', subtype: t.subtype_name || '',
-          category: t.category_name || t.category_id || '',
+          category: nameIn(categories, t.category_id),
           direction: normalizeDirection(t.direction) || (t.type === 'income' ? 'receive' : 'payment'),
           amount: t.amount, currency: t.currency || base,
-          account: t.account_name || t.account_id, notes: t.notes || '',
+          account: nameIn(accounts, t.account_id), notes: t.notes || '',
         }));
         setNotice(downloadCsv(`FinJournal-OS-Transactions-${range.slug}.csv`, rows)
-          ? `Exported ${countLabel(rows.length, 'transaction')} for ${range.label}.`
-          : `No transactions to export for ${range.label}.`);
+          ? `Exported ${countLabel(rows.length, 'transaction')} for ${csvPeriodLabel}.`
+          : `No transactions to export for ${csvPeriodLabel}.`);
       } else if (kind === 'shopping') {
         // Lists dated in the chosen period, one row per item with its
         // quantity and unit — a checklist export, no prices.
-        const fetched = asList(await api('/shopping/lists'));
-        const range = period === 'all'
-          ? { start: '0000-01-01', end: '9999-12-31', slug: 'all-time', label: 'All time' }
-          : period === 'month'
-          ? { start: `${month}-01`, end: `${month}-31`, slug: month, label: monthLabel(month) }
-          : period === 'year'
-            ? { start: `${year}-01-01`, end: `${year}-12-31`, slug: String(year), label: String(year) }
-            : { start, end, slug: `${start}-to-${end}`, label: `${fmtDate(start)} – ${fmtDate(end)}` };
-        const rows = fetched
+        const rows = asList(await api('/shopping/lists'))
           // Templates are reusable starting points, not shopping in
           // the period, so they stay out of the export.
-          .filter((list) => !list.is_template)
-          .filter((list) => {
-            const d = String(list.date || list.created_at || '').slice(0, 10);
-            return d >= range.start && d <= range.end;
-          })
+          .filter((list) => !list.is_template && inRange(list.date || list.created_at))
           .flatMap((list) => (list.items || []).map((item) => ({
             list: list.name, date: list.date || '', store: list.store || '',
             item: item.name, quantity: item.quantity, unit: item.unit || '',
@@ -296,17 +274,20 @@ export default function Reports({ user, modules }) {
             note: item.note || '',
           })));
         setNotice(downloadCsv(`FinJournal-OS-Shopping-${range.slug}.csv`, rows)
-          ? `Exported ${countLabel(rows.length, 'shopping item')} for ${range.label}.`
-          : `No shopping items to export for ${range.label}.`);
+          ? `Exported ${countLabel(rows.length, 'shopping item')} for ${csvPeriodLabel}.`
+          : `No shopping items to export for ${csvPeriodLabel}.`);
       } else {
-        const rows = asList(await api('/trades?limit=all')).map((t) => ({
+        // The same trades as the report: by close date, open ones by open date.
+        const rows = asList(await api('/trades?limit=all')).filter((t) => inRange(tradeEffectiveDate(t))).map((t) => ({
           instrument: t.instrument, direction: t.direction, entry_price: t.entry_price ?? '', exit_price: t.exit_price ?? '',
           stop_loss: t.stop_loss ?? '', take_profit: t.take_profit ?? '', lot_size: t.lot_size ?? '', risk_amount: t.risk_amount ?? '',
           profit_loss: t.profit_loss ?? '', currency: t.currency || base, risk_reward: t.risk_reward ?? '',
           strategy: t.strategy || '', session: t.session || '', opened_at: t.opened_at || '', closed_at: t.closed_at || '',
           emotions: t.emotions || '', notes: t.notes || '',
         }));
-        setNotice(downloadCsv('FinJournal-OS-Trades.csv', rows) ? `Exported ${countLabel(rows.length, 'trade')}.` : 'No trades to export yet.');
+        setNotice(downloadCsv(`FinJournal-OS-Trades-${range.slug}.csv`, rows)
+          ? `Exported ${countLabel(rows.length, 'trade')} for ${csvPeriodLabel}.`
+          : `No trades to export for ${csvPeriodLabel}.`);
       }
     } catch (e) { setError(describeError(e)); } finally { setBusy(''); }
   }
@@ -447,7 +428,7 @@ export default function Reports({ user, modules }) {
           {modules.trading && (
             <button className="btn" disabled={Boolean(busy)} onClick={() => exportCsv('trades')}>
               <Icon name="download" size={16} />
-              {busy === 'csv-trades' ? 'Exporting…' : 'Trades CSV'}
+              {busy === 'csv-trades' ? 'Exporting…' : `Trades CSV (${csvPeriodLabel})`}
             </button>
           )}
           {modules.shopping && (
@@ -484,8 +465,8 @@ export default function Reports({ user, modules }) {
       ) : loading ? <Loading label="Building your report…" /> : !report ? (
         <div className="card"><Empty icon="reports" title="No report to show" hint="Check the period above, then try again." /></div>
       ) : (
-        <div className="report-preview fj-doc">
-          <style>{FJ_REPORT_CSS}</style>
+        <div className={`report-preview fj-doc${printing ? ' is-printing' : ''}`}>
+          <style>{FJ_REPORT_CSS + pageFooterCss()}</style>
           <div className="fj-print-head" aria-hidden="true">
             <div className="fj-print-brand">
               <div className="fj-print-brandleft">
@@ -502,7 +483,7 @@ export default function Reports({ user, modules }) {
               </div>
             </div>
             <h1 className="fj-print-title">
-              {scope === 'combined' ? 'Combined' : scope === 'finance' ? 'Finance' : 'Trading'} Report
+              {`${scope === 'combined' ? 'Combined' : scope === 'finance' ? 'Finance' : 'Trading'} Report`}
             </h1>
             <p className="fj-print-subtitle">{periodLabel}</p>
             <div className="fj-print-meta">
@@ -567,7 +548,7 @@ export default function Reports({ user, modules }) {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-2 report-charts" style={{ marginTop: 16 }} key={chartKey}>
+                  <div className="grid grid-2 report-charts" style={{ marginTop: 16 }}>
                     <CashFlowChart rows={normalizeDebtRows(fin.daily || fin.monthly || [])} base={base} />
                     <DonutChart
                       rows={expenseCategories.map((c) => ({
@@ -688,8 +669,8 @@ export default function Reports({ user, modules }) {
                   );
                 })()}
                 <Stat accent="saving" label="Win rate" value={fmtPct(trd.win_rate)} sub={countLabel(trd.closed_trades ?? 0, 'closed trade')} />
-                <Stat accent="income" label="Profit factor" value={trd.profit_factor == null ? '—' : Number(trd.profit_factor).toFixed(2)} />
-                <Stat accent="trading" label="Average RR" value={trd.average_rr == null ? '—' : `${Number(trd.average_rr).toFixed(2)}R`} />
+                <Stat accent="income" label="Profit factor" value={trd.profit_factor == null ? '—' : fmtNumber(trd.profit_factor)} />
+                <Stat accent="trading" label="Average RR" value={trd.average_rr == null ? '—' : `${fmtNumber(trd.average_rr)}R`} />
                 <Stat accent="expense" label="Max drawdown" value={trd.max_drawdown == null ? '—' : fmtMoney(-Math.abs(Number(trd.max_drawdown) || 0), base)} tone={Number(trd.max_drawdown) > 0 ? 'neg' : ''} />
                 <Stat accent="trading" label="Total trades" value={trd.total_trades ?? 0} />
                 <Stat accent="saving" label="Closed trades" value={trd.closed_trades ?? 0} />
@@ -712,10 +693,10 @@ export default function Reports({ user, modules }) {
                 </div>
               ) : (
                 <>
-                  <div style={{ marginTop: 16 }} className="print-block" key={chartKey}>
+                  <div style={{ marginTop: 16 }} className="print-block">
                     <MonthlyBars rows={trd.monthly || []} base={base} title="Monthly PnL" sub="Net trading result per month in this period." />
                   </div>
-                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16 }} key={chartKey}>
+                  <div className="grid grid-3 report-breakdown-charts" style={{ marginTop: 16 }}>
                     <BreakdownChart title="By instrument" base={base}
                       rows={(trd.by_instrument || []).map((r) => ({ name: r.name, value: r.net_pnl, trades: r.trades, win_rate: r.win_rate }))} />
                     <BreakdownChart title="By strategy" base={base}
@@ -750,9 +731,9 @@ export default function Reports({ user, modules }) {
                               <td className="date-cell">{fmtDate(t.date)}</td>
                               <td data-label="Instrument"><strong>{t.instrument}</strong></td>
                               <td data-label="Dir.">{t.direction === 'sell' ? 'Sell' : 'Buy'}</td>
-                              <td data-label="Entry">{t.entry_price ?? '—'}</td>
-                              <td data-label="Exit">{t.exit_price ?? '—'}</td>
-                              <td data-label="Lot">{t.lot_size ?? '—'}</td>
+                              <td data-label="Entry">{fmtPrice(t.entry_price)}</td>
+                              <td data-label="Exit">{fmtPrice(t.exit_price)}</td>
+                              <td data-label="Lot">{fmtPrice(t.lot_size)}</td>
                               <td data-label="PnL" className={reportTradeStatus(t) === 'closed' ? toneOf(t.profit_loss ?? t.pnl) : ''}>
                                 {reportTradeStatus(t) !== 'closed'
                                   ? TRADE_STATUS_LABELS[reportTradeStatus(t)] : (
@@ -768,7 +749,9 @@ export default function Reports({ user, modules }) {
                                   </>
                                 )}
                               </td>
-                              <td data-label="Strategy · Session">{[userText(t.strategy), t.session].filter(Boolean).join(' · ') || '—'}</td>
+                              <td data-label="Strategy · Session">{t.strategy && t.session
+                                ? <>{userText(t.strategy)}{' · '}{t.session}</>
+                                : userText(t.strategy) || t.session || '—'}</td>
                             </tr>
                           ))}
                           <tr>
@@ -869,7 +852,29 @@ export default function Reports({ user, modules }) {
  * small text uses darkened variants. Screen rendering is
  * unchanged apart from the appendix.
  */
+/* The footer the browser prints on every page, in the app's language. */
+function pageFooterCss() {
+  const [before, between] = translateText('Page {0} of {1}').split(/\{\d\}/);
+  const numbers = getLanguage() === 'fa' ? ', persian' : '';
+  return `@media print{@page{
+    @bottom-left{content:"${translateText('FinJournal OS | Confidential Financial Report')}"}
+    @bottom-right{content:"${before}" counter(page${numbers}) "${between}" counter(pages${numbers})}}}`;
+}
+/** A price or lot size in the reader's own digits; "—" when missing. */
+const fmtPrice = (value) => (value === null || value === undefined || value === ''
+  ? '—' : Number(value).toLocaleString(getNumberLocale(), { maximumFractionDigits: 5 }));
+const upperFirst = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+const fmtNumber = (value) => Number(value).toLocaleString(getNumberLocale(),
+  { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const FJ_REPORT_CSS = `
+/* A4 between its margins: what the charts measure for the paper. */
+.fj-doc.is-printing{width:710px;max-width:none}
+.fj-doc.is-printing :is(.report-charts,.report-breakdown-charts){grid-template-columns:minmax(0,1fr)!important}
+.fj-doc.is-printing :is(.chart-box,.chart-box-dynamic){height:148px!important;min-height:0!important;max-height:none!important}
+.fj-doc.is-printing .chart-box-sm{height:128px!important;min-height:0!important;max-height:none!important}
+.fj-doc.is-printing .chart-box-lg{height:160px!important;min-height:0!important;max-height:none!important}
+
 .fj-print-head{display:none}
 .fj-attach-toggle{display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:.9375rem;line-height:1.5}
 .fj-attach-toggle input{margin-top:4px;width:16px;height:16px;accent-color:#4A657F;flex:none}
@@ -978,7 +983,10 @@ const FJ_REPORT_CSS = `
     break-inside:avoid;page-break-inside:avoid}
   .fj-doc .chart-card-head h3{margin-top:0}
   .fj-doc .card-sub{color:#5D6B7A;font-size:8.5pt}
-  .fj-doc .recharts-wrapper{margin:0 auto}
+  /* The chart on screen, scaled to the paper: drawing it anew when
+     printing starts left it empty (v14.7.0). */
+  .fj-doc .recharts-wrapper{margin:0 auto;width:100%!important;height:100%!important}
+  .fj-doc .recharts-wrapper>.recharts-surface{width:100%!important;height:100%!important}
   .fj-doc .recharts-cartesian-axis-tick text,.fj-doc .recharts-text{
     fill:#5D6B7A!important;font-size:10px!important}
   .fj-doc .recharts-legend-item-text,.fj-doc .recharts-legend-item-text span{
@@ -1065,7 +1073,9 @@ const FJ_REPORT_CSS = `
   .fj-doc .fj-table-category th:nth-child(3),.fj-doc .fj-table-category td:nth-child(3){width:17%;text-align:left;white-space:normal}
   .fj-doc .fj-table-category th:nth-child(4),.fj-doc .fj-table-category td:nth-child(4){width:14%;text-align:left}
   .fj-doc .fj-table-category th:nth-child(5),.fj-doc .fj-table-category td:nth-child(5){width:24%}
-  .fj-doc .fj-table-monthly table{font-size:8pt}
+  .fj-doc .fj-table-monthly :is(th,td){font-size:6.3pt!important;letter-spacing:0!important;padding-left:3px!important;padding-right:3px!important;overflow-wrap:normal!important;word-break:normal!important}
+  .fj-doc .fj-table-module :is(th,td){font-size:7pt!important;padding-left:4px!important;padding-right:4px!important;overflow-wrap:normal!important;word-break:normal!important}
+  .fj-doc .fj-table-module :is(th,td):first-child{overflow-wrap:anywhere!important}
   .fj-doc .fj-table-monthly th:nth-child(1),.fj-doc .fj-table-monthly td:nth-child(1){width:15%;white-space:normal}
   .fj-doc .fj-table-accounts th:nth-child(1),.fj-doc .fj-table-accounts td:nth-child(1){width:29%;white-space:normal}
   .fj-doc .fj-table-accounts th:nth-child(2),.fj-doc .fj-table-accounts td:nth-child(2){width:13%;text-align:left}
@@ -1083,7 +1093,7 @@ const FJ_REPORT_CSS = `
   .fj-doc .fj-table-work th:nth-child(1),.fj-doc .fj-table-work td:nth-child(1){width:20%}
   .fj-doc .fj-table-work th:nth-child(2),.fj-doc .fj-table-work td:nth-child(2){width:28%;text-align:left;white-space:normal}
   .fj-doc .fj-table-work th:nth-child(3),.fj-doc .fj-table-work td:nth-child(3){width:14%;text-align:left}
-  .fj-doc .fj-table-module th:first-child,.fj-doc .fj-table-module td:first-child{width:30%;white-space:normal}
+  .fj-doc .fj-table-module th:first-child,.fj-doc .fj-table-module td:first-child{width:23%;white-space:normal}
   .fj-doc .fj-table-module td{white-space:normal}
   .fj-doc .empty{padding:7px;color:#5D6B7A}
   .fj-doc .empty-title{color:#104641}
@@ -1172,7 +1182,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
         ? <span className="badge badge-transfer">Linked · {countLabel(n, 'transaction')}</span>
         : <span className="muted">Auto-matched</span>;
     }
-    if (key === 'entry_type') return humanLabel(row.entry_type);
+    if (key === 'entry_type') return upperFirst(humanLabel(row.entry_type));
     if (key === 'paid') {
       // Unpaid leave is unpaid, whatever a stale paid flag says.
       const paid = row.entry_type === 'absence_unpaid' ? false : Boolean(row.paid);
@@ -1183,7 +1193,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
     const v = row[key];
     if (v == null || v === '') return '—';
     if (key === 'status') return <span className={`status-chip ${statusChipClass(v)}`}>{humanLabel(v)}</span>;
-    if (key === 'kind') return humanLabel(v);
+    if (key === 'kind') return upperFirst(humanLabel(v));
     if (key === 'month') return monthLabel(v);
     if (key === 'date') return fmtDate(v);
     if (['progress', 'progress_percent', 'progress_pct', 'percent_used'].includes(key)) {
@@ -1239,7 +1249,7 @@ function ModuleSection({ title, section, base, rowsKey, sub, work = false }) {
       ) : (
         <div className="card print-block" style={{ marginTop: 16 }}>
           <div className="empty empty-compact">
-            <p className="empty-title">No {title.toLowerCase()} in this period</p>
+            <p className="empty-title">{`No ${title.toLowerCase()} in this period`}</p>
             <p className="muted">Nothing was recorded for this section in the selected period.</p>
           </div>
         </div>

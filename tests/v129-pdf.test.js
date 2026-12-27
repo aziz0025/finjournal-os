@@ -37,7 +37,7 @@ const report = {
 const rawOf = async (blob) => Buffer.from(await blob.arrayBuffer()).toString('latin1');
 const pageCount = (raw) => Number(raw.match(/\/Count (\d+)/)[1]);
 
-test('v13.0 version', () => assert.equal(APP_VERSION, '14.6.0'));
+test('v13.0 version', () => assert.equal(APP_VERSION, '14.7.0'));
 
 test('v13.0 PDF: compact standard document typography', async () => {
   const raw = await rawOf(buildReportPdfBlob(report, []));
@@ -77,7 +77,7 @@ test('v13.0 print CSS: compact sizes, keep-together blocks', () => {
   assert.ok(reports.includes('.fj-doc .section-head h2{font-size:11pt'));
   assert.ok(reports.includes('font-size:8.8pt'), 'body 8.8pt');
   assert.ok(reports.includes('table-layout:fixed;font-size:8.2pt'), 'table 8.2pt');
-  assert.ok(reports.includes('.fj-table-monthly table{font-size:8pt'), 'wide table 8pt');
+  assert.ok(reports.includes('.fj-table-monthly :is(th,td){font-size:6.3pt'), 'wide table fits its amounts');
   assert.ok(reports.includes('.chart-box-lg{height:160px'), 'chart compacted');
   assert.ok(reports.includes('.fj-appendix{break-before:auto'), 'appendix flows in print');
   assert.ok(!reports.includes('.fj-appendix{break-before:page'), 'no forced appendix page');

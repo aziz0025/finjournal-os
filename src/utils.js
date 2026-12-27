@@ -1,10 +1,11 @@
 import { CRYPTO_DECIMALS, moneyDigits, plainNumber, roundMoney } from './lib/roundMoney.js';
+import { presetText } from './lib/userText.js';
 import { numOrNull as parseNumOrNull, parseNumber } from './numeric.js';
 import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.6.0';
+export const APP_VERSION = '14.7.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -466,6 +467,11 @@ export function buildCsv(rows) {
     if (['amount', 'profit_loss', 'risk_amount'].includes(column.key)
       && Number.isFinite(Number(value))) {
       return csvMoney(value, column.key === 'amount' ? row.currency : null);
+    }
+    // Built-in names follow the language; the user's own names stay.
+    if (['session', 'checked'].includes(column.key)) return translateText(value);
+    if (['type', 'subtype', 'category'].includes(column.key)) {
+      return translateText(presetText(value)).replace(/[\u2068\u2069]/g, '');
     }
     return String(value);
   };

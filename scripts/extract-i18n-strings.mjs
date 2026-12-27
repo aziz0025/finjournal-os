@@ -216,6 +216,8 @@ export function sourceFiles(root = ROOT) {
   ].filter((f) => !f.endsWith('src/lib/i18n-dictionary.js')
     && !f.endsWith('src/lib/i18n-de.js')
     && !f.endsWith('src/lib/i18n-fa.js')
+    // The Persian PDF typeface: font data, no text.
+    && !f.endsWith('src/lib/pdf-font-fa.js')
     // Generated verbatim from src/lib/smc.js + signals.js (already scanned).
     && !f.endsWith('supabase/functions/_shared/market-smc.ts'));
   return files.sort();
@@ -306,6 +308,8 @@ export function invariantReason(s) {
   if (/^<[\w\s="':;.#%(),/-]+>$/.test(s) && s.includes('style=')) return 'HTML template fragment';
 
   if (/^&[a-z]+;$/.test(s)) return 'HTML entity';
+  if (/^\{\d+\} beginbfchar \{\d+\} endbfchar$/.test(s)) return 'PDF syntax';
+  if (/^@media print\{@page\{/.test(s) || s === ', persian') return 'CSS';
   if (/^%PDF-/.test(s) || /^\[\] [\d.]+ d$/.test(s)) return 'PDF syntax';
   if (s.startsWith('<') && s.includes('>')) {
     const textOnly = s.replace(/<[^>]*>/g, ' ')
