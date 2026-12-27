@@ -19,10 +19,10 @@ const charts = read('src/components/charts.jsx');
 const analytics = read('src/views/FinanceAnalytics.jsx');
 
 test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.15.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.15.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.15.0');
-  assert.match(read('index.html'), /name="app-version" content="14.15.0"/);
+  assert.equal(APP_VERSION, '14.16.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.16.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.16.0');
+  assert.match(read('index.html'), /name="app-version" content="14.16.0"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.6.txt').includes('13.19.6'));
@@ -80,7 +80,7 @@ test('mother candles: framed, bars side by side inside', () => {
   assert.ok(!charts.includes('stackId="hours"'), 'work hours no longer stacked');
   for (const fn of ['CashFlowChart', 'CompositionChart', 'PlannedActualChart', 'WorkHoursChart']) {
     const body = charts.slice(charts.indexOf(`export function ${fn}`));
-    assert.ok(body.slice(0, 4000).includes('motherCandleShape(series)'), fn);
+    assert.ok(body.slice(0, 4000).includes('motherCandleShape(series, uid)'), fn);
     assert.ok(body.slice(0, 4000).includes('MotherLegend'), fn);
     assert.ok(body.slice(0, 4000).includes('MotherTooltip'), fn);
   }
@@ -88,7 +88,7 @@ test('mother candles: framed, bars side by side inside', () => {
   // saving blue, debt orange.
   assert.match(charts, /income: POSITIVE, expense: NEGATIVE, saving: '#3d8fe8', debt: '#df8f20'/);
   // Net line kept on cash flow.
-  assert.match(charts, /<Line type="monotone" dataKey="net" name="Net"/);
+  assert.match(charts, /<Line type="linear" dataKey="net" name="Net"/);
 });
 
 test('top spending: Needed pale / Wanted bold split + legend + labels fit', () => {

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { api, describeError, setToken } from '../api.js';
 import { APP_VERSION, CURRENCIES, TIMEZONES, browserTimezone, chartDateLabel, fmtDate, fmtMoney, fmtNum, fmtRate, inverseRate, parseNumber, today } from '../utils.js';
 import { CollapsibleSection, ConfirmDelete, CurrencySelect, DateInput, ErrorBox, Field, Icon, Loading, Modal, SectionNav, useSections, NumericInput, useNotice } from '../components/ui.jsx';
 import {
-  CH, tick, tooltipStyle, ChartCard, LineChart, Line, XAxis, YAxis,
+  CH, tick, tooltipStyle, chartDefs, ChartCard, LineChart, Line, XAxis, YAxis,
   CartesianGrid, Tooltip, ReferenceLine,
 } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
@@ -416,6 +416,7 @@ function ExchangeRates({ base, pendingBase }) {
     return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [rates]);
 
+  const chartUid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const chartRows = useMemo(() => (grouped.find(([c]) => c === currency)?.[1] || [])
     .slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
     .map((r) => ({ label: chartDateLabel(r.date), tooltipLabel: fmtDate(r.date), date: r.date, rate: Number(r.rate) })), [grouped, currency]);
@@ -517,7 +518,8 @@ function ExchangeRates({ base, pendingBase }) {
           empty={chartRows.length < 2 ? `Not enough ${currency} rates to chart yet` : null}
           emptyHint={`Add at least two dated ${currency} rates and the movement will chart here.`}>
           <LineChart data={chartRows} margin={{ top: 6, right: 12, left: 4, bottom: 0 }}>
-            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
+            {chartDefs(chartUid)}
+            <CartesianGrid stroke={CH.grid} vertical={false} />
             <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
               interval="preserveStartEnd" minTickGap={16} padding={{ left: 16, right: 16 }} />
             <YAxis tick={tick} axisLine={false} tickLine={false} width={64}
@@ -526,8 +528,8 @@ function ExchangeRates({ base, pendingBase }) {
               labelFormatter={(v, payload) => payload?.[0]?.payload?.tooltipLabel || v}
               formatter={(v) => [`1 ${serverBase} = ${fmtRate(v)} ${currency} · 1 ${currency} = ${fmtRate(inverseRate(v))} ${serverBase}`, 'Rate']} />
             {hasRate && <ReferenceLine y={rateNum} stroke={CH.planned} strokeDasharray="4 4" />}
-            <Line type="monotone" dataKey="rate" name="Rate" stroke={CH.blue} strokeWidth={2.4}
-              dot={{ r: 3, fill: CH.blue }} activeDot={{ r: 5 }} />
+            <Line type="linear" dataKey="rate" name="Rate" stroke={`url(#${chartUid}-line)`} strokeWidth={2.4}
+              strokeLinejoin="round" dot={{ r: 3, fill: '#000000', stroke: CH.blue, strokeWidth: 1.6 }} activeDot={{ r: 5 }} />
           </LineChart>
         </ChartCard>
       </div>

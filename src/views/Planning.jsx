@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { gapTone, targetBarTone } from '../lib/planTone.js';
 import { api, asList, describeError } from '../api.js';
 import {
   adherenceDisplay, adherenceItems, convertedToBase, countLabel, currentMonth,
@@ -231,7 +232,7 @@ export default function Planning({ user }) {
 
           <div className="grid grid-2" style={{ marginTop: 16 }}>
             <TrendArea base={base} rows={overview.trend || []} title="Planning trend"
-              sub="Total planned against total actual over recent months." />
+              sub="Planned against actual, one kind at a time." />
             <div className="card">
               <h3>Adherence</h3>
               <p className="card-sub">The plan you are following most closely — and the one furthest from its target.</p>
@@ -257,7 +258,7 @@ export default function Planning({ user }) {
                             <td data-label="Kind"><strong>{kindOf(r.kind).label}</strong></td>
                             <td className="amount-cell adherence-amount" data-label="Planned">{fmtMoney(r.planned, base)}</td>
                             <td className="amount-cell adherence-amount" data-label="Actual">{fmtMoney(r.actual, base)}</td>
-                            <td className={`amount-cell adherence-amount ${diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}`} data-label="Difference">{signed(diff, base)}</td>
+                            <td className={`amount-cell adherence-amount ${gapTone(r.kind, diff)}`} data-label="Difference">{signed(diff, base)}</td>
                             <td className="amount-cell adherence-amount" data-label="Progress">{`${Math.round(pct)}%`}</td>
                           </tr>
                         );
@@ -338,9 +339,9 @@ export default function Planning({ user }) {
                           })()}</div>
                         <div><span>Actual</span><strong>{fmtMoney(p.actual_amount, base)}</strong></div>
                         <div><span>{diff === 0 ? 'Difference · on plan' : 'Difference'}</span>
-                          <strong className={diff > 0 ? 'pos' : diff < 0 ? 'neg' : ''}>{signed(diff, base)}</strong></div>
+                          <strong className={gapTone(p.kind, diff)}>{signed(diff, base)}</strong></div>
                       </div>
-                      <Progress value={pct} max={100} />
+                      <Progress value={pct} max={100} tone={targetBarTone(p.kind, pct)} />
                       <p className="muted small plan-notes">
                         {linked > 0
                           ? `Actual is the total of the ${countLabel(linked, 'linked transaction')} (${fmtMoney(p.linked_actual ?? p.actual_amount, base)}) — auto-matched activity is not added on top.`

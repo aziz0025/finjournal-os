@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api, describeError } from '../api.js';
 import {
   browserTimezone, fmtMoney, fmtNum, fxMissingOf, numOrNull, parseNumber, tradeFxMissing,
@@ -157,7 +157,9 @@ function RateNote({ info, from, to, loading, timeZone }) {
 }
 
 /** Tiny inline SVG area chart — deliberately not a chart library. */
+const gid = (id, part) => `${id}-${part}`;
 function GrowthSparkline({ series, currency }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const w = 640; const h = 180; const pad = 10;
   const values = series.map((p) => p.balance);
   const min = Math.min(...values); const max = Math.max(...values);
@@ -170,8 +172,16 @@ function GrowthSparkline({ series, currency }) {
     <figure className="tool-spark">
       <svg viewBox={`0 0 ${w} ${h}`} role="img" preserveAspectRatio="none"
         aria-label={`Projected balance from ${money(min, currency)} to ${money(max, currency)}`}>
-        <polygon points={area} fill="rgba(0,205,198,.16)" />
-        <polyline points={line} fill="none" stroke="#00cdc6" strokeWidth="2"
+        <defs>
+          <linearGradient id={gid(id, 'line')} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stopColor="#00cdc6" /><stop offset=".55" stopColor="#5b8def" /><stop offset="1" stopColor="#a78bfa" />
+          </linearGradient>
+          <linearGradient id={gid(id, 'area')} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#2fa8d8" stopOpacity=".38" /><stop offset="1" stopColor="#2fa8d8" stopOpacity=".02" />
+          </linearGradient>
+        </defs>
+        <polygon points={area} fill={`url(#${id}-area)`} />
+        <polyline points={line} fill="none" stroke={`url(#${id}-line)`} strokeWidth="2.4"
           strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       </svg>
       <figcaption className="muted small">

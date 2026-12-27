@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import {
   chartDateLabel, clampPercent, countLabel, equityChartRows, fmtDate, fmtMoney, fmtPct,
   fxExcludedNote, fxMissingOf, normalizeBreakdown, payloadNetPnlBase,
@@ -7,7 +7,8 @@ import {
 import { Stat, toneOf } from './ui.jsx';
 import { CLOSE_REASONS, closeReasonCountsOf, resultOf, tradeStatusOf } from '../tradingMeta.js';
 import {
-  CH, tick, tooltipStyle, axisMoney, moneyAxisWidth, signedDomain, ChartCard, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars, areaGradient,
+  CH, tick, axisMoney, moneyAxisWidth, niceMoneyAxis, ChartCard, ChartTooltip, DonutChart, BreakdownChart, NetAreaChart, MonthlyBars,
+  chartDefs, signedBarShape, gridProps, xProps, yProps, cursorBar, cursorLine,
   AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine,
 } from './charts.jsx';
 import { userText } from '../lib/userText.js';
@@ -52,6 +53,7 @@ function MiniBars({ title, sub, rows, base, emptyHint }) {
 }
 
 export default function TradingAnalytics({ analytics, trades, base }) {
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const equity = equityChartRows(analytics?.equity_curve || []);
   let drawdown = (analytics?.drawdown_curve || []).map((p) => ({
     label: chartDateLabel(p.date), tooltipLabel: fmtDate(p.date),
@@ -65,6 +67,7 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       return { label: p.label, tooltipLabel: p.tooltipLabel, value: Math.min(0, p.net - peak) };
     });
   }
+  const drawdownAxis = niceMoneyAxis(drawdown.map((r) => r.value));
   const derivedMaxDrawdown = drawdown.length
     ? Math.abs(Math.min(0, ...drawdown.map((p) => p.value))) : null;
   const monthlyPnl = analytics?.monthly_pnl || analytics?.monthly || [];
@@ -128,7 +131,8 @@ export default function TradingAnalytics({ analytics, trades, base }) {
 
     // R distribution: backend buckets first, else derive from RR / risk.
     let rrRows = (a.rr_distribution || a.r_distribution || []).map((r) => ({
-      bucket: String(r.bucket ?? r.label ?? '—'), count: Number(r.count ?? r.trades ?? 0),
+      // "-1R to 0R" would turn round in Persian text.
+      bucket: String(r.bucket ?? r.label ?? '—').replace(' to ', ' – '), count: Number(r.count ?? r.trades ?? 0),
     }));
     if ((!rrRows.length || rrRows.every((r) => !(r.count > 0))) && closed.length) {
       const buckets = [
@@ -302,20 +306,20 @@ export default function TradingAnalytics({ analytics, trades, base }) {
       </div>
 
       <div className="chart-pair chart-pair-equal" style={{ marginTop: 16 }}>
-        <ChartCard title="Drawdown" sub="How far below the equity peak you were, trade by trade."
+        <ChartCard title="Drawdown" unit={base} sub="How far below the equity peak you were, trade by trade."
           empty={!drawdown.length ? 'No drawdown data yet' : null}
           emptyHint="Drawdown appears once you have closed trades with a peak to fall from.">
-          <AreaChart data={drawdown} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
-            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
-            <XAxis dataKey="label" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
-              interval="preserveStartEnd" minTickGap={36} padding={{ left: 16, right: 16 }} />
-            <YAxis tick={tick} axisLine={false} tickLine={false} tickFormatter={axisMoney(base)}
-              domain={signedDomain} width={moneyAxisWidth(drawdown.map((r) => r.value), base)} />
-            <Tooltip contentStyle={tooltipStyle}
-              labelFormatter={(v, payload) => payload?.[0]?.payload?.tooltipLabel || v}
-              formatter={(v) => [fmtMoney(Math.abs(v), base), 'Drawdown']} />
+          <AreaChart data={drawdown} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+            {chartDefs(uid)}
+            <CartesianGrid {...gridProps} />
+            <XAxis dataKey="label" {...xProps} axisLine={false} interval="preserveStartEnd" minTickGap={36}
+              padding={{ left: 16, right: 16 }} />
+            <YAxis {...yProps} tickFormatter={axisMoney()} {...drawdownAxis} width={moneyAxisWidth(drawdownAxis.ticks)} />
+            <Tooltip cursor={cursorLine} content={<ChartTooltip formatValue={(v) => fmtMoney(Math.abs(v), base)} />} />
             <ReferenceLine y={0} stroke={CH.axis} />
-            <Area type="monotone" dataKey="value" name="Drawdown" stroke={CH.red} strokeWidth={2.2} fill="rgba(239,97,124,.14)" dot={false} activeDot={{ r: 5 }} />
+            <Area type="linear" dataKey="value" name="Drawdown" stroke={CH.red} strokeWidth={2.2} strokeLinejoin="round"
+              baseValue={0} fill={`url(#${uid}-area-red)`} dot={false}
+              activeDot={{ r: 5, fill: CH.red, stroke: '#ffffff', strokeWidth: 1.6 }} />
           </AreaChart>
         </ChartCard>
         <MonthlyBars rows={monthlyPnl} base={base} title="Monthly PnL"
@@ -338,16 +342,17 @@ export default function TradingAnalytics({ analytics, trades, base }) {
           empty={!extra.rrRows.length ? 'No R data yet' : null}
           emptyHint="Log trades with stop loss, risk amount or RR so R can be calculated.">
           <BarChart data={extra.rrRows} margin={{ top: 6, right: 8, left: 4, bottom: 0 }}>
-            <CartesianGrid stroke={CH.grid} strokeDasharray="3 5" vertical={false} />
+            {chartDefs(uid)}
+            <CartesianGrid {...gridProps} />
             <XAxis dataKey="bucket" tick={tick} axisLine={false} tickLine={false} tickMargin={8}
               interval={0} minTickGap={4} padding={{ left: 8, right: 8 }}
               angle={extra.rrRows.length > 5 ? -24 : 0}
               textAnchor={extra.rrRows.length > 5 ? 'end' : 'middle'}
               height={extra.rrRows.length > 5 ? 44 : 30} />
             <YAxis tick={tick} axisLine={false} tickLine={false} allowDecimals={false} width={40}
-              domain={[0, (max) => Math.max(1, Math.ceil(max * 1.15))]} />
-            <Tooltip contentStyle={tooltipStyle} cursor={{ fill: 'rgba(37,235,215,.06)' }} formatter={(v) => [countLabel(v, 'trade'), 'Trades']} />
-            <Bar dataKey="count" name="Trades" radius={[3, 3, 0, 0]} maxBarSize={44}>
+              {...niceMoneyAxis([4, ...extra.rrRows.map((r) => r.count)])} />
+            <Tooltip cursor={cursorBar} content={<ChartTooltip formatValue={(v) => countLabel(v, 'trade')} />} />
+            <Bar dataKey="count" name="Trades" shape={signedBarShape('vertical', uid)} maxBarSize={44}>
               {extra.rrRows.map((r, i) => <Cell key={i} fill={String(r.bucket).trim().startsWith('-') || String(r.bucket).includes('−') || String(r.bucket).includes('<') ? CH.red : CH.green} />)}
             </Bar>
           </BarChart>

@@ -4314,7 +4314,11 @@ async function budgetsOverview(ctx, query) {
     const rows = all.filter((b) => !b.archived && (b.period_type || 'month') === 'month'
       && b.month === trendMonth)
       .map((budget) => serializeBudget(budget, budgetCtx, fx, ctx.today));
-    return { month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows) };
+    // kinds: income and spending are shown one by one, never summed.
+    return {
+      month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows),
+      kinds: totalsByKind(rows),
+    };
   });
   const alerts = activePayloads.flatMap((payload) => (payload.alerts || []).map((message) => ({
     budget_id: payload.id, name: payload.name, kind: payload.kind, message,
@@ -4458,7 +4462,11 @@ async function planningOverview(ctx, query) {
     const rows = all.filter((p) => !p.archived && (p.period_type || 'month') === 'month'
       && p.month === trendMonth)
       .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
-    return { month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows) };
+    // kinds: income and spending are shown one by one, never summed.
+    return {
+      month: trendMonth, label: monthLabel(trendMonth), ...itemKindTotals(rows),
+      kinds: totalsByKind(rows),
+    };
   });
   return {
     month, label: monthLabel(month), base_currency: ctx.baseCurrency,

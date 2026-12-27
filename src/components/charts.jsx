@@ -1,4 +1,5 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
+import { isTargetKind, planTone } from '../lib/planTone.js';
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, LineChart, Line, ComposedChart,
   PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, LabelList,
@@ -178,13 +179,64 @@ const fullDate = (d) => {
   return `${weekday}, ${day} ${shortMonthYear(dt.getFullYear(), dt.getMonth() + 1)}`;
 };
 
-/* ---------------- solid fills (v11: no gradients anywhere) ---------------- */
+/* ---------------- light and depth (v14.16.0) ----------------
+ * Every series keeps its own solid colour (its meaning, and what the
+ * print styles match on); a transparent sheen over the bars and a
+ * fading area under the lines give the depth. Lines run from teal over
+ * blue to violet, so a neutral series is never green or red. The ids
+ * are per chart: a hidden chart must not hold the paint of another. */
 const useUid = () => useId().replace(/[^a-zA-Z0-9]/g, '');
-
-/** Legacy export kept for callers; v11 area fills are solid low-alpha. */
-export const areaGradient = () => null;
-export function barGradient() { return null; }
-const barDefs = () => null;
+const gid = (uid, part) => `${uid}-${part}`;
+const LINE_STOPS = [['0%', '#00cdc6'], ['55%', '#5b8def'], ['100%', '#a78bfa']];
+const fade = (id, color, top = 0.38) => (
+  <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stopColor={color} stopOpacity={top} />
+    <stop offset="100%" stopColor={color} stopOpacity={0.02} />
+  </linearGradient>
+);
+const sheen = (id, [x1, y1, x2, y2]) => (
+  <linearGradient id={id} x1={x1} y1={y1} x2={x2} y2={y2}>
+    <stop offset="0%" stopColor="#ffffff" stopOpacity={0.22} />
+    <stop offset="35%" stopColor="#ffffff" stopOpacity={0} />
+    <stop offset="100%" stopColor="#000000" stopOpacity={0.5} />
+  </linearGradient>
+);
+/** A plain element, not a component: Recharts only draws those. */
+export const chartDefs = (uid) => (
+  <defs>
+    {/* User space: a perfectly flat line has no box to paint in. */}
+    <linearGradient id={gid(uid, 'line')} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100%" y2="0">
+      {LINE_STOPS.map(([offset, color]) => <stop key={offset} offset={offset} stopColor={color} />)}
+    </linearGradient>
+    {fade(gid(uid, 'area'), '#2fa8d8')}
+    {fade(gid(uid, 'area-planned'), CH.planned, 0.16)}
+    {/* A drawdown hangs from zero: strongest at the bottom. */}
+    <linearGradient id={gid(uid, 'area-red')} x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stopColor={NEGATIVE} stopOpacity={0.4} />
+      <stop offset="100%" stopColor={NEGATIVE} stopOpacity={0.02} />
+    </linearGradient>
+    {sheen(gid(uid, 'up'), [0, 0, 0, 1])}
+    {sheen(gid(uid, 'down'), [0, 1, 0, 0])}
+    {sheen(gid(uid, 'right'), [1, 0, 0, 0])}
+    {sheen(gid(uid, 'left'), [0, 0, 1, 0])}
+  </defs>
+);
+const Sheen = ({ d, uid, to }) => (uid
+  ? <path className="chart-sheen" d={d} fill={`url(#${uid}-${to})`} /> : null);
+/** A legend dot cannot wear a gradient: those lines show their blue. */
+const inkOf = (color) => (!color || String(color).startsWith('url(') ? CH.blue : color);
+/** Dots while they can be told apart; the newest point always shines. */
+const lineDot = (count, color = CH.blue) => ({ cx, cy, index, key }) => {
+  if (cx == null || cy == null) return <g key={key} />;
+  const last = index === count - 1;
+  if (!last && count > 14) return <g key={key} />;
+  return (
+    <g key={key}>
+      {last && <circle className="chart-halo" cx={cx} cy={cy} r={8} fill={color} fillOpacity={0.22} />}
+      <circle cx={cx} cy={cy} r={last ? 4 : 3} fill={last ? '#ffffff' : '#000000'} stroke={color} strokeWidth={1.6} />
+    </g>
+  );
+};
 const FILL_COLORS = {
   income: CH.income, expense: CH.expense, saving: CH.saving, debt: CH.debt,
   // Distinct hues (all >=3:1 on #0A0A0A) so report print CSS can
@@ -236,12 +288,12 @@ const legendProps = {
   wrapperStyle: { fontSize: 13, paddingTop: 8 },
   formatter: (value) => <span style={{ color: '#a7b6ca' }}>{value}</span>,
 };
-const gridProps = { stroke: CH.grid, vertical: false };
+export const gridProps = { stroke: CH.grid, vertical: false };
 const gridHProps = { stroke: CH.grid, horizontal: false };
-const xProps = { tick, axisLine: { stroke: CH.axis }, tickLine: false, tickMargin: 8, minTickGap: 6 };
-const yProps = { tick, axisLine: false, tickLine: false, tickMargin: 6 };
-const cursorBar = { fill: 'rgba(0,205,198,.06)' };
-const cursorLine = { stroke: 'rgba(148,170,190,.5)' };
+export const xProps = { tick, axisLine: { stroke: CH.axis }, tickLine: false, tickMargin: 8, minTickGap: 6 };
+export const yProps = { tick, axisLine: false, tickLine: false, tickMargin: 6 };
+export const cursorBar = { fill: 'rgba(0,205,198,.06)' };
+export const cursorLine = { stroke: 'rgba(148,170,190,.5)' };
 /* Signed domains: negatives are inside the plot (never clipped
    under the axis) and zero is always in range for bar charts. */
 export const signedDomain = ([min, max]) => [
@@ -341,14 +393,27 @@ const roundedBarPath = (x, y, w, h, r, corners) => {
     + ` q0,${br} ${-br},${br} h${-(w - br - bl)} q${-bl},0 ${-bl},${-bl}`
     + ` v${-(h - bl - tl)} q0,${-tl} ${tl},${-tl} Z`;
 };
-export const signedBarShape = (orientation) => (props) => {
-  const { x, y, width, height, fill, value } = props;
+export const signedBarShape = (orientation, uid) => (props) => {
+  const { fill, value } = props;
+  // Recharts measures a negative bar backwards from zero.
+  const width = Math.abs(props.width); const height = Math.abs(props.height);
+  const x = Math.min(props.x, props.x + props.width);
+  const y = Math.min(props.y, props.y + props.height);
   const v = Array.isArray(value) ? value[1] : value;
   const neg = Number(v) < 0;
   const corners = orientation === 'horizontal'
     ? (neg ? [true, false, false, true] : [false, true, true, false])
     : (neg ? [false, false, true, true] : [true, true, false, false]);
-  return <path d={roundedBarPath(x, y, width, height, 4, corners)} fill={fill} />;
+  const d = roundedBarPath(x, y, width, height, 5, corners);
+  const to = orientation === 'horizontal' ? (neg ? 'left' : 'right') : (neg ? 'down' : 'up');
+  return <g><path d={d} fill={fill} /><Sheen d={d} uid={uid} to={to} /></g>;
+};
+
+/** One segment of a split bar; only the last one is rounded. */
+const segmentShape = (uid, end) => ({ x, y, width, height, fill }) => {
+  if (!(width > 0)) return null;
+  const d = roundedBarPath(x, y, width, height, 5, [false, end, end, false]);
+  return <g><path d={d} fill={fill} /><Sheen d={d} uid={uid} to="right" /></g>;
 };
 
 /* ---------------- mother candles (v13.19.6, user's chosen sample) ----------------
@@ -361,19 +426,22 @@ export const signedBarShape = (orientation) => (props) => {
  * carries the category maximum and its shape draws frame + inner
  * bars. Zero values draw no inner bar but stay in tooltip/legend;
  * debt values arrive as positive magnitudes, never negative. */
-const motherCandleShape = (series) => (props) => {
+const motherCandleShape = (series, uid) => (props) => {
   const { x, y, width, height, payload } = props;
   /* flush: bars stand on the zero line and reach their true value. */
   const box = { x, y, width, height, flush: true };
   /* Narrow candles (a year on a phone): a month's zero series gives
      its slot to the others, so bars stay thick enough to read. */
   const valueOf = (s) => (s.value ? s.value(payload) : num(payload?.[s.key]));
-  const shown = width < 48 ? series.filter((s) => valueOf(s) !== 0) : series;
+  const narrow = width < 48;
+  const shown = narrow ? series.filter((s) => valueOf(s) !== 0) : series;
   const layout = framedCandleLayout(shown.map((s) => ({
     key: s.key,
     value: valueOf(s),
     fill: typeof s.fill === 'function' ? s.fill(payload) : s.fill,
-  })), box);
+    // Income and expenses take the room, the small ones stay slim.
+    weight: narrow && ['income', 'expense'].includes(s.key) ? 4 : 1,
+  })), { ...box, tight: narrow });
   if (!layout) return null;
   const f = layout.frame;
   return (
@@ -381,12 +449,16 @@ const motherCandleShape = (series) => (props) => {
       <rect x={f.x} y={f.y} width={f.width} height={f.height}
         rx={0} ry={0}
         fill="rgba(0,205,198,0.15)" stroke="none" />
-      {layout.bars.map((b) => (
-        <path key={b.key} fill={b.fill}
-          d={roundedBarPath(b.x, b.y, b.width, b.height,
-            Math.min(4, b.width / 2.6),
-            b.negative ? [false, false, true, true] : [true, true, false, false])} />
-      ))}
+      {layout.bars.map((b) => {
+        const d = roundedBarPath(b.x, b.y, b.width, b.height, Math.min(5, b.width / 2.6),
+          b.negative ? [false, false, true, true] : [true, true, false, false]);
+        return (
+          <g key={b.key}>
+            <path fill={b.fill} d={d} />
+            <Sheen d={d} uid={uid} to={b.negative ? 'down' : 'up'} />
+          </g>
+        );
+      })}
     </g>
   );
 };
@@ -406,7 +478,8 @@ export function MotherTooltip({
     <div className="chart-tooltip" role="tooltip">
       {row.tooltipLabel && <p className="chart-tooltip-title">{row.tooltipLabel}</p>}
       {series.map((s) => (
-        <div className="chart-tooltip-row" key={s.key}>
+        <div key={s.key}
+          className={`chart-tooltip-row${(s.value ? s.value(row) : num(row[s.key])) === 0 ? ' is-zero' : ''}`}>
           <span className="chart-tooltip-name">
             <i className="legend-dot"
               style={{ background: typeof s.fill === 'function' ? s.fill(row) : s.fill }} />
@@ -418,7 +491,7 @@ export function MotherTooltip({
       {lines.map((e, i) => (
         <div className="chart-tooltip-row" key={`${e.dataKey}-${i}`}>
           <span className="chart-tooltip-name">
-            <i className="legend-dot" style={{ background: e.color || e.fill || CH.blue }} />
+            <i className="legend-dot" style={{ background: inkOf(e.color || e.fill) }} />
             {e.name}
           </span>
           <strong>{fmt(e.value, e, row)}</strong>
@@ -436,7 +509,7 @@ export function MotherTooltip({
     </div>
   );
 }
-const MotherLegend = ({ series }) => (
+const MotherLegend = ({ series, extra = [] }) => (
   <div className="chart-legend mother-legend">
     {series.map((s) => (
       <span key={s.key}>
@@ -444,6 +517,9 @@ const MotherLegend = ({ series }) => (
           style={{ background: typeof s.fill === 'function' ? s.fill(null) : s.fill }} />
         {' '}{s.name}
       </span>
+    ))}
+    {extra.map(([name, color]) => (
+      <span key={name}><i className="legend-dot" style={{ background: color }} />{' '}{name}</span>
     ))}
   </div>
 );
@@ -484,7 +560,7 @@ export function ChartTooltip({ active, payload, label, base, formatValue, rename
       {entries.map((e, i) => (
         <div className="chart-tooltip-row" key={`${e.dataKey}-${i}`}>
           <span className="chart-tooltip-name">
-            <i className="legend-dot" style={{ background: e.color || e.fill || e.payload?.fill || CH.blue }} />
+            <i className="legend-dot" style={{ background: inkOf(e.color || e.fill || e.payload?.fill) }} />
             {rename ? rename(e, row) : e.name}
           </span>
           <strong>{fmt(e.value, e, row)}</strong>
@@ -519,6 +595,7 @@ const debtParts = (r) => {
 /* ---------------- cash flow (existing export, upgraded) ---------------- */
 /** Monthly income / expense / saving / debt bars + net line. rows: [{month,income,expense,saving?,debt?,debt_paid?,debt_received?,net}] */
 export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
+  const uid = useUid();
   // A one-month report sends a row per day (r.date), v14.6.0.
   const daily = Boolean(rows?.[0]?.date);
   const oneMonth = daily && rows.every((r) => r.month === rows[0].month);
@@ -570,6 +647,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
       emptyHint="Record income and expenses and your monthly cash flow will chart here."
       footer={<MotherLegend series={series} />}>
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="16%">
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} />
         <YAxis {...yProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.flatMap((r) => [r.income, r.expense, r.saving, r.debt, r.net]))}
@@ -584,9 +662,9 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
             ]} />
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series, uid)}
           maxBarSize={120} isAnimationActive={false} />
-        <Line type="monotone" dataKey="net" name="Net" stroke={CH.net} strokeWidth={2}
+        <Line type="linear" dataKey="net" name="Net" stroke={CH.net} strokeWidth={2} strokeLinejoin="round"
           dot={data.length <= 14 ? { r: 3, fill: '#000000', stroke: CH.net, strokeWidth: 1.6 } : false}
           activeDot={{ r: 5.5, fill: CH.net, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </ComposedChart>
@@ -596,6 +674,7 @@ export function CashFlowChart({ rows, base, title = 'Cash flow', sub }) {
 
 /** Composition of money movement per month — every segment positive, net as a line. */
 export function CompositionChart({ rows, base, title = 'Money composition', sub = 'Every movement of the month, side by side.' }) {
+  const uid = useUid();
   const raw = (rows || []).map((r) => {
     const income = Math.abs(num(r.income));
     const expense = Math.abs(num(r.expense));
@@ -627,6 +706,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
       emptyHint="Once transactions are recorded, each month’s make-up will stand here inside mother candles."
       footer={<MotherLegend series={series} />}>
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="18%">
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} />
         <YAxis {...yProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.map((r) => r.__motherMax))}
@@ -637,7 +717,7 @@ export function CompositionChart({ rows, base, title = 'Money composition', sub 
               ? [['Saving taken back', fmtMoney(Math.abs(row.savingRaw), base)]] : null)} />
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series, uid)}
           maxBarSize={120} isAnimationActive={false} />
       </ComposedChart>
     </ChartCard>
@@ -670,7 +750,7 @@ export function NetAreaChart({
         </div>
       ) : null}>
       <AreaChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-        {areaGradient(`${uid}-net`, CH.blue)}
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} tick={tickSmall}
           interval="preserveStartEnd" minTickGap={14} padding={{ left: 8, right: 12 }} />
@@ -678,15 +758,19 @@ export function NetAreaChart({
           width={moneyAxisWidth(niceMoneyAxis(data.map((r) => r.net), { zero: false }).ticks)} />
         <Tooltip cursor={cursorLine} content={<ChartTooltip base={base} />} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Area type="monotone" dataKey="net" name={valueName} stroke={CH.blue} strokeWidth={2}
-          fill="rgba(0,205,198,.15)"
-          dot={data.length <= 14 ? { r: 3, fill: '#000000', stroke: CH.blue, strokeWidth: 1.6 } : false}
+        <Area type="linear" dataKey="net" name={valueName} stroke={`url(#${uid}-line)`} strokeWidth={2.4}
+          strokeLinejoin="round" fill={`url(#${uid}-area)`} dot={lineDot(data.length)}
           activeDot={{ r: 5.5, fill: CH.blue, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </AreaChart>
     </ChartCard>
   );
 }
 
+const TREND_KINDS = [
+  ['expense', 'Expense'], ['category', 'Category'], ['income', 'Income'], ['saving', 'Saving'],
+  ['investment', 'Investment'], ['debt', 'Debt'], ['debt_repayment', 'Debt repayment'],
+  ['trading', 'Trading'], ['monthly', 'Monthly'], ['yearly', 'Yearly'],
+];
 /** Planned (dashed line) vs actual (solid low-alpha area) over months. rows: [{month,planned,actual}] */
 export function TrendArea({
   rows, base, title = 'Planned vs actual trend',
@@ -694,7 +778,17 @@ export function TrendArea({
   plannedKey = 'planned', actualKey = 'actual', plannedName = 'Planned', actualName = 'Actual',
 }) {
   const uid = useUid();
-  const data = (rows || []).map((r) => ({
+  /* Income, spending and saving are never added up into one line: with
+     `kinds` on the rows the reader picks which plan to follow. */
+  const kinds = TREND_KINDS.filter(([id]) => (rows || []).some((r) => (r.kinds || [])
+    .some((k) => k.kind === id && (num(k.planned) || num(k.actual)))));
+  const [picked, setPicked] = useState('');
+  const kind = kinds.some(([id]) => id === picked) ? picked : kinds[0]?.[0];
+  const source = !kind ? (rows || [])
+    : rows.map((r) => ({ ...r, planned: 0, actual: 0, ...(r.kinds || []).find((k) => k.kind === kind), month: r.month }));
+  // Months before the first plan are no plan of zero: start where it starts.
+  const first = source.findIndex((r) => num(r[plannedKey]) || num(r[actualKey]));
+  const data = source.slice(Math.max(0, first)).map((r) => ({
     label: r.month ? shortMonthLabel(r.month) : (r.label || ''),
     tooltipLabel: r.month ? monthLabel(r.month) : (r.label || ''),
     planned: num(r[plannedKey]), actual: num(r[actualKey]),
@@ -703,15 +797,20 @@ export function TrendArea({
   const hasPlanned = data.some((r) => r.planned !== 0);
   return (
     <ChartCard title={title} sub={sub} unit={base}
+      action={kinds.length > 1 ? (
+        <select className="chart-kind no-print" aria-label="Kind shown" value={kind}
+          onChange={(e) => setPicked(e.target.value)}>
+          {kinds.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      ) : kinds.length ? <span className="chart-unit">{kinds[0][1]}</span> : null}
       empty={!hasAny ? 'No trend yet' : null}
       emptyHint="As months pass with budgets or plans in place, the trend will draw itself here.">
       <ComposedChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
-        {areaGradient(`${uid}-actual`, CH.blue)}
-        {areaGradient(`${uid}-planned`, CH.planned, 0.12)}
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} />
-        <YAxis {...yProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.flatMap((r) => [r.planned, r.actual]), { zero: false })}
-          width={moneyAxisWidth(niceMoneyAxis(data.flatMap((r) => [r.planned, r.actual]), { zero: false }).ticks)} />
+        <YAxis {...yProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.flatMap((r) => [r.planned, r.actual]))}
+          width={moneyAxisWidth(niceMoneyAxis(data.flatMap((r) => [r.planned, r.actual])).ticks)} />
         <Tooltip cursor={cursorLine} content={(
           <ChartTooltip base={base} footer={(row) => [[
             'Difference', `${row.actual - row.planned >= 0 ? '+' : '−'}${fmtMoney(Math.abs(row.actual - row.planned), base)}`,
@@ -720,13 +819,12 @@ export function TrendArea({
         <Legend {...legendProps} />
         <ReferenceLine y={0} stroke={CH.axis} />
         {hasPlanned && (
-          <Area type="monotone" dataKey="planned" name={plannedName} stroke={CH.planned} strokeWidth={2}
-            strokeDasharray="6 5" fill="rgba(232,186,87,.10)" dot={false}
+          <Area type="linear" dataKey="planned" name={plannedName} stroke={CH.planned} strokeWidth={2}
+            strokeDasharray="6 5" fill={`url(#${uid}-area-planned)`} dot={false}
             activeDot={{ r: 4.5, fill: CH.planned, stroke: '#ffffff', strokeWidth: 1.4 }} {...ANIM} />
         )}
-        <Area type="monotone" dataKey="actual" name={actualName} stroke={CH.blue} strokeWidth={2}
-          fill="rgba(0,205,198,.15)"
-          dot={data.length <= 14 ? { r: 3, fill: '#000000', stroke: CH.blue, strokeWidth: 1.6 } : false}
+        <Area type="linear" dataKey="actual" name={actualName} stroke={`url(#${uid}-line)`} strokeWidth={2.4}
+          strokeLinejoin="round" fill={`url(#${uid}-area)`} dot={lineDot(data.length)}
           activeDot={{ r: 5.5, fill: CH.blue, stroke: '#ffffff', strokeWidth: 1.6 }} {...ANIM} />
       </ComposedChart>
     </ChartCard>
@@ -779,7 +877,7 @@ export function DonutChart({ rows, base, title, sub, emptyTitle = 'Nothing to ch
                   <ChartTooltip formatValue={(v) => `${fmtVal(v)} · ${fmtPct(pctOf(v))}`} />
                 )} />
                 <Pie data={data} dataKey="value" nameKey="name" innerRadius="72%" outerRadius="96%"
-                  paddingAngle={data.length > 1 ? 1.5 : 0} cornerRadius={3} stroke="none" isAnimationActive={false}>
+                  paddingAngle={data.length > 1 ? 2 : 0} cornerRadius={7} stroke="none" isAnimationActive={false}>
                   {data.map((r, i) => <Cell key={`${r.name}-${i}`} fill={r.color} />)}
                 </Pie>
               </PieChart>
@@ -822,14 +920,14 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
   const labelW = Math.min(220, Math.max(84, ...data.map((r) => String(r.name).length * 7.4 + 12)));
   return (
     <div className="card chart-card">
-      <div className="chart-card-head"><div className="chart-card-titles">
+      <div className="row chart-card-head"><div className="chart-card-titles">
         <h3>{title}</h3>{sub && <p className="card-sub">{sub}</p>}
-      </div></div>
+      </div><span className="spacer" />{data.length > 0 && <ChartUnit unit={base} />}</div>
       {data.length ? (
         <>
           <div className="chart-box chart-overflow-visible chart-box-dynamic" style={{ '--chart-h': `${height}px` }}><ResponsiveContainer>
             <BarChart data={data} layout="vertical" margin={{ top: 4, right: 32, left: 4, bottom: 4 }} barCategoryGap="30%">
-              {barDefs(uid, [['pos', CH.green], ['neg', CH.red]], { horizontal: true })}
+              {chartDefs(uid)}
               <CartesianGrid {...gridHProps} />
               <XAxis type="number" {...xProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.map((r) => r.value))} />
               <YAxis type="category" dataKey="name" width={labelW} axisLine={false} tickLine={false}
@@ -842,7 +940,7 @@ export function BreakdownChart({ title, sub, rows, base, emptyHint = 'Close some
                   ]} />
               )} />
               <ReferenceLine x={0} stroke={CH.axis} />
-              <Bar dataKey="value" name={valueName} shape={signedBarShape('horizontal')} maxBarSize={20} {...ANIM}>
+              <Bar dataKey="value" name={valueName} shape={signedBarShape('horizontal', uid)} maxBarSize={20} {...ANIM}>
                 {data.map((r) => <Cell key={r.name} fill={fillOf(uid, r.value >= 0 ? 'pos' : 'neg')} />)}
               </Bar>
             </BarChart>
@@ -879,7 +977,7 @@ export function MonthlyBars({ rows, base, title = 'Monthly PnL', sub, valueKey =
       empty={!data.some((r) => r.value !== 0) ? 'No monthly data yet' : null}
       emptyHint="Monthly results will chart here once there is activity to report.">
       <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: 0 }} barCategoryGap="30%">
-        {barDefs(uid, [['pos', CH.green], ['neg', CH.red]])}
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} />
         <YAxis {...yProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.map((r) => r.value))}
@@ -889,7 +987,7 @@ export function MonthlyBars({ rows, base, title = 'Monthly PnL', sub, valueKey =
             footer={(row) => (row.trades != null ? [['Trades', countLabel(row.trades, 'trade')]] : null)} />
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="value" name={valueName} shape={signedBarShape('vertical')} maxBarSize={28} {...ANIM}>
+        <Bar dataKey="value" name={valueName} shape={signedBarShape('vertical', uid)} maxBarSize={28} {...ANIM}>
           {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.value >= 0 ? 'pos' : 'neg')} />)}
         </Bar>
       </BarChart>
@@ -913,6 +1011,13 @@ const paRow = (r) => {
       ? num(r.progress_percent) : (planned > 0 ? (actual / planned) * 100 : 0),
   };
 };
+const planLegend = (rows) => {
+  const tones = rows.map(planTone);
+  return [
+    ...(tones.includes('pos') ? [['Target passed', CH.green]] : []),
+    ...(tones.includes('over') ? [['Over the limit', CH.over]] : []),
+  ];
+};
 const paFooter = (base) => (row) => [
   ['Remaining', fmtMoney(row.remaining, base)],
   ['Progress', `${Math.round(row.progress)}% of plan`],
@@ -929,23 +1034,23 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'The p
   const labelW = Math.min(200, Math.max(76, ...data.map((r) => String(r.label).length * 7.2 + 12)));
   return (
     <ChartCard title={title} sub={sub} unit={base} height={data.length ? height : undefined}
-      empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}>
+      empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
+      footer={<MotherLegend series={[{ key: 'planned', name: 'Planned', fill: CH.planned }, { key: 'actual', name: 'Actual', fill: CH.actual }]}
+        extra={planLegend(data)} />}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 56, left: 4, bottom: 4 }}
-        barCategoryGap="34%" barGap="-100%">
-        {barDefs(uid, [['actual', CH.blue], ['over', CH.red], ['near', CH.near]], { horizontal: true })}
+        barCategoryGap="34%" barGap={-18}>
+        {chartDefs(uid)}
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney()}
           {...niceMoneyAxis(data.flatMap((r) => [r.planned, r.actual]))} />
         <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
           tick={<CategoryTick maxChars={Math.floor(labelW / 7)} />} />
         <Tooltip cursor={cursorBar} content={<ChartTooltip base={base} footer={paFooter(base)} />} />
-        <Legend {...legendProps} />
         <ReferenceLine x={0} stroke={CH.axis} />
-        <Bar dataKey="planned" name="Planned" fill="rgba(232,186,87,.16)" stroke="rgba(232,186,87,.55)"
-          strokeWidth={1} radius={[0, 4, 4, 0]} maxBarSize={20} {...ANIM} />
-        <Bar dataKey="actual" name="Actual" fill={CH.blue} shape={signedBarShape('horizontal')} maxBarSize={20} {...ANIM}>
+        <Bar dataKey="actual" name="Actual" fill={CH.blue} shape={signedBarShape('horizontal', uid)} barSize={18} {...ANIM}>
           {data.map((r, i) => (
-            <Cell key={i} fill={fillOf(uid, r.actual < 0 || r.progress > 100 ? 'over' : r.progress >= 85 ? 'near' : 'actual')} />
+            <Cell key={i} fill={fillOf(uid, r.actual < 0 ? 'over' : planTone(r) !== 'actual' ? planTone(r)
+              : r.progress >= 85 && r.progress <= 100 && !isTargetKind(r.kind) ? 'near' : 'actual')} />
           ))}
           {/* True percent: >100% and negative actuals read as they
               are; only the bar itself is bounded by the plot. */}
@@ -957,6 +1062,9 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'The p
             </text>
           )} />
         </Bar>
+        {/* On top, so the plan stays visible when it is passed. */}
+        <Bar dataKey="planned" name="Planned" fill={CH.planned} fillOpacity={0} stroke={CH.planned}
+          strokeWidth={1} radius={[0, 5, 5, 0]} barSize={18} {...ANIM} />
       </BarChart>
     </ChartCard>
   );
@@ -966,6 +1074,7 @@ export function BudgetBars({ rows, base, title = 'Budget progress', sub = 'The p
     larger of the two, both bars stand side by side inside it.
     rows: [{label|name|kind, planned, actual, …}] */
 export function PlannedActualChart({ rows, base, title = 'Planned vs actual', sub = 'What you planned against what really happened.', emptyTitle = 'Nothing planned yet', emptyHint = 'Add a budget or plan and planned vs actual will chart here.' }) {
+  const uid = useUid();
   const raw = (rows || []).map(paRow).filter((r) => r.planned || r.actual)
     .map((r) => ({ ...r, tooltipLabel: r.label }));
   const angled = raw.length > 6;
@@ -973,16 +1082,16 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
     { key: 'planned', name: 'Planned', fill: CH.planned },
     {
       key: 'actual', name: 'Actual',
-      fill: (row) => (row && row.actual > row.planned && row.planned > 0
-        ? CH.over : CH.actual),
+      fill: (row) => FILL_COLORS[planTone(row)],
     },
   ];
   const data = withMotherMax(raw, series);
   return (
     <ChartCard title={title} sub={sub} unit={base}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}
-      footer={<MotherLegend series={series} />}>
+      footer={<MotherLegend series={series} extra={planLegend(raw)} />}>
       <BarChart data={data} margin={{ top: 8, right: 12, left: 4, bottom: angled ? 8 : 0 }} barCategoryGap="16%">
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xProps} padding={{ left: 12, right: 8 }}
           interval={angled ? 'preserveStartEnd' : 0} minTickGap={angled ? 20 : 6}
@@ -994,7 +1103,7 @@ export function PlannedActualChart({ rows, base, title = 'Planned vs actual', su
           <MotherTooltip base={base} series={series} footer={paFooter(base)} />
         )} />
         <ReferenceLine y={0} stroke={CH.axis} />
-        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series, uid)}
           maxBarSize={120} isAnimationActive={false} />
       </BarChart>
     </ChartCard>
@@ -1011,7 +1120,7 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
     <ChartCard title={title} sub={sub} unit={base} height={data.length ? height : undefined}
       empty={!data.length ? emptyTitle : null} emptyHint={emptyHint}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 32, left: 4, bottom: 4 }} barCategoryGap="34%">
-        {barDefs(uid, [['over', CH.red], ['under', CH.blue]], { horizontal: true })}
+        {chartDefs(uid)}
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.map((r) => r.difference))} />
         <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
@@ -1026,8 +1135,8 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
             ]} />
         )} />
         <ReferenceLine x={0} stroke={CH.axis} />
-        <Bar dataKey="difference" name="Variance" shape={signedBarShape('horizontal')} maxBarSize={20} {...ANIM}>
-          {data.map((r, i) => <Cell key={i} fill={fillOf(uid, r.difference >= 0 ? 'over' : 'under')} />)}
+        <Bar dataKey="difference" name="Variance" shape={signedBarShape('horizontal', uid)} maxBarSize={20} {...ANIM}>
+          {data.map((r, i) => <Cell key={i} fill={fillOf(uid, planTone(r))} />)}
         </Bar>
       </BarChart>
     </ChartCard>
@@ -1044,6 +1153,7 @@ export function VarianceChart({ rows, base, title = 'Variance', sub = 'How far a
 export const NEEDED_FILL = '#f4a9ba';
 export const WANTED_FILL = '#e83e5f';
 export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 8, emptyTitle = 'Nothing to rank yet', emptyHint = 'Categorised activity will rank here, largest first.' }) {
+  const uid = useUid();
   const all = (rows || [])
     .map((r) => {
       const needed = Math.abs(num(r.needed ?? 0));
@@ -1095,6 +1205,7 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
         </>
       )}>
       <BarChart data={data} layout="vertical" margin={{ top: 4, right: 72, left: 8, bottom: 4 }} barCategoryGap="32%">
+        {chartDefs(uid)}
         <CartesianGrid {...gridHProps} />
         <XAxis type="number" {...xProps} tickFormatter={axisMoney()} {...niceMoneyAxis(data.map((r) => r.value))} />
         <YAxis type="category" dataKey="label" width={labelW} axisLine={false} tickLine={false}
@@ -1110,14 +1221,14 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
         )} />
         {hasSplit ? (
           <>
-            <Bar dataKey="needed" name="Needed" stackId="split" fill={NEEDED_FILL}
+            <Bar dataKey="needed" name="Needed" stackId="split" fill={NEEDED_FILL} shape={segmentShape(uid, false)}
               maxBarSize={20} {...ANIM} />
             <Bar dataKey="wanted" name="Wanted" stackId="split" fill={WANTED_FILL}
-              radius={hasOther ? [0, 0, 0, 0] : [0, 4, 4, 0]}
+              shape={segmentShape(uid, !hasOther)}
               maxBarSize={20} {...ANIM} />
             {hasOther && (
               <Bar dataKey="other" name="Other" stackId="split" fill={SLATE[400]}
-                radius={[0, 4, 4, 0]} maxBarSize={20} {...ANIM} />
+                shape={segmentShape(uid, true)} maxBarSize={20} {...ANIM} />
             )}
             {/* Total label at the end of the whole split bar. */}
             <Bar dataKey="__labelAnchor" name="Total" stackId="split" fill="transparent"
@@ -1128,7 +1239,7 @@ export function RankedBars({ rows, base, title = 'Top categories', sub, limit = 
             </Bar>
           </>
         ) : (
-          <Bar dataKey="value" name="Amount" radius={[0, 4, 4, 0]} maxBarSize={20} {...ANIM}>
+          <Bar dataKey="value" name="Amount" shape={segmentShape(uid, true)} maxBarSize={20} {...ANIM}>
             {data.map((r, i) => <Cell key={i} fill={r.color} />)}
             <LabelList dataKey="value" position="right" offset={8}
               formatter={(v) => axisMoney()(v)}
@@ -1152,6 +1263,7 @@ export function WorkHoursChart({
   contractHours, emptyTitle = 'No hours recorded yet',
   emptyHint = 'Log a shift and your weekly hours will chart here.',
 }) {
+  const uid = useUid();
   const raw = (rows || []).map((r) => {
     const hours = num(r.hours ?? r.total_hours ?? 0);
     const overtime = Math.min(hours, Math.abs(num(r.overtime_hours ?? (r.overtime_minutes ? num(r.overtime_minutes) / 60 : 0))));
@@ -1183,6 +1295,7 @@ export function WorkHoursChart({
       empty={!hasAny ? emptyTitle : null} emptyHint={emptyHint}
       footer={<MotherLegend series={series} />}>
       <BarChart data={data} margin={{ top: 28, right: 12, left: 4, bottom: 0 }} barCategoryGap="16%">
+        {chartDefs(uid)}
         <CartesianGrid {...gridProps} />
         <XAxis dataKey="label" {...xCatFor(data)} />
         <YAxis {...yProps} tickFormatter={axisHours} width={46} domain={[0, yTop]}
@@ -1195,7 +1308,7 @@ export function WorkHoursChart({
           <ReferenceLine y={contract} stroke="#a7b6ca" strokeDasharray="6 5" strokeWidth={1.6}
             label={{ value: `Contract ${fmtH(contract)}`, position: 'insideTopRight', offset: 6, fill: '#a7b6ca', fontSize: 12, fontWeight: 500 }} />
         )}
-        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series)}
+        <Bar dataKey="__mother" name="Mother candle" shape={motherCandleShape(series, uid)}
           maxBarSize={120} isAnimationActive={false} />
       </BarChart>
     </ChartCard>

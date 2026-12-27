@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { isTargetKind, targetBarTone } from '../lib/planTone.js';
 import { api, asList, describeError } from '../api.js';
 import {
   adherenceDisplay, adherenceItems, convertedToBase, currentMonth, differenceLabel,
@@ -265,7 +266,7 @@ export default function Budgets({ user }) {
               rows={byKind.map((r) => ({ ...r, label: kindOf(r.kind).label }))}
               emptyHint="Create a budget for this month and progress by kind will chart here." />
             <TrendArea base={base} rows={overview.trend || []} title="Budget trend"
-              sub="Total planned against total actual over recent months." />
+              sub="Planned against actual, one kind at a time." />
           </div>
 
           {kindsPresent.length > 1 && (
@@ -336,9 +337,9 @@ export default function Budgets({ user }) {
                           })()}</div>
                         <div><span>Actual</span><strong>{fmtMoney(b.actual_amount, base)}</strong></div>
                         <div><span>{remaining < 0 ? 'Over by' : 'Remaining'}</span>
-                          <strong className={remaining < 0 ? 'neg' : 'pos'}>{fmtMoney(Math.abs(remaining), base)}</strong></div>
+                          <strong className={isTargetKind(b.kind) ? (remaining <= 0 ? 'pos' : '') : remaining < 0 ? 'neg' : 'pos'}>{fmtMoney(Math.abs(remaining), base)}</strong></div>
                       </div>
-                      <Progress value={pct} max={100} />
+                      <Progress value={pct} max={100} tone={targetBarTone(b.kind, pct)} />
                       {b.kind === 'trading' && (b.capital_amount != null || b.max_risk_percent != null
                         || b.daily_loss_limit != null || b.weekly_loss_limit != null) && (
                         <div className="risk-grid kpi-cards">

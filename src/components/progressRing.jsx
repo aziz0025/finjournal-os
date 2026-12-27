@@ -2,7 +2,7 @@
  * Split out of charts.jsx so Home can render rings immediately
  * without pulling the whole Recharts bundle into first paint.
  * Colours/geometry are byte-identical to the v13.18.1 ring. */
-import React from 'react';
+import React, { useId } from 'react';
 
 const num = (v) => {
   const n = Number(v);
@@ -16,13 +16,17 @@ const ringPct = (p) => new Intl.NumberFormat(
 ).format(Math.round(p) / 100);
 const RING = {
   blue: '#00cdc6', red: '#f26d85', near: '#e8ba57', green: '#34c795',
-  track: 'rgba(127,146,171,.22)',
+  track: 'rgba(127,146,171,.18)',
 };
+/* v14.16.0: each ring runs from a lighter to its own colour, so the
+   meaning (on plan, near, over, done) stays readable at a glance. */
+const RING_TO = { '#00cdc6': '#5b8def', '#f26d85': '#d9508f', '#e8ba57': '#df8f20', '#34c795': '#00cdc6' };
 
 /* ---------------- progress ring ---------------- */
 export function ProgressRing({
-  value, max, percent, size = 92, stroke = 9, color, label, sub, tone,
+  value, max, percent, size = 92, stroke = 10, color, label, sub, tone,
 }) {
+  const gid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const pctRaw = percent !== undefined && percent !== null && percent !== ''
     ? num(percent)
     : (num(max) > 0 ? (num(value) / num(max)) * 100 : 0);
@@ -36,9 +40,15 @@ export function ProgressRing({
     <div className="progress-ring" style={{ width: size, height: size }} role="img"
       aria-label={`${Math.round(pct)} percent${sub ? ` — ${sub}` : ''}`}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <defs>
+          <linearGradient id={gid} x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stopColor={ringColor} />
+            <stop offset="100%" stopColor={RING_TO[ringColor] || ringColor} />
+          </linearGradient>
+        </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={RING.track} strokeWidth={stroke} />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none"
-          stroke={ringColor} strokeWidth={stroke} strokeLinecap="round"
+          stroke={`url(#${gid})`} strokeWidth={stroke} strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={c - (clamped / 100) * c}
           transform={`rotate(-90 ${size / 2} ${size / 2})`} className="progress-ring-arc" />
       </svg>
