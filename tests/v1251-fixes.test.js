@@ -10,7 +10,7 @@ test('pip calculator: 100-pip move is a real number, never blank',()=>{
   assert.equal(pip.perLot,10); assert.equal(pip.total*100,1000);
   const tools=read('../src/components/TradingTools.jsx');
   assert.match(tools,/pipMove100 = pip.move100/);
-  assert.match(tools,/value=\{money\(pipMove100, quote\)\}/);
+  assert.match(tools,/value=\{cash\(pipMove100\)\}/);
   assert.match(tools,/parseNumber\(v\)/); // decimal-comma overrides
 });
 

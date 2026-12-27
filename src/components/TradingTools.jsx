@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api, describeError } from '../api.js';
+import { api, describeError, fetchMarketPrices } from '../api.js';
 import {
   browserTimezone, fmtMoney, fmtNum, fxMissingOf, parseNumber, tradeFxMissing,
   tradePnlBase,
@@ -18,6 +18,8 @@ import {
 } from '../tradingTools.js';
 import { userText } from '../lib/userText.js';
 import { convertAmount, symbolCurrencyRate } from '../lib/tradeFx.js';
+import { formatMarketDateTime } from '../lib/market.js';
+import { toolRate } from '../lib/marketRates.js';
 
 /**
  * Trading -> Tools (v9). Manual-journal companion calculators:
@@ -29,6 +31,7 @@ import { convertAmount, symbolCurrencyRate } from '../lib/tradeFx.js';
  * localStorage, keyed by the signed-in user's email.
  */
 
+const RATE_REFRESH_MS = 60_000; // the server shares one Market snapshot
 const SESSIONS = ['Sydney', 'Tokyo', 'London', 'New York', 'Overlap', 'Other'];
 const n = (v) => {
   const x = parseNumber(v);
@@ -94,7 +97,7 @@ function defaults(baseCurrency) {
     calcAccountId: '', planAccountId: '',
     planEntry: String(xau.exampleEntry), planStopLoss: String(xau.exampleStopLoss),
     planTakeProfit: String(xau.exampleTakeProfit), planSession: '', planSessionAuto: true,
-    planStrategy: 'SMC', planCurrency: 'USD', planNotes: '', checklist: {},
+    planStrategy: 'SMC', planNotes: '', checklist: {},
     baseCurrency,
   };
 }
@@ -116,6 +119,32 @@ function NumField({ label, value, onChange, min, max, hint, signed = false, inte
         signed={signed} integer={integer} />
       {hint && <span className="muted small">{hint}</span>}
     </Field>
+  );
+}
+
+/** Where the exchange rate of the amounts comes from, or that there is none. */
+function RateNote({ info, from, to, loading, timeZone }) {
+  if (from === to) return null;
+  if (info.rate === null) {
+    return (
+      <div className="alert alert-info tool-rate" role="status">
+        <span>
+          {loading ? 'Loading the exchange rate…'
+            : `No exchange rate from ${from} to ${to}. Add one in Settings → Exchange rates to see the amounts.`}
+        </span>
+      </div>
+    );
+  }
+  return (
+    <p className="muted small tool-rate">
+      <strong dir="ltr" data-no-translate>1 {to} = {fmtNum(1 / info.rate, 5)} {from}</strong>
+      <span>
+        {info.source === 'market' ? 'Live rate from Market'
+          : info.source === 'settings' ? 'Your rate from Settings → Exchange rates'
+            : 'Rate from the entry price'}
+      </span>
+      {info.at && <span data-no-translate>{formatMarketDateTime(info.at, timeZone)}</span>}
+    </p>
   );
 }
 
@@ -167,26 +196,73 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const presetForSymbol = (name) => instruments.find((p) => p.symbol === name) || null;
   const preset = presetForSymbol(form.symbol) || instruments[0];
   const quote = preset.quoteCurrency;
-  const currencyRate = (from, to) => (from ? symbolCurrencyRate({
-    symbol: { currency: from }, target: to, fx: rates,
-  }) : null);
+  const activeAccounts = accounts.filter((a) => !a.archived);
+  const explicitDefault = activeAccounts.find((a) => a.is_default) || null;
   const calcAccount = accounts.find((a) => String(a.id) === String(form.calcAccountId)) || null;
   const planAccount = accounts.find((a) => String(a.id) === String(form.planAccountId)) || null;
-  // Preselect the default account for the planner once accounts load
-  // (only once, so choosing "No account" afterwards sticks).
-  const planAccountInit = useRef(false);
-  const explicitDefault = accounts.find((a) => a.is_default && !a.archived) || null;
+
+  /* v14.10.0: every amount is in the trading account's currency. */
+  const currencyOf = (acc) => acc?.currency || baseCurrency;
+  const calcCurrency = calcAccount ? currencyOf(calcAccount) : form.calcCurrency || baseCurrency;
+  const planCurrency = planAccount ? currencyOf(planAccount) : calcCurrency;
+  const planPreset = presetForSymbol(form.planSymbol) || preset;
+  const needsRate = new Set([quote, planPreset.quoteCurrency, calcCurrency, planCurrency, baseCurrency]).size > 1;
+  const [market, setMarket] = useState({ snapshot: null, loading: true });
   useEffect(() => {
-    if (planAccountInit.current || !accounts.length) return;
-    planAccountInit.current = true;
-    if (!form.planAccountId && explicitDefault) {
-      // Only an account the user marked Default is preselected — never
-      // silently the first/real account. The field label says so.
-      setForm((f) => (f.planAccountId ? f : {
-        ...f, planAccountId: String(explicitDefault.id),
-        planCurrency: explicitDefault.currency || f.planCurrency,
-      }));
-    }
+    if (!needsRate) return undefined;
+    let cancelled = false;
+    let timer = 0;
+    const run = async () => {
+      if (document.visibilityState !== 'hidden') {
+        try {
+          const snapshot = await fetchMarketPrices({ action: 'snapshot' });
+          if (!cancelled) setMarket({ snapshot, loading: false });
+        } catch { // keep the last rate; Settings is the fallback
+          if (!cancelled) setMarket((m) => ({ ...m, loading: false }));
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(run, RATE_REFRESH_MS);
+    };
+    run();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [needsRate]);
+  const rateInfo = (from, to, symbol, price) => toolRate({
+    snapshot: market.snapshot, fx: rates, from, to, symbol, price,
+  });
+  const calcRate = rateInfo(quote, calcCurrency, preset.symbol, n(form.entry));
+  /** A calculator amount, or a dash when no rate is known. */
+  const cash = (value) => (calcRate.rate === null ? '—' : money(value, calcCurrency));
+
+  /** The form with an account's balance and leverage pulled in. */
+  function withAccount(f, acc) {
+    const balance = acc.balance ?? acc.equity ?? acc.initial_balance ?? null;
+    const text = balance === null ? f.balance : String(convertAmount(Number(balance), 1));
+    return {
+      ...f, calcAccountId: String(acc.id), planAccountId: String(acc.id),
+      balance: text, pulledBalance: text,
+      leverage: String(acc.leverage ?? f.leverage),
+    };
+  }
+  // Once accounts load: the default account (or the only one) is chosen
+  // the first time; later the remembered choice stays, with a fresh
+  // balance unless the user typed another one.
+  const accountInit = useRef(false);
+  useEffect(() => {
+    if (accountInit.current || !accounts.length) return;
+    accountInit.current = true;
+    setForm((f) => {
+      const remembered = accounts.find((a) => String(a.id) === String(f.calcAccountId)) || null;
+      const target = remembered || (f.accountChosen ? null
+        : explicitDefault || (activeAccounts.length === 1 ? activeAccounts[0] : null));
+      const next = { ...f, accountChosen: true };
+      if (!target) {
+        return {
+          ...next, calcAccountId: '',
+          planAccountId: f.planAccountId || (explicitDefault ? String(explicitDefault.id) : ''),
+        };
+      }
+      return f.accountChosen && f.balance !== f.pulledBalance ? next : withAccount(next, target);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accounts]);
   // Session auto from the current time in the Settings timezone.
@@ -218,29 +294,29 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           symbol: first.symbol,
           contractSize: String(first.contractSize), pipSize: String(first.pipSize),
         }),
-        ...(plan ? {} : { planSymbol: first.symbol, planCurrency: first.quoteCurrency }),
+        ...(plan ? {} : { planSymbol: first.symbol }),
       };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbols]);
-  /** Pull an account's balance + leverage into the sizing calculator. */
-  /* v14.8.0: the calculator works in the symbol's currency, so the
-     account balance is converted into it (unchanged without a rate). */
-  function balanceIn(acc, currency) {
-    const balance = acc.balance ?? acc.equity ?? acc.initial_balance ?? null;
-    const rate = currencyRate(acc.currency, currency);
-    return balance === null ? null : convertAmount(Number(balance), rate ?? 1);
-  }
+  /** Choose the account of the calculator and the planner. Amounts already
+      typed keep their value in the new account's currency. */
   function chooseCalcAccount(value) {
     const acc = accounts.find((a) => String(a.id) === String(value));
-    setForm((f) => ({
-      ...f, calcAccountId: value,
-      ...(acc ? {
-        balance: String(balanceIn(acc, quote) ?? f.balance),
-        leverage: String(acc.leverage ?? f.leverage),
-        planAccountId: f.planAccountId || String(acc.id),
-      } : {}),
-    }));
+    if (!acc) {
+      setForm((f) => ({ ...f, calcAccountId: '', calcCurrency }));
+      return;
+    }
+    const { rate } = rateInfo(calcCurrency, currencyOf(acc));
+    setForm((f) => {
+      const next = withAccount(f, acc);
+      if (rate !== null && rate !== 1) {
+        for (const key of ['riskAmount', 'expAvgWin', 'expAvgLoss', 'growthBalance', 'growthDeposit']) {
+          next[key] = String(convertAmount(n(f[key]), rate));
+        }
+      }
+      return next;
+    });
   }
   function refreshFromAccount() {
     if (calcAccount) chooseCalcAccount(String(calcAccount.id));
@@ -256,8 +332,6 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         contractSize: String(positiveOr(override.contractSize, p.contractSize)),
         pipSize: String(positiveOr(override.pipSize, p.pipSize)),
         lotStep: String(p.lotStep),
-        ...(calcAccount && p.quoteCurrency !== quote
-          ? { balance: String(balanceIn(calcAccount, p.quoteCurrency) ?? f.balance) } : {}),
         // Example prices only when the symbol has a known preset;
         // a custom Settings symbol keeps the prices already typed.
         ...(p.exampleEntry != null ? {
@@ -287,26 +361,29 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   const effContractSize = positiveOr(form.contractSize, preset.contractSize);
   const effPipSize = positiveOr(form.pipSize, preset.pipSize);
 
+  // Money per price unit and lot, in the account's currency.
+  const moneyContract = effContractSize * (calcRate.rate ?? 0);
+
   /* ---------------- calculations (instant, on every keystroke) ---------------- */
   const sizing = useMemo(() => positionSize({
     balance: n(form.balance),
     riskPct: form.riskMode === 'pct' ? n(form.riskPct) : 0,
     riskAmount: form.riskMode === 'amount' ? n(form.riskAmount) : 0,
     entry: n(form.entry), stopLoss: n(form.stopLoss),
-    contractSize: effContractSize, pipSize: effPipSize,
+    contractSize: moneyContract, pipSize: effPipSize,
     leverage: n(form.leverage), lotStep: n(form.lotStep),
-  }), [form]);
+  }), [form, moneyContract, effPipSize]);
 
   const rrLots = form.rrLots === '' ? sizing.lots : n(form.rrLots);
   const rr = useMemo(() => riskReward({
     entry: n(form.entry), stopLoss: n(form.stopLoss), lots: rrLots,
-    contractSize: effContractSize,
+    contractSize: moneyContract,
     takeProfits: [
       { price: n(form.tp1), closePct: n(form.close1) },
       { price: n(form.tp2), closePct: n(form.close2) },
       { price: n(form.tp3), closePct: n(form.close3) },
     ].filter((t) => t.price > 0),
-  }), [form, rrLots]);
+  }), [form, rrLots, moneyContract]);
 
   const pipLotsInput = form.pipLots === '' ? sizing.lots : n(form.pipLots);
   // No calculated size yet (entry/stop blank): show per-1-lot values
@@ -316,12 +393,12 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   // pipMoves derives move100 as exactly 2 x move50 from one cleaned
   // total (per-lot fallback when lots scale to zero), so neither
   // value can render blank while the other shows a number.
-  const pip = pipMoves({ contractSize: effContractSize, pipSize: effPipSize, lots: pipLots });
+  const pip = pipMoves({ contractSize: moneyContract, pipSize: effPipSize, lots: pipLots });
   const pipMove50 = pip.move50;
   const pipMove100 = pip.move100;
   const margin = marginRequired({
     entry: n(form.entry), lots: pipLots,
-    contractSize: effContractSize, leverage: n(form.leverage),
+    contractSize: moneyContract, leverage: n(form.leverage),
   });
 
   const recovery = drawdownRecovery(n(form.ddLossPct));
@@ -369,21 +446,19 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   }, [analytics, trades, baseCurrency]);
 
   /* ---------------- trade planner ---------------- */
-  // v14.8.0: calculator amounts (symbol currency) -> plan currency.
-  // Without a rate the plan stays in the symbol's currency.
-  const planPreset = presetForSymbol(form.planSymbol) || preset;
   const planOverride = form.overrides?.[form.planSymbol] || {};
-  const planRate = symbolCurrencyRate({
-    symbol: { name: form.planSymbol, currency: planPreset.quoteCurrency },
-    target: form.planCurrency, price: n(form.planStopLoss), fx: rates,
-  });
-  const planCurrency = planRate === null ? planPreset.quoteCurrency : form.planCurrency;
-  const planBalanceRate = currencyRate(quote, planCurrency) ?? 1;
-  const planContract = positiveOr(planOverride.contractSize, planPreset.contractSize) * (planRate ?? 1);
+  const planRate = rateInfo(planPreset.quoteCurrency, planCurrency, form.planSymbol, n(form.planEntry));
+  // Differs only with a manual balance in another currency than the account's.
+  const planBalanceRate = rateInfo(calcCurrency, planCurrency).rate;
+  const planReady = planRate.rate !== null && planBalanceRate !== null;
+  const planRateFrom = planRate.rate === null || planReady ? planPreset.quoteCurrency : calcCurrency;
+  const planCash = (value) => (planReady ? money(value, planCurrency) : '—');
+  const planContract = planReady
+    ? positiveOr(planOverride.contractSize, planPreset.contractSize) * planRate.rate : 0;
   const planSizing = useMemo(() => positionSize({
-    balance: convertAmount(n(form.balance), planBalanceRate),
+    balance: convertAmount(n(form.balance), planBalanceRate ?? 1),
     riskPct: form.riskMode === 'pct' ? n(form.riskPct) : 0,
-    riskAmount: form.riskMode === 'amount' ? convertAmount(n(form.riskAmount), planBalanceRate) : 0,
+    riskAmount: form.riskMode === 'amount' ? convertAmount(n(form.riskAmount), planBalanceRate ?? 1) : 0,
     entry: n(form.planEntry), stopLoss: n(form.planStopLoss),
     contractSize: planContract,
     pipSize: positiveOr(planOverride.pipSize, planPreset.pipSize),
@@ -400,7 +475,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
   function useCalculatorValues() {
     setForm((f) => ({
       ...f, planSymbol: f.symbol, planEntry: f.entry, planStopLoss: f.stopLoss,
-      planTakeProfit: f.tp1, planCurrency: quote,
+      planTakeProfit: f.tp1,
       planDirection: sizing.direction || f.planDirection,
       planOrderType: sizing.direction && directionOfOrderType(f.planOrderType) !== sizing.direction
         ? (sizing.direction === 'sell' ? 'sell_limit' : 'buy_limit') : f.planOrderType,
@@ -412,6 +487,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     setPlanError(''); setPlanNotice('');
     if (!(n(form.planEntry) > 0) || !(n(form.planStopLoss) > 0)) {
       setPlanError('Enter an entry and a stop loss before saving the plan.');
+      return;
+    }
+    if (!planReady) {
+      setPlanError(`No exchange rate from ${planRateFrom} to ${planCurrency}. Add one in Settings → Exchange rates to see the amounts.`);
       return;
     }
     if (!(planSizing.lots > 0)) {
@@ -434,7 +513,13 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         body: {
           trading_account_id: planAccount ? planAccount.id : null,
           symbol_id: planPreset.id ?? null,
-          risk_auto: true, session_auto: false,
+          // The journal recalculates the risk with your dated rates; without
+          // one, the amount planned here is kept.
+          risk_auto: symbolCurrencyRate({
+            symbol: { name: form.planSymbol, currency: planPreset.quoteCurrency },
+            target: planCurrency, price: n(form.planStopLoss), fx: rates,
+          }) !== null,
+          session_auto: false,
           instrument: form.planSymbol,
           order_type: form.planOrderType || 'buy_limit',
           direction: directionOfOrderType(form.planOrderType || 'buy_limit'),
@@ -459,6 +544,10 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
     } finally { setPlanBusy(false); }
   }
 
+  const journalRate = rateInfo(baseCurrency, calcCurrency).rate;
+  const specNote = quote === calcCurrency ? preset.note
+    : `Contract size ${effContractSize}, pip ${effPipSize}. Prices are in ${quote}, amounts in ${calcCurrency}.`;
+
   return (
     <div className="tools section-box tools-section-box">
       <div className="card tools-hero tools-hero-flat">
@@ -473,6 +562,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         <span className="badge badge-planned">Manual journal · no account connection</span>
       </div>
 
+      <RateNote info={calcRate} from={quote} to={calcCurrency}
+        loading={market.loading} timeZone={planTimezone} />
+
       {/* ---------- instrument + position size ---------- */}
       <div className="grid grid-2 tools-grid">
         <section className="card tool-card tool-card-flat">
@@ -486,7 +578,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 onClick={() => chooseInstrument(p.symbol)}>{p.symbol}</button>
             ))}
           </div>
-          <p className="muted small tool-note">{preset.label} — {preset.note}</p>
+          <p className="muted small tool-note">{preset.label} — {specNote}</p>
           <div className="form-grid">
             <Field label="Trading account">
               <select value={form.calcAccountId} onChange={(e) => chooseCalcAccount(e.target.value)}>
@@ -499,22 +591,22 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               </select>
               {calcAccount && (
                 <span className="muted small">
-                  Balance {money(calcAccount.balance ?? calcAccount.initial_balance ?? 0, calcAccount.currency || quote)}
-                  {' '}· equity {money(calcAccount.equity ?? calcAccount.balance ?? 0, calcAccount.currency || quote)}
+                  Balance {money(calcAccount.balance ?? calcAccount.initial_balance ?? 0, calcCurrency)}
+                  {' '}· equity {money(calcAccount.equity ?? calcAccount.balance ?? 0, calcCurrency)}
                   {' '}· leverage {fmtLeverage(calcAccount.leverage)} pulled into the calculator.
                   {' '}<button type="button" className="btn btn-ghost btn-sm" onClick={refreshFromAccount}>Refresh</button>
-                  {calcAccount.currency && calcAccount.currency !== quote
-                    ? (currencyRate(calcAccount.currency, quote) === null
-                      ? ` No exchange rate from ${calcAccount.currency} to ${quote}: add one in Settings → Exchange rates, or convert the balance yourself.`
-                      : ` The balance is converted to ${quote} with your exchange rate.`)
-                    : ''}
                 </span>
               )}
               {!accounts.length && (
                 <span className="muted small">Add an account in Trading → Accounts to pull its balance and leverage in automatically.</span>
               )}
             </Field>
-            <NumField label={`Account balance (${quote})`} value={form.balance} onChange={set('balance')} min="0" />
+            {!calcAccount && (
+              <Field label="Currency">
+                <CurrencySelect value={calcCurrency} onChange={set('calcCurrency')} />
+              </Field>
+            )}
+            <NumField label={`Account balance (${calcCurrency})`} value={form.balance} onChange={set('balance')} min="0" />
             <Field label="Risk — how much of the balance">
               <div className="segmented" role="group" aria-label="Risk mode">
                 <button type="button" aria-pressed={form.riskMode === 'pct'} className={`segmented-btn${form.riskMode === 'pct' ? ' active is-selected' : ''}`}
@@ -525,7 +617,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             </Field>
             {form.riskMode === 'pct'
               ? <NumField label="Risk % per trade" value={form.riskPct} onChange={set('riskPct')} min="0" hint="Percent of the account balance risked if the stop is hit." />
-              : <NumField label={`Risk amount (${quote})`} value={form.riskAmount} onChange={set('riskAmount')} min="0" />}
+              : <NumField label={`Risk amount (${calcCurrency})`} value={form.riskAmount} onChange={set('riskAmount')} min="0" />}
             <NumField label="Leverage (1 : x)" value={form.leverage} onChange={set('leverage')} min="1" integer />
             <NumField label="Entry price" value={form.entry} onChange={set('entry')} />
             <NumField label="Stop loss" value={form.stopLoss} onChange={set('stopLoss')} />
@@ -548,7 +640,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               </button>
             </div>
           </div>
-          {sizing.errors.length > 0 && (
+          {calcRate.rate !== null && sizing.errors.length > 0 && (
             <div className="alert alert-info" role="status" style={{ marginTop: 16, marginBottom: 0 }}>
               <span>{sizing.errors[0]}</span>
             </div>
@@ -562,24 +654,28 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
 
         <section className="card tool-card tool-card-flat" aria-live="polite">
           <SectionHead title="Your position"
-            sub={`${preset.symbol} · ${sizing.direction === 'sell' ? 'Short' : sizing.direction === 'buy' ? 'Long' : 'Direction from stop'} · amounts in ${quote}`} />
+            sub={`${preset.symbol} · ${sizing.direction === 'sell' ? 'Short' : sizing.direction === 'buy' ? 'Long' : 'Direction from stop'} · amounts in ${calcCurrency}`} />
           <div className="tool-results kpi-cards">
-            <Result hero label="Lot size" value={sizing.lots ? fmtNum(sizing.lots, 2) : '0.00'}
-              sub={sizing.exactLots ? `exact ${fmtNum(sizing.exactLots, 4)} → rounded down` : 'enter entry & stop'} />
-            <Result label="Risk if stopped" value={money(sizing.actualRisk, quote)}
-              sub={`target ${money(sizing.riskAmount, quote)} · ${sizing.actualRiskPct.toFixed(2)}% of balance`} tone="neg" />
+            <Result hero label="Lot size" value={calcRate.rate === null ? '—' : sizing.lots ? fmtNum(sizing.lots, 2) : '0.00'}
+              sub={sizing.exactLots ? `exact ${fmtNum(sizing.exactLots, 4)} → rounded down` : calcRate.rate === null ? undefined : 'enter entry & stop'} />
+            <Result label="Risk if stopped" value={cash(sizing.actualRisk)}
+              sub={`target ${cash(sizing.riskAmount)} · ${sizing.actualRiskPct.toFixed(2)}% of balance`} tone="neg" />
             <Result label="Stop distance" value={`${fmtNum(sizing.distance, 5)}`}
               sub={`${fmtNum(sizing.pips, 1)} pips`} />
-            <Result label="Value per pip" value={money(sizing.valuePerPip, quote)}
-              sub={`${money(sizing.pipValuePerLot, quote)} per pip per lot`} />
-            <Result label="Margin estimate" value={money(sizing.margin, quote)}
-              sub={`notional ${money(sizing.notional, quote)} at 1:${form.leverage || 1}`} />
+            <Result label="Value per pip" value={cash(sizing.valuePerPip)}
+              sub={`${cash(sizing.pipValuePerLot)} per pip per lot`} />
+            <Result label="Margin estimate" value={cash(sizing.margin)}
+              sub={`notional ${cash(sizing.notional)} at 1:${form.leverage || 1}`} />
             <Result label="Units / ounces" value={fmtNum(sizing.lots * effContractSize, 2)}
               sub={`${fmtNum(effContractSize, 2)} per lot`} />
           </div>
           <p className="muted small" style={{ marginTop: 12 }}>
-            Example check — XAUUSD, balance 10,000, risk 1%, entry 2650, SL 2645:
-            distance 5 → 100 ÷ (5 × 100) = <strong>0.20 lots</strong>.
+            {calcCurrency === 'USD' && (
+              <>
+                Example check — XAUUSD, balance 10,000, risk 1%, entry 2650, SL 2645:
+                distance 5 → 100 ÷ (5 × 100) = <strong>0.20 lots</strong>.{' '}
+              </>
+            )}
             Spread, commission and slippage add to real risk.
           </p>
         </section>
@@ -598,7 +694,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label="Take profit 3 (optional)" value={form.tp3} onChange={set('tp3')} />
             <NumField label="Close at TP3 (%)" value={form.close3} onChange={set('close3')} min="0" />
             <NumField label="Lots (blank = calculated)" value={form.rrLots} onChange={set('rrLots')} min="0" />
-            <Result label="Loss at stop" value={money(rr.lossAmount, quote)} tone="neg"
+            <Result label="Loss at stop" value={cash(rr.lossAmount)} tone="neg"
               sub={`${fmtNum(rrLots, 2)} lots`} />
           </div>
           {rr.warnings.map((w) => (
@@ -615,9 +711,9 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                     <tr key={`${t.price}-${i}`}>
                       <td><strong>TP{i + 1}</strong> · {fmtNum(t.price, 5)}</td>
                       <td className={t.rr > 0 ? 'pos' : 'neg'}><strong>{t.rr.toFixed(2)}R</strong></td>
-                      <td className={t.profit >= 0 ? 'pos' : 'neg'}>{money(t.profit, quote)}</td>
+                      <td className={t.profit >= 0 ? 'pos' : 'neg'}>{cash(t.profit)}</td>
                       <td>{pct(t.breakEvenWinRate)}</td>
-                      <td>{t.closePct == null ? '—' : `${t.closePct}% → ${money(t.partialProfit, quote)}`}</td>
+                      <td>{t.closePct == null ? '—' : `${t.closePct}% → ${cash(t.partialProfit)}`}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -626,7 +722,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           ) : <p className="muted small" style={{ marginTop: 12 }}>Enter a take profit to see RR.</p>}
           {rr.partialPlan && (
             <p className="muted small" style={{ marginTop: 12 }}>
-              Partial plan locks in <strong className="pos">{money(rr.partialPlan.weightedProfit, quote)}</strong>{' '}
+              Partial plan locks in <strong className="pos">{cash(rr.partialPlan.weightedProfit)}</strong>{' '}
               ({rr.partialPlan.weightedRR.toFixed(2)}R) across {rr.partialPlan.closedPct}% closed. {rr.partialPlan.note}
             </p>
           )}
@@ -640,17 +736,17 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <NumField label="Leverage (1 : x)" value={form.leverage} onChange={set('leverage')} min="1" integer />
           </div>
           <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
-            <Result label="Pip value / lot" value={money(pip.perLot, quote)} sub={`pip size ${effPipSize}`} />
-            <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={money(pip.total, quote)} tone="pos"
+            <Result label="Pip value / lot" value={cash(pip.perLot)} sub={`pip size ${effPipSize}`} />
+            <Result label={`Pip value · ${fmtNum(pipLots, 2)} lots`} value={cash(pip.total)} tone="pos"
               sub={pipLotsIsFallback ? 'per 1 lot — enter lots or size a position above' : undefined} />
-            <Result label="50-pip move" value={money(pipMove50, quote)}
+            <Result label="50-pip move" value={cash(pipMove50)}
               sub={pipLotsIsFallback ? 'profit or loss · per 1 lot' : 'profit or loss'} />
-            <Result label="100-pip move" value={money(pipMove100, quote)}
+            <Result label="100-pip move" value={cash(pipMove100)}
               sub={pipLotsIsFallback ? 'profit or loss · per 1 lot' : 'profit or loss'} />
-            <Result label="Notional value" value={money(margin.notional, quote)} sub={`entry ${form.entry || '—'}`} />
-            <Result label="Margin required" value={money(margin.margin, quote)} sub={`at 1:${form.leverage || 1} leverage`} />
+            <Result label="Notional value" value={cash(margin.notional)} sub={`entry ${form.entry || '—'}`} />
+            <Result label="Margin required" value={cash(margin.margin)} sub={`at 1:${form.leverage || 1} leverage`} />
           </div>
-          <p className="muted small" style={{ marginTop: 12 }}>{preset.note}</p>
+          <p className="muted small" style={{ marginTop: 12 }}>{specNote}</p>
         </section>
       </div>
 
@@ -673,7 +769,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           </div>
           <div className="tool-bars" aria-label="Balance after each consecutive loss">
             {streak.series.slice(1).map((p) => (
-              <div key={p.trade} className="tool-bar-col" title={`After ${p.trade} losses: ${money(p.balance, quote)}`}>
+              <div key={p.trade} className="tool-bar-col" title={`After ${p.trade} losses: ${cash(p.balance)}`}>
                 <div className="tool-bar" style={{
                   height: `${Math.max(4, streak.startBalance ? p.balance / streak.startBalance * 100 : 0)}%`,
                 }} />
@@ -682,8 +778,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             ))}
           </div>
           <p className="muted small">
-            {streak.losses} losses at {form.streakRiskPct}% risk: {money(streak.startBalance, quote)} →{' '}
-            <strong className="neg">{money(streak.endBalance, quote)}</strong>{' '}
+            {streak.losses} losses at {form.streakRiskPct}% risk: {cash(streak.startBalance)} →{' '}
+            <strong className="neg">{cash(streak.endBalance)}</strong>{' '}
             (−{streak.totalDrawdownPct.toFixed(2)}%), needing +{streak.gainNeededPct.toFixed(2)}% to recover.
           </p>
         </section>
@@ -691,13 +787,13 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         <section className="card tool-card tool-card-flat">
           <SectionHead title="Expectancy & Kelly"
             sub="Does your edge survive its win rate? Kelly is capped at 25%." />
-          {journalStats && (
+          {journalStats && journalRate !== null && (
             <button type="button" className="btn btn-ghost btn-sm" style={{ marginBottom: 12 }}
               onClick={() => setForm((f) => ({
                 ...f,
                 expWinRate: journalStats.winRate.toFixed(1),
-                expAvgWin: journalStats.avgWin.toFixed(2),
-                expAvgLoss: journalStats.avgLoss.toFixed(2),
+                expAvgWin: (journalStats.avgWin * journalRate).toFixed(2),
+                expAvgLoss: (journalStats.avgLoss * journalRate).toFixed(2),
               }))}>
               <Icon name="analytics" size={16} />
               Use my journal{journalStats.trades ? ` (${journalStats.trades} closed trades)` : ''}
@@ -705,20 +801,20 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
           )}
           <div className="form-grid">
             <NumField label="Win rate (%)" value={form.expWinRate} onChange={set('expWinRate')} min="0" />
-            <NumField label={`Average win (${baseCurrency})`} value={form.expAvgWin} onChange={set('expAvgWin')} min="0" />
-            <NumField label={`Average loss (${baseCurrency})`} value={form.expAvgLoss} onChange={set('expAvgLoss')} min="0" />
+            <NumField label={`Average win (${calcCurrency})`} value={form.expAvgWin} onChange={set('expAvgWin')} min="0" />
+            <NumField label={`Average loss (${calcCurrency})`} value={form.expAvgLoss} onChange={set('expAvgLoss')} min="0" />
             <Result label="Payoff ratio" value={exp.payoffRatio ? `${exp.payoffRatio.toFixed(2)} : 1` : '—'}
               sub={`break-even win rate ${pct(exp.breakEvenWinRate)}`} />
           </div>
           <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
-            <Result hero label="Expectancy / trade" value={money(exp.expectancy, baseCurrency)}
+            <Result hero label="Expectancy / trade" value={money(exp.expectancy, calcCurrency)}
               tone={exp.expectancy > 0 ? 'pos' : exp.expectancy < 0 ? 'neg' : ''}
               sub={`${exp.expectancyR.toFixed(3)}R per trade`} />
             <Result label="Profit factor"
               value={exp.profitFactor === Infinity ? '∞' : exp.profitFactor.toFixed(2)} />
             <Result label="Kelly (capped 25%)" value={`${exp.kellyCappedPct.toFixed(1)}%`}
               sub={`half Kelly ${exp.halfKellyPct.toFixed(1)}%`} />
-            <Result label="100 trades ≈" value={money(exp.expectancy * 100, baseCurrency)}
+            <Result label="100 trades ≈" value={money(exp.expectancy * 100, calcCurrency)}
               tone={exp.expectancy > 0 ? 'pos' : exp.expectancy < 0 ? 'neg' : ''} sub="at this expectancy" />
           </div>
           <p className="muted small" style={{ marginTop: 12 }}>{exp.verdict} {exp.warning}</p>
@@ -732,20 +828,20 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
         <div className="grid grid-2 tools-grid">
           <div>
             <div className="form-grid">
-              <NumField label={`Starting balance (${baseCurrency})`} value={form.growthBalance} onChange={set('growthBalance')} min="0" />
+              <NumField label={`Starting balance (${calcCurrency})`} value={form.growthBalance} onChange={set('growthBalance')} min="0" />
               <NumField label="Monthly return (%)" value={form.growthMonthlyPct} onChange={set('growthMonthlyPct')} signed />
               <NumField label="Months" value={form.growthMonths} onChange={set('growthMonths')} min="0" integer />
-              <NumField label={`Monthly deposit (${baseCurrency})`} value={form.growthDeposit} onChange={set('growthDeposit')} min="0" />
+              <NumField label={`Monthly deposit (${calcCurrency})`} value={form.growthDeposit} onChange={set('growthDeposit')} min="0" />
             </div>
             <div className="tool-results kpi-cards" style={{ marginTop: 16 }}>
-              <Result hero label="Projected balance" value={money(growth.endBalance, baseCurrency)} tone="pos" />
-              <Result label="You put in" value={money(growth.startBalance + growth.totalDeposits, baseCurrency)}
-                sub={`deposits ${money(growth.totalDeposits, baseCurrency)}`} />
-              <Result label="Growth" value={money(growth.totalGrowth, baseCurrency)}
+              <Result hero label="Projected balance" value={money(growth.endBalance, calcCurrency)} tone="pos" />
+              <Result label="You put in" value={money(growth.startBalance + growth.totalDeposits, calcCurrency)}
+                sub={`deposits ${money(growth.totalDeposits, calcCurrency)}`} />
+              <Result label="Growth" value={money(growth.totalGrowth, calcCurrency)}
                 tone={growth.totalGrowth >= 0 ? 'pos' : 'neg'} />
             </div>
           </div>
-          <GrowthSparkline series={growth.series} currency={baseCurrency} />
+          <GrowthSparkline series={growth.series} currency={calcCurrency} />
         </div>
         <p className="muted small">
           Real trading returns are uneven and drawdowns happen. Use this to set deposit and
@@ -769,13 +865,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
             <div className="form-grid">
               <Field label="Instrument">
                 <select value={form.planSymbol}
-                  onChange={(e) => {
-                    const p = presetForSymbol(e.target.value);
-                    setForm((f) => ({
-                      ...f, planSymbol: e.target.value,
-                      planCurrency: p?.quoteCurrency || f.planCurrency,
-                    }));
-                  }}>
+                  onChange={(e) => set('planSymbol')(e.target.value)}>
                   {instruments.map((p) => <option key={p.symbol} value={p.symbol}>{p.label}</option>)}
                 </select>
               </Field>
@@ -799,13 +889,8 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               </Field>
               <Field label="Trading account">
                 <select value={form.planAccountId}
-                  onChange={(e) => {
-                    const acc = accounts.find((a) => String(a.id) === e.target.value);
-                    setForm((f) => ({
-                      ...f, planAccountId: e.target.value,
-                      planCurrency: acc?.currency || f.planCurrency,
-                    }));
-                  }}>
+                  onChange={(e) => (e.target.value
+                    ? chooseCalcAccount(e.target.value) : set('planAccountId')(''))}>
                   <option value="">No account</option>
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -851,10 +936,6 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                 <input value={form.planStrategy} onChange={(e) => set('planStrategy')(e.target.value)}
                   placeholder="SMC, breakout, pullback…" />
               </Field>
-              <Field label="Currency">
-                <CurrencySelect value={form.planCurrency}
-                  onChange={(v) => set('planCurrency')(v)} />
-              </Field>
               <div className="field"><span>Calculator</span>
                 <button type="button" className="btn btn-ghost" onClick={useCalculatorValues}>
                   Use calculator values
@@ -866,20 +947,17 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
               </Field>
             </div>
             <div className="tool-results kpi-cards" style={{ marginTop: 16 }} aria-live="polite">
-              <Result hero label="Planned lot size" value={planSizing.lots ? fmtNum(planSizing.lots, 2) : '0.00'}
-                sub={`risk ${money(planSizing.actualRisk, planCurrency)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
+              <Result hero label="Planned lot size" value={!planReady ? '—' : planSizing.lots ? fmtNum(planSizing.lots, 2) : '0.00'}
+                sub={`risk ${planCash(planSizing.actualRisk)} · ${planSizing.actualRiskPct.toFixed(2)}%`} />
               <Result label="Risk : reward" value={planRr.rr ? `${planRr.rr.toFixed(2)}R` : '—'}
-                sub={planRr.targets[0] ? `profit ${money(planRr.targets[0].profit, planCurrency)} · break-even ${pct(planRr.breakEvenWinRate)}` : 'add a take profit'} />
+                sub={planRr.targets[0] ? `profit ${planCash(planRr.targets[0].profit)} · break-even ${pct(planRr.breakEvenWinRate)}` : 'add a take profit'} />
               <Result label="Stop distance" value={`${fmtNum(planSizing.pips, 1)} pips`}
                 sub={fmtNum(planSizing.distance, 5)} />
-              <Result label="Margin estimate" value={money(planSizing.margin, planCurrency)}
+              <Result label="Margin estimate" value={planCash(planSizing.margin)}
                 sub={`at 1:${form.leverage || 1}`} />
             </div>
-            {planRate === null && (
-              <p className="muted small" style={{ marginTop: 12 }}>
-                {`No exchange rate from ${planCurrency} to ${form.planCurrency}, so this plan is calculated and saved in ${planCurrency}.`}
-              </p>
-            )}
+            <RateNote info={planReady ? planRate : { rate: null }} from={planRateFrom} to={planCurrency}
+              loading={market.loading} timeZone={planTimezone} />
             {planSizing.warnings.map((w) => (
               <div key={w} className="alert alert-info" role="status" style={{ marginTop: 12, marginBottom: 0 }}>
                 <span>{w}</span>

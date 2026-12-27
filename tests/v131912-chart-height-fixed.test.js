@@ -10,13 +10,13 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v14.4.0 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.9.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.9.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.9.0');
-  assert.match(read('index.html'), /name="app-version" content="14\.9\.0"/);
+  assert.equal(APP_VERSION, '14.10.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.10.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.10.0');
+  assert.match(read('index.html'), /name="app-version" content="14\.10\.0"/);
   const css = read('src/styles.css');
   const stamps = [...css.matchAll(/--fj-css-version:"?([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '14.9.0');
+  assert.equal(stamps[stamps.length - 1], '14.10.0');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
 });
 

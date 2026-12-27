@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.10.0 (tools in the account's currency)
+
+Trading → Tools shows every amount in the trading account's currency, for
+every symbol. The exchange rate comes live from Market, then from Settings
+→ Exchange rates. Without a rate the amounts show a dash. Prices (entry,
+stop, target) stay in the symbol's currency.
+
+Upload the files in `UPLOAD-LIST-v14.10.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.9.0 (short trade cards)
 
 On phones and iPads a trade card shows symbol, result, day, prices and
