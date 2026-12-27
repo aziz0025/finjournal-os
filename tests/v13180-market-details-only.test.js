@@ -162,10 +162,8 @@ test('edge: snapshot only, read-only IG, scaling, cache, fallback', () => {
     assert.match(src, /symbol: "BTCUSD"[^}]*scale: 1,/);
     assert.match(src, /divisors = \[1, def\.scale, def\.scale \* 10\]/);
     // Shared cache + backoff + probe throttle + per-user bucket.
-    assert.match(src, /SNAPSHOT_CACHE_MS = 1_500/);
-    assert.match(src, /SNAPSHOT_FAILURE_BACKOFF_MS = 10_000/);
-    assert.match(src, /SNAPSHOT_RATE_LIMIT_BACKOFF_MS = 30_000/);
-    assert.match(src, /EPIC_PROBE_INTERVAL_MS = 60_000/);
+    assert.match(src, /await serveMarket\(\{/);
+    assert.match(src, /EPIC_PROBE_INTERVAL_MS = 300_000/);
     assert.match(src, /180, 60_000/);
     // Labelled public fallback for all 10, bid/ask stay null.
     assert.match(src, /public_fallback/);
@@ -174,8 +172,10 @@ test('edge: snapshot only, read-only IG, scaling, cache, fallback', () => {
       'xagusd', 'btc.v', '^dji', '^ndx', 'cl.f']) {
       assert.ok(src.includes(`stooq: "${t}"`), t);
     }
-    // No database writes.
-    assert.doesNotMatch(code, /client\.from\(|\.rpc\(/); // no DB table access at all
+    // Only the shared price snapshot is stored (v14.3.0).
+    assert.doesNotMatch(code, /client\.from\(|\.rpc\(/);
+    assert.deepEqual([...code.matchAll(/svc\.from\("(\w+)"\)/g)].map((m) => m[1])
+      .filter((t) => /market/.test(t)), ['market_snapshots']);
   }
 });
 

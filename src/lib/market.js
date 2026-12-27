@@ -254,9 +254,17 @@ export function isFallbackQuote(quote) {
   return Boolean(quote?.is_fallback || quote?.price_source === 'public_fallback');
 }
 
+/** A closed market shows its last price until it opens again. */
+export function isClosedQuote(quote) {
+  return quote?.market_closed === true
+    || ['CLOSED', 'EDITS_ONLY', 'OFFLINE', 'SUSPENDED']
+      .includes(String(quote?.status || '').toUpperCase());
+}
+
 /** Card status text: never claim "Tradeable" for a fallback price. */
 export function quoteStatusLabel(quote) {
   if (quote?.price_source === 'public_fallback') return 'Public quote';
+  if (isClosedQuote(quote)) return 'Closed';
   const status = String(quote?.status || '').toUpperCase();
   if (status === 'TRADEABLE') return 'Tradeable';
   if (status) {
@@ -269,19 +277,17 @@ export function quoteStatusLabel(quote) {
 /* ---- Live details ticks (v13.18.1) ----
    While Market is open, Live is on and the tab is visible, the
    browser polls the shared snapshot every MARKET_LIVE_POLL_MS
-   (2s) and each symbol's price/bid/ask flashes green up / red
+   (5s since v14.3.0) and each symbol's price/bid/ask flashes green up / red
    down on a real received move. The Edge Function serves every
-   signed-in user from one shared in-memory cache (1.5s), so IG
-   sees at most one bulk snapshot call per cache window no matter
-   how many users/tabs are watching (~30 IG calls/minute worst
-   case, and nothing at all while Market is closed — there is no
-   background evaluator any more). Polling pauses while the tab
+   signed-in user from one shared database row, so IG sees at most
+   one snapshot call in 5 seconds no matter how many users/tabs are
+   watching, and one a minute while every market is closed. A closed
+   market keeps its last price until it opens again. Polling pauses while the tab
    is hidden and backs off on errors (longer on HTTP 429). */
-export const MARKET_LIVE_POLL_MS = 2_000;
-export const MARKET_LIVE_CACHE_MS = 1_500;
-/** A snapshot older than this (5 missed 2s ticks) is labelled
- *  stale in the UI instead of being presented as live. */
-export const MARKET_STALE_AFTER_MS = 10_000;
+export const MARKET_LIVE_POLL_MS = 5_000;
+/** A snapshot older than this (3 missed ticks) is labelled
+ *  delayed in the UI instead of being presented as live. */
+export const MARKET_STALE_AFTER_MS = 20_000;
 
 /** Tick direction of a real quote move: 'up' | 'down' | 'flat'. */
 export function tickDirection(previous, next) {
@@ -293,7 +299,7 @@ export function tickDirection(previous, next) {
 
 /** Delay before the next snapshot poll after `failures` errors.
  *  Success cadence is MARKET_LIVE_POLL_MS; errors back off
- *  4s -> 8s -> 16s -> 30s cap, and a rate-limit (429) answer
+ *  10s -> 20s -> 30s cap, and a rate-limit (429) answer
  *  starts at 15s so a throttled account is never hammered. */
 export function snapshotBackoffMs(failures, { rateLimited = false } = {}) {
   const n = Math.max(1, Math.floor(Number(failures) || 1));

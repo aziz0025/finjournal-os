@@ -368,6 +368,24 @@ console.log('== v11.1 -> v11.2 delta (0005, legacy vocab, 0006 x2, upgrade-v11.2
   await db.close();
 }
 
+// --- Scenario F: shared Market snapshot (0036) ---------------------------
+{
+  const db = new PGlite();
+  await db.exec(STUB);
+  await db.exec(SETUP);
+  await seedUsers(db);
+  await asUser(db, USER);
+  await expectFail(db, 'user cannot read market_snapshots', 'select * from public.market_snapshots');
+  await expectFail(db, 'user cannot write market_snapshots', "update public.market_snapshots set body = '{}'");
+  await db.exec('reset role');
+  const claim = `update public.market_snapshots set lease_until = now() + interval '30 seconds'
+    where id = 'demo' and next_at <= now() and lease_until <= now() returning id`;
+  await db.exec('set role service_role');
+  check('one refresh gets the lease', (await db.query(claim)).rows.length === 1);
+  check('the second does not', (await db.query(claim)).rows.length === 0);
+  await db.close();
+}
+
 // --- Scenario E: AI usage is Owner-only (0035) ----------------------------
 {
   const db = new PGlite();

@@ -1,5 +1,9 @@
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient } from "../_shared/supabase.ts";
+import {
+  isClosedStatus, keepLastWhenClosed, serveMarket,
+  type MarketBody, type MarketError, type MarketStore,
+} from "../_shared/market-share.ts";
 
 // market-prices v13.18.1 — read-only IG market DETAILS only.
 //
@@ -11,8 +15,8 @@ import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient } from "..
 // update time. The chart, SMC robot, signals/signal history,
 // candle collection/import, background evaluator and Telegram
 // alerts were removed in v13.18.0 at the user's request because
-// the chart slowed the app; every other action is rejected and
-// nothing is written to the database.
+// the chart slowed the app; every other action is rejected. The only
+// thing stored is the shared price snapshot (v14.3.0).
 //
 // Secrets (Supabase Dashboard -> Edge Functions -> Secrets; names
 // only ever leave this function, never values):
@@ -30,15 +34,12 @@ import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient } from "..
 // cannot ask for anything else.
 // IG reference: https://labs.ig.com/rest-trading-api-guide.html
 //
-// IG traffic is protected by one shared in-memory cache (1.5s for
-// every signed-in user), in-flight de-duplication, a cached IG
-// session (re-login once on 401), failure backoff, once-a-minute
-// epic probing and a per-user rate limit, so many signed-in users
-// share one IG account quota: live 2s browser polling costs at
-// most ~30 IG bulk snapshot calls/minute in total (one per cache
-// window per warm instance), and nothing at all while nobody has
-// Market open. Stale cached data is served (marked stale) if IG
-// is briefly unreachable. A labelled public quote fills a symbol
+// IG traffic is protected by one snapshot shared by every user in the
+// database (see _shared/market-share.ts): at most one IG snapshot call
+// in 5 seconds while a market is open, one a minute while all are
+// closed, none while nobody has Market open, and a longer pause when
+// IG refuses. The IG session is reused (re-login once on 401) and
+// epic searches are rare. A labelled public quote fills a symbol
 // IG is not quoting; its bid/ask/spread stay null — never invented.
 
 const IG_HOSTS: Record<string, string> = {
@@ -136,31 +137,13 @@ const SYMBOLS: SymbolDef[] = [
 
 export const MARKET_SYMBOL_NAMES = SYMBOLS.map((s) => s.symbol);
 
-// Live details ticks: browsers poll the snapshot every 2s while
-// Market is open+visible; this 1.5s shared cache means each poll
-// normally gets a fresh tick while IG still sees at most one bulk
-// /markets call per cache window for ALL users/tabs combined
-// (~30/minute worst case per warm instance).
-export const SNAPSHOT_CACHE_MS = 1_500;
-export const SNAPSHOT_POLL_AFTER_MS = 2_000;
-const SNAPSHOT_STALE_MS = 300_000;
-/** After an IG failure, serve stale / rethrow without calling IG
- *  again for this long (30s on an IG 429), so an outage or a
- *  throttled account is never hammered by 2s polling. */
-const SNAPSHOT_FAILURE_BACKOFF_MS = 10_000;
-const SNAPSHOT_RATE_LIMIT_BACKOFF_MS = 30_000;
-/** v13.19.2: when IG itself is unavailable (login/bulk failure,
- *  e.g. HTTP 403 error.public-api.exceeded-api-key-allowance),
- *  serve an all-symbols labelled public-fallback snapshot and
- *  do not retry IG more than once a minute per warm instance —
- *  an exhausted API-key allowance must never be hammered by
- *  2s polling. Browsers are told to poll after the same delay. */
-export const FALLBACK_SNAPSHOT_CACHE_MS = 60_000;
-export const FALLBACK_POLL_AFTER_MS = 60_000;
+// v14.3.0: refresh timing, the shared snapshot and what happens when
+// IG refuses (e.g. HTTP 403 error.public-api.exceeded-api-key-allowance)
+// live in _shared/market-share.ts.
 /** Alternative-epic / market-search probing for a zeroed IG
- *  snapshot is throttled to once a minute per symbol; between
+ *  snapshot is throttled to once in five minutes per symbol; between
  *  probes the known epic + labelled public fallback serve. */
-const EPIC_PROBE_INTERVAL_MS = 60_000;
+const EPIC_PROBE_INTERVAL_MS = 300_000;
 const IG_TIMEOUT_MS = 8_000;
 /** Public-fallback fetches must never hang the function. */
 const PUBLIC_TIMEOUT_MS = 3_000;
@@ -217,16 +200,6 @@ function readConfig(): { config: IgConfig | null; missing: string[]; invalidEnv:
 }
 
 // ---- in-memory state (per warm Edge Function instance) ----
-interface CacheEntry {
-  at: number;
-  body: Record<string, unknown>;
-  /** Fresh window for this body (fallback snapshots: 60s). */
-  freshMs?: number;
-}
-const cache = new Map<string, CacheEntry>();
-const cacheFailures = new Map<string,
-  { at: number; backoffMs: number; error: unknown }>();
-const inFlight = new Map<string, Promise<Record<string, unknown>>>();
 const resolvedEpic = new Map<string, string>();
 let igSession: { cst: string; securityToken: string; env: string } | null = null;
 let loginInFlight: Promise<void> | null = null;
@@ -865,13 +838,14 @@ export function sanitizeQuote(quote: Quote): Quote {
 
 /** Resolve one symbol: bulk row first; a zeroed/missing epic is
  *  probed (alternative epics, then IG market search) at most
- *  once a minute, so 2s live polling cannot multiply IG calls
+ *  once in five minutes, so live polling cannot multiply IG calls
  *  while an epic is zeroed. */
 async function resolveQuote(
   config: IgConfig,
   def: SymbolDef,
   byEpic: Map<string, Record<string, unknown>>,
   probeTimeLeft: () => boolean,
+  hasLast: boolean,
 ): Promise<Quote> {
   const known = resolvedEpic.get(def.symbol) ?? def.epics[0];
   const found = byEpic.get(known);
@@ -882,6 +856,8 @@ async function resolveQuote(
       return q;
     }
     logZeroSnapshot(def, q);
+    // Closed with a known last price: nothing to search for.
+    if (hasLast && isClosedStatus(q.status)) return q;
     if (!epicProbeDue(def.symbol)) return q;
     for (const epic of def.epics.filter((e) => e !== known)) {
       if (!probeTimeLeft()) break;
@@ -952,10 +928,14 @@ export function isIgUpstreamFailure(err: unknown): boolean {
   return err instanceof IgError;
 }
 
-async function fetchPublicFallbackSnapshot(
-  config: IgConfig,
-  igError: IgError,
-): Promise<Record<string, unknown>> {
+function safeIgError(err: IgError): MarketError {
+  return {
+    status: err.status,
+    code: /^[a-z0-9._-]{1,80}$/i.test(err.code) ? err.code : "ig_error",
+  };
+}
+
+async function fetchPublicFallbackSnapshot(config: IgConfig): Promise<MarketBody | null> {
   const quotes: Quote[] = SYMBOLS.map((def) => toQuote(def, null));
   await Promise.all(quotes.map(async (quote) => {
     const def = SYMBOLS.find((x) => x.symbol === quote.symbol)!;
@@ -964,36 +944,30 @@ async function fetchPublicFallbackSnapshot(
     applyPublicFallback(quote, pub);
   }));
   for (const quote of quotes) sanitizeQuote(quote);
-  if (!quotes.some((quote) => quote.mid !== null)) throw igError;
-  const code = /^[a-z0-9._-]{1,80}$/i.test(igError.code)
-    ? igError.code : "ig_error";
+  if (!quotes.some((quote) => quote.mid !== null)) return null;
   return {
     ok: true,
     configured: true,
     fallback: true,
     source: "Public fallback (IG unavailable)",
-    ig_error: { status: igError.status, code },
     environment: config.env,
     fetched_at: new Date().toISOString(),
-    // Do not retry an exhausted IG allowance on 2s polling:
-    // browsers poll again after a minute and the shared cache
-    // holds this snapshot for the same window.
-    poll_after_ms: FALLBACK_POLL_AFTER_MS,
-    cache_ms: FALLBACK_SNAPSHOT_CACHE_MS,
     quotes,
   };
 }
 
-async function fetchSnapshot(config: IgConfig): Promise<Record<string, unknown>> {
-  try {
-    return await fetchIgSnapshot(config);
-  } catch (err) {
-    if (!isIgUpstreamFailure(err)) throw err;
-    return fetchPublicFallbackSnapshot(config, err as IgError);
+async function fetchIgSnapshot(
+  config: IgConfig, last: MarketBody | null,
+): Promise<MarketBody> {
+  const now = Date.now();
+  const lastAt = Date.parse(last?.fetched_at ?? "") || 0;
+  const lastQuotes = new Map((last?.quotes ?? []).map((q) => [q.symbol, q]));
+  // A cold copy of this function learns the working epics from the
+  // shared snapshot instead of searching IG for them again.
+  for (const [symbol, q] of lastQuotes) {
+    if (q.price_source === "snapshot" && typeof q.epic === "string"
+      && !resolvedEpic.has(symbol)) resolvedEpic.set(symbol, q.epic);
   }
-}
-
-async function fetchIgSnapshot(config: IgConfig): Promise<Record<string, unknown>> {
   const probeDeadline = Date.now() + SNAPSHOT_PROBE_BUDGET_MS;
   const probeTimeLeft = () => Date.now() < probeDeadline;
   const epics = SYMBOLS.map((def) => resolvedEpic.get(def.symbol) ?? def.epics[0]);
@@ -1030,7 +1004,11 @@ async function fetchIgSnapshot(config: IgConfig): Promise<Record<string, unknown
       const index = next;
       next += 1;
       quotes[index] = await resolveQuote(
-        config, SYMBOLS[index], byEpic, probeTimeLeft);
+        config, SYMBOLS[index], byEpic, probeTimeLeft,
+        lastQuotes.get(SYMBOLS[index].symbol)?.price_source === "snapshot");
+      // A closed market keeps its last price until it opens again.
+      quotes[index] = keepLastWhenClosed(
+        quotes[index], lastQuotes.get(SYMBOLS[index].symbol), lastAt, now) as Quote;
     }
   });
   await Promise.all(workers);
@@ -1052,71 +1030,46 @@ async function fetchIgSnapshot(config: IgConfig): Promise<Record<string, unknown
     source: "IG snapshot (read-only details)",
     environment: config.env,
     fetched_at: new Date().toISOString(),
-    // Live tick contract: browsers poll again after this delay;
-    // the shared cache above absorbs every user.
-    poll_after_ms: SNAPSHOT_POLL_AFTER_MS,
-    cache_ms: SNAPSHOT_CACHE_MS,
     quotes,
   };
 }
 
-/** Cache + de-duplicate + stale-on-error wrapper for IG reads. */
-async function cached(
-  key: string,
-  freshMs: number,
-  staleMs: number,
-  load: () => Promise<Record<string, unknown>>,
-): Promise<Record<string, unknown>> {
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < (hit.freshMs ?? freshMs)) {
-    return { ...hit.body, cached: true, stale: false };
-  }
-  // Failure backoff: after an IG error, 2s live polling must not
-  // retry IG every tick. Serve the stale body (marked stale) or
-  // rethrow the same error until the backoff expires — 10s
-  // normally, 30s after an IG 429.
-  const failure = cacheFailures.get(key);
-  if (failure && Date.now() - failure.at < failure.backoffMs) {
-    if (hit && Date.now() - hit.at < staleMs) {
-      return { ...hit.body, cached: true, stale: true };
-    }
-    throw failure.error;
-  }
-  const pending = inFlight.get(key);
-  if (pending) return pending;
-  const promise = (async () => {
-    try {
-      const body = await load();
-      // A body may declare a longer fresh window (public-
-      // fallback snapshot: 60s) so IG is not retried on every
-      // 2s poll while its allowance is exhausted (v13.19.2).
-      const declared = Number(body.cache_ms);
-      const bodyFreshMs = Number.isFinite(declared)
-        ? Math.min(Math.max(declared, freshMs), SNAPSHOT_STALE_MS)
-        : freshMs;
-      cache.set(key, { at: Date.now(), body, freshMs: bodyFreshMs });
-      cacheFailures.delete(key);
-      return { ...body, cached: false, stale: false };
-    } catch (err) {
-      const status = (err as { status?: unknown })?.status;
-      cacheFailures.set(key, {
-        at: Date.now(),
-        backoffMs: status === 429
-          ? SNAPSHOT_RATE_LIMIT_BACKOFF_MS
-          : SNAPSHOT_FAILURE_BACKOFF_MS,
-        error: err,
-      });
-      const stale = cache.get(key);
-      if (stale && Date.now() - stale.at < staleMs) {
-        return { ...stale.body, cached: true, stale: true };
-      }
-      throw err;
-    } finally {
-      inFlight.delete(key);
-    }
-  })();
-  inFlight.set(key, promise);
-  return promise;
+/** The shared row in public.market_snapshots (service role only). */
+function marketStore(svc: ReturnType<typeof serviceClient>, id: string): MarketStore {
+  const table = () => svc.from("market_snapshots");
+  const check = (error: unknown) => {
+    if (error) throw new Error("market_snapshots is not available");
+  };
+  return {
+    async read() {
+      const { data, error } = await table()
+        .select("body,next_at,failures,error").eq("id", id).maybeSingle();
+      check(error);
+      if (!data) return null;
+      return {
+        body: data.body, nextAt: Date.parse(data.next_at),
+        failures: data.failures, error: data.error,
+      };
+    },
+    async claim(now, leaseUntil) {
+      const at = new Date(now).toISOString();
+      // One UPDATE: the database lets exactly one caller through.
+      const { data, error } = await table()
+        .update({ lease_until: new Date(leaseUntil).toISOString() })
+        .eq("id", id).lte("next_at", at).lte("lease_until", at).select("id");
+      check(error);
+      return (data ?? []).length === 1;
+    },
+    async save(row) {
+      const { error } = await table().update({
+        body: row.body, next_at: new Date(row.nextAt).toISOString(),
+        failures: row.failures, error: row.error,
+        lease_until: new Date(0).toISOString(),
+        updated_at: new Date().toISOString(),
+      }).eq("id", id);
+      check(error);
+    },
+  };
 }
 
 Deno.serve(async (req: Request) => {
@@ -1147,10 +1100,9 @@ Deno.serve(async (req: Request) => {
       return errorJson(req, 400, "invalid_action",
         "Action must be snapshot. Market is details only since v13.18.0.");
     }
-    // Live polling bucket: one Market tab polls every 2s
-    // (30/min); 180/min covers several tabs/devices of the same
-    // approved user with headroom, while IG itself stays
-    // protected by the 1.5s shared cache + failure backoff.
+    // Live polling bucket: one Market tab polls about every 5s; 180/min
+    // covers many tabs/devices, while IG only ever sees the shared
+    // refresh in _shared/market-share.ts.
     if (!rateLimitOk(`market-prices:${caller.id}`, 180, 60_000)) {
       return errorJson(req, 429, "rate_limited", "Too many market requests. Please wait a moment.");
     }
@@ -1170,12 +1122,13 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const result = await cached(
-      `snapshot:${config.env}`,
-      SNAPSHOT_CACHE_MS,
-      SNAPSHOT_STALE_MS,
-      () => fetchSnapshot(config),
-    );
+    const result = await serveMarket({
+      store: marketStore(svc, config.env),
+      load: (last) => fetchIgSnapshot(config, last),
+      loadFallback: () => fetchPublicFallbackSnapshot(config),
+      toError: (err) => isIgUpstreamFailure(err) ? safeIgError(err as IgError) : null,
+      makeError: ({ status, code }) => new IgError(status, code),
+    });
     return json(req, result);
   } catch (err) {
     if (err instanceof IgError) {

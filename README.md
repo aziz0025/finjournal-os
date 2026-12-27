@@ -1858,6 +1858,23 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.3.0 (steady Market prices)
+
+IG allows only a few requests a minute. One shared price for all
+users replaces the separate caches that used the allowance up.
+
+1. Run `upgrade-v14.3.0.sql` in the Supabase SQL Editor (after
+   `upgrade-v13.21.0.sql`). Additive: one small table for the last
+   market prices, out of reach of the app itself.
+2. Then redeploy the `market-prices` Edge Function from
+   `edge-functions/market-prices.ts` (Verify JWT stays OFF for it).
+3. Upload the files in `UPLOAD-LIST-v14.3.0.txt`.
+
+Prices update every 5 seconds while a market is open. A closed market
+keeps its last price until it opens again. When IG refuses, the last
+prices stay visible, labelled Delayed, and IG is asked again after 1,
+2, then 5 minutes.
+
 ## Upgrade to v14.2.0 (start of the app)
 
 No SQL and no Edge Function change; upload the files only.

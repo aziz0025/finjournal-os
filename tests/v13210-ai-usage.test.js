@@ -31,7 +31,7 @@ test('credit left: entered balance minus measured cost', () => {
 
 test('SQL 0035: verbatim, additive, Owner only', () => {
   assert.equal(read('upgrade-v13.21.0.sql'), sql);
-  for (const f of ['setup.sql', 'upgrade.sql']) assert.ok(read(f).trimEnd().endsWith(sql.trimEnd()), f);
+  for (const f of ['setup.sql', 'upgrade.sql']) assert.ok(read(f).includes(sql), f);
   const body = sql.replace(/^\s*--.*$/gm, '');
   assert.doesNotMatch(body, /drop |create policy|cascade/i);
   assert.match(body, /revoke all on public\.ai_usage, public\.ai_credit from public, anon, authenticated/);

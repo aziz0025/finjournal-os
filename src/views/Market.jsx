@@ -7,7 +7,7 @@ import {
   MARKET_LIVE_POLL_MS, MARKET_SECRET_NAMES, MARKET_SYMBOLS,
   changeDirection, formatChange,
   formatMarketDateTime, formatMarketDateTimeShort, formatMarketPrice, formatSpread,
-  isFallbackQuote, isSnapshotStale, quoteStatusLabel,
+  isClosedQuote, isFallbackQuote, isSnapshotStale, quoteStatusLabel,
   sanitizeMarketQuote, snapshotBackoffMs, tickDirection,
 } from '../lib/market.js';
 
@@ -77,9 +77,9 @@ function SetupInstructions({ missing, invalidEnv, functionMissing }) {
   );
 }
 
-function DetailRow({ label, children, tone }) {
+function DetailRow({ label, children, tone, wrap }) {
   return (
-    <div className="market-detail">
+    <div className={`market-detail${wrap ? ' market-detail-wrap' : ''}`}>
       <span>{label}</span>
       <strong className={tone ? `is-${tone}` : undefined}>{children}</strong>
     </div>
@@ -90,6 +90,7 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
   const clean = quote ? sanitizeMarketQuote(quote) : null;
   const direction = changeDirection(clean);
   const status = quoteStatusLabel(clean);
+  const late = stale && !isClosedQuote(clean) && clean?.mid !== null;
   // A public-fallback price is stamped when the fallback was
   // fetched; an IG quote with its own update_time.
   const updated = isFallbackQuote(clean)
@@ -99,8 +100,8 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
     <article className="market-quote" aria-label={`${def.symbol} ${def.name}`}>
       <div className="market-quote-top">
         <strong>{def.symbol}</strong>
-        <span className={`market-status${status === 'Tradeable' && !stale ? ' is-open' : ''}`}>
-          {stale && clean?.mid !== null ? 'Stale' : status}
+        <span className={`market-status${status === 'Tradeable' && !late ? ' is-open' : ''}`}>
+          {late ? 'Delayed' : status}
         </span>
       </div>
       <div className="market-quote-name">{def.name}</div>
@@ -124,7 +125,7 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
         <DetailRow label="Spread">{formatSpread(clean)}</DetailRow>
         <DetailRow label="High">{formatMarketPrice(clean?.high, def.symbol)}</DetailRow>
         <DetailRow label="Low">{formatMarketPrice(clean?.low, def.symbol)}</DetailRow>
-        <DetailRow label="Updated">
+        <DetailRow label="Updated" wrap>
           {updated ? formatMarketDateTimeShort(updated, timeZone) : '—'}
         </DetailRow>
       </div>
@@ -179,8 +180,8 @@ export default function Market({ user }) {
         if (Object.keys(nextTicks).length) {
           setTicks((current) => ({ ...current, ...nextTicks }));
         }
-        setSnapshot(result);
       }
+      setSnapshot(result);
       setNowMs(Date.now());
       return { ok: true, result };
     } catch (err) {
@@ -205,10 +206,10 @@ export default function Market({ user }) {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  /* Live scheduler: poll every 2s while Market is open, Live is
+  /* Live scheduler: poll every 5s while Market is open, Live is
      on and the tab is visible; pause while hidden, resume at
      once on return, back off on errors (longer on 429). The
-     server's shared 1.5s cache absorbs every user/tab. */
+     shared snapshot on the server absorbs every user/tab. */
   useEffect(() => {
     if (!autoRefresh || !documentVisible) return undefined;
     let cancelled = false;
@@ -220,6 +221,8 @@ export default function Market({ user }) {
       const delay = result?.ok
         ? (Number.isFinite(hinted) && hinted >= 1_000 && hinted <= 60_000
           ? hinted : SNAPSHOT_REFRESH_MS)
+        // Another load was already running: look again soon.
+        : result?.skipped ? 1_500
         : snapshotBackoffMs(result?.failures || 1, {
           rateLimited: Boolean(result?.rateLimited),
         });
@@ -256,7 +259,10 @@ export default function Market({ user }) {
   // labelled public-fallback snapshot instead of an error.
   // Never label that Live IG.
   const publicFallback = Boolean(snapshot?.fallback);
-  const stale = snapshot ? isSnapshotStale(snapshot.fetched_at, nowMs) : false;
+  const allClosed = hasQuotes && snapshot.quotes.every(isClosedQuote);
+  // Not renewed as planned: IG refused, or no answer came through.
+  const delayed = Boolean(snapshot) && (Boolean(snapshot.delayed) || Boolean(error)
+    || (autoRefresh && !allClosed && isSnapshotStale(snapshot.fetched_at, nowMs)));
   const environment = snapshot?.environment;
 
   return (
@@ -271,8 +277,10 @@ export default function Market({ user }) {
                   ? <span className="market-stale-badge">Public</span>
                   : !autoRefresh
                     ? <span className="market-stale-badge">Paused</span>
-                    : stale
-                      ? <span className="market-stale-badge">Stale</span>
+                    : allClosed
+                      ? <span className="market-stale-badge">Closed</span>
+                    : delayed
+                      ? <span className="market-stale-badge">Delayed</span>
                       : <span className="market-live-badge">Live</span>
               ) : null}
             </h2>
@@ -281,15 +289,17 @@ export default function Market({ user }) {
               daily change, high and low. Read-only; nothing here can trade.
             </p>
             <p className="muted small">
-              Live prices tick every 2 seconds while Market is open
-              (paused when the tab is hidden).
+              Prices update every 5 seconds while a market is open.
+              A closed market keeps its last price until it opens again.
               {snapshot?.fetched_at ? (
                 <> Updated {formatMarketDateTime(snapshot.fetched_at, timeZone)}</>
               ) : null}
-              {stale && snapshot?.fetched_at ? (
-                <> · Stale price — last update {formatMarketDateTime(snapshot.fetched_at, timeZone)}</>
-              ) : null}
             </p>
+            {delayed && hasQuotes && !publicFallback ? (
+              <p className="muted small" role="status">
+                New prices are delayed right now. The last prices stay here and update by themselves.
+              </p>
+            ) : null}
           </div>
           <div className="market-head-actions">
             {environment ? (
@@ -318,7 +328,7 @@ export default function Market({ user }) {
         </div>
 
         {loading && !snapshot ? <Loading label="Loading market prices…" /> : null}
-        {error ? <ErrorBox message={error} onRetry={() => loadSnapshot()} /> : null}
+        {error && !hasQuotes ? <ErrorBox message={error} onRetry={() => loadSnapshot()} /> : null}
         {publicFallback && hasQuotes ? (
           <p className="muted small market-fallback-banner" role="status">
             IG is unavailable right now — showing labelled public quotes.
@@ -342,7 +352,7 @@ export default function Market({ user }) {
                 def={def}
                 quote={quotesBySymbol[def.symbol]}
                 tick={ticks[def.symbol]}
-                stale={stale}
+                stale={delayed}
                 timeZone={timeZone}
               />
             ))}
