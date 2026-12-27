@@ -5,8 +5,11 @@
    the user's dated exchange rates. No rate means null, never 1:1. */
 import { FxContext } from './compute.js';
 
+/* The trade form names the source of its rate, so the live rows of the
+   list stay out: tradeRate() / toolRate() add the Market rate. */
 export const ratesContext = (payload) => new FxContext(
-  payload?.base_currency, Array.isArray(payload?.rates) ? payload.rates : []);
+  payload?.base_currency, Array.isArray(payload?.rates)
+    ? payload.rates.filter((row) => !row.live) : []);
 
 /** How much `target` one unit of the symbol's currency is; null if unknown. */
 export function symbolCurrencyRate({ symbol, target, price, date, fx } = {}) {

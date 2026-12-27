@@ -23,6 +23,9 @@ import {
 } from '../utils.js';
 import { moneyTolerance, plainNumber, roundMoney } from '../lib/roundMoney.js';
 import { getNumberLocale } from '../lib/i18n.js';
+import { formatMarketDateTime } from '../lib/market.js';
+import { transferRate } from '../lib/marketRates.js';
+import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
@@ -1627,23 +1630,30 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   const transferMode = kind === 'transfers' || (kind === 'transactions' && selectedTypeKey === 'transfer');
 
   // Cross-currency transfers: suggest the received amount from the dated
-  // exchange rates in Settings (via base), until the user types their own.
+  // exchange rates in Settings (via base) or, for a transfer of the last
+  // days, the live Market rate (v14.12.0), until the user types their own.
   const fromAccount = data.accounts.find((a) => String(a.id) === String(form.from_account_id));
   const toAccount = data.accounts.find((a) => String(a.id) === String(form.to_account_id));
   const fromCurrency = fromAccount?.currency || base;
   const toCurrency = toAccount?.currency || base;
   const crossCurrency = transferMode && fromCurrency !== toCurrency;
-  const suggestedRate = crossCurrency
-    ? (crossRate(fromCurrency, toCurrency, base, rates, form.date)
-      ?? crossRate(fromCurrency, toCurrency, base, rates, null))
-    : null;
+  const market = useMarketSnapshot(crossCurrency);
+  const ownRates = rates.filter((r) => !r.live);
+  const suggested = transferRate({
+    snapshot: market.snapshot, from: fromCurrency, to: toCurrency,
+    date: form.date, today: today(),
+    dated: crossCurrency ? crossRate(fromCurrency, toCurrency, base, ownRates, form.date) : null,
+    nearest: crossCurrency ? crossRate(fromCurrency, toCurrency, base, ownRates, null) : null,
+  });
+  const suggestedRate = crossCurrency ? suggested.rate : null;
   useEffect(() => {
     if (!crossCurrency || toAmountTouched) return;
     const amt = parseNumber(form.amount);
     if (!Number.isFinite(amt) || amt <= 0 || !suggestedRate) return;
     const toAmt = amt * suggestedRate;
-    setForm((f) => (parseNumber(f.to_amount) === toAmt && parseNumber(f.exchange_rate) === suggestedRate
-      ? f : { ...f, to_amount: plainNumber(roundMoney(toAmt, toCurrency)), exchange_rate: plainNumber(suggestedRate) }));
+    const shownRate = Number(suggestedRate.toPrecision(8)); // not 20 digits
+    setForm((f) => (parseNumber(f.to_amount) === toAmt && parseNumber(f.exchange_rate) === shownRate
+      ? f : { ...f, to_amount: plainNumber(roundMoney(toAmt, toCurrency)), exchange_rate: plainNumber(shownRate) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crossCurrency, toAmountTouched, form.amount, suggestedRate]);
   const titles = { accounts: 'account', transactions: 'transaction', transfers: 'transfer', budgets: 'budget', goals: 'goal', debts: 'debt' };
@@ -1824,12 +1834,17 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
                     setToAmountTouched(true);
                     const toAmt = parseNumber(e); const amt = parseNumber(form.amount);
                     setForm({ ...form, to_amount: e,
-                      exchange_rate: amt > 0 && toAmt > 0 ? plainNumber(toAmt / amt) : form.exchange_rate });
+                      exchange_rate: amt > 0 && toAmt > 0 ? plainNumber((toAmt / amt).toPrecision(8)) : form.exchange_rate });
                   }} />
                 <span className="muted small">
-                  {suggestedRate
-                    ? <>Suggested from your Settings exchange rates: 1 {fromCurrency} = {fmtRate(suggestedRate)} {toCurrency}. Edit it if the bank gave you a different amount.</>
-                    : <>No {fromCurrency}/{toCurrency} rate in Settings yet — type the exact {toCurrency} amount that arrived.</>}
+                  {!suggestedRate
+                    ? (market.loading ? 'Loading the exchange rate…'
+                      : `No ${fromCurrency}/${toCurrency} rate for this date — type the exact ${toCurrency} amount that arrived.`)
+                    : suggested.source === 'market'
+                      ? `Live rate from Market: 1 ${fromCurrency} = ${fmtRate(suggestedRate)} ${toCurrency}. Edit it if the bank gave you a different amount.`
+                      : `Suggested from your Settings exchange rates: 1 ${fromCurrency} = ${fmtRate(suggestedRate)} ${toCurrency}. Edit it if the bank gave you a different amount.`}
+                  {suggested.source === 'market' && suggested.at
+                    && <span className="auto-rate-source" data-no-translate>{formatMarketDateTime(suggested.at)}</span>}
                 </span>
               </Field>
               <Field label={`Exchange rate (1 ${fromCurrency} = ? ${toCurrency})`}>
