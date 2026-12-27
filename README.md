@@ -1858,6 +1858,20 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.12.0 (live rate in transfers)
+
+A transfer between two currencies (EUR, USD, GBP, JPY, CHF, BTC) fills the
+received amount with the live Market rate when Settings has no rate and
+the transfer is from the last 7 days. The amount can still be edited.
+
+The same rate now fills the gap everywhere: balances, goals, debts,
+budgets, planning, reports and trading totals in EUR, USD or BTC are no
+longer left out when Settings has no rate. Own rates come first; older
+entries still need a dated rate in Settings.
+
+Upload the files in `UPLOAD-LIST-v14.12.0.txt`. No SQL and no Edge
+Function change.
+
 ## Upgrade to v14.11.0 (live rate in the trade form)
 
 Logging, editing and closing a trade uses the live Market rate when

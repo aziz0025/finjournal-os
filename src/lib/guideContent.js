@@ -275,6 +275,7 @@ export const GUIDE_SECTIONS = [
       'Debt I Owe and Debt Owed To Me track who owes whom; “Add more” increases an existing debt (for example 100 + 200 = 300) while paid/received history is preserved, and same-person debts can be merged only when you choose it.',
     ],
     rules: [
+      'Without a rate of your own, amounts of the last 7 days use the live Market rate (EUR, USD, BTC). Your own rates always come first.',
       'No dated exchange rate = excluded from base totals and flagged. Never converted 1:1, never guessed.',
       'Debt is a positive movement in every chart and total; received, paid and net are always labelled as themselves.',
       'Bank statement import is deterministic: preview and totals checked, nothing recorded without your confirmation.',

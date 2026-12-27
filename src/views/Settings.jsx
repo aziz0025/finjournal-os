@@ -399,7 +399,7 @@ function ExchangeRates({ base, pendingBase }) {
     try {
       const res = await api('/exchange-rates');
       const list = Array.isArray(res) ? res : (res?.rates || res?.items || []);
-      setRates(list);
+      setRates(list.filter((r) => !r.live)); // the live Market rate is not a saved rate
       if (res?.base_currency) setServerBase(res.base_currency);
     } catch (err) { setError(describeError(err)); } finally { setLoading(false); }
   }, []);
@@ -458,15 +458,18 @@ function ExchangeRates({ base, pendingBase }) {
   return (
     <div className="stack">
       <div className="alert alert-info" role="note">
+        <span>
         <strong>How to read a rate:</strong> with base currency {serverBase}, a USD rate of{' '}
         <strong>{fmtRate(1.0867)}</strong> means <strong>{`${fmtNum(1, 0)} ${serverBase} = ${fmtRate(1.0867)} USD`}</strong> — so{' '}
         {fmtMoney(108.67, 'USD')} is worth {fmtMoney(100, serverBase)}. Each transaction and balance
         is converted with the latest rate dated <strong>on or before</strong> its own date. If no
         such rate exists, that currency is flagged with a warning instead of being guessed — add a
-        rate dated before your earliest transaction in that currency to clear it.
+        rate dated before your earliest transaction in that currency to clear it.{' '}
+        Without a rate of your own, amounts of the last 7 days use the live Market rate (EUR, USD, BTC). Your own rates always come first.
         {pendingBase && pendingBase !== serverBase && (
           <> You have selected {pendingBase} above but not saved yet: rates below still use {serverBase} until you save settings.</>
         )}
+        </span>
       </div>
       <ErrorBox message={error} onRetry={load} />
       {notice && <div className="alert alert-ok" role="status">{notice}</div>}

@@ -101,6 +101,7 @@ import {
   isCacheableGet, mutationInvalidatesCache, queryCache, userIdFromToken,
 } from './lib/queryCache.js';
 import { tableCache, tablesUntouchedBy } from './lib/tableCache.js';
+import { liveRateRows } from './lib/marketRates.js';
 import { normalizeLanguage } from './lib/i18n.js';
 
 /* v13.17.9 shared query cache: instant page navigation from one
@@ -1011,11 +1012,42 @@ async function loadRates(ctx) {
   if (!ctx._rates) ctx._rates = (await ownRows(ctx, 'exchange_rates')).map(mapRate);
   return ctx._rates;
 }
+/* v14.12.0: where Settings has no rate, amounts of the last days use the
+   live Market rate. The snapshot is shared for a few minutes; a slow or
+   failed Market never holds a page back, it only means "no rate". */
+const FX_MARKET_MS = 5 * 60_000;
+const FX_MARKET_WAIT_MS = 2500;
+const fxMarket = { at: 0, snapshot: null, pending: null };
+function fxMarketSnapshot() {
+  if (fxMarket.at && Date.now() - fxMarket.at < FX_MARKET_MS) return fxMarket.snapshot;
+  if (!fxMarket.pending) {
+    fxMarket.pending = fetchMarketPrices({ action: 'snapshot' })
+      .then((snapshot) => { fxMarket.snapshot = snapshot; }, () => { /* keep the last one */ })
+      .finally(() => { fxMarket.at = Date.now(); fxMarket.pending = null; });
+  }
+  if (fxMarket.snapshot) return fxMarket.snapshot; // renewed in the background
+  return Promise.race([
+    fxMarket.pending.then(() => fxMarket.snapshot),
+    new Promise((resolve) => { setTimeout(() => resolve(fxMarket.snapshot), FX_MARKET_WAIT_MS); }),
+  ]);
+}
+async function loadRatesWithLive(ctx) {
+  const rates = await loadRates(ctx);
+  if (!ctx._liveRates) {
+    const live = (snapshot) => liveRateRows({
+      snapshot, base: ctx.baseCurrency, rates, currencies: SUPPORTED_CURRENCIES, today: ctx.today,
+    });
+    ctx._liveRates = live(await fxMarketSnapshot());
+  }
+  return [...rates, ...ctx._liveRates];
+}
 async function fxFor(ctx) {
-  if (!ctx._fx) ctx._fx = new FxContext(ctx.baseCurrency, await loadRates(ctx));
+  if (!ctx._fx) ctx._fx = await freshFx(ctx);
   return ctx._fx;
 }
-const freshFx = async (ctx) => new FxContext(ctx.baseCurrency, await loadRates(ctx));
+const freshFx = async (ctx) => new FxContext(ctx.baseCurrency, await loadRatesWithLive(ctx));
+/** The user's own rates only: for amounts that are already recorded. */
+const ownFx = async (ctx) => new FxContext(ctx.baseCurrency, await loadRates(ctx));
 
 async function loadHierarchy(ctx) {
   if (ctx._hierarchy) return ctx._hierarchy;
@@ -1551,17 +1583,20 @@ function missingRateError(from, to) {
  */
 async function linkedEffects(ctx, tx, previous = null) {
   if (!hasLinks(tx)) return { goal_effect: null, debt_effect: null };
-  const rates = await fxFor(ctx);
+  const [rates, ownRates] = await Promise.all([fxFor(ctx), ownFx(ctx)]);
   const sameMoney = previous && previous.amount === tx.amount
     && previous.currency === tx.currency && previous.date === tx.date
     && previous.direction === tx.direction;
   const effect = (row, linkKey, effectKey, contribution) => {
     if (!row) return null;
     const opening = linkKey === 'debt_id' && tx.debt_event === 'opening';
-    if (!opening && rates.convertBetween(num(tx.amount), tx.currency, row.currency, tx.date) === null) {
-      if (sameMoney && sameId(previous[linkKey], tx[linkKey])) return previous[effectKey] ?? 0;
-      missingRateError(tx.currency, row.currency);
+    const unknown = (fx) => !opening
+      && fx.convertBetween(num(tx.amount), tx.currency, row.currency, tx.date) === null;
+    // Recorded with a live rate, or before a rate existed: keep it.
+    if (unknown(ownRates) && sameMoney && sameId(previous[linkKey], tx[linkKey])) {
+      return previous[effectKey] ?? 0;
     }
+    if (unknown(rates)) missingRateError(tx.currency, row.currency);
     return r8(contribution(tx, row, rates));
   };
   const [goal, debt] = await Promise.all([
@@ -1586,7 +1621,7 @@ async function ensureEffectsRecorded(ctx, txs) {
     || (tx.debt_id && tx.debt_effect === null));
   if (pending.length) {
     const [fx, goals, debts] = await Promise.all([
-      fxFor(ctx), ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
+      ownFx(ctx), ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
     ]);
     const goalsById = new Map(goals.map((row) => [String(row.id), mapGoal(row)]));
     const debtsById = new Map(debts.map((row) => [String(row.id), mapDebt(row)]));
@@ -1606,7 +1641,7 @@ async function ensureEffectsRecorded(ctx, txs) {
 async function adjustGoalDebtForTx(ctx, tx, sign) {
   // Reverse (sign=-1) or apply (sign=+1) a transaction's effect on
   // the stored goal current_amount / debt paid_amount.
-  const fx = await fxFor(ctx);
+  const fx = await ownFx(ctx);
   if (tx.goal_id) {
     const goalRow = await supabase.from('goals').select('*')
       .eq('id', tx.goal_id).eq('user_id', ctx.user.id).maybeSingle();
@@ -2566,7 +2601,7 @@ async function transactionsBulkDelete(ctx, body) {
 
   // Goal/debt effects of the scoped transactions, aggregated so each
   // goal/debt is adjusted once — the same reversal single delete does.
-  const fx = await fxFor(ctx);
+  const fx = await ownFx(ctx);
   const [goalRows, debtRows] = await Promise.all([
     ownRows(ctx, 'goals'), ownRows(ctx, 'debts'),
   ]);
@@ -4010,12 +4045,12 @@ function serializeRate(rate) {
   return {
     id: rate.id, currency: rate.currency, base_currency: rate.base_currency,
     rate: rate.rate, inverse_rate: rate.rate ? r8(1 / rate.rate) : null,
-    date: rate.date, note: rate.note || '',
+    date: rate.date, note: rate.note || '', ...(rate.live ? { live: true } : {}),
   };
 }
 async function ratesList(ctx, query) {
   const { limit, offset } = parseLimitOffset(query, 10000, 10000);
-  const rates = (await loadRates(ctx))
+  const rates = (await loadRatesWithLive(ctx))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
   return {
     base_currency: ctx.baseCurrency,
@@ -4041,7 +4076,7 @@ async function rateCreate(ctx, body) {
   const row = existing
     ? await updateRow('exchange_rates', existing.id, values)
     : await insertRow('exchange_rates', values);
-  ctx._rates = null; ctx._fx = null;
+  ctx._rates = null; ctx._liveRates = null; ctx._fx = null;
   return serializeRate(mapRate(row));
 }
 async function rateUpdate(ctx, id, body) {
@@ -4062,13 +4097,13 @@ async function rateUpdate(ctx, id, body) {
     quote_currency: currency, rate, rate_date: date,
     note: has(body, 'note') ? cleanText(body.note, { max: 500 }) : existing.note,
   });
-  ctx._rates = null; ctx._fx = null;
+  ctx._rates = null; ctx._liveRates = null; ctx._fx = null;
   return serializeRate(mapRate(row));
 }
 async function rateDelete(ctx, id) {
   await getOwned(ctx, 'exchange_rates', id);
   await deleteRows('exchange_rates', (q) => q.eq('id', id).eq('user_id', ctx.user.id));
-  ctx._rates = null; ctx._fx = null;
+  ctx._rates = null; ctx._liveRates = null; ctx._fx = null;
   return { message: 'Exchange rate deleted.', id };
 }
 
@@ -5893,7 +5928,7 @@ async function applyTradeAutomation(ctx, values, symbol, existing = null) {
       // v14.8.0: the symbol's currency becomes the trade's currency.
       const converted = convertAmount(risk, symbolCurrencyRate({
         symbol, target: values.currency, price: values.stop_loss,
-        date: String(values.opened_at || '').slice(0, 10), fx: await freshFx(ctx),
+        date: String(values.opened_at || '').slice(0, 10), fx: await ownFx(ctx),
       }));
       // No exchange rate: keep the recorded risk of an unchanged trade,
       // else the rate it was recorded with (v14.11.0).

@@ -2,6 +2,7 @@
    The Market snapshot quotes the major pairs against the US dollar; any
    two of these currencies convert through it. The user's own dated rates
    (Settings) come next. No rate means null, never 1:1. */
+import { rateOnOrBefore } from './compute.js';
 import { sanitizeMarketQuote } from './market.js';
 import { symbolCurrencyRate } from './tradeFx.js';
 
@@ -9,6 +10,7 @@ import { symbolCurrencyRate } from './tradeFx.js';
 const DOLLAR_PAIRS = {
   EUR: ['EURUSD', true], GBP: ['GBPUSD', true],
   JPY: ['USDJPY', false], CHF: ['USDCHF', false],
+  BTC: ['BTCUSD', true],
 };
 
 function dollarsPerUnit(snapshot, currency) {
@@ -31,11 +33,46 @@ export function marketRate(snapshot, from, to) {
   return a && b ? { rate: a.value / b.value, at: a.at || b.at } : null;
 }
 
+const daysBetween = (date, today) => (Date.parse(today) - Date.parse(date)) / 86_400_000;
+
+/** The live rate stands in for another day's rate only this long. */
+export const LIVE_RATE_DAYS = 7;
+
+/** The tools and trades count money in cents, so not in bitcoin. */
+const centRate = (snapshot, from, to) => (
+  from === 'BTC' || to === 'BTC' ? null : marketRate(snapshot, from, to));
+
+/** Suggested rate of a transfer between two currencies: the dated rate
+    from Settings, else the Market rate for the last days, else the
+    nearest rate from Settings (`dated` / `nearest`, null if none). */
+export function transferRate({ snapshot, from, to, date, today, dated, nearest }) {
+  if (dated) return { rate: dated, source: 'settings', at: null };
+  const live = daysBetween(date, today) <= LIVE_RATE_DAYS ? marketRate(snapshot, from, to) : null;
+  if (live) return { ...live, source: 'market' };
+  return { rate: nearest || null, source: nearest ? 'settings' : null, at: null };
+}
+
+/** Live rates as rows of the exchange-rate list, for every currency the
+    user has no own rate for in the last days: { currency, base_currency,
+    rate, date, live }. A row starts LIVE_RATE_DAYS ago, so a newer own
+    rate still wins and older entries are never valued with it. */
+export function liveRateRows({ snapshot, base, rates, currencies, today }) {
+  const day = Date.parse(today) - LIVE_RATE_DAYS * 86_400_000;
+  const date = new Date(day).toISOString().slice(0, 10);
+  return currencies.flatMap((currency) => {
+    if (currency === base || rateOnOrBefore(rates, base, currency, date) !== null) return [];
+    const live = marketRate(snapshot, base, currency);
+    // A price that stopped updating is no live price.
+    if (!live || (live.at && Date.parse(live.at) < day)) return [];
+    return [{ currency, base_currency: base, rate: live.rate, date, live: true }];
+  });
+}
+
 /** Best rate for 1 `from` in `to`: Market, then Settings, then the
     symbol's own price. `rate` is null when there is none. */
 export function toolRate({ snapshot, fx, from, to, symbol, price }) {
   if (from === to) return { rate: 1, source: 'same', at: null };
-  const live = marketRate(snapshot, from, to);
+  const live = centRate(snapshot, from, to);
   if (live) return { ...live, source: 'market' };
   const saved = fx ? fx.convertBetween(1, from, to, null) : null;
   if (saved > 0) return { rate: saved, source: 'settings', at: null };
@@ -46,9 +83,6 @@ export function toolRate({ snapshot, fx, from, to, symbol, price }) {
     ? { rate: priced, source: 'price', at: null } : { rate: null, source: null, at: null };
 }
 
-/** The live rate stands in for a trade's own day only this long. */
-export const LIVE_RATE_DAYS = 7;
-
 /** Rate of a journal trade: the pair's price or the dated rate from
     Settings, then the rate the trade was recorded with, then the Market
     rate for a trade of the last days. */
@@ -56,8 +90,7 @@ export function tradeRate({ snapshot, fx, symbol, target, price, date, today, re
   const dated = symbolCurrencyRate({ symbol, target, price, date, fx });
   if (dated !== null) return { rate: dated, source: 'settings', at: null };
   if (recorded !== null) return { rate: recorded, source: 'recorded', at: null };
-  const age = (Date.parse(today) - Date.parse(date)) / 86_400_000;
-  const live = age <= LIVE_RATE_DAYS
-    ? marketRate(snapshot, String(symbol?.currency || '').toUpperCase(), target) : null;
+  const live = daysBetween(date, today) <= LIVE_RATE_DAYS
+    ? centRate(snapshot, String(symbol?.currency || '').toUpperCase(), target) : null;
   return live ? { ...live, source: 'market' } : { rate: null, source: null, at: null };
 }
