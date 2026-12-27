@@ -38,7 +38,7 @@
 import { moneyDigits, roundMoney } from './roundMoney.js';
 import { getNumberLocale } from './i18n.js';
 
-export const APP_VERSION = '14.12.0';
+export const APP_VERSION = '14.13.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
