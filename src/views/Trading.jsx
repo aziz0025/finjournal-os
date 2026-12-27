@@ -19,7 +19,10 @@ import {
 import { createLazyView } from '../components/lazyView.jsx';
 import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 import { userText } from '../lib/userText.js';
-import { ALL_TIME, convertAmount, periodRange, ratesContext, symbolCurrencyRate } from '../lib/tradeFx.js';
+import { ALL_TIME, convertAmount, periodRange, ratesContext, recordedRate } from '../lib/tradeFx.js';
+import { formatMarketDateTime } from '../lib/market.js';
+import { tradeRate } from '../lib/marketRates.js';
+import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
 
 // v9 performance: Accounts, Analytics (chart library), Tools and
 // Attachments are separate lazy chunks. Opening Trading downloads none
@@ -108,13 +111,20 @@ function statusBadgeClass(t, status) {
 
 
 /** v14.8.0: how an automatic amount became the trade's currency. */
-function AutoRateNote({ symbol, amount, rate, currency }) {
+function AutoRateNote({ symbol, amount, info, currency, loading, timeZone }) {
+  const { rate, source, at } = info;
   if (!symbol?.currency || symbol.currency === currency || amount === null) return null;
   return (
     <span className="muted small auto-rate-note">
-      {rate === null
-        ? `No exchange rate from ${symbol.currency} to ${currency} for this date: add one in Settings → Exchange rates, or type the amount yourself.`
+      {rate === null ? (loading ? 'Loading the exchange rate…'
+        : `No exchange rate from ${symbol.currency} to ${currency} for this date: add one in Settings → Exchange rates, or type the amount yourself.`)
         : <span dir="ltr" data-no-translate>{`${fmtMoney(amount, symbol.currency)} → ${fmtMoney(convertAmount(amount, rate), currency)} (1 ${symbol.currency} = ${fmtNum(rate, 5)} ${currency})`}</span>}
+      {source === 'recorded' && <span className="auto-rate-source">Rate recorded with this trade</span>}
+      {source === 'market' && (
+        <span className="auto-rate-source">Live rate from Market
+          {at && <> · <span data-no-translate>{formatMarketDateTime(at, timeZone)}</span></>}
+        </span>
+      )}
     </span>
   );
 }
@@ -756,11 +766,13 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
     symbol, entry: trade.entry_price, exit: form.exit_price,
     lots: trade.lot_size, direction: directionOfOrderType(orderTypeOf(trade)),
   }) : null;
-  const pnlRate = symbolCurrencyRate({
+  const market = useMarketSnapshot(
+    action === 'close' && Boolean(symbol?.currency) && symbol.currency !== ccy);
+  const pnlRate = tradeRate({
     symbol, target: ccy, price: parseNumber(form.exit_price),
-    date: form.closed_at.slice(0, 10), fx: rates,
+    date: form.closed_at.slice(0, 10), today: now.slice(0, 10), fx: rates, snapshot: market.snapshot,
   });
-  const suggestedPnl = convertAmount(rawPnl, pnlRate);
+  const suggestedPnl = convertAmount(rawPnl, pnlRate.rate);
   useEffect(() => {
     if (pnlTouched) return;
     const next = suggestedPnl === null ? '' : String(suggestedPnl);
@@ -829,7 +841,8 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
                     )}
                   </span>
                 )}
-                <AutoRateNote symbol={symbol} amount={rawPnl} rate={pnlRate} currency={ccy} />
+                <AutoRateNote symbol={symbol} amount={rawPnl} info={pnlRate} currency={ccy}
+                  loading={market.loading} timeZone={tz} />
               </Field>
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>
@@ -984,11 +997,23 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
     symbol: selectedSymbol, entry: form.entry_price,
     stopLoss: form.stop_loss, lots: form.lot_size,
   });
-  const riskRate = symbolCurrencyRate({
-    symbol: selectedSymbol, target: form.currency, price: parseNumber(form.stop_loss),
-    date: form.opened_at.slice(0, 10), fx: rates,
+  // Dated rate from Settings first, then (v14.11.0) the live Market rate.
+  const market = useMarketSnapshot(
+    Boolean(selectedSymbol?.currency) && selectedSymbol.currency !== form.currency);
+  const rateBasis = {
+    symbol: selectedSymbol, target: form.currency, fx: rates, snapshot: market.snapshot,
+    today: toWallInput(new Date(), tz).slice(0, 10),
+  };
+  const riskRate = tradeRate({
+    ...rateBasis, price: parseNumber(form.stop_loss), date: form.opened_at.slice(0, 10),
+    // An edit keeps the rate the trade was saved with.
+    recorded: item?.risk_auto && item.currency === form.currency
+      && String(item.symbol_id) === String(selectedSymbol?.id)
+      ? recordedRate(autoRiskAmount({
+        symbol: selectedSymbol, entry: item.entry_price, stopLoss: item.stop_loss, lots: item.lot_size,
+      }), item.risk_amount) : null,
   });
-  const computedRisk = convertAmount(rawRisk, riskRate);
+  const computedRisk = convertAmount(rawRisk, riskRate.rate);
   const effectiveRisk = form.risk_auto ? computedRisk : numOrNull(form.risk_amount);
   const rr = rewardRiskRatio({
     entry: form.entry_price, stopLoss: form.stop_loss,
@@ -998,11 +1023,11 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
     symbol: selectedSymbol, entry: form.entry_price, exit: form.exit_price,
     lots: form.lot_size, direction,
   });
-  const pnlRate = symbolCurrencyRate({
-    symbol: selectedSymbol, target: form.currency, price: parseNumber(form.exit_price),
-    date: (form.closed_at || form.opened_at).slice(0, 10), fx: rates,
+  const pnlRate = tradeRate({
+    ...rateBasis, price: parseNumber(form.exit_price),
+    date: (form.closed_at || form.opened_at).slice(0, 10),
   });
-  const suggestedPnl = convertAmount(rawPnl, pnlRate);
+  const suggestedPnl = convertAmount(rawPnl, pnlRate.rate);
   useEffect(() => {
     if (status !== 'closed' || pnlTouched) return;
     const next = suggestedPnl === null ? '' : String(suggestedPnl);
@@ -1226,7 +1251,8 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
                   : 'Manual override — tick Auto to recalculate from the symbol.'}
               </span>
             </span>
-            {form.risk_auto && <AutoRateNote symbol={selectedSymbol} amount={rawRisk} rate={riskRate} currency={form.currency} />}
+            {form.risk_auto && <AutoRateNote symbol={selectedSymbol} amount={rawRisk} info={riskRate} currency={form.currency}
+              loading={market.loading} timeZone={tz} />}
           </div>
           <div className="field">
             <span>Risk : reward (auto)</span>
@@ -1264,7 +1290,8 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
                     )}
                   </span>
                 )}
-                <AutoRateNote symbol={selectedSymbol} amount={rawPnl} rate={pnlRate} currency={form.currency} />
+                <AutoRateNote symbol={selectedSymbol} amount={rawPnl} info={pnlRate} currency={form.currency}
+                  loading={market.loading} timeZone={tz} />
               </Field>
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>
@@ -1303,7 +1330,11 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
           <Field label="Currency">
             <CurrencySelect value={form.currency} onChange={(v) => setForm({ ...form, currency: v })} />
             {selectedSymbol && (
-              <span className="muted small">{`Filled from ${selectedSymbol.name} — change it if your PnL is recorded in another currency.`}</span>
+              <span className="muted small">
+                {form.trading_account_id
+                  ? 'Filled from the trading account — change it if your PnL is recorded in another currency.'
+                  : `Filled from ${selectedSymbol.name} — change it if your PnL is recorded in another currency.`}
+              </span>
             )}
           </Field>
           <Field label="Strategy"><input value={form.strategy} onChange={set('strategy')} placeholder="Breakout, pullback, SMC…" /></Field>

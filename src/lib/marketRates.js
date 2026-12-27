@@ -45,3 +45,19 @@ export function toolRate({ snapshot, fx, from, to, symbol, price }) {
   return priced > 0
     ? { rate: priced, source: 'price', at: null } : { rate: null, source: null, at: null };
 }
+
+/** The live rate stands in for a trade's own day only this long. */
+export const LIVE_RATE_DAYS = 7;
+
+/** Rate of a journal trade: the pair's price or the dated rate from
+    Settings, then the rate the trade was recorded with, then the Market
+    rate for a trade of the last days. */
+export function tradeRate({ snapshot, fx, symbol, target, price, date, today, recorded = null }) {
+  const dated = symbolCurrencyRate({ symbol, target, price, date, fx });
+  if (dated !== null) return { rate: dated, source: 'settings', at: null };
+  if (recorded !== null) return { rate: recorded, source: 'recorded', at: null };
+  const age = (Date.parse(today) - Date.parse(date)) / 86_400_000;
+  const live = age <= LIVE_RATE_DAYS
+    ? marketRate(snapshot, String(symbol?.currency || '').toUpperCase(), target) : null;
+  return live ? { ...live, source: 'market' } : { rate: null, source: null, at: null };
+}
