@@ -135,11 +135,11 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
     .map((r) => ({ name: r.currency || r.name || '—', value: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)), amount: Math.abs(Number(r.amount_base ?? r.value ?? r.amount ?? 0)) }))
     .filter((r) => r.value > 0);
 
-  const budgetRows = asRows(budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows);
+  const budgetRows = asRows(budgetOverview?.budgets || budgetOverview?.items || budgetOverview?.rows).filter((r) => !r.archived);
   // Income, spending and saving each on their own, never one sum.
   const groupsOf = (o, rows) => planGroups(asRows(o?.by_kind).length ? asRows(o.by_kind) : rows.filter((r) => !r.archived));
   const budgetGroups = groupsOf(budgetOverview, budgetRows);
-  const planRows = asRows(planOverview?.plans || planOverview?.items || planOverview?.rows);
+  const planRows = asRows(planOverview?.plans || planOverview?.items || planOverview?.rows).filter((r) => !r.archived);
   const planGroupRows = groupsOf(planOverview, planRows);
   const workHours = num(firstDefined(
     workSummary?.month_totals?.hours, workSummary?.month_hours, workSummary?.hours_this_month,

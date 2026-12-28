@@ -40,7 +40,7 @@ import { getNumberLocale } from './i18n.js';
 import { forexMarketAt, openPart } from './marketHours.js';
 import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.19.0';
+export const APP_VERSION = '14.20.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -948,8 +948,8 @@ function budgetTxContribution(budget, tx, context, fx) {
   } else if (kind === 'investment') {
     const category = tx.category_id != null
       ? context.categoriesById.get(String(tx.category_id)) : null;
-    if (budget.category_id != null ? sameId(tx.category_id, budget.category_id)
-      : isInvestmentCategory(category)) sign = -1;
+    // A chosen category was already matched (subcategories included).
+    if (budget.category_id != null || isInvestmentCategory(category)) sign = -1;
   } else if (kind === 'debt_repayment') {
     if (txKindKey === 'debt' && tx.direction === 'payment' && tx.debt_event !== 'opening'
       && (budget.debt_id == null || sameId(tx.debt_id, budget.debt_id))) sign = -1;
