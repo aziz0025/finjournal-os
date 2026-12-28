@@ -614,3 +614,38 @@
 @media screen{
   .legend-dash{display:inline-block;width:18px;margin-inline-end:6px;border-top:2px dashed #e6edf5;vertical-align:middle}
 }
+
+/* ---------- v14.19.0: lock screen ---------- */
+@media screen{
+  .lock{position:fixed;inset:0;z-index:480;display:grid;overflow:auto;overscroll-behavior:contain;background:#000;outline:none;
+    padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
+  .lock-back{z-index:100000}
+  .lock-box{position:relative;z-index:1;margin:auto;display:grid;justify-items:center;gap:12px;text-align:center;max-width:340px}
+  .lock-box h1{margin:4px 0 0;font-size:1.25rem;font-weight:600;color:var(--ink)}
+  .lock-text{margin:0;min-height:1.5em;font-size:.9375rem;line-height:1.5;color:var(--ink)}
+  .lock-setup{display:grid;justify-items:center;gap:16px;text-align:center}
+  .lock-setup p{margin:0;max-width:38ch;line-height:1.6}
+  .lock-setup>svg{color:var(--accent,#00cdc6)}
+  .lock-actions{justify-content:center}
+  .pin{display:grid;justify-items:center;gap:22px}
+  .pin-dots{display:flex;gap:18px}
+  .pin-dots i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--accent,#00cdc6)}
+  .pin-dots i.on{background:var(--accent,#00cdc6);box-shadow:0 0 14px rgba(0,205,198,.6)}
+  .pin-wrong{animation:pin-shake .36s ease-in-out}
+  .pin-wrong i{border-color:#ff6b81}
+  @keyframes pin-shake{25%{transform:translateX(-9px)}50%{transform:translateX(8px)}75%{transform:translateX(-5px)}}
+  .pin-pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px 18px}
+  .pin-pad button{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;padding:0;cursor:pointer;
+    font:500 1.625rem/1 inherit;font-family:inherit;font-variant-numeric:tabular-nums;color:var(--ink);
+    background:rgba(0,205,198,.07);border:1px solid rgba(0,205,198,.22);touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  .pin-pad button:active{background:rgba(0,205,198,.3)}
+  .pin-pad button:focus-visible{outline:2px solid var(--accent,#00cdc6);outline-offset:3px}
+  .pin-pad .pin-tool{background:transparent;border-color:transparent;color:var(--accent,#00cdc6)}
+  .pin-pad .pin-tool:disabled{opacity:.3}
+}
+@media screen and (max-height:640px){
+  .pin-pad{grid-template-columns:repeat(3,58px);gap:8px 16px}
+  .pin-pad button{width:58px;height:58px}
+  .pin{gap:14px}
+}
+@media (prefers-reduced-motion:reduce){.pin-wrong{animation:none}}

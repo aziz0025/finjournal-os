@@ -11,6 +11,7 @@ import { AccessHelpCard } from '../components/AdminTools.jsx';
 import MyBackup from '../components/MyBackup.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
+import { AppLockCard } from '../components/AppLock.jsx';
 import LanguageSelector from '../components/LanguageSelector.jsx';
 import { getLanguage, sectionSearchKeywords } from '../lib/i18n.js';
 
@@ -102,6 +103,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
 
   const sections = [
     { id: 'profile', label: 'Profile', keywords: 'name language english deutsch persian base currency timezone password account' },
+    { id: 'app-lock', label: 'App lock', keywords: 'face id touch id fingerprint pin code lock security' },
     ...(financeEnabled ? [{ id: 'exchange-rates', label: 'Exchange rates', keywords: 'currency convert eur usd afn rate' }] : []),
     ...(financeEnabled ? [{ id: 'types', label: 'Types & Subtypes', keywords: 'income expenses saving debt transfer categories transaction types' }] : []),
     ...(tradingEnabled ? [{ id: 'symbols', label: 'Trading symbols', keywords: 'instrument contract pip xauusd forex' }] : []),
@@ -195,6 +197,11 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
             </form>
           </div>
         </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection {...sectionProps('app-lock')} title="App lock"
+        sub="Open the app with your face, your fingerprint or a 4-digit code.">
+        <AppLockCard user={user} onPassword={onLogout} />
       </CollapsibleSection>
 
       {financeEnabled && (

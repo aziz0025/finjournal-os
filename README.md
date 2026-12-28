@@ -1858,6 +1858,13 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.19.0 (app lock)
+
+- After the start screen the app can ask for Face ID, a fingerprint or a 4-digit code. It is offered once after signing in and lives in Settings > App lock.
+- It asks at every start and after 5 minutes away. After 5 wrong codes only the account password opens the app.
+- The lock is set per device; the code is kept there only as a salted hash.
+- No SQL and no Edge Function change.
+
 ## Upgrade to v14.18.0 (savings rate on Home)
 
 - Home: the chart "Money composition" repeated the one beside it. "Savings rate" takes its place: the share of each month's income left after expenses, with the average.
