@@ -5,7 +5,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.19.0';
+export const APP_VERSION = '14.20.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -620,11 +620,11 @@ export function statusChipClass(status) {
   return map[status] || '';
 }
 
-/** Optional FK id for payloads: positive integer or null (never ''/seed-/text). */
+/** Optional FK id for payloads: the server's id as text, or null (never ''/seed-). */
 export function optionalId(value) {
-  if (value === '' || value === null || value === undefined) return null;
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  // Ids are UUID strings: turning them into numbers would lose them.
+  const id = value === null || value === undefined ? '' : String(value).trim();
+  return id === '' || id.startsWith('seed-') ? null : id;
 }
 
 /**

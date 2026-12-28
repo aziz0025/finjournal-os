@@ -1858,6 +1858,13 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.20.0 (budget and plan tags)
+
+- Budgets and plans keep their category, type, subtype, account, goal and debt. The forms used to turn these ids into empty values when saving, so a Food budget counted all spending.
+- Budgets and plans saved before this version have lost their tags: edit them once and choose the category again.
+- Planning > Show archived lists archived plans, so they can be restored or deleted. They count in no total.
+- No SQL and no Edge Function change.
+
 ## Upgrade to v14.19.0 (app lock)
 
 - After the start screen the app can ask for Face ID, a fingerprint or a 4-digit code. It is offered once after signing in and lives in Settings > App lock.

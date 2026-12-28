@@ -4453,8 +4453,15 @@ async function planningOverview(ctx, query) {
   const budgetCtx = await budgetContext(ctx);
   const fx = await freshFx(ctx);
   const all = (await ownRows(ctx, 'plans')).map(mapPlan);
-  const payloads = all.filter((p) => !p.archived && overlapsPeriod(p, start, end, ctx.today))
+  const inPeriod = all.filter((p) => overlapsPeriod(p, start, end, ctx.today));
+  const payloads = inPeriod.filter((p) => !p.archived)
     .map((plan) => serializePlan(plan, budgetCtx, fx, ctx.today));
+  // Archived plans ride along for "Show archived" only: they count in
+  // no total and raise no missing-rate warning (own fx).
+  const archivedFx = await freshFx(ctx);
+  const archived = inPeriod.filter((p) => p.archived)
+    .map((plan) => serializePlan(plan, budgetCtx, archivedFx, ctx.today));
+  const plans = [...payloads, ...archived];
   const byKind = totalsByKind(payloads);
   const expensePayloads = payloads.filter((p) => ['expense', 'monthly', 'yearly'].includes(p.kind));
   const targetPayloads = payloads.filter((p) => !['expense', 'monthly', 'yearly'].includes(p.kind));
@@ -4470,7 +4477,7 @@ async function planningOverview(ctx, query) {
   });
   return {
     month, label: monthLabel(month), base_currency: ctx.baseCurrency,
-    plans: payloads, items: payloads,
+    plans, items: plans,
     by_kind: byKind, totals_by_kind: byKind,
     summary: {
       overall: itemKindTotals(payloads),
