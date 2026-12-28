@@ -20,6 +20,8 @@ import {
  * retryable loader and is preloaded in the background after idle. */
 import Dashboard from './views/Dashboard.jsx';
 import LaunchScreen from './components/LaunchScreen.jsx';
+import { LockScreen, LockSetup } from './components/AppLock.jsx';
+import { RELOCK_MS, afterSignIn, readLock, wasAsked } from './lib/appLock.js';
 import { preloadCharts } from './components/lazyCharts.jsx';
 import { LAUNCH_FADE_MS, launchWindow, prepareLaunch } from './lib/launch.js';
 import {
@@ -166,6 +168,10 @@ export default function App() {
   // 'done'. Without a session there is nothing to load: the start
   // screen fades over the sign-in page at once.
   const [launch, setLaunch] = useState(() => (getToken() ? 'on' : 'leaving'));
+  // v14.19.0 lock: 'start' (app just opened, nothing is drawn behind
+  // it), 'back' (returned after a while, open forms stay) or ''.
+  const [locked, setLocked] = useState('');
+  const [invite, setInvite] = useState(false);
   const [launchProgress, setLaunchProgress] = useState(0);
   const launchStart = React.useRef(0); // 0 = the moment the page opened
   // Launch rule (v13.17.9): a fresh launch/reopen/refresh always
@@ -196,7 +202,7 @@ export default function App() {
   }, []);
 
   const logout = useCallback(() => {
-    setToken(null); setUser(null); // also clears the shared page cache
+    setToken(null); setUser(null); setLocked(''); // also clears the shared page cache
     resetPrefetchState();
     window.history.replaceState(null, '', hashFor('dashboard'));
     setRoute({ view: 'dashboard', sub: '' });
@@ -209,7 +215,12 @@ export default function App() {
     if (checkAttempt) launchStart.current = performance.now();
     setLaunch('on');
     api('/auth/me')
-      .then((res) => { if (!cancelled) setUser(res?.user || res); })
+      .then((res) => {
+        if (cancelled) return;
+        const me = res?.user || res;
+        setLocked(readLock(me?.id) ? 'start' : '');
+        setUser(me);
+      })
       .catch((err) => {
         if (cancelled) return;
         if (err.status === 401) {
@@ -226,13 +237,30 @@ export default function App() {
   }, [checkAttempt]);
   useEffect(() => {
     const fn = () => {
-      setUser(null); resetPrefetchState();
+      setUser(null); setLocked(''); resetPrefetchState();
       window.history.replaceState(null, '', hashFor('dashboard'));
       setRoute({ view: 'dashboard', sub: '' });
     };
     window.addEventListener('finjournal:unauthorized', fn);
     return () => window.removeEventListener('finjournal:unauthorized', fn);
   }, []);
+
+  // Back after RELOCK_MS or more: ask again.
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let left = 0;
+    const fn = () => {
+      if (document.hidden) { left = Date.now(); return; }
+      if (left && Date.now() - left >= RELOCK_MS && readLock(user.id)) setLocked((l) => l || 'back');
+      left = 0;
+    };
+    document.addEventListener('visibilitychange', fn);
+    return () => document.removeEventListener('visibilitychange', fn);
+  }, [user?.id]);
+  // Offered once per person and device.
+  useEffect(() => {
+    if (launch === 'done' && user?.id && !readLock(user.id) && !wasAsked(user.id)) setInvite(true);
+  }, [launch, user?.id]);
 
   const modules = useMemo(() => ({
     finance: user?.modules?.finance !== false,
@@ -378,6 +406,7 @@ export default function App() {
   useEffect(() => { if (user?.language) applyProfileLanguage(user); },
     [user?.language]);
   const handleLogin = async (u) => {
+    afterSignIn(u?.id); setLocked('');
     setUser(u);
     const device = getStoredLanguage();
     if (device && u?.language && device !== u.language) {
@@ -418,10 +447,17 @@ export default function App() {
   const farewell = launch === 'leaving'
     && <LaunchScreen key="launch" progress={1} startedAt={launchStart.current} leaving />;
   if (!user) return <>{farewell}<Auth onLogin={handleLogin} /></>; // launch already normalized to Home; sign-in lands on Dashboard
+  const lockScreen = locked && (
+    <LockScreen userId={user.id} back={locked === 'back'} delay={locked === 'back' ? 0 : LAUNCH_FADE_MS}
+      onUnlock={() => setLocked('')} onPassword={logout} />
+  );
+  if (locked === 'start') return <>{farewell}{lockScreen}</>;
 
   return (
     <>
     {farewell}
+    {lockScreen}
+    {invite && <LockSetup user={user} invite onClose={() => setInvite(false)} onPassword={logout} />}
     <div className="shell">
       <a className="skip-link" href="#main-content"
         onClick={(e) => { e.preventDefault(); document.getElementById('main-content')?.focus(); }}>
