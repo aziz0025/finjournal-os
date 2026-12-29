@@ -18,7 +18,7 @@ FN = ROOT / "supabase" / "functions"
 OUT = Path(sys.argv[1]).expanduser() if len(sys.argv) > 1 else \
     Path.home() / "workspace/your_files/finjournal-os/edge-functions"
 FUNCTIONS = ["admin-actions", "delete-account", "send-email", "ai-assistant",
-             "market-prices"]
+             "market-prices", "ctrader-link"]
 
 
 def shared(extra: tuple[str, ...] = ()) -> tuple[str, str]:

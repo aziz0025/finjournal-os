@@ -272,7 +272,7 @@ export function invariantReason(s) {
   if (/^[a-z0-9]+([._:/-][a-z0-9]+)+$/.test(s)) return 'dotted/slashed key';
   // A leading ". " is a sentence fragment (". Saving and Debt …"),
   // not a path: only ./ ../ .class{ .ext, forms are exempt.
-  if (/^(\/|\.\.?\/|\.[a-z][\w-]*(\{|,|\.)|#[a-zA-Z/]|https?:|data:|blob:|mailto:)/.test(s)) return 'path / URL / selector';
+  if (/^(\/|\.\.?\/|\.[a-z][\w-]*(\{|,|\.)|#[a-zA-Z/]|https?:|wss?:|data:|blob:|mailto:)/.test(s)) return 'path / URL / selector';
   if (/^#[0-9a-fA-F]{3,8}$/.test(s)) return 'colour';
   if (/\.(js|jsx|css|json|csv|pdf|png|jpe?g|svg|zip|html|txt|tsv|webmanifest)$/i.test(s)
     && !s.includes(' ')) return 'file name';

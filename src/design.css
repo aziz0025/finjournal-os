@@ -659,3 +659,14 @@
   .ctrader-actions a.btn { text-decoration: none; }
   .ctrader-actions { flex-wrap: wrap; gap: 10px; }
 }
+
+/* ---------- v14.22.0: direct cTrader connection ---------- */
+@media screen {
+  .card + .card.ctrader-robot { margin-top: 14px; }
+  .ctrader-robot > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
+  .ctrader-robot > summary::after { content: '+'; margin-inline-start: auto; font-size: 20px; color: var(--muted); }
+  .ctrader-robot[open] > summary::after { content: '–'; }
+  .ctrader-note { line-height: 1.6; margin: 12px 0; }
+  .ctrader-problem { color: var(--red); line-height: 1.6; margin: 12px 0; }
+  .ctrader-address { display: block; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 10px; word-break: break-all; user-select: all; }
+}
