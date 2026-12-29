@@ -93,6 +93,7 @@ function DirectLink({ link, trades, reload, isOwner }) {
         <div className="list-item"><span>Trades from</span><strong>{fmtDate(localDay(link.sync_from))}</strong></div>
         {link.last_sync_at && <div className="list-item"><span>Last contact</span><strong>{fmtDateTime(link.last_sync_at)}</strong></div>}
         <div className="list-item"><span>Trades received</span><strong>{trades}</strong></div>
+        {!link.last_error && <p className="muted small ctrader-note">While the Trading page is open, the app looks every 10 seconds, otherwise every few minutes.</p>}
         {link.last_error && <p className="ctrader-problem" role="status">{LINK_ERRORS[link.last_error] || LINK_ERRORS.failed}</p>}
       </>)}
       {(!link || bad) && config?.configured && (<>

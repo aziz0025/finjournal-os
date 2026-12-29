@@ -14,7 +14,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear,
 } from './i18n.js';
 
-export const APP_VERSION = '14.23.0';
+export const APP_VERSION = '14.24.0';
 export const EDITION = 'Supabase Edition';
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;

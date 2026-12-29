@@ -8584,6 +8584,8 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('ctrader', 'link') && method === 'POST') return ctraderEdge({ action: 'link', ...body });
     if (is('ctrader', 'link') && method === 'DELETE') return ctraderCall('ctrader_unlink');
     if (is('ctrader', 'sync') && method === 'POST') return ctraderEdge({ action: 'sync' });
+    // An open Trading page: keep looking every 10 seconds for a while.
+    if (is('ctrader', 'watch') && method === 'POST') return ctraderEdge({ action: 'watch' });
   }
   if (is('ai', 'chat') && method === 'POST') {
     return aiChat(await requireContext({ module: 'ai' }), body);

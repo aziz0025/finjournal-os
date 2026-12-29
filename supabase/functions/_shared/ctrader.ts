@@ -18,6 +18,41 @@ export const HISTORICAL = new Set<number>([T.deals, T.bars, T.dealsByPosition, T
 // deno-lint-ignore no-explicit-any
 type Msg = Record<string, any>;
 export type Call = (type: number, payload: Msg) => Promise<Msg>;
+
+/** For a run that looks again and again: what never changes meanwhile is
+ *  asked once, and the history of a position only after a change. */
+export function remember(call: Call): Call {
+  const fixed = new Set<number>([T.trader, T.assets, T.symbols, T.symbolById, T.conversion, T.bars]);
+  const history = new Set<number>([T.dealsByPosition, T.ordersByPosition]);
+  const kept = new Map<string, Msg>();
+  let before = "";
+  return async (type, payload) => {
+    if (!fixed.has(type) && !history.has(type)) {
+      const answer = await call(type, payload);
+      if (type === T.positions && JSON.stringify(answer) !== before) {
+        before = JSON.stringify(answer);
+        for (const k of kept.keys()) if (history.has(Number(k.split(" ")[0]))) kept.delete(k);
+      }
+      return answer;
+    }
+    const { fromTimestamp: _f, toTimestamp: _t, ...what } = payload;
+    const key = `${type} ${JSON.stringify(what)}`;
+    if (!kept.has(key)) kept.set(key, await call(type, payload));
+    return kept.get(key)!;
+  };
+}
+/** Sends an account's trades and orders on only when something is new. */
+export function onlyNew(ingest: (data: Msg) => Promise<Answer>): (data: Msg) => Promise<Answer> {
+  const sent: Record<string, string> = {};
+  return async (data) => {
+    const kind = data.orders ? "orders" : "trades";
+    const text = JSON.stringify([data.trades, data.orders]);
+    if (sent[kind] === text) return { ok: true, saved: 0 };
+    const answer = await ingest(data);
+    if (answer.ok) sent[kind] = text;
+    return answer;
+  };
+}
 export interface Answer { ok: boolean; saved?: number; error?: string }
 
 const WEEK = 7 * 864e5 - 1000;
