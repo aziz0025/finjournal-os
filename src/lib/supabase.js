@@ -13,3 +13,5 @@ export const supabase = configMissing
     });
 
 export const SUPABASE_URL = url || '';
+/** Public by design: the same key is in every page of the app. */
+export const SUPABASE_ANON_KEY = anonKey || '';

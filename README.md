@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.21.0 (cTrader robot)
+
+- FIRST run `supabase/migrations/0038_v14_21_0_ctrader_sync.sql` once in the SQL editor, then upload the files. No Edge Function change.
+- Settings > cTrader: download the robot, create a connection code, start the robot in cTrader. Open and closed trades then appear in the Trade journal by themselves.
+- The robot only reads and sends. The code can only add or update trades of its own user; the server keeps only its hash.
+- Profit is the net profit (commission and swap included). Pending orders, deposits and withdrawals are not sent.
+- A trade deleted in the app is not sent again; notes, strategy and emotions are never overwritten.
+
 ## Upgrade to v14.20.0 (budget and plan tags)
 
 - Budgets and plans keep their category, type, subtype, account, goal and debt. The forms used to turn these ids into empty values when saving, so a Food budget counted all spending.

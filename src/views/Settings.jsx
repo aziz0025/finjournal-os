@@ -12,6 +12,7 @@ import MyBackup from '../components/MyBackup.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import TradingSymbols from '../components/TradingSymbols.jsx';
 import { AppLockCard } from '../components/AppLock.jsx';
+import CtraderSync from '../components/CtraderSync.jsx';
 import LanguageSelector from '../components/LanguageSelector.jsx';
 import { getLanguage, sectionSearchKeywords } from '../lib/i18n.js';
 
@@ -107,6 +108,7 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
     ...(financeEnabled ? [{ id: 'exchange-rates', label: 'Exchange rates', keywords: 'currency convert eur usd afn rate' }] : []),
     ...(financeEnabled ? [{ id: 'types', label: 'Types & Subtypes', keywords: 'income expenses saving debt transfer categories transaction types' }] : []),
     ...(tradingEnabled ? [{ id: 'symbols', label: 'Trading symbols', keywords: 'instrument contract pip xauusd forex' }] : []),
+    ...(tradingEnabled ? [{ id: 'ctrader', label: 'cTrader', keywords: 'robot bot sync broker connection trades' }] : []),
     { id: 'email', label: 'Email & access', keywords: 'account email recovery reports access devices admin backups email settings' },
     { id: 'my-backup', label: 'My backup', keywords: 'backup restore download my data' },
     { id: 'modules', label: 'Modules', keywords: 'enabled finance trading reports admin' },
@@ -222,6 +224,13 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
         <CollapsibleSection {...sectionProps('symbols')} title="Trading symbols"
           sub="Your instruments for the trade form and trading tools — contract size, pip size and pip value per lot drive the automatic risk amount and PnL.">
           <TradingSymbols />
+        </CollapsibleSection>
+      )}
+
+      {tradingEnabled && (
+        <CollapsibleSection {...sectionProps('ctrader')} title="cTrader"
+          sub="A small robot in your cTrader sends your trades to the journal by itself.">
+          <CtraderSync />
         </CollapsibleSection>
       )}
 
