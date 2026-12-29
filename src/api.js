@@ -22,7 +22,7 @@
  * ===================================================================== */
 
 import { moneyDigits, moneyTolerance, plainNumber, roundMoney } from './lib/roundMoney.js';
-import { supabase, isConfigured } from './lib/supabase.js';
+import { supabase, isConfigured, SUPABASE_ANON_KEY, SUPABASE_URL } from './lib/supabase.js';
 import { LOGO_REPORT_DATA_URI } from './lib/logo-data.js';
 import {
   APP_VERSION, SUPPORTED_CURRENCIES, TYPE_STRUCTURE, LEGACY_TO_TYPE_KEY,
@@ -993,7 +993,11 @@ const mapTrade = (row) => ({
   mae: numOrNull(row.mae), mfe: numOrNull(row.mfe),
   commission: numOrNull(row.commission), swap: numOrNull(row.swap),
   currency: row.currency || 'USD', strategy: row.strategy || '',
-  session: row.session || 'Other', close_session: row.close_session,
+  // Robot trades arrive without a session: worked out here (v14.21.0).
+  ...(row.source === 'ctrader' && row.session_auto !== false && row.opened_at ? {
+    session: sessionLabelAt(new Date(row.opened_at)),
+    close_session: row.closed_at ? sessionLabelAt(new Date(row.closed_at)) : null,
+  } : { session: row.session || 'Other', close_session: row.close_session }),
   risk_auto: row.risk_auto !== false, session_auto: row.session_auto !== false,
   opened_at: row.opened_at, closed_at: row.closed_at, notes: row.notes || '',
   emotions: row.emotions || '', source: row.source || 'manual',
@@ -6177,6 +6181,20 @@ async function tradesList(ctx, query) {
   const fx = await freshFx(ctx);
   return serializeTrades(ctx, rows.slice(offset, offset + limit), fx);
 }
+/* v14.21.0: the user's own cTrader robot sends trades to ctrader_sync(). */
+async function ctraderCall(name, args) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error && ['PGRST202', '42883'].includes(error.code)) {
+    fail(503, 'The cTrader connection is not set up on the server yet.', 'not_configured');
+  }
+  if (error) throw error;
+  return data ?? null;
+}
+const ctraderStatus = () => ctraderCall('ctrader_status');
+async function ctraderConnect(body) {
+  const key = await ctraderCall('ctrader_connect', { p_from: body?.from || null });
+  return { code: [SUPABASE_URL, SUPABASE_ANON_KEY, key].join('|'), status: await ctraderStatus() };
+}
 async function tradeCreate(ctx, body) {
   const values = await tradeValues(ctx, body);
   const row = await insertRow('trades', { user_id: ctx.user.id, ...tradeDbValues(values) });
@@ -8550,6 +8568,12 @@ async function route(method, pathname, query, body, formData, onProgress) {
   }
   if (is('reports', 'email') && method === 'POST') {
     return reportEmail(await requireContext({ module: 'reports' }), query, body);
+  }
+  if (seg[0] === 'ctrader') {
+    await requireContext({ module: 'trading' });
+    if (is('ctrader', 'status') && method === 'GET') return ctraderStatus();
+    if (is('ctrader', 'connect') && method === 'POST') return ctraderConnect(body);
+    if (is('ctrader', 'connect') && method === 'DELETE') return ctraderCall('ctrader_disconnect');
   }
   if (is('ai', 'chat') && method === 'POST') {
     return aiChat(await requireContext({ module: 'ai' }), body);

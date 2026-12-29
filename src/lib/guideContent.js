@@ -139,7 +139,7 @@ export const GUIDE_SECTIONS = [
   {
     id: 'trading',
     title: 'Trading Journal',
-    summary: 'A manual Forex journal: trading accounts, every trade with entry/exit/stop/target, screenshots, analytics and tools. It never connects to a broker and never places orders.',
+    summary: 'Your Forex journal: trading accounts, every trade with entry/exit/stop/target, screenshots, analytics and tools. It never signs in to a broker and never places orders.',
     steps: [
       'Trading → Accounts: add each trading account (broker, currency, leverage, opening balance) and record deposits/withdrawals as movements.',
       'Trading → Journal: log a trade with instrument (from the Settings-editable symbol list), order type (Buy, Sell, Buy Limit, Buy Stop, Sell Limit, Sell Stop), entry, stop loss, take profit, lot size, strategy, session notes and screenshots.',
@@ -149,7 +149,7 @@ export const GUIDE_SECTIONS = [
       'Trading → Tools: position-size and risk calculators for planning a trade before you take it.',
     ],
     rules: [
-      'The journal is manual only: no MetaTrader connection, no broker login, no order placement — ever. Your broker password belongs only in your own trading platform.',
+      'FinJournal OS never signs in to a broker and never places an order. If you use cTrader, your own robot can send your trades to the journal: Settings → cTrader. Your broker password belongs only in your own trading platform.',
       'PnL in a currency without a dated exchange rate is shown in its own currency and excluded from base-currency totals — never converted 1:1.',
       'Home’s Trading analytics is a selection of these same figures; the full detail stays in Trading → Analytics.',
     ],

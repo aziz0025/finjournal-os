@@ -40,7 +40,7 @@ import { getNumberLocale } from './i18n.js';
 import { forexMarketAt, openPart } from './marketHours.js';
 import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.20.0';
+export const APP_VERSION = '14.21.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCtraderLive } from '../lib/useCtraderLive.js';
 import { api, apiBlob, asList, describeError } from '../api.js';
 import {
   browserTimezone, countLabel, fmtDate, fmtDateTime, fmtMoney, fmtNum, fxExcludedCount,
@@ -280,6 +281,7 @@ export default function Trading({ user, sub, onSubChange }) {
     if (!silent) setLoading(false);
   }, [fetchJournal]);
   useEffect(() => { load(); }, [load]);
+  useCtraderLive(() => load(true));
   useEffect(() => { setJournalLimit(100); }, [filter, journalFilters]);
 
   async function changeJournalFilters(next) {
