@@ -2,7 +2,7 @@ import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient } from "../_shared/supabase.ts";
 import { type Call, HISTORICAL, syncAccount, T } from "../_shared/ctrader.ts";
 
-// ctrader-link v14.22.0 — reads the user's own cTrader accounts through
+// ctrader-link v14.23.0 — reads the user's own cTrader accounts through
 // the official Open API and adds the trades to the journal.
 //
 // Body (JSON):
