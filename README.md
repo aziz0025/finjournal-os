@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.23.0 (pending cTrader orders)
+
+- FIRST run `supabase/migrations/0040_v14_23_0_ctrader_orders.sql` once in the SQL editor and deploy the Edge Function `ctrader-link` again (Verify JWT stays OFF), then upload the files.
+- Direct connection: waiting Limit and Stop orders appear in the Trade journal as Pending. Moved or resized in cTrader, they follow.
+- A filled order becomes the open or closed trade in the same entry, with the notes the user wrote. A cancelled or expired order becomes Cancelled.
+- An order deleted in the app does not come back; if it fills, the real trade does. The robot still sends positions only.
+- Netting accounts: an order that only adds to an existing position is shown as Cancelled, because the position already has its own entry.
+
 ## Upgrade to v14.22.0 (direct cTrader connection)
 
 - FIRST run `supabase/migrations/0039_v14_22_0_ctrader_link.sql` once in the SQL editor and deploy the Edge Function `ctrader-link` (Verify JWT OFF), then upload the files.

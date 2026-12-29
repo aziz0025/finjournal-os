@@ -100,7 +100,7 @@ function DirectLink({ link, trades, reload, isOwner }) {
           <DateInput value={from} max={today()} ariaLabel="Send trades closed since" onChange={(e) => setFrom(e.target.value)} />
         </Field>
         <p className="muted small ctrader-note">
-          cTrader asks you which accounts the app may see. The permission is view only: the app can never trade, and it never gets your cTrader password. Trades you already logged by hand would appear twice, so choose a day after them. New trades arrive every few minutes, without a computer.
+          cTrader asks you which accounts the app may see. The permission is view only: the app can never trade, and it never gets your cTrader password. Trades you already logged by hand would appear twice, so choose a day after them. New trades and pending orders arrive every few minutes, without a computer.
         </p>
       </>)}
       {config && !config.configured && !link && (isOwner ? (
