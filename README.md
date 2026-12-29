@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.22.0 (direct cTrader connection)
+
+- FIRST run `supabase/migrations/0039_v14_22_0_ctrader_link.sql` once in the SQL editor and deploy the Edge Function `ctrader-link` (Verify JWT OFF), then upload the files.
+- Settings > cTrader > Connect cTrader opens cTrader's own page; after the permission, trades arrive every few minutes without a computer. The robot stays as a second way.
+- The permission is view only (scope `accounts`), and the code contains no message that can trade. The app never sees the cTrader password.
+- One-time set-up by the owner: an app at openapi.ctrader.com and the secrets `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET`. Until then the page shows these steps.
+- The robot and the direct connection share one list, so a trade is never added twice.
+
 ## Upgrade to v14.21.0 (cTrader robot)
 
 - FIRST run `supabase/migrations/0038_v14_21_0_ctrader_sync.sql` once in the SQL editor, then upload the files. No Edge Function change.

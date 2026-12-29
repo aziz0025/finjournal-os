@@ -23,6 +23,7 @@ import LaunchScreen from './components/LaunchScreen.jsx';
 import { LockScreen, LockSetup } from './components/AppLock.jsx';
 import { RELOCK_MS, afterSignIn, readLock, wasAsked } from './lib/appLock.js';
 import { preloadCharts } from './components/lazyCharts.jsx';
+import { finishCtraderLink } from './lib/ctraderLink.js';
 import { LAUNCH_FADE_MS, launchWindow, prepareLaunch } from './lib/launch.js';
 import {
   hashFor, normalizeLaunchHash, parseHash, routeFromLocation,
@@ -244,6 +245,13 @@ export default function App() {
     window.addEventListener('finjournal:unauthorized', fn);
     return () => window.removeEventListener('finjournal:unauthorized', fn);
   }, []);
+
+  // Back from cTrader's permission page: its code lasts one minute, so
+  // finish at once, also behind the lock screen.
+  useEffect(() => {
+    if (!user?.id) return;
+    finishCtraderLink(api, describeError).then((done) => { if (done) go('settings', 'ctrader'); });
+  }, [user?.id, go]);
 
   // Back after RELOCK_MS or more: ask again.
   useEffect(() => {

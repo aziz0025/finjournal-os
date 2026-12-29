@@ -26,7 +26,7 @@ otp_length = 6
 otp_expiry = 3600
 
 # Edge Functions: verify the caller's login token at the platform
-# (Verify JWT ON) -- except market-prices, see below. Each
+# (Verify JWT ON) -- except market-prices and ctrader-link, see below. Each
 # function ALSO checks the caller's role/status itself.
 [functions.admin-actions]
 verify_jwt = true
@@ -46,6 +46,13 @@ verify_jwt = true
 # verifies the signed-in user's token + approved status for
 # its only action (snapshot, read-only 10-symbol details since
 # v13.18.0 -- no chart, signals, background evaluator or
-# Telegram). Every other function keeps Verify JWT ON.
+# Telegram). Every other function but ctrader-link keeps it ON.
 [functions.market-prices]
+verify_jwt = false
+
+# ctrader-link (v14.22.0): Verify JWT OFF as well. The database
+# schedule calls it with { "action": "tick" } and has no login;
+# that call returns nothing and only runs links that are due.
+# Every other action checks the signed-in, approved user itself.
+[functions.ctrader-link]
 verify_jwt = false

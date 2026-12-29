@@ -229,8 +229,8 @@ export default function Settings({ user, modules, go, sub, onSubChange, onUserCh
 
       {tradingEnabled && (
         <CollapsibleSection {...sectionProps('ctrader')} title="cTrader"
-          sub="A small robot in your cTrader sends your trades to the journal by itself.">
-          <CtraderSync />
+          sub="Your cTrader trades come into the journal by themselves.">
+          <CtraderSync isOwner={user?.role === 'owner'} />
         </CollapsibleSection>
       )}
 

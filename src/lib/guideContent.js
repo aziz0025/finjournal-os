@@ -149,7 +149,7 @@ export const GUIDE_SECTIONS = [
       'Trading → Tools: position-size and risk calculators for planning a trade before you take it.',
     ],
     rules: [
-      'FinJournal OS never signs in to a broker and never places an order. If you use cTrader, your own robot can send your trades to the journal: Settings → cTrader. Your broker password belongs only in your own trading platform.',
+      'FinJournal OS never signs in to a broker and never places an order. If you use cTrader, you can allow the app to view your trades and bring them into the journal: Settings → cTrader. Your broker password belongs only in your own trading platform.',
       'PnL in a currency without a dated exchange rate is shown in its own currency and excluded from base-currency totals — never converted 1:1.',
       'Home’s Trading analytics is a selection of these same figures; the full detail stays in Trading → Analytics.',
     ],

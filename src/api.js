@@ -6191,6 +6191,12 @@ async function ctraderCall(name, args) {
   return data ?? null;
 }
 const ctraderStatus = () => ctraderCall('ctrader_status');
+/** Direct connection (v14.22.0): the ctrader-link Edge Function. */
+async function ctraderEdge(body) {
+  return invokeEdge('ctrader-link', body, {
+    headers: { Authorization: `Bearer ${await freshSessionToken()}` },
+  });
+}
 async function ctraderConnect(body) {
   const key = await ctraderCall('ctrader_connect', { p_from: body?.from || null });
   return { code: [SUPABASE_URL, SUPABASE_ANON_KEY, key].join('|'), status: await ctraderStatus() };
@@ -8574,6 +8580,10 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('ctrader', 'status') && method === 'GET') return ctraderStatus();
     if (is('ctrader', 'connect') && method === 'POST') return ctraderConnect(body);
     if (is('ctrader', 'connect') && method === 'DELETE') return ctraderCall('ctrader_disconnect');
+    if (is('ctrader', 'config') && method === 'GET') return ctraderEdge({ action: 'config' });
+    if (is('ctrader', 'link') && method === 'POST') return ctraderEdge({ action: 'link', ...body });
+    if (is('ctrader', 'link') && method === 'DELETE') return ctraderCall('ctrader_unlink');
+    if (is('ctrader', 'sync') && method === 'POST') return ctraderEdge({ action: 'sync' });
   }
   if (is('ai', 'chat') && method === 'POST') {
     return aiChat(await requireContext({ module: 'ai' }), body);

@@ -12,6 +12,7 @@ secret ever reaches the browser.
 | `send-email` | New-request alert to admins, account-notice resends, admin test email, report email with PDF attachment to your own address (SMTP or Resend) | Signed-in users; notices + test admins only |
 | `ai-assistant` | Claude answers about a summary of your own data; records token counts for the Owner | Approved users |
 | `market-prices` | Read-only IG market DETAILS only (v13.18.1) for exactly 10 symbols (XAUUSD, EURUSD, GBPUSD, USDJPY, USDCHF, XAGUSD, BTCUSD, US30, NAS100, USOIL): price/bid/ask/spread/daily change %/high/low/status/updated, shared 1.5s cache, labelled public fallback with no fabricated bid/ask. No chart, signals, candle storage, background evaluator, Telegram, or order/position endpoints | Approved users (`{action:"snapshot"}` only) |
+| `ctrader-link` | Direct cTrader connection (v14.22.0), view only: reads the user's own accounts through the official Open API and adds the trades to the journal. Tokens are stored encrypted. The database schedule wakes it every 3 minutes when a link is due |
 
 Shared code lives in `_shared/` (`cors.ts`, `supabase.ts`, `email.ts`).
 
@@ -102,3 +103,10 @@ const { data, error } = await supabase.functions.invoke("admin-actions", {
 Every function returns JSON: `{ ok: true, ... }` on success, or
 `{ ok: false, error: "...", message: "..." }` with a friendly message.
 Internal errors and secret values are never included in responses.
+
+## ctrader-link (v14.22.0)
+
+- Verify JWT OFF (the database schedule has no login). Every action except `tick` checks the signed-in user itself; `tick` returns nothing and only runs links that are due.
+- Secrets: `CTRADER_CLIENT_ID` and `CTRADER_CLIENT_SECRET` of an app registered at openapi.ctrader.com (status Active). Register the site address, with the last slash, as its redirect address.
+- Without these secrets the app shows the set-up steps to the owner and nothing else changes.
+- A new client secret makes the stored tokens unreadable: every user then connects once again.
