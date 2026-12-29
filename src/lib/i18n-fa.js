@@ -3841,6 +3841,8 @@ export const I18N_ENTRIES_FA = [
   ["Reading trades…", "در حال خواندن معاملات…"],
   ["Real account", "حساب واقعی"],
   ["Demo account", "حساب آزمایشی"],
+  ["While the Trading page is open, the app looks every 10 seconds, otherwise every few minutes.", "تا وقتی صفحهٔ معاملات باز است، اپ هر ۱۰ ثانیه نگاه می‌کند، وگرنه هر چند دقیقه."],
+  ["floating", "شناور"],
   ["cTrader asks you which accounts the app may see. The permission is view only: the app can never trade, and it never gets your cTrader password. Trades you already logged by hand would appear twice, so choose a day after them. New trades and pending orders arrive every few minutes, without a computer.", "cTrader از شما می‌پرسد اپ کدام حساب‌ها را ببیند. این اجازه فقط برای دیدن است: اپ هرگز نمی‌تواند معامله کند و رمز cTrader شما را هرگز نمی‌گیرد. معاملاتی که قبلاً دستی ثبت کرده‌اید دوبار دیده می‌شوند، پس روزی بعد از آن‌ها را انتخاب کنید. معاملات جدید و سفارش‌های منتظر هر چند دقیقه می‌رسند، بدون کامپیوتر."],
   ["One-time set-up for you as the owner:", "راه‌اندازی یک‌باره برای شما به‌عنوان سازنده:"],
   ["Create an app at openapi.ctrader.com and wait until its status is Active.", "در openapi.ctrader.com یک برنامه بسازید و صبر کنید تا وضعیت آن Active شود."],

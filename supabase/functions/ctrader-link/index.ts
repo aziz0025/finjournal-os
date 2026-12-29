@@ -1,8 +1,8 @@
 import { errorJson, handleOptions, json } from "../_shared/cors.ts";
 import { getCaller, loadProfile, rateLimitOk, readJson, serviceClient } from "../_shared/supabase.ts";
-import { type Call, HISTORICAL, syncAccount, T } from "../_shared/ctrader.ts";
+import { type Call, HISTORICAL, onlyNew, remember, syncAccount, T } from "../_shared/ctrader.ts";
 
-// ctrader-link v14.23.0 — reads the user's own cTrader accounts through
+// ctrader-link v14.24.0 — reads the user's own cTrader accounts through
 // the official Open API and adds the trades to the journal.
 //
 // Body (JSON):
@@ -10,6 +10,8 @@ import { type Call, HISTORICAL, syncAccount, T } from "../_shared/ctrader.ts";
 //   { "action": "link", code, redirect_uri, from }  signed in: finish the
 //       permission the user gave on cTrader's own page (view only)
 //   { "action": "sync" }                        signed in: look now
+//   { "action": "watch" }                       signed in, Trading page open:
+//       look every 10 seconds for about 100 seconds
 //   { "action": "tick" }                        the database schedule
 // "tick" needs no sign-in and is why Verify JWT is OFF: it says nothing
 // back and only runs links that are due (ctrader_claim), so calling it
@@ -24,6 +26,7 @@ const TOKEN_URL = "https://openapi.ctrader.com/apps/token";
 // JSON is spoken on port 5036 only.
 const hostOf = (kind: "live" | "demo") => `wss://${kind}.ctraderapi.com:5036`;
 const RUN_MS = 100_000; // the platform stops a run after 150 s
+const LOOK_MS = 10_000;
 const RENEW_MS = 5 * 864e5;
 
 const clientId = () => (Deno.env.get("CTRADER_CLIENT_ID") ?? "").trim();
@@ -141,19 +144,23 @@ function reasonOf(e: unknown): string {
 }
 
 // deno-lint-ignore no-explicit-any
-async function runLink(svc: Svc, link: any, end: number): Promise<void> {
+async function runLink(svc: Svc, link: any, end: number, watch = false): Promise<void> {
   const user = link.user_id;
   // The date in "created_at" makes sure a disconnected or new link is
   // never overwritten by a run that started before.
+  // It answers false when the user has disconnected meanwhile.
   const save = async (values: Record<string, unknown>) => {
-    const { error } = await svc.from("ctrader_links").update(values).eq("user_id", user).eq("created_at", link.created_at);
+    const { data, error } = await svc.from("ctrader_links").update(values)
+      .eq("user_id", user).eq("created_at", link.created_at).select("user_id");
     if (error) throw new Error(error.message);
+    return data.length > 0;
   };
   const lines: Record<string, Awaited<ReturnType<typeof connect>>> = {};
   let error = "";
   let more = false;
   const cursors = { ...link.cursors };
   const accounts: Record<string, unknown>[] = [];
+  const looks = new Set<() => Promise<unknown>>();
   try {
     let { access, refresh } = await unseal(link.tokens);
     if (Date.parse(link.expires_at) - Date.now() < RENEW_MS) {
@@ -171,21 +178,26 @@ async function runLink(svc: Svc, link: any, end: number): Promise<void> {
       try {
         const { call } = await line(account.isLive ? "live" : "demo");
         await call(T.accountAuth, { ctidTraderAccountId: account.ctidTraderAccountId, accessToken: access });
-        const known = await svc.rpc("ctrader_known", { p_user: user, p_number: number });
-        if (known.error) throw new Error(known.error.message);
-        const from = Date.parse(link.sync_from);
-        const result = await syncAccount({
-          call, account, known: known.data, from, cursor: Number(cursors[id] ?? 0), now: Date.now(),
-          timeLeft: () => Date.now() < end,
-          ingest: async (data) => {
-            const { data: answer, error: e } = await svc.rpc("ctrader_ingest", {
-              p_user: user, p_data: data, p_from: link.sync_from,
-            });
-            if (e) throw new Error(e.message);
-            return answer;
-          },
+        const ask = watch ? remember(call) : call;
+        const ingest = onlyNew(async (data) => {
+          const { data: answer, error: e } = await svc.rpc("ctrader_ingest", {
+            p_user: user, p_data: data, p_from: link.sync_from,
+          });
+          if (e) throw new Error(e.message);
+          return answer;
         });
-        cursors[id] = result.cursor;
+        const look = async () => {
+          const known = await svc.rpc("ctrader_known", { p_user: user, p_number: number });
+          if (known.error) throw new Error(known.error.message);
+          const done = await syncAccount({
+            call: ask, account, known: known.data, from: Date.parse(link.sync_from), cursor: Number(cursors[id] ?? 0),
+            now: Date.now(), timeLeft: () => Date.now() < end, ingest,
+          });
+          cursors[id] = done.cursor;
+          return done;
+        };
+        const result = await look();
+        if (watch && !result.more) looks.add(look);
         more ||= result.more;
         if (result.failed) error ||= "partial";
         accounts.push({ ...shown, ok: true });
@@ -193,6 +205,15 @@ async function runLink(svc: Svc, link: any, end: number): Promise<void> {
         console.error("ctrader account", (e as ApiError).code ?? "", (e as Error).message);
         accounts.push({ ...shown, ok: false });
         error ||= reasonOf(e);
+      }
+    }
+    while (looks.size && !more && Date.now() + LOOK_MS < end) {
+      const next = Date.now() + LOOK_MS;
+      if (!await save({ last_sync_at: new Date().toISOString(), last_error: error, cursors, accounts })) return;
+      await sleep(next - Date.now());
+      for (const look of looks) {
+        // Not an error yet: the next run starts anew and tells.
+        try { await look(); } catch (e) { looks.delete(look); console.error("ctrader look", (e as Error).message); }
       }
     }
   } catch (e) {
@@ -211,12 +232,12 @@ async function runLink(svc: Svc, link: any, end: number): Promise<void> {
   });
 }
 
-async function runDue(svc: Svc, user: string | null): Promise<void> {
+async function runDue(svc: Svc, user: string | null, watch = false): Promise<void> {
   const { data, error } = await svc.rpc("ctrader_claim", { p_user: user });
   if (error) { console.error("ctrader claim", error.message); return; }
   const end = Date.now() + RUN_MS;
   await Promise.all((data ?? []).map((link: unknown) =>
-    runLink(svc, link, end).catch((e) => console.error("ctrader run", (e as Error).message))));
+    runLink(svc, link, end, watch).catch((e) => console.error("ctrader run", (e as Error).message))));
 }
 function later(work: Promise<void>) {
   // deno-lint-ignore no-explicit-any
@@ -251,8 +272,8 @@ Deno.serve(async (req) => {
     if (!configured) {
       return errorJson(req, 503, "not_configured", "The direct cTrader connection is not set up on the server yet.");
     }
-    if (body?.action === "sync") {
-      later(runDue(svc, caller.id));
+    if (body?.action === "sync" || body?.action === "watch") {
+      later(runDue(svc, caller.id, body.action === "watch"));
       return json(req, { ok: true });
     }
     if (body?.action === "link") {

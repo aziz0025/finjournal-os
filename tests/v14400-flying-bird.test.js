@@ -51,7 +51,7 @@ test('reduced motion: the bird sits still', () => {
 });
 
 test('the built stylesheet still carries the exact version', () => {
-  // Without quotes the build shortened 14.23.0 to 14.40; the app then
+  // Without quotes the build shortened 14.24.0 to 14.40; the app then
   // took itself for outdated and reloaded at every start.
   const { code } = transformSync(read('src/styles.css'), { loader: 'css', minify: true });
   const last = [...code.matchAll(/--fj-css-version:([^;}]+)/g)].at(-1)[1];

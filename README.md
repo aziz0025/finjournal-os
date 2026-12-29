@@ -1858,6 +1858,12 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.24.0 (Trading follows cTrader every 10 seconds)
+
+- FIRST deploy the Edge Function `ctrader-link` again (Verify JWT stays OFF) and run `supabase/migrations/0041_v14_24_0_ctrader_live.sql` once in the SQL editor, then upload the files.
+- While the Trading page is open and visible, one run of `ctrader-link` looks at cTrader every 10 seconds for about 100 seconds over a single connection, then the page starts the next one (about 36 runs an hour, not 360). With the page closed, the 3-minute schedule goes on as before.
+- The page itself asks the database every 10 seconds: a new, moved or closed trade loads the page data again, a floating result is changed in place, and while results float everything is refreshed once a minute. Open forms are not touched.
+
 ## Upgrade to v14.23.0 (pending cTrader orders)
 
 - FIRST run `supabase/migrations/0040_v14_23_0_ctrader_orders.sql` once in the SQL editor and deploy the Edge Function `ctrader-link` again (Verify JWT stays OFF), then upload the files.
