@@ -17,7 +17,7 @@ const FIELDS = [
   ['entry_price', 'Entry price', /entryprice|openprice|openingprice|priceopen|entry|einstiegspreis|eroeffnungspreis|قیمتورود/],
   ['exit_price', 'Closing price', /closingprice|closeprice|exitprice|priceclose|exit|ausstiegspreis|schlusspreis|قیمتخروج/],
   ['lot_size', 'Lots', /closingquantity|quantity|lots|lot|lotsize|size|volume|closingvolume|volumelots|units|qty|volumen|lotgroesse|menge|اندازهلات/],
-  ['profit_loss', 'Profit / loss', /gross|grossprofit|profit|profitloss|pnl|pl|net|netprofit|netpnl|gewinn|gewinnverlust|ergebnis|netto|سودزیان/],
+  ['profit_loss', 'Profit / loss', /grossprofitloss|bruttogewinnverlust|سودزیانناخالص|gross|grossprofit|profit|profitloss|pnl|pl|net|netprofit|netpnl|gewinn|gewinnverlust|ergebnis|netto|سودزیان/],
   ['commission', 'Commission', /commission|commissions|comm|kommission|provision|کمیسیون/],
   ['fee', 'Fee', /fee|fees|taxes|tax|gebuehr/],
   ['swap', 'Swap', /swap|swaps|rollover|سواپ/],
@@ -311,7 +311,10 @@ export function readTrades(file, options) {
 /* ---- duplicates ---- */
 
 const near = (a, b, tolerance) => Math.abs((Number(a) || 0) - (Number(b) || 0)) <= tolerance;
-const netOf = (t) => (Number(t.profit_loss) || 0) + (Number(t.commission) || 0) + (Number(t.swap) || 0);
+// A row of a file has the gross result in profit_loss, a journal trade
+// the net one (v14.26.0).
+const grossOf = (t) => Number(t.gross_profit_loss ?? t.profit_loss) || 0;
+const netOf = (t) => grossOf(t) + (Number(t.commission) || 0) + (Number(t.swap) || 0);
 const symbolKey = (t) => normalizeSymbolName(t.instrument);
 /** The same trade: same symbol, side, lots and prices within a day (a
  *  different time zone does not hide it), or the same opening minute. */
@@ -326,7 +329,7 @@ export function isSameTrade(a, b) {
   if (a.status !== b.status) return apart < 60e3;
   if (a.status !== 'closed') return apart < 60e3;
   if (a.exit_price && b.exit_price && !near(a.exit_price, b.exit_price, price * 2e-5)) return false;
-  return near(netOf(a), netOf(b), 0.011) || (apart < 60e3 && near(a.profit_loss, b.profit_loss, 0.011));
+  return near(netOf(a), netOf(b), 0.011) || (apart < 60e3 && near(grossOf(a), grossOf(b), 0.011));
 }
 /** true per row that is already in the journal; one journal trade
  *  explains one row only, so two equal partial closes both count. */

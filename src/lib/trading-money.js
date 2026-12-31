@@ -81,7 +81,7 @@ export function tradingBalanceEvents(account, movements, trades, { statusOf, dat
   for (const t of trades) {
     if (!sameId(t.trading_account_id, account.id) || statusOf(t) !== 'closed') continue;
     if (t.profit_loss === null || t.profit_loss === undefined) continue;
-    events.push({ date: dateOf(t), amount: num(t.profit_loss) + num(t.commission) + num(t.swap) });
+    events.push({ date: dateOf(t), amount: num(t.profit_loss) });
   }
   return events.filter((e) => e.amount);
 }

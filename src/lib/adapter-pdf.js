@@ -1288,6 +1288,11 @@ function tradingCards(trading, base) {
       value: drawdown === null ? '-' : fmtMoney(-Math.abs(drawdown), base),
     },
     { label: 'Total trades', value: fmtCount(trading.total_trades) },
+    ...(trading.commission_total || trading.swap_total ? [{
+      label: 'Broker costs',
+      value: fmtMoney((trading.commission_total || 0) + (trading.swap_total || 0), base),
+      sub: 'Commission and swap',
+    }] : []),
     { label: 'Closed trades', value: String(trading.closed_trades ?? 0) },
     { label: 'Open trades', value: String(trading.open_trades ?? 0) },
     { label: 'Pending trades', value: String(trading.pending_trades ?? 0) },

@@ -1858,6 +1858,15 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.26.0 (commission and swap count everywhere)
+
+- FIRST run `supabase/migrations/0043_v14_26_0_trade_sessions.sql` once in the SQL editor, then upload the files. No Edge Function change.
+- Fixed: a trade opened or closed while Sydney and New York are both open (late evening in Europe, in winter) could not be saved or imported (`trades_close_session_v112_check`).
+- The trade form and the "Close trade" form have two fields, Commission (typed as a cost, e.g. 2.10) and Swap (as the broker shows it, minus or plus), and show the net profit / loss while you type. They are hidden for trades from cTrader, whose result is already net.
+- Every trading number is now net of both: the journal list, win or loss, win rate, profit factor, equity curve, risk-to-reward, budgets, home page, report, PDF and the balance. Before, only the balance was. Trades without commission and swap keep their numbers.
+- Analytics, the report and the PDF show "Broker costs", the total of commission and swap, once there are any.
+- The trades CSV has the gross result, commission, swap and the net result; its total is the net one. It can still be imported again.
+
 ## Upgrade to v14.25.0 (trading account in your money, trades from a file)
 
 - FIRST run `supabase/migrations/0042_v14_25_0_trading_money.sql` once in the SQL editor, then upload the files. No Edge Function change.

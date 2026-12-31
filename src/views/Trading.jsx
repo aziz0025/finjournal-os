@@ -20,6 +20,7 @@ import {
 import { createLazyView } from '../components/lazyView.jsx';
 import { ConfirmDelete, CurrencySelect, DateTimeInput, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, NumericInput, Scrollable, SectionHead, toneOf, useQuickAdd, useNotice } from '../components/ui.jsx';
 import { userText } from '../lib/userText.js';
+import { netProfitLoss } from '../lib/compute.js';
 import { ALL_TIME, convertAmount, periodRange, ratesContext, recordedRate } from '../lib/tradeFx.js';
 import { formatMarketDateTime } from '../lib/market.js';
 import { tradeRate } from '../lib/marketRates.js';
@@ -546,6 +547,9 @@ export default function Trading({ user, sub, onSubChange }) {
                   <td className={`num-cell ${toneOf(pnl)}`}>
                     <strong>{pnl == null ? '—' : fmtMoney(pnl, t.currency || base)}</strong>
                     {status === 'open' && pnl != null && <div className="muted small">floating</div>}
+                    {status === 'closed' && Boolean(t.commission || t.swap) && (
+                      <div className="muted small">{`costs ${fmtMoney((t.commission || 0) + (t.swap || 0), t.currency || base)}`}</div>
+                    )}
                     {status === 'closed' && pnl != null && (t.currency || base) !== base && (
                       tradeFxMissing(t, base, fxMissing)
                         ? <div><span className="badge badge-pending fx-warning">FX rate missing — not in {base} totals</span></div>
@@ -620,6 +624,11 @@ export default function Trading({ user, sub, onSubChange }) {
                         : status === 'pending' ? 'Pending'
                           : status === 'cancelled' ? 'Cancelled' : 'Open')}
                       {field('Lot size', t.lot_size ?? '—')}
+                      {status === 'closed' && Boolean(t.commission || t.swap) && (<>
+                        {field('Gross profit / loss', fmtMoney(t.gross_profit_loss, t.currency || base))}
+                        {field('Commission', fmtMoney(t.commission || 0, t.currency || base))}
+                        {field('Swap', fmtMoney(t.swap || 0, t.currency || base))}
+                      </>)}
                       {field('Stop loss / Take profit', `${t.stop_loss ?? '—'} / ${t.take_profit ?? '—'}`)}
                       {field('Risk : reward', t.risk_reward == null ? '—' : `${Number(t.risk_reward).toFixed(2)}R`,
                         (t.mae != null || t.mfe != null) ? `MAE ${t.mae ?? '—'} · MFE ${t.mfe ?? '—'}` : null)}
@@ -757,6 +766,38 @@ function ConfirmAction({ title, body, confirmLabel, danger, onConfirm, onCancel 
   );
 }
 
+/** v14.26.0: commission is typed as a cost (2.10), swap as the broker
+ *  shows it (− paid, + received); the result is the net amount. */
+const costText = (value) => (value === null || value === undefined ? '' : String(Math.abs(value)));
+const commissionValue = (text, before) => {
+  const value = numOrNull(text);
+  // A rebate that came from a file keeps its sign.
+  return value === null ? null : Math.abs(value) * (Number(before) > 0 ? 1 : -1);
+};
+function CostFields({ form, setForm, before, currency }) {
+  const commission = commissionValue(form.commission, before);
+  const swap = numOrNull(form.swap);
+  const net = netProfitLoss(numOrNull(form.profit_loss), commission, swap);
+  return (
+    <>
+      <Field label={`Commission (${currency})`} hint="What the broker charged, e.g. 2.10. Leave it empty if your profit is already net.">
+        <NumericInput min="0" value={form.commission} placeholder="0.00"
+          onChange={(v) => setForm((f) => ({ ...f, commission: v }))} />
+      </Field>
+      <Field label={`Swap (${currency})`} hint="As the broker shows it: minus if you paid, plus if you received.">
+        <NumericInput signed value={form.swap} placeholder="0.00"
+          onChange={(v) => setForm((f) => ({ ...f, swap: v }))} />
+      </Field>
+      {net !== null && Boolean(commission || swap) && (
+        <div className="field" role="status"><span>Net profit / loss</span>
+          <p><strong className={toneOf(net)}>{fmtMoney(net, currency)}</strong>{' '}
+            <span className="muted small">This amount counts everywhere in the app.</span></p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Activate a pending order / close an open trade (transition endpoint). */
 function TransitionModal({ trade, action, base, account, symbols = [], rates = null, timezone, onClose, onDone }) {
   const tz = timezone || browserTimezone();
@@ -764,6 +805,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
   const [form, setForm] = useState({
     opened_at: now, entry_price: trade.entry_price ?? '',
     closed_at: now, exit_price: '', profit_loss: '',
+    commission: costText(trade.commission), swap: trade.swap ?? '',
     close_reason: 'manual_close',
   });
   const [error, setError] = useState('');
@@ -794,7 +836,9 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
   }, [suggestedPnl, pnlTouched]);
   const closeSession = form.closed_at ? sessionForDateTime(form.closed_at, tz) : null;
   const closeResult = derivedResult({
-    status: 'closed', profit_loss: numOrNull(form.profit_loss),
+    status: 'closed',
+    profit_loss: netProfitLoss(numOrNull(form.profit_loss),
+      commissionValue(form.commission, trade.commission), numOrNull(form.swap)),
   });
 
   async function submit(e) {
@@ -813,6 +857,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
           closed_at: form.closed_at ? wallTimeToDate(form.closed_at, tz)?.toISOString() ?? null : null,
           exit_price: numOrNull(form.exit_price),
           profit_loss: numOrNull(form.profit_loss),
+          commission: commissionValue(form.commission, trade.commission), swap: numOrNull(form.swap),
           close_reason: form.close_reason,
         };
       await api(`/trades/${trade.id}/transition`, { method: 'POST', body });
@@ -858,6 +903,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
                 <AutoRateNote symbol={symbol} amount={rawPnl} info={pnlRate} currency={ccy}
                   loading={market.loading} timeZone={tz} />
               </Field>
+              <CostFields form={form} setForm={setForm} before={trade.commission} currency={ccy} />
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>
                   {CLOSE_REASONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
@@ -891,6 +937,7 @@ function TransitionModal({ trade, action, base, account, symbols = [], rates = n
 function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoaded = false, rates = null, timezone, base, onClose, onSaved, onAttachmentsChanged }) {
   const tz = timezone || browserTimezone();
   const isEdit = Boolean(item?.id);
+  const fromCtrader = item?.source === 'ctrader';
   // New trades NEVER preselect a real account — not even the default
   // (v11.1). Like the finance forms they start on "Choose account"
   // and the user picks explicitly; the default is only labelled in
@@ -923,7 +970,9 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
     session_auto: item ? Boolean(item.session_auto) : true,
     mae: item?.mae ?? item?.max_adverse_excursion ?? '',
     mfe: item?.mfe ?? item?.max_favorable_excursion ?? '',
-    profit_loss: item?.profit_loss ?? '',
+    // The form edits the gross result; the costs have their own fields.
+    profit_loss: item?.gross_profit_loss ?? item?.profit_loss ?? '',
+    commission: costText(item?.commission), swap: item?.swap ?? '',
     open_profit_loss: item?.open_profit_loss ?? '',
     currency: item?.currency || base,
     strategy: item?.strategy || '', session: item?.session || 'London',
@@ -953,7 +1002,9 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
   const status = form.status;
   const direction = directionOfOrderType(form.order_type);
   const autoResult = derivedResult({
-    status, profit_loss: numOrNull(form.profit_loss),
+    status,
+    profit_loss: netProfitLoss(numOrNull(form.profit_loss),
+      commissionValue(form.commission, item?.commission), numOrNull(form.swap)),
   });
   const shownResult = status === 'cancelled' ? 'cancel'
     : status === 'closed'
@@ -1095,6 +1146,10 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
         mae: status === 'open' || status === 'closed' ? numOrNull(form.mae) : null,
         mfe: status === 'open' || status === 'closed' ? numOrNull(form.mfe) : null,
         profit_loss: status === 'closed' ? numOrNull(form.profit_loss) : null,
+        // A cTrader result already contains both.
+        ...(status === 'closed' && !fromCtrader ? {
+          commission: commissionValue(form.commission, item?.commission), swap: numOrNull(form.swap),
+        } : {}),
         open_profit_loss: status === 'open' ? numOrNull(form.open_profit_loss) : null,
         currency: form.currency,
         strategy: form.strategy,
@@ -1285,6 +1340,7 @@ function TradeForm({ item, accounts, symbols = [], symbolsError = '', symbolsLoa
                 <AutoRateNote symbol={selectedSymbol} amount={rawPnl} info={pnlRate} currency={form.currency}
                   loading={market.loading} timeZone={tz} />
               </Field>
+              {!fromCtrader && <CostFields form={form} setForm={setForm} before={item?.commission} currency={form.currency} />}
               <Field label="How did it close?">
                 <select value={form.close_reason} onChange={set('close_reason')}>
                   {CLOSE_REASONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}

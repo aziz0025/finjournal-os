@@ -1010,7 +1010,7 @@ export default function TradingTools({ user, analytics, trades, accounts = [], s
                   }))}>
                   {[...new Set([effectivePlanSession, ...SESSIONS,
                     'Sydney–Tokyo overlap', 'Tokyo–London overlap',
-                    'London–New York overlap', 'Off-hours'])].map((s) => (
+                    'London–New York overlap', 'Sydney–New York overlap', 'Off-hours'])].map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>

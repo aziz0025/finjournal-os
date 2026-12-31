@@ -40,7 +40,7 @@ import { getNumberLocale } from './i18n.js';
 import { forexMarketAt, openPart } from './marketHours.js';
 import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.25.0';
+export const APP_VERSION = '14.26.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -961,6 +961,15 @@ function budgetTxContribution(budget, tx, context, fx) {
   return { value: sign * signed };
 }
 
+/** v14.26.0: what a closed trade really brought: the price result plus
+ *  commission and swap (both negative when they were paid). Everywhere
+ *  in the app `profit_loss` is this net amount; `gross_profit_loss` is
+ *  the part without the costs, as it is stored and typed. */
+export function netProfitLoss(gross, commission, swap) {
+  const value = numOrNull(gross);
+  return value === null ? null
+    : Math.round((value + num(commission) + num(swap)) * 1e8) / 1e8 + 0; // never -0
+}
 export function tradeEffectiveDate(trade) {
   const stamp = trade.closed_at || trade.opened_at;
   return stamp ? String(stamp).slice(0, 10) : null;
@@ -1733,6 +1742,7 @@ export function realizedRiskReward(trade) {
 
 export const SESSION_LABELS = ['Sydney', 'Tokyo', 'London', 'New York',
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
+  'Sydney–New York overlap',
   'Off-hours', 'Overlap', 'Other'];
 
 export const sessionLabelAt = (instant) => sessionsAt(instant).primary;
@@ -1827,7 +1837,7 @@ export function tradingAccountPayload(account, movements, trades) {
     const status = tradeStatus(trade);
     if (counts[status] !== undefined) counts[status] += 1;
     if (status === 'closed' && numOrNull(trade.profit_loss) !== null) {
-      closedPnl += num(trade.profit_loss) + num(trade.commission) + num(trade.swap);
+      closedPnl += num(trade.profit_loss); // net of commission and swap
     }
     if (status === 'open') openPnl += num(trade.open_profit_loss);
   }
@@ -1955,6 +1965,9 @@ export function tradeAnalytics(trades, fx, timeZone) {
     else if (num(trade.profit_loss) < 0) { grossLoss += pnlBase; lossPnlCount += 1; }
   }
   const netPnl = included.reduce((sum, row) => sum + row.pnlBase, 0);
+  // Already inside every PnL above; shown so the costs can be seen.
+  const costOf = (key) => included.reduce((sum, { trade, date }) => (num(trade[key])
+    ? sum + fx.toBaseOrNone(num(trade[key]), trade.currency, date) : sum), 0);
 
   const chronological = [...included].sort((a, b) => {
     const stampA = a.trade.closed_at || a.trade.opened_at || '';
@@ -2143,6 +2156,8 @@ export function tradeAnalytics(trades, fx, timeZone) {
     break_even: breakEven,
     cancels: byStatus.cancelled,
     win_rate: decided > 0 ? r2((wins / decided) * 100) : 0,
+    commission_total: r2(costOf('commission')),
+    swap_total: r2(costOf('swap')),
     gross_profit: r2(grossProfit),
     gross_loss: r2(grossLoss),
     net_pnl: r2(netPnl),

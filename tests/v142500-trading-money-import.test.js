@@ -28,7 +28,7 @@ test('v14.25 a transfer is a deposit, a withdrawal and its fee', () => {
   assert.deepEqual(rows.map((r) => [r.kind, r.amount, r.other_key]),
     [['deposit', 100, 'b'], ['withdrawal', 50, 'b'], ['fee', 2, 'b']]);
   const events = tradingBalanceEvents({ id: 't' }, rows, [
-    { trading_account_id: 't', status: 'closed', profit_loss: 10, commission: -1, swap: -1, closed_at: '2026-12-01T10:00:00Z' },
+    { trading_account_id: 't', status: 'closed', profit_loss: 8, commission: -1, swap: -1, closed_at: '2026-12-01T10:00:00Z' },
     { trading_account_id: 't', status: 'open', open_profit_loss: 99 },
   ], { statusOf: tradeStatus, dateOf: tradeEffectiveDate });
   assert.equal(events.reduce((sum, e) => sum + e.amount, 0), 100 - 50 - 2 + 8);
@@ -88,7 +88,7 @@ test('v14.25 MetaTrader HTML: deposits and unfilled orders are no trades', () =>
 test('v14.25 the own trades CSV can be read back', () => {
   const row = {
     instrument: 'EURUSD', direction: 'sell', entry_price: 1.1, exit_price: 1.09, stop_loss: '', take_profit: '',
-    lot_size: 0.5, risk_amount: '', profit_loss: 500, commission: -3, swap: '', currency: 'EUR',
+    lot_size: 0.5, risk_amount: '', gross_profit_loss: 500, commission: -3, swap: '', profit_loss: 497, currency: 'EUR',
     status: 'closed', order_type: 'sell', strategy: '=SUM', session: 'London',
     opened_at: '2026-11-03T10:00:00+00:00', closed_at: '2026-11-03T12:00:00+00:00', emotions: '', notes: 'a; "b"',
   };

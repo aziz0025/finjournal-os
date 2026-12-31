@@ -5,7 +5,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.25.0';
+export const APP_VERSION = '14.26.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -435,6 +435,7 @@ const CSV_HEADER_LABELS = {
   instrument: 'Instrument', entry_price: 'Entry price', exit_price: 'Exit price',
   stop_loss: 'Stop loss', take_profit: 'Take profit', lot_size: 'Lot size',
   risk_amount: 'Risk amount', profit_loss: 'Profit / Loss',
+  gross_profit_loss: 'Gross profit / loss',
   risk_reward: 'Risk-to-reward', strategy: 'Strategy', session: 'Session',
   opened_at: 'Opened', closed_at: 'Closed', emotions: 'Emotions',
   commission: 'Commission', swap: 'Swap', status: 'Status', order_type: 'Order type',
@@ -457,7 +458,9 @@ export function buildCsv(rows) {
       columns.push({ key, header: CSV_DATE_KEYS[key], date: true });
       columns.push({ key, header: `${CSV_DATE_KEYS[key]} (ISO)`, iso: true });
     } else {
-      columns.push({ key, header: csvHeaderLabel(key) });
+      // Next to the gross column (v14.26.0) the result is called net.
+      columns.push({ key, header: key === 'profit_loss' && keys.includes('gross_profit_loss')
+        ? 'Net profit / loss' : csvHeaderLabel(key) });
     }
   }
   const cellText = (row, column) => {
@@ -473,7 +476,7 @@ export function buildCsv(rows) {
         return translateText(value[0].toUpperCase() + value.slice(1));
       }
     }
-    if (['amount', 'profit_loss', 'risk_amount'].includes(column.key)
+    if (['amount', 'profit_loss', 'gross_profit_loss', 'commission', 'swap', 'risk_amount'].includes(column.key)
       && Number.isFinite(Number(value))) {
       return csvMoney(value, column.key === 'amount' ? row.currency : null);
     }
