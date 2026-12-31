@@ -40,7 +40,7 @@ import {
   adherenceSummary, normalizeWorkEntryType, effectivePaid,
   workDurationMinutes, serializeWorkEntry, serializeWorkSettings,
   workSummary, workReport, normalizeSymbolName, displaySymbolName,
-  riskAmountFromSymbol, tradeStatus, tradeResult, tradeEffectiveDate,
+  netProfitLoss, riskAmountFromSymbol, tradeStatus, tradeResult, tradeEffectiveDate,
   tradeRiskReward, sessionLabelAt, marketClock, tradingAccountPayload,
   tradeAnalytics, resolveReportPeriod, recordedPeriod, reportDays, dailyFinanceEntries, buildAiSummary,
   formatMoney,
@@ -1002,7 +1002,9 @@ const mapTrade = (row) => ({
   stop_loss: numOrNull(row.stop_loss), take_profit: numOrNull(row.take_profit),
   lot_size: numOrNull(row.lot_size), risk_amount: numOrNull(row.risk_amount),
   risk_percent: numOrNull(row.risk_percent),
-  profit_loss: numOrNull(row.pnl), open_profit_loss: numOrNull(row.open_pnl),
+  // Net everywhere; the row keeps the gross result and the costs.
+  profit_loss: netProfitLoss(row.pnl, row.commission, row.swap),
+  gross_profit_loss: numOrNull(row.pnl), open_profit_loss: numOrNull(row.open_pnl),
   mae: numOrNull(row.mae), mfe: numOrNull(row.mfe),
   commission: numOrNull(row.commission), swap: numOrNull(row.swap),
   currency: row.currency || 'USD', strategy: row.strategy || '',
@@ -5992,6 +5994,7 @@ function serializeTrade(trade, fx, attachments = []) {
     risk_amount: trade.risk_amount,
     risk_percent: trade.risk_percent ?? null,
     profit_loss: trade.profit_loss === null ? null : r2(trade.profit_loss),
+    gross_profit_loss: trade.gross_profit_loss ?? null,
     open_profit_loss: trade.open_profit_loss === null ? null : r2(trade.open_profit_loss),
     status,
     result: tradeResult(trade),
@@ -6146,9 +6149,10 @@ async function tradeValues(ctx, body, existing = null) {
       ? (isBlank(body.risk_percent) ? null
         : cleanNumber(body.risk_percent, { label: 'Risk percent', min: 0 }))
       : existing?.risk_percent ?? null,
-    profit_loss: has(body, 'profit_loss')
+    // Sent and stored without commission and swap.
+    gross_profit_loss: has(body, 'profit_loss')
       ? (isBlank(body.profit_loss) ? null : cleanNumber(body.profit_loss, { label: 'Profit/loss' }))
-      : existing?.profit_loss ?? null,
+      : existing?.gross_profit_loss ?? null,
     open_profit_loss: has(body, 'open_profit_loss')
       ? (isBlank(body.open_profit_loss) ? null
         : cleanNumber(body.open_profit_loss, { label: 'Open profit/loss' }))
@@ -6188,6 +6192,7 @@ async function tradeValues(ctx, body, existing = null) {
           { label: 'Close reason' }))
       : existing?.close_reason ?? null,
   };
+  values.profit_loss = netProfitLoss(values.gross_profit_loss, values.commission, values.swap);
   if (values.entry_price === null || values.entry_price === undefined) {
     validationError('Please enter the entry price.');
   }
@@ -6225,7 +6230,7 @@ function tradeDbValues(values) {
     lot_size: values.lot_size,
     risk_amount: values.risk_amount,
     risk_percent: values.risk_percent,
-    pnl: values.profit_loss,
+    pnl: values.gross_profit_loss,
     open_pnl: values.open_profit_loss,
     mae: values.mae,
     mfe: values.mfe,
@@ -6418,7 +6423,7 @@ async function tradeTransition(ctx, id, body) {
     merged.status = 'open';
     if (has(body, 'entry_price')) merged.entry_price = tradePrice(body, 'entry_price', 'Entry price');
     merged.opened_at = parseOptional(body?.opened_at, 'Opened date/time') || nowIso;
-    merged.closed_at = null; merged.exit_price = null; merged.profit_loss = null;
+    merged.closed_at = null; merged.exit_price = null; merged.gross_profit_loss = null;
     merged.open_profit_loss = has(body, 'open_profit_loss')
       ? (isBlank(body.open_profit_loss) ? null : num(body.open_profit_loss)) : null;
     merged.result = null; merged.close_reason = null;
@@ -6426,16 +6431,19 @@ async function tradeTransition(ctx, id, body) {
     if (status !== 'pending') validationError('Only a pending trade can be cancelled.');
     merged.status = 'cancelled';
     merged.closed_at = null; merged.exit_price = null;
-    merged.profit_loss = null; merged.open_profit_loss = null;
+    merged.gross_profit_loss = null; merged.open_profit_loss = null;
     merged.result = 'cancel'; merged.close_reason = null; merged.close_session = null;
   } else if (action === 'close') {
     if (status !== 'open') validationError('Only an open trade can be closed.');
     merged.status = 'closed';
     if (has(body, 'profit_loss')) {
-      merged.profit_loss = isBlank(body.profit_loss) ? null : num(body.profit_loss);
+      merged.gross_profit_loss = isBlank(body.profit_loss) ? null : num(body.profit_loss);
     }
-    if (merged.profit_loss === null) {
+    if (merged.gross_profit_loss === null) {
       validationError('Please enter the profit/loss to close this trade.');
+    }
+    for (const [key, label] of [['commission', 'Commission'], ['swap', 'Swap']]) {
+      if (has(body, key)) merged[key] = isBlank(body[key]) ? null : cleanNumber(body[key], { label });
     }
     merged.closed_at = parseOptional(body?.closed_at, 'Closed date/time') || nowIso;
     if (has(body, 'exit_price')) merged.exit_price = tradePrice(body, 'exit_price', 'Exit price');
@@ -6462,7 +6470,7 @@ async function tradeTransition(ctx, id, body) {
     merged.status = 'open';
     if (has(body, 'entry_price')) merged.entry_price = tradePrice(body, 'entry_price', 'Entry price');
     if (has(body, 'opened_at')) merged.opened_at = parseOptional(body.opened_at, 'Opened date/time') || merged.opened_at;
-    merged.closed_at = null; merged.exit_price = null; merged.profit_loss = null;
+    merged.closed_at = null; merged.exit_price = null; merged.gross_profit_loss = null;
     merged.open_profit_loss = has(body, 'open_profit_loss')
       ? (isBlank(body.open_profit_loss) ? null : num(body.open_profit_loss)) : null;
     merged.result = null; merged.close_reason = null; merged.close_session = null;
@@ -6474,6 +6482,7 @@ async function tradeTransition(ctx, id, body) {
     merged.close_session = isBlank(body.close_session) ? null
       : cleanEnum(body.close_session, SESSION_LABELS, { label: 'Close session' });
   }
+  merged.profit_loss = netProfitLoss(merged.gross_profit_loss, merged.commission, merged.swap);
   validateTradeState(merged);
   const symbol = await resolveSymbol(ctx, merged.instrument, merged.symbol_id);
   if (symbol) merged.symbol_id = symbol.id;
@@ -6710,6 +6719,8 @@ async function aiChat(ctx, body) {
     pending_trades: analytics.pending_trades,
     win_rate: analytics.win_rate,
     net_pnl: analytics.net_pnl,
+    commission_total: analytics.commission_total,
+    swap_total: analytics.swap_total,
     profit_factor: analytics.profit_factor,
     max_drawdown: analytics.max_drawdown,
     average_risk_reward: analytics.average_risk_reward,

@@ -282,7 +282,8 @@ export default function Reports({ user, modules }) {
         const rows = asList(await api('/trades?limit=all')).filter((t) => inRange(tradeEffectiveDate(t))).map((t) => ({
           instrument: t.instrument, direction: t.direction, entry_price: t.entry_price ?? '', exit_price: t.exit_price ?? '',
           stop_loss: t.stop_loss ?? '', take_profit: t.take_profit ?? '', lot_size: t.lot_size ?? '', risk_amount: t.risk_amount ?? '',
-          profit_loss: t.profit_loss ?? '', commission: t.commission ?? '', swap: t.swap ?? '',
+          gross_profit_loss: t.gross_profit_loss ?? '', commission: t.commission ?? '', swap: t.swap ?? '',
+          profit_loss: t.profit_loss ?? '',
           currency: t.currency || base, status: t.status, order_type: t.order_type, risk_reward: t.risk_reward ?? '',
           strategy: t.strategy || '', session: t.session || '', opened_at: t.opened_at || '', closed_at: t.closed_at || '',
           emotions: t.emotions || '', notes: t.notes || '',
@@ -675,6 +676,12 @@ export default function Reports({ user, modules }) {
                 <Stat accent="trading" label="Average RR" value={trd.average_rr == null ? '—' : `${fmtNumber(trd.average_rr)}R`} />
                 <Stat accent="expense" label="Max drawdown" value={trd.max_drawdown == null ? '—' : fmtMoney(-Math.abs(Number(trd.max_drawdown) || 0), base)} tone={Number(trd.max_drawdown) > 0 ? 'neg' : ''} />
                 <Stat accent="trading" label="Total trades" value={trd.total_trades ?? 0} />
+                {Boolean(trd.commission_total || trd.swap_total) && (
+                  <Stat accent="expense" label="Broker costs"
+                    value={fmtMoney((trd.commission_total || 0) + (trd.swap_total || 0), base)}
+                    tone={toneOf((trd.commission_total || 0) + (trd.swap_total || 0))}
+                    sub="Commission and swap, already in the net PnL" />
+                )}
                 <Stat accent="saving" label="Closed trades" value={trd.closed_trades ?? 0} />
                 {(() => {
                   const sc = tradeStatusCounts(trd);

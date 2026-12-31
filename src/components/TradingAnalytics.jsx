@@ -266,6 +266,12 @@ export default function TradingAnalytics({ analytics, trades, base }) {
             sub={`${resultCounts.breakEven} break-even`} />
           <Stat accent="expense" label="Losses" value={resultCounts.loss} tone="neg"
             sub={`${countLabel(resultCounts.cancel, 'cancel')} (excluded from win rate)`} />
+          {Boolean(analytics.commission_total || analytics.swap_total) && (
+            <Stat accent="expense" label="Broker costs"
+              value={fmtMoney((analytics.commission_total || 0) + (analytics.swap_total || 0), base)}
+              tone={toneOf((analytics.commission_total || 0) + (analytics.swap_total || 0))}
+              sub={`Commission ${fmtMoney(analytics.commission_total || 0, base)} · Swap ${fmtMoney(analytics.swap_total || 0, base)} · already in the net PnL`} />
+          )}
         </div>
       )}
 
