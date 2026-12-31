@@ -276,7 +276,7 @@ export function restoreNaturalKey(collectionKey, values) {
 export const RESTORE_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const SESSIONS = ['Sydney', 'Tokyo', 'London', 'New York',
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
-  'Off-hours', 'Overlap', 'Other'];
+  'Sydney–New York overlap', 'Off-hours', 'Overlap', 'Other'];
 
 const numOr = (v, fallback = null) => {
   if (v === null || v === undefined || v === '') return fallback;
@@ -349,6 +349,7 @@ function sessionLabel(v, fallback) {
     'sydney tokyo overlap': 'Sydney–Tokyo overlap',
     'tokyo london overlap': 'Tokyo–London overlap',
     'london new york overlap': 'London–New York overlap',
+    'sydney new york overlap': 'Sydney–New York overlap',
     'new york': 'New York', ny: 'New York', asia: 'Tokyo', asian: 'Tokyo',
     europe: 'London', european: 'London', us: 'New York', american: 'New York',
     'off hours': 'Off-hours', off: 'Off-hours', closed: 'Off-hours',

@@ -1742,6 +1742,7 @@ export function realizedRiskReward(trade) {
 
 export const SESSION_LABELS = ['Sydney', 'Tokyo', 'London', 'New York',
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
+  'Sydney–New York overlap',
   'Off-hours', 'Overlap', 'Other'];
 
 export const sessionLabelAt = (instant) => sessionsAt(instant).primary;

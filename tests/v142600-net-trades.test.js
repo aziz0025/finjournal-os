@@ -3,8 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  FxContext, netProfitLoss, tradeAnalytics, tradeResult, tradingAccountPayload,
+  FxContext, SESSION_LABELS, netProfitLoss, sessionLabelAt, tradeAnalytics, tradeResult, tradingAccountPayload,
 } from '../src/lib/compute.js';
+import { SESSION_NAMES } from '../src/lib/sessions.js';
+import { sanitizeRestoreRow } from '../src/lib/restore-sanitize.js';
 import { buildCsv } from '../src/utils.js';
 import { isSameTrade, readTradeFile, readTrades } from '../src/lib/trade-import.js';
 
@@ -67,4 +69,17 @@ test('stored and sent as gross; a cTrader result is never reduced twice', () => 
   const view = read('src/views/Trading.jsx');
   assert.match(view, /!fromCtrader && <CostFields/);
   assert.match(view, /status === 'closed' && !fromCtrader \?/);
+});
+
+test('every session the clock can name is accepted by the app and the table', () => {
+  const sql = read('supabase/migrations/0043_v14_26_0_trade_sessions.sql');
+  const seen = new Set();
+  for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 9e5) seen.add(sessionLabelAt(new Date(t)));
+  assert.ok(seen.has('Sydney–New York overlap'));
+  for (const name of [...seen, ...SESSION_LABELS]) {
+    assert.ok(SESSION_LABELS.includes(name), name);
+    assert.ok(SESSION_NAMES.includes(name), name);
+    assert.equal(sql.split(`'${name}'`).length, 3, `${name} in both checks`);
+    assert.equal(sanitizeRestoreRow('trades', { session: name }).session, name);
+  }
 });

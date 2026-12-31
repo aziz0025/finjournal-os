@@ -5111,4 +5111,5 @@ export const I18N_ENTRIES_DE = [
   ["costs {0}", "Kosten {0}"],
   ["This amount counts everywhere in the app.", "Dieser Betrag zählt überall in der App."],
   ["What the broker charged, e.g. 2.10. Leave it empty if your profit is already net.", "Was der Broker berechnet hat, z. B. 2,10. Leer lassen, wenn Ihr Gewinn bereits netto ist."],
+  ["Sydney–New York overlap", "Sydney–New-York-Überschneidung"],
 ];

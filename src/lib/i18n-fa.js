@@ -5111,4 +5111,5 @@ export const I18N_ENTRIES_FA = [
   ["costs {0}", "هزینه {0}"],
   ["This amount counts everywhere in the app.", "این مبلغ در همه جای اپ حساب می‌شود."],
   ["What the broker charged, e.g. 2.10. Leave it empty if your profit is already net.", "مبلغی که بروکر گرفته، مثلاً 2.10. اگر سود شما از قبل خالص است، خالی بگذارید."],
+  ["Sydney–New York overlap", "هم‌پوشانی سیدنی–نیویورک"],
 ];

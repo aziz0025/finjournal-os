@@ -1,7 +1,7 @@
 FinJournal OS SITE edition v14.26.0 — GitHub upload list
 Commission and swap count everywhere
 
-No SQL and no Edge Function change. Upload the files below.
+First run supabase/migrations/0043_v14_26_0_trade_sessions.sql in the SQL editor. No Edge Function change. Then upload the files below.
 
 README.md
 UPLOAD-LIST-v14.26.0.txt
@@ -12,17 +12,21 @@ public/sw.js
 public/version.json
 src/api.js
 src/components/TradingAnalytics.jsx
+src/components/TradingTools.jsx
 src/lib/adapter-pdf.js
 src/lib/compute.js
 src/lib/i18n-de.js
 src/lib/i18n-fa.js
 src/lib/money.js
+src/lib/restore-sanitize.js
+src/lib/sessions.js
 src/lib/trade-import.js
 src/lib/trading-money.js
 src/styles.css
 src/utils.js
 src/views/Reports.jsx
 src/views/Trading.jsx
+supabase/migrations/0043_v14_26_0_trade_sessions.sql
 tests/parity.test.js
 tests/v121.test.js
 tests/v126-frontend.test.js

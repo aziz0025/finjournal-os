@@ -37,6 +37,7 @@ export const SESSION_DEFS = [
 ];
 export const SESSION_NAMES = [...SESSION_DEFS.map((s) => s.name),
   'Sydney–Tokyo overlap', 'Tokyo–London overlap', 'London–New York overlap',
+  'Sydney–New York overlap',
   'Off-hours', 'Overlap', 'Other'];
 
 const pad = (n) => String(n).padStart(2, '0');
