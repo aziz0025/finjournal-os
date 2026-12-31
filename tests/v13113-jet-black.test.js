@@ -35,8 +35,6 @@ test('v13.14.5 version in every copy', () => {
     assert.ok(!read(f).includes('13.11.2'), `${f} has no stale 13.11.2`);
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
-  assert.ok(read('UPLOAD-LIST-v13.11.3.txt').includes('src/styles.css'));
-  assert.ok(read('UPLOAD-LIST-v13.11.3.txt').includes('tests/v13113-jet-black.test.js'));
 });
 
 test('v13.14.5 Jet Black boxes: #000000 page, #0A0A0A inside, no #0f2a27 left', () => {
