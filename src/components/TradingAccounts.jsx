@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, asList, describeError } from '../api.js';
-import { fmtDate, fmtMoney, humanLabel, numOrNull, today } from '../utils.js';
+import { countLabel, fmtDate, fmtMoney, humanLabel, numOrNull, today } from '../utils.js';
 import {
   ACCOUNT_PLATFORMS, ACCOUNT_TYPES, LEVERAGE_PRESETS, MOVEMENT_KINDS,
   accountLabel, fmtGrowthPct, fmtLeverage, movementKindLabel, movementSignedAmount,
 } from '../tradingMeta.js';
 import { ConfirmDelete, CurrencySelect, DateInput, Empty, ErrorBox, Field, Icon, Loading, Modal, toneOf, NumericInput } from './ui.jsx';
 import { userText } from '../lib/userText.js';
+import { automaticInTotal } from '../lib/compute.js';
+import { tradingKey } from '../lib/trading-money.js';
 
 /**
  * Trading -> Accounts (v9.1). Manual records of your broker accounts:
@@ -153,6 +155,8 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                 </div>
 
                 <p className="acct-counts">
+                  <span className={`badge ${a.counts_in_total ? 'badge-receive' : ''}`}>
+                    {a.counts_in_total ? 'In your total balance' : 'Not in your total balance'}</span>
                   <span className="badge badge-pending">{counts.pending ?? 0} pending</span>
                   <span className="badge badge-open">{counts.open ?? 0} open</span>
                   <span className="badge badge-closed">{counts.closed ?? 0} closed</span>
@@ -166,6 +170,10 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
                 )}
 
                 <div className="acct-actions">
+                  {!a.archived && (
+                    <button type="button" className="btn btn-gold btn-sm" disabled={busy}
+                      onClick={() => setMovementsFor({ ...a, transfer: true })}>Transfer money</button>
+                  )}
                   <button type="button" className="btn btn-ghost btn-sm" disabled={busy}
                     onClick={() => setMovementsFor(a)}>Movements</button>
                   {!a.is_default && !a.archived && (
@@ -220,7 +228,9 @@ export default function TradingAccounts({ accounts, accountsError, baseCurrency,
       )}
       {deleting && (
         <ConfirmDelete name={userText(accountLabel(deleting))}
-          note="The account record and its money movements are deleted. Archiving keeps the record if you may need it again. This cannot be undone."
+          note={deleting.transfers_count > 0
+            ? `Its ${countLabel(deleting.transfers_count, 'transfer')} with your other accounts will be deleted too, so the balance of those accounts changes. Archive this account instead to keep everything. This cannot be undone.`
+            : 'The account record and its money movements are deleted. Archiving keeps the record if you may need it again. This cannot be undone.'}
           onCancel={() => setDeleting(null)}
           onConfirm={async () => {
             const deletedId = deleting.id;
@@ -261,7 +271,9 @@ function AccountForm({ item, baseCurrency, onClose, onSaved }) {
     initial_balance: item?.initial_balance ?? '',
     notes: item?.notes || '',
     is_default: Boolean(item?.is_default),
+    in_total: item?.in_total_balance ?? null, // null = automatic
   }));
+  const inTotal = form.in_total ?? automaticInTotal(form.account_type);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setForm({ ...form, [k]: e?.target ? e.target.value : e });
@@ -289,6 +301,7 @@ function AccountForm({ item, baseCurrency, onClose, onSaved }) {
         initial_balance: numOrNull(form.initial_balance) ?? 0,
         notes: form.notes,
         is_default: form.is_default,
+        ...(form.in_total === (item?.in_total_balance ?? null) ? {} : { in_total_balance: form.in_total }),
       };
       await api(isEdit ? `/trading-accounts/${item.id}` : '/trading-accounts',
         { method: isEdit ? 'PUT' : 'POST', body });
@@ -354,6 +367,11 @@ function AccountForm({ item, baseCurrency, onClose, onSaved }) {
             onChange={(e) => setForm({ ...form, is_default: e.target.checked })} />
           Set as default account (labelled in account lists; the planner preselects it — the trade form still asks you to choose)
         </label>
+        <label className="check-row" style={{ marginTop: 12 }}>
+          <input type="checkbox" checked={inTotal}
+            onChange={(e) => setForm({ ...form, in_total: e.target.checked })} />
+          Count this account in my total balance in Finance and on Home (leave it off for demo and prop accounts)
+        </label>
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Cancel</button>
           <button className="btn btn-gold" disabled={busy}>
@@ -372,7 +390,22 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
   const [editing, setEditing] = useState(null); // movement being edited
   const [deleting, setDeleting] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ kind: 'deposit', amount: '', date: today(), note: '' });
+  const [banks, setBanks] = useState([]); // the user's accounts in Finance
+  const [form, setForm] = useState({ kind: 'deposit', amount: '', date: today(), note: '', other: '', otherAmount: '' });
+  useEffect(() => {
+    api('/accounts').then((rows) => {
+      const list = asList(rows).filter((a) => !a.archived);
+      setBanks(list);
+      if (account.transfer && list.length) {
+        setForm((f) => (f.other ? f : { ...f, other: String((list.find((a) => a.is_default) || list[0]).id) }));
+      }
+    }).catch(() => setBanks([])); // Finance switched off for this user
+  }, [account.id, account.transfer]);
+  // Deposit and withdrawal can move money from or to another account.
+  const linkable = ['deposit', 'withdrawal'].includes(form.kind)
+    && banks.length > 0 && (!editing || Boolean(editing.transfer_id));
+  const bank = linkable ? banks.find((a) => String(a.id) === String(form.other)) || null : null;
+  const cross = bank && bank.currency !== ccy;
 
   const load = useCallback(async () => {
     setError('');
@@ -390,11 +423,12 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
     setForm({
       kind: m.kind || 'deposit', amount: m.amount ?? '',
       date: String(m.date || today()).slice(0, 10), note: m.note || '',
+      other: m.other_key || '', otherAmount: m.other_amount ?? '',
     });
   }
   function resetForm() {
     setEditing(null);
-    setForm({ kind: 'deposit', amount: '', date: today(), note: '' });
+    setForm({ kind: 'deposit', amount: '', date: today(), note: '', other: '', otherAmount: '' });
   }
 
   async function submit(e) {
@@ -409,10 +443,33 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
       setError('Enter a positive amount — the kind decides whether money moves in or out.');
       return;
     }
+    const otherAmount = cross ? numOrNull(form.otherAmount) : null;
+    if (cross && !(otherAmount > 0)) {
+      setError(`Enter the amount in ${bank.currency} too: the two accounts have different currencies.`);
+      return;
+    }
+    if (editing?.transfer_id && !bank) {
+      setError('Choose the other account of this transfer.');
+      return;
+    }
     setBusy(true); setError('');
     try {
-      const body = { kind: form.kind, amount, date: form.date || today(), note: form.note };
-      await api(editing
+      const date = form.date || today();
+      const body = { kind: form.kind, amount, date, note: form.note };
+      if (bank) {
+        // One transfer: both balances change together.
+        const incoming = form.kind === 'deposit';
+        const sent = incoming ? (otherAmount ?? amount) : amount;
+        await api(editing ? `/transfers/${editing.transfer_id}` : '/transfers', {
+          method: editing ? 'PUT' : 'POST',
+          body: {
+            from_account_id: incoming ? bank.id : tradingKey(account.id),
+            to_account_id: incoming ? tradingKey(account.id) : bank.id,
+            amount: sent, to_amount: cross ? (incoming ? amount : otherAmount) : null,
+            exchange_rate: null, date, description: form.note,
+          },
+        });
+      } else await api(editing
         ? `/trading-accounts/${account.id}/movements/${editing.id}`
         : `/trading-accounts/${account.id}/movements`,
       { method: editing ? 'PUT' : 'POST', body });
@@ -431,14 +488,34 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
         They update this account's balance and growth. Amounts are in {ccy};
         only adjustments may be negative.
       </p>
+      {banks.length > 0 && (
+        <p className="muted small" style={{ marginBottom: 16, lineHeight: 1.55 }}>
+          Choose one of your accounts for a deposit or withdrawal, and its balance in Finance changes too.
+          Such a transfer is never counted as income or expense.
+        </p>
+      )}
       <ErrorBox message={error} onRetry={load} />
       <form onSubmit={submit} aria-busy={busy || undefined} className={busy ? 'movements-form is-busy' : 'movements-form'}>
         <div className="form-grid">
           <Field label="Kind">
             <select value={form.kind} disabled={busy} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
-              {MOVEMENT_KINDS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+              {MOVEMENT_KINDS.filter(([v]) => !editing?.transfer_id || ['deposit', 'withdrawal'].includes(v)).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
             </select>
           </Field>
+          {linkable && (
+            <Field label={form.kind === 'deposit' ? 'From account' : 'To account'}>
+              <select value={form.other} disabled={busy} onChange={(e) => setForm({ ...form, other: e.target.value })}>
+                {!editing && <option value="">None of my accounts</option>}
+                {banks.map((a) => <option key={a.id} value={a.id}>{`${userText(a.name)} (${a.currency})`}</option>)}
+              </select>
+            </Field>
+          )}
+          {cross && (
+            <Field label={form.kind === 'deposit' ? `Amount sent (${bank.currency})` : `Amount received (${bank.currency})`}>
+              <NumericInput min="0" required disabled={busy} value={form.otherAmount}
+                onChange={(v) => setForm({ ...form, otherAmount: v })} />
+            </Field>
+          )}
           <Field label={`Amount (${ccy})`}>
             <NumericInput signed required disabled={busy} value={form.amount}
               onChange={(v) => setForm({ ...form, amount: v })}
@@ -475,15 +552,18 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
                 return (
                   <tr key={m.id}>
                     <td className="movements-date date-cell" data-label="Date">{fmtDate(m.date)}</td>
-                    <td className="movements-kind" data-label="Kind"><span className={`badge badge-movement-${m.kind}`}>{movementKindLabel(m.kind)}</span></td>
+                    <td className="movements-kind" data-label="Kind"><span className={`badge badge-movement-${m.kind}`}>{movementKindLabel(m.kind)}</span>
+                      {m.transfer_id && <div className="muted small">{m.transfer_fee ? 'Transfer fee' : `${m.kind === 'deposit' ? 'From' : 'To'}: ${userText(banks.find((a) => String(a.id) === String(m.other_key))?.name || 'another account')}`}</div>}</td>
                     <td className={`amount-cell ${toneOf(signed)}`} data-label="Amount">
                       <strong>{signed > 0 ? '+' : ''}{fmtMoney(signed, ccy)}</strong>
                     </td>
                     <td className="small movements-note" data-label="Note">{userText(m.note) || '—'}</td>
-                    <td className="movements-actions actions-cell" data-label=""><span className="row row-actions">
-                      <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => startEdit(m)}>Edit</button>
+                    <td className="movements-actions actions-cell" data-label="">{!m.transfer_fee && <span className="row row-actions">
+                      {!String(m.other_key || '').startsWith('trading:') && (
+                        <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => startEdit(m)}>Edit</button>
+                      )}
                       <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setDeleting(m)}>Delete</button>
-                    </span></td>
+                    </span>}</td>
                   </tr>
                 );
               })}</tbody>
@@ -497,10 +577,11 @@ function MovementsPanel({ account, baseCurrency, onClose, onChanged }) {
       {deleting && (
         <ConfirmDelete
           name={`${movementKindLabel(deleting.kind)} of ${fmtMoney(Math.abs(Number(deleting.amount) || 0), ccy)}`}
+          note={deleting.transfer_id ? 'This is a transfer: the balance of the other account goes back too.' : undefined}
           onCancel={() => setDeleting(null)}
           onConfirm={async () => {
-            await api(`/trading-accounts/${account.id}/movements/${deleting.id}`,
-              { method: 'DELETE' });
+            await api(deleting.transfer_id ? `/transfers/${deleting.transfer_id}`
+              : `/trading-accounts/${account.id}/movements/${deleting.id}`, { method: 'DELETE' });
             setDeleting(null);
             if (editing?.id === deleting.id) resetForm();
             await load();

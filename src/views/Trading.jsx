@@ -36,6 +36,8 @@ const TradingAnalytics = createLazyView(
   () => import('../components/TradingAnalytics.jsx')).Component;
 const TradingTools = createLazyView(
   () => import('../components/TradingTools.jsx')).Component;
+const TradeImport = createLazyView(
+  () => import('../components/TradeImport.jsx')).Component;
 const AttachmentsPanel = createLazyView(
   () => import('../components/Attachments.jsx'),
   { exportName: 'AttachmentsPanel' }).Component;
@@ -182,6 +184,7 @@ export default function Trading({ user, sub, onSubChange }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useNotice();
   const [editing, setEditing] = useState(null);
+  const [importing, setImporting] = useState(false);
   useQuickAdd('trade', () => setEditing({ item: null }));
   const [deleting, setDeleting] = useState(null);
   const [transition, setTransition] = useState(null); // {trade, action: activate|close}
@@ -398,6 +401,7 @@ export default function Trading({ user, sub, onSubChange }) {
       <div className="page-head row">
         <div><h2>Trading Journal</h2><p>Manual Forex journal with trading accounts, analytics and tools for position sizing, risk planning and trade checklists.</p></div>
         <span className="spacer" />
+        <button className="btn btn-ghost" onClick={() => setImporting(true)}><Icon name="upload" size={16} />Import trades</button>
         <button className="btn btn-gold" onClick={() => setEditing({ item: null })}><Icon name="plus" size={16} />Log trade</button>
       </div>
       <ErrorBox message={error} onRetry={() => load()} />
@@ -701,6 +705,10 @@ export default function Trading({ user, sub, onSubChange }) {
             throw e;
           }
         }} />}
+      {importing && (
+        <TradeImport accounts={accounts} symbols={symbols} user={user}
+          onClose={() => setImporting(false)} onImported={() => load(true)} />
+      )}
       {gallery && (
         <AttachmentLightbox tradeId={gallery.trade.id} items={gallery.items} index={gallery.index}
           onIndex={(index) => setGallery((g) => ({ ...g, index }))}

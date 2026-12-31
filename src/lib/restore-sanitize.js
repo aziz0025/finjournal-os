@@ -55,11 +55,11 @@ export const RESTORE_TABLE_COLUMNS = {
   debts: ['id','user_id','name','counterparty','direction','kind','amount','paid_amount','currency','due_date','notes','account_id','start_date','record_only','opening_transaction_id','status'],
   categories: ['id','user_id','name','type_key','subtype_id','parent_id','color','icon','archived','sort_order'],
   transactions: ['id','user_id','account_id','category_id','type_id','subtype_id','type_key','direction','goal_id','debt_id','debt_event','amount','currency','occurred_on','description','notes','note'],
-  transfers: ['id','user_id','from_account_id','to_account_id','category_id','from_amount','to_amount','rate','fee','occurred_on','description','note'],
+  transfers: ['id','user_id','from_account_id','to_account_id','from_trading_account_id','to_trading_account_id','category_id','from_amount','to_amount','rate','fee','occurred_on','description','note'],
   budgets: ['id','user_id','category_id','month','amount','currency','kind','name','period_type','year','period_start','period_end','type_id','subtype_id','account_id','goal_id','debt_id','archived','notes','alert_threshold','capital_amount','max_risk_percent','daily_loss_limit','weekly_loss_limit'],
   plans: ['id','user_id','kind','name','period_type','month','year','period_start','period_end','planned_amount','currency','type_id','subtype_id','category_id','account_id','notes','archived'],
   plan_links: ['id','user_id','plan_id','transaction_id'],
-  trading_accounts: ['id','user_id','broker_name','account_number','account_type','platform','server_name','currency','leverage','initial_balance','notes','is_default','archived'],
+  trading_accounts: ['id','user_id','broker_name','account_number','account_type','platform','server_name','currency','leverage','initial_balance','notes','is_default','archived','in_total_balance'],
   trading_cash_movements: ['id','user_id','trading_account_id','kind','amount','occurred_on','note'],
   trading_symbols: ['id','user_id','name','contract_size','pip_size','pip_value_per_lot','digits','currency','archived','sort_order'],
   trades: ['id','user_id','trading_account_id','instrument','symbol_id','risk_auto','session_auto','direction','order_type','entry_price','exit_price','stop_loss','take_profit','lot_size','risk_amount','risk_percent','pnl','open_pnl','status','result','close_reason','mae','mfe','currency','strategy','session','close_session','opened_at','closed_at','notes','emotions','source','commission','swap'],
@@ -428,6 +428,11 @@ export function sanitizeRestoreRow(collectionKey, values) {
     }
     case 'transfers': {
       if (values.from_account_id && values.from_account_id === values.to_account_id) return null;
+      // Exactly one account per side: the money account wins.
+      if (values.from_account_id) values.from_trading_account_id = null;
+      if (values.to_account_id) values.to_trading_account_id = null;
+      if (values.from_trading_account_id
+        && values.from_trading_account_id === values.to_trading_account_id) return null;
       const from = numOr(values.from_amount, 0);
       values.from_amount = from === 0 ? 0.01 : Math.abs(from);
       const to = numOr(values.to_amount, null);
@@ -488,6 +493,8 @@ export function sanitizeRestoreRow(collectionKey, values) {
       values.initial_balance = numOr(values.initial_balance, 0);
       values.is_default = boolOr(values.is_default);
       values.archived = boolOr(values.archived);
+      // null = automatic; anything but a real yes/no becomes automatic.
+      if (typeof values.in_total_balance !== 'boolean') values.in_total_balance = null;
       break;
     case 'trading_cash_movements':
       values.kind = pick(values.kind, ['deposit', 'withdrawal', 'bonus', 'fee', 'adjustment'],

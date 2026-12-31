@@ -5,7 +5,7 @@ import {
   getLanguage, getLocale, getNumberLocale, shortMonthName, shortMonthYear, translateText,
 } from './lib/i18n.js';
 
-export const APP_VERSION = '14.24.0';
+export const APP_VERSION = '14.25.0';
 export { parseNumber };
 export const CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 const CRYPTO = CRYPTO_DECIMALS;
@@ -437,6 +437,7 @@ const CSV_HEADER_LABELS = {
   risk_amount: 'Risk amount', profit_loss: 'Profit / Loss',
   risk_reward: 'Risk-to-reward', strategy: 'Strategy', session: 'Session',
   opened_at: 'Opened', closed_at: 'Closed', emotions: 'Emotions',
+  commission: 'Commission', swap: 'Swap', status: 'Status', order_type: 'Order type',
 };
 const CSV_DATE_KEYS = { date: 'Date', opened_at: 'Opened', closed_at: 'Closed' };
 const csvHeaderLabel = (key) => CSV_HEADER_LABELS[key]
@@ -463,7 +464,8 @@ export function buildCsv(rows) {
     const value = row[column.key];
     if (value === null || value === undefined || value === '') return '';
     if (column.date) return fmtDate(value) === '—' ? '' : fmtDate(value);
-    if (column.iso) return String(value).slice(0, 10);
+    // With the time of day (UTC), so the file can be imported again.
+    if (column.iso) return String(value).replace(/(T\d\d:\d\d:\d\d)[.\d]*(?:Z|\+00:00)$/, '$1Z');
     if (column.key === 'direction') {
       if (value === 'receive') return translateText('Receive (+)');
       if (value === 'payment') return translateText('Payment (-)');

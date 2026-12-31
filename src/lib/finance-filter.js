@@ -420,14 +420,18 @@ export function transferSideAmounts(transfer, filterInput, accountsById) {
   const filter = normalizeFinanceFilter(filterInput);
   const sideSelected = (accountId) => !filter.accountIds.length
     || filter.accountIds.some((id) => sameFinanceId(accountId, id));
+  // A trading account outside the total balance is not the user's money
+  // here, so its side is left out (v14.25.0).
+  const fromSelected = transfer?.from_in_total !== false && sideSelected(transfer?.from_account_id);
+  const toSelected = transfer?.to_in_total !== false && sideSelected(transfer?.to_account_id);
   return {
-    fromSelected: sideSelected(transfer?.from_account_id),
-    toSelected: sideSelected(transfer?.to_account_id),
-    receive: sideSelected(transfer?.to_account_id) ? {
+    fromSelected,
+    toSelected,
+    receive: toSelected ? {
       amount: num(transfer?.to_amount ?? transfer?.amount),
       currency: accountCurrency(accountsById, transfer?.to_account_id, transfer?.to_currency),
     } : null,
-    payment: sideSelected(transfer?.from_account_id) ? {
+    payment: fromSelected ? {
       amount: num(transfer?.amount) + num(transfer?.fee),
       currency: accountCurrency(accountsById, transfer?.from_account_id, transfer?.from_currency),
     } : null,

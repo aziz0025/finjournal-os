@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v14.25.0 (trading account in your money, trades from a file)
+
+- FIRST run `supabase/migrations/0042_v14_25_0_trading_money.sql` once in the SQL editor, then upload the files. No Edge Function change.
+- A transfer can go from or to a trading account (Trading > Accounts > Transfer money, or the transfer form in Finance). It stays one entry: the trading side is read from it as a deposit or withdrawal, so both balances always agree. It is never income or expense.
+- Trading accounts count in the total balance, the balance chart and the report, with their closed balance (no floating result). Demo and prop accounts do not, unless the box in the account form is ticked. While a Finance filter is active they are left out.
+- Deleting a trading account deletes its transfers too; the question before says so.
+- Trading > Import trades reads a cTrader history (CSV), a MetaTrader 4/5 report (HTML or CSV), most broker CSV files and the trades CSV of this app. Every trade is shown first, trades already in the journal are not ticked, unreadable rows are listed with their line, and an import can be undone.
+- The trades CSV now also has the time of day, commission, swap, status and order type.
+- Fixed: creating or restoring a personal backup failed since v13.21.1 (work settings have no id column).
+
 ## Upgrade to v14.24.0 (Trading follows cTrader every 10 seconds)
 
 - FIRST deploy the Edge Function `ctrader-link` again (Verify JWT stays OFF) and run `supabase/migrations/0041_v14_24_0_ctrader_live.sql` once in the SQL editor, then upload the files.
