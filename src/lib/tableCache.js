@@ -19,7 +19,9 @@ const UNTOUCHED = {
   transactions: TRADE_TABLES, transfers: TRADE_TABLES, goals: TRADE_TABLES,
   debts: TRADE_TABLES, accounts: TRADE_TABLES, categories: TRADE_TABLES,
   finance: TRADE_TABLES,
-  trades: FINANCE_TABLES, trading: FINANCE_TABLES, 'trading-accounts': FINANCE_TABLES,
+  trades: FINANCE_TABLES, trading: FINANCE_TABLES, 
+  // Deleting a trading account deletes its transfers (v14.25.0).
+  'trading-accounts': ['transactions'],
   budgets: [...FINANCE_TABLES, ...TRADE_TABLES],
   planning: [...FINANCE_TABLES, ...TRADE_TABLES],
   work: [...FINANCE_TABLES, ...TRADE_TABLES],

@@ -103,6 +103,10 @@ import {
 import { tableCache, tablesUntouchedBy } from './lib/tableCache.js';
 import { liveRateRows } from './lib/marketRates.js';
 import { normalizeLanguage } from './lib/i18n.js';
+import {
+  sideKey, tradingBalanceEvents, tradingIdOf, transferMovements, withTradingSides,
+} from './lib/trading-money.js';
+import { findDuplicates } from './lib/trade-import.js';
 
 /* v13.17.9 shared query cache: instant page navigation from one
  * user-isolated, memory-only cache. See lib/queryCache.js for the
@@ -386,6 +390,12 @@ async function unwrap(promise, fallbackStatus = 500) {
 async function selectAll(table, build) {
   const rows = [];
   const pageSize = 1000;
+  // One row per user, keyed by user_id: it has no id column, and
+  // sorting by one failed every personal backup (fixed v14.25.0).
+  if (table === 'work_settings') {
+    const query = supabase.from(table).select('*');
+    return (await unwrap(build ? build(query) : query)) || [];
+  }
   for (let lastId = null; ;) {
     let query = supabase.from(table).select('*');
     if (build) query = build(query);
@@ -868,7 +878,9 @@ const mapTransaction = (row) => ({
   goal_effect: row.goal_effect ?? null, debt_effect: row.debt_effect ?? null,
 });
 const mapTransfer = (row) => ({
-  id: row.id, from_account_id: row.from_account_id, to_account_id: row.to_account_id,
+  id: row.id, from_account_id: row.from_account_id ?? null, to_account_id: row.to_account_id ?? null,
+  from_trading_account_id: row.from_trading_account_id ?? null,
+  to_trading_account_id: row.to_trading_account_id ?? null,
   category_id: row.category_id, amount: num(row.from_amount),
   to_amount: numOrNull(row.to_amount), exchange_rate: numOrNull(row.rate),
   fee: num(row.fee), date: row.occurred_on, description: row.description || '',
@@ -969,6 +981,7 @@ const mapTradingAccount = (row) => ({
   currency: row.currency || 'USD', leverage: num(row.leverage, 100),
   initial_balance: num(row.initial_balance), notes: row.notes || '',
   is_default: row.is_default, archived: row.archived, created_at: row.created_at,
+  in_total_balance: row.in_total_balance ?? null,
 });
 const mapMovement = (row) => ({
   id: row.id, trading_account_id: row.trading_account_id, kind: row.kind,
@@ -1126,7 +1139,49 @@ async function financeContext(ctx) {
   return { ...hierarchy, ...categoryData, fx };
 }
 const loadTransactions = async (ctx) => (await ownRows(ctx, 'transactions')).map(mapTransaction);
-const loadTransfers = async (ctx) => (await ownRows(ctx, 'transfers')).map(mapTransfer);
+const loadTransfers = async (ctx) => nameTradingSides(ctx,
+  (await ownRows(ctx, 'transfers')).map(mapTransfer));
+/** Trading accounts are only read when a transfer uses one (v14.25.0). */
+async function nameTradingSides(ctx, transfers) {
+  if (!transfers.some((t) => t.from_trading_account_id || t.to_trading_account_id)) return transfers;
+  return withTradingSides(transfers,
+    (await ownRows(ctx, 'trading_accounts')).map(mapTradingAccount), moduleEnabled(ctx, 'trading'));
+}
+/** Deposits, withdrawals … recorded by hand plus those from transfers. */
+async function loadMovements(ctx, transfers = null) {
+  const [rows, moved] = await Promise.all([
+    ownRows(ctx, 'trading_cash_movements'), transfers || loadTransfers(ctx),
+  ]);
+  return [...rows.map(mapMovement), ...transferMovements(moved)];
+}
+/**
+ * Trading accounts as part of the user's money (v14.25.0): every
+ * account with its balance in the base currency; `counted` are the
+ * ones in the total balance. Open (floating) PnL is not money yet.
+ */
+async function tradingMoney(ctx, transfers, fx) {
+  if (!moduleEnabled(ctx, 'trading')) return { accounts: [], counted: [], movements: [], trades: [] };
+  const own = (await ownRows(ctx, 'trading_accounts')).map(mapTradingAccount);
+  if (!own.length) return { accounts: [], counted: [], movements: [], trades: [] };
+  const [movements, trades] = await Promise.all([loadMovements(ctx, transfers), loadTrades(ctx)]);
+  const accounts = own.map((account) => {
+    const payload = tradingAccountPayload(account,
+      movements.filter((m) => sameId(m.trading_account_id, account.id)), trades);
+    const counted = payload.counts_in_total;
+    const balanceBase = fx.toBaseOrNone(payload.balance, payload.currency, ctx.today);
+    if (counted && balanceBase === null) fx.recordExcluded(payload.currency, payload.balance);
+    return {
+      id: account.id, name: [payload.broker_name, payload.account_number].filter(Boolean).join(' · ') || 'Trading account',
+      type: 'trading', account_type: payload.account_type, currency: payload.currency,
+      archived: payload.archived, counts_in_total: counted,
+      initial_balance: payload.initial_balance, balance: payload.balance,
+      balance_base: balanceBase === null ? null : r2(balanceBase),
+      display_amount: payload.balance,
+      display_amount_base: balanceBase === null ? null : r2(balanceBase),
+    };
+  });
+  return { accounts, counted: accounts.filter((a) => a.counts_in_total), movements, trades };
+}
 const loadAccounts = async (ctx) => (await ownRows(ctx, 'accounts')).map(mapAccount)
   .sort((a, b) => (a.archived - b.archived) || num(a.sort_order) - num(b.sort_order) || byCreated(a, b));
 const loadTrades = async (ctx) => (await ownRows(ctx, 'trades')).map(mapTrade);
@@ -1213,12 +1268,16 @@ function serializeTransfer(transfer, accountsById) {
     id: transfer.id,
     from_account_id: transfer.from_account_id,
     to_account_id: transfer.to_account_id,
+    from_trading_account_id: transfer.from_trading_account_id ?? null,
+    to_trading_account_id: transfer.to_trading_account_id ?? null,
+    from_account_name: transfer.from_account_name || null,
+    to_account_name: transfer.to_account_name || null,
     category_id: transfer.category_id ?? null,
     amount: r8(transfer.amount),
     to_amount: transfer.to_amount === null ? null : r8(transfer.to_amount),
     exchange_rate: transfer.exchange_rate,
-    from_currency: accountsById.get(String(transfer.from_account_id))?.currency || null,
-    to_currency: accountsById.get(String(transfer.to_account_id))?.currency || null,
+    from_currency: accountsById.get(String(transfer.from_account_id))?.currency || transfer.from_currency || null,
+    to_currency: accountsById.get(String(transfer.to_account_id))?.currency || transfer.to_currency || null,
     fee: r8(transfer.fee), date: transfer.date,
     description: transfer.description || '', notes: transfer.notes || '',
     created_at: transfer.created_at || null,
@@ -2261,12 +2320,18 @@ async function transactionDelete(ctx, id) {
 }
 
 async function validateTransfer(ctx, body, existing = null) {
-  const fromId = cleanId(body?.from_account_id) ?? existing?.from_account_id;
-  const toId = cleanId(body?.to_account_id) ?? existing?.to_account_id;
-  if (!fromId || !toId) validationError('Please choose both accounts for the transfer.');
-  if (sameId(fromId, toId)) validationError('Choose two different accounts for a transfer.');
+  // Each side is a money account or 'trading:<id>' (v14.25.0).
+  const fromKey = cleanId(body?.from_account_id) ?? sideKey(existing, 'from');
+  const toKey = cleanId(body?.to_account_id) ?? sideKey(existing, 'to');
+  if (!fromKey || !toKey) validationError('Please choose both accounts for the transfer.');
+  if (sameId(fromKey, toKey)) validationError('Choose two different accounts for a transfer.');
+  const [fromTrading, toTrading] = [fromKey, toKey].map(tradingIdOf);
+  if ((fromTrading || toTrading) && !moduleEnabled(ctx, 'trading')) {
+    validationError('The trading module is not enabled for your account.');
+  }
   const [fromAccount, toAccount] = await Promise.all([
-    getOwned(ctx, 'accounts', fromId), getOwned(ctx, 'accounts', toId),
+    fromTrading ? getOwned(ctx, 'trading_accounts', fromTrading) : getOwned(ctx, 'accounts', fromKey),
+    toTrading ? getOwned(ctx, 'trading_accounts', toTrading) : getOwned(ctx, 'accounts', toKey),
   ]);
   const categoryId = has(body, 'category_id') ? cleanId(body.category_id) : existing?.category_id ?? null;
   if (categoryId) {
@@ -2292,7 +2357,12 @@ async function validateTransfer(ctx, body, existing = null) {
     }
   }
   return {
-    from_account_id: fromId, to_account_id: toId, category_id: categoryId,
+    from_account_id: fromTrading ? null : fromKey,
+    to_account_id: toTrading ? null : toKey,
+    // Sent only when used: an older database has no such columns.
+    ...(fromTrading || toTrading || existing?.from_trading_account_id || existing?.to_trading_account_id
+      ? { from_trading_account_id: fromTrading, to_trading_account_id: toTrading } : {}),
+    category_id: categoryId,
     from_amount: amount, to_amount: toAmount, rate,
     fee: has(body, 'fee') ? (cleanNumber(body.fee, { label: 'Fee', min: 0 }) ?? 0) : existing?.fee ?? 0,
     occurred_on: has(body, 'date') || has(body, 'occurred_on')
@@ -2323,8 +2393,10 @@ async function transfersList(ctx, query) {
 async function transferCreate(ctx, body) {
   const values = await validateTransfer(ctx, body);
   const row = await insertRow('transfers', { user_id: ctx.user.id, ...values });
-  const accounts = await loadAccounts(ctx);
-  return serializeTransfer(mapTransfer(row), new Map(accounts.map((a) => [String(a.id), a])));
+  const [accounts, [transfer]] = await Promise.all([
+    loadAccounts(ctx), nameTradingSides(ctx, [mapTransfer(row)]),
+  ]);
+  return serializeTransfer(transfer, new Map(accounts.map((a) => [String(a.id), a])));
 }
 async function transferUpdate(ctx, id, body) {
   // Changing the Type away from Transfer converts the record
@@ -2352,8 +2424,10 @@ async function transferUpdate(ctx, id, body) {
   const existing = mapTransfer(existingRow);
   const values = await validateTransfer(ctx, body, existing);
   const row = await updateRow('transfers', id, values);
-  const accounts = await loadAccounts(ctx);
-  return serializeTransfer(mapTransfer(row), new Map(accounts.map((a) => [String(a.id), a])));
+  const [accounts, [transfer]] = await Promise.all([
+    loadAccounts(ctx), nameTradingSides(ctx, [mapTransfer(row)]),
+  ]);
+  return serializeTransfer(transfer, new Map(accounts.map((a) => [String(a.id), a])));
 }
 async function transferDelete(ctx, id) {
   await getOwned(ctx, 'transfers', id);
@@ -3538,9 +3612,13 @@ async function financeSummary(ctx, query) {
       overall_balance_base: overall.balance_base,
     };
   });
-  const displayTotals = accountDisplayTotals(accountPayloads, filter);
+  // Trading accounts are part of the overall balance, never of a
+  // filtered movement (v14.25.0).
+  const tradingSide = await tradingMoney(ctx, transfers, overallFx);
+  const displayTotals = accountDisplayTotals(
+    filterActive ? accountPayloads : [...accountPayloads, ...tradingSide.counted], filter);
   const overallTotals = overallAccountTotals(
-    overallAccountPayloads, normalizeFinanceFilter({}),
+    [...overallAccountPayloads, ...tradingSide.counted], normalizeFinanceFilter({}),
   );
   const totalsOut = {
     ...totals,
@@ -3672,6 +3750,7 @@ async function financeSummary(ctx, query) {
     cashflow,
     cashflow_filtered: cashflowFiltered,
     accounts: accountPayloads,
+    trading_accounts: tradingSide.accounts,
     balance_scope: calculationScope,
     account_scope: displayTotals.account_scope,
     selected_account_ids: displayTotals.account_ids,
@@ -3907,9 +3986,11 @@ async function financeAnalytics(ctx, query) {
       fx_excluded_currencies: display.fx_excluded_currencies,
     };
   });
-  const displayTotals = accountDisplayTotals(displayPayloads, filter);
+  const tradingSide = await tradingMoney(ctx, transfers, overallFx);
+  const displayTotals = accountDisplayTotals(
+    filterActive ? displayPayloads : [...displayPayloads, ...tradingSide.counted], filter);
   const overallTotals = overallAccountTotals(
-    overallAccountPayloads, normalizeFinanceFilter({}),
+    [...overallAccountPayloads, ...tradingSide.counted], normalizeFinanceFilter({}),
   );
 
   let balanceTrend;
@@ -3939,6 +4020,21 @@ async function financeAnalytics(ctx, query) {
       else openingBase += converted;
     }
     const events = [];
+    // Trading accounts in the total: start balance, then every deposit,
+    // withdrawal and closed trade on its day (transfers included here).
+    for (const account of tradingSide.counted) {
+      const start = trendFx.toBaseOrNone(account.initial_balance, account.currency, ctx.today);
+      if (start === null) { trendFx.recordExcluded(account.currency, account.initial_balance); continue; }
+      openingBase += start;
+      for (const event of tradingBalanceEvents(account, tradingSide.movements, tradingSide.trades,
+        { statusOf: tradeStatus, dateOf: tradeEffectiveDate })) {
+        if (event.date && (!windowEnd || event.date > windowEnd)) continue;
+        const amount = trendFx.toBaseOrNone(event.amount, account.currency, event.date || ctx.today);
+        if (amount === null) trendFx.recordExcluded(account.currency, event.amount, true);
+        else if (event.date) events.push({ date: event.date, delta: amount });
+        else openingBase += amount;
+      }
+    }
     for (const tx of transactions) {
       if (!windowEnd || tx.date > windowEnd) continue;
       const baseAmount = trendFx.toBaseOrNone(tx.amount, tx.currency, tx.date);
@@ -3952,12 +4048,15 @@ async function financeAnalytics(ctx, query) {
       if (!windowEnd || transfer.date > windowEnd) continue;
       const fromCurrency = accountsById.get(String(transfer.from_account_id))?.currency;
       const toCurrency = accountsById.get(String(transfer.to_account_id))?.currency;
-      const arrivedBase = trendFx.toBaseOrNone(
+      const arrivedBase = transfer.to_trading_account_id ? 0 : trendFx.toBaseOrNone(
         transfer.to_amount ?? transfer.amount, toCurrency, transfer.date,
       );
-      if (arrivedBase === null) {
+      if (transfer.to_trading_account_id) {
+        // already in the trading events above
+      } else if (arrivedBase === null) {
         trendFx.recordExcluded(toCurrency, transfer.to_amount ?? transfer.amount, true);
       } else events.push({ date: transfer.date, delta: arrivedBase });
+      if (transfer.from_trading_account_id) continue;
       const leftBase = trendFx.toBaseOrNone(transfer.amount, fromCurrency, transfer.date);
       const feeBase = trendFx.toBaseOrNone(transfer.fee, fromCurrency, transfer.date);
       if (leftBase === null || feeBase === null) {
@@ -5542,10 +5641,9 @@ async function shoppingReportSection(ctx, period) {
 /* ---------------- trading accounts & movements ---------------- */
 
 async function tradingAccountsList(ctx) {
-  const [accounts, movements, trades] = await Promise.all([
-    ownRows(ctx, 'trading_accounts'), ownRows(ctx, 'trading_cash_movements'), loadTrades(ctx),
+  const [accounts, mappedMovements, trades] = await Promise.all([
+    ownRows(ctx, 'trading_accounts'), loadMovements(ctx), loadTrades(ctx),
   ]);
-  const mappedMovements = movements.map(mapMovement);
   return accounts.map(mapTradingAccount)
     .sort((a, b) => (b.is_default - a.is_default) || (a.archived - b.archived) || byCreated(a, b))
     .map((account) => tradingAccountPayload(
@@ -5584,6 +5682,10 @@ function tradingAccountValues(body, existing = null) {
     notes: has(body, 'notes') ? cleanText(body.notes, { max: 10000 }) : existing?.notes || '',
     is_default: has(body, 'is_default') ? truthy(body.is_default) : Boolean(existing?.is_default),
     archived: has(body, 'archived') ? truthy(body.archived) : Boolean(existing?.archived),
+    // null = automatic (every account except demo and prop).
+    ...(has(body, 'in_total_balance') ? {
+      in_total_balance: isBlank(body.in_total_balance) ? null : truthy(body.in_total_balance),
+    } : {}),
   };
 }
 async function clearOtherDefaultTradingAccounts(ctx, keepId) {
@@ -5598,12 +5700,10 @@ async function tradingAccountCreate(ctx, body) {
 }
 async function tradingAccountGet(ctx, id) {
   const account = mapTradingAccount(await getOwned(ctx, 'trading_accounts', id));
-  const [movements, trades] = await Promise.all([
-    ownRows(ctx, 'trading_cash_movements'), loadTrades(ctx),
-  ]);
+  const [movements, trades] = await Promise.all([loadMovements(ctx), loadTrades(ctx)]);
   return tradingAccountPayload(
     account,
-    movements.map(mapMovement).filter((m) => sameId(m.trading_account_id, id)),
+    movements.filter((m) => sameId(m.trading_account_id, id)),
     trades,
   );
 }
@@ -5623,6 +5723,12 @@ async function tradingAccountDefault(ctx, id) {
 }
 async function tradingAccountDelete(ctx, id) {
   await getOwned(ctx, 'trading_accounts', id);
+  // Transfers with this account go too, as when a bank account is deleted.
+  if ((await loadTransfers(ctx)).some((t) => sameId(t.from_trading_account_id, id)
+    || sameId(t.to_trading_account_id, id))) {
+    await deleteRows('transfers', (q) => q.eq('user_id', ctx.user.id)
+      .or(['from_trading_account_id', 'to_trading_account_id'].map((c) => [c, 'eq', id].join('.')).join(',')), { expect: 0 });
+  }
   await unwrap(supabase.from('trades').update({ trading_account_id: null })
     .eq('user_id', ctx.user.id).eq('trading_account_id', id));
   await deleteRows('trading_cash_movements',
@@ -5636,6 +5742,9 @@ function serializeMovement(movement) {
     id: movement.id, trading_account_id: movement.trading_account_id,
     kind: movement.kind, amount: r8(movement.amount), date: movement.date,
     note: movement.note || '', created_at: movement.created_at || null,
+    // A transfer with another account of the user (v14.25.0).
+    transfer_id: movement.transfer_id || null, transfer_fee: Boolean(movement.transfer_fee),
+    other_key: movement.other_key || null, other_amount: movement.other_amount ?? null,
   };
 }
 function movementValues(ctx, body, existing = null) {
@@ -5659,7 +5768,7 @@ function movementValues(ctx, body, existing = null) {
 }
 async function movementsList(ctx, accountId) {
   await getOwned(ctx, 'trading_accounts', accountId);
-  const rows = (await ownRows(ctx, 'trading_cash_movements')).map(mapMovement)
+  const rows = (await loadMovements(ctx))
     .filter((m) => sameId(m.trading_account_id, accountId))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || byCreated(b, a));
   return rows.map(serializeMovement);
@@ -5971,7 +6080,10 @@ async function tradeValues(ctx, body, existing = null) {
   let account = null;
   const accountId = has(body, 'trading_account_id')
     ? cleanId(body.trading_account_id) : existing?.trading_account_id ?? null;
-  if (accountId) account = mapTradingAccount(await getOwned(ctx, 'trading_accounts', accountId));
+  if (accountId) {
+    account = ctx.importAccount
+      || mapTradingAccount(await getOwned(ctx, 'trading_accounts', accountId));
+  }
 
   let status = has(body, 'status') && !isBlank(body.status)
     ? String(body.status).trim().toLowerCase() : existing ? tradeStatus(existing) : 'open';
@@ -6206,6 +6318,61 @@ async function tradeCreate(ctx, body) {
   const row = await insertRow('trades', { user_id: ctx.user.id, ...tradeDbValues(values) });
   const fx = await freshFx(ctx);
   return serializeTrade(mapTrade(row), fx, []);
+}
+/**
+ * Trades from a file (v14.25.0), already read and checked in the
+ * preview. Every row passes the same rules as a trade typed by hand;
+ * a trade that is already in the journal is left out unless the user
+ * ticked it. All or nothing is saved.
+ */
+const TRADE_IMPORT_MAX = 5000;
+async function tradeImport(ctx, body) {
+  const rows = Array.isArray(body?.trades) ? body.trades : [];
+  if (!rows.length) validationError('There are no trades to import.');
+  if (rows.length > TRADE_IMPORT_MAX) validationError(`Please import at most ${TRADE_IMPORT_MAX} trades at once.`);
+  const accountId = cleanId(body?.trading_account_id);
+  if (!accountId) validationError('Please choose the trading account for these trades.');
+  const importAccount = mapTradingAccount(await getOwned(ctx, 'trading_accounts', accountId));
+  // One read of symbols and rates for all rows.
+  tableCache.clear();
+  const shared = { ...ctx, sharedReads: true, importAccount };
+  const ready = []; const failed = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    try {
+      ready.push({ index, again: truthy(rows[index]?.allow_duplicate),
+        values: await tradeValues(shared, { ...rows[index], trading_account_id: accountId }) });
+    } catch (error) {
+      if (!error?.status) throw error;
+      failed.push({ index, message: describeError(error) });
+    }
+  }
+  const known = (await loadTrades(ctx))
+    .filter((t) => !t.trading_account_id || sameId(t.trading_account_id, accountId))
+    .map((t) => ({ ...t, status: tradeStatus(t) }));
+  const doubled = findDuplicates(ready.map((r) => r.values), known);
+  const fresh = ready.filter((r, i) => r.again || !doubled[i]).map((r) => ({
+    id: crypto.randomUUID(), user_id: ctx.user.id, ...tradeDbValues(r.values), source: 'import',
+  }));
+  try {
+    await insertRows('trades', fresh);
+  } catch (error) {
+    await tradeImportUndo(ctx, { ids: fresh.map((row) => row.id) }).catch(() => {});
+    throw error;
+  }
+  return {
+    imported: fresh.length, skipped: ready.length - fresh.length, failed,
+    ids: fresh.map((row) => row.id),
+  };
+}
+/** Takes back one import: only trades that came from a file. */
+async function tradeImportUndo(ctx, body) {
+  const ids = (Array.isArray(body?.ids) ? body.ids : []).slice(0, TRADE_IMPORT_MAX).map(String);
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += 100) {
+    deleted += await deleteRows('trades', (q) => q.eq('user_id', ctx.user.id)
+      .eq('source', 'import').in('id', ids.slice(i, i + 100)), { expect: 0 });
+  }
+  return { deleted };
 }
 async function tradeGet(ctx, id) {
   const trade = mapTrade(await getOwned(ctx, 'trades', id));
@@ -6622,6 +6789,8 @@ async function buildReport(ctx, params) {
     const accountPayloads = accounts.map((account) => serializeAccount(
       account, allTransactions, transfers, fx, ctx.today,
     ));
+    const { counted } = await tradingMoney(ctx, transfers, fx);
+    accountPayloads.push(...counted);
     finance = {
       ...totals,
       transactions_count: rows.length,
@@ -7516,6 +7685,9 @@ const BACKUP_COLLECTIONS = [
     columns: ['type_id', 'name', 'key', 'color', 'icon', 'archived', 'sort_order', 'is_system', 'default_direction'] },
   { key: 'accounts', table: 'accounts', fk: {}, renames: { type: 'kind' },
     columns: ['name', 'type', 'currency', 'opening_balance', 'archived', 'color', 'icon', 'notes', 'sort_order', 'is_default'] },
+  // Before transfers: a transfer can point at a trading account.
+  { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
+    columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived', 'in_total_balance'] },
   { key: 'goals', table: 'goals', fk: {}, renames: { target_date: 'deadline' },
     columns: ['name', 'target_amount', 'current_amount', 'currency', 'target_date', 'status', 'notes', 'color', 'icon', 'archived'] },
   { key: 'debts', table: 'debts', fk: { account_id: 'accounts' }, renames: {},
@@ -7528,9 +7700,10 @@ const BACKUP_COLLECTIONS = [
     renames: { date: 'occurred_on', type: 'type_key' },
     columns: ['account_id', 'category_id', 'type_id', 'subtype_id', 'type', 'direction', 'goal_id', 'debt_id', 'debt_event', 'amount', 'currency', 'date', 'description', 'notes'] },
   { key: 'transfers', table: 'transfers',
-    fk: { from_account_id: 'accounts', to_account_id: 'accounts', category_id: 'categories' },
+    fk: { from_account_id: 'accounts', to_account_id: 'accounts', category_id: 'categories',
+      from_trading_account_id: 'trading_accounts', to_trading_account_id: 'trading_accounts' },
     renames: { amount: 'from_amount', exchange_rate: 'rate', date: 'occurred_on', notes: 'note' },
-    columns: ['from_account_id', 'to_account_id', 'category_id', 'amount', 'to_amount', 'exchange_rate', 'fee', 'date', 'description', 'notes'] },
+    columns: ['from_account_id', 'to_account_id', 'from_trading_account_id', 'to_trading_account_id', 'category_id', 'amount', 'to_amount', 'exchange_rate', 'fee', 'date', 'description', 'notes'] },
   { key: 'budgets', table: 'budgets',
     fk: { category_id: 'categories', type_id: 'transaction_types', subtype_id: 'subtypes', account_id: 'accounts', goal_id: 'goals', debt_id: 'debts' },
     renames: { planned_amount: 'amount', start_date: 'period_start', end_date: 'period_end' },
@@ -7553,8 +7726,6 @@ const BACKUP_COLLECTIONS = [
     fk: { list_id: 'shopping_lists', shopping_type_id: 'shopping_types',
       shopping_category_id: 'shopping_categories' }, renames: {},
     columns: ['list_id', 'name', 'quantity', 'unit', 'type', 'subtype', 'category', 'shopping_type_id', 'shopping_category_id', 'note', 'checked', 'checked_at', 'sort_order'] },
-  { key: 'trading_accounts', table: 'trading_accounts', fk: {}, renames: {},
-    columns: ['broker_name', 'account_number', 'account_type', 'platform', 'server_name', 'currency', 'leverage', 'initial_balance', 'notes', 'is_default', 'archived'] },
   { key: 'trading_cash_movements', table: 'trading_cash_movements',
     fk: { trading_account_id: 'trading_accounts' }, renames: { date: 'occurred_on' },
     columns: ['trading_account_id', 'kind', 'amount', 'date', 'note'] },
@@ -8754,6 +8925,8 @@ async function route(method, pathname, query, body, formData, onProgress) {
     if (is('trades', 'analytics') && method === 'GET') return tradesAnalyticsRoute(ctx, query);
     if (is('trades') && method === 'GET') return tradesList(ctx, query);
     if (is('trades') && method === 'POST') return tradeCreate(ctx, body);
+    if (is('trades', 'import') && method === 'POST') return tradeImport(ctx, body);
+    if (is('trades', 'import', 'undo') && method === 'POST') return tradeImportUndo(ctx, body);
     if (is('trades', '*') && method === 'GET') return tradeGet(ctx, id(1));
     if (is('trades', '*') && ['PUT', 'PATCH'].includes(method)) return tradeUpdate(ctx, id(1), body);
     if (is('trades', '*') && method === 'DELETE') return tradeDelete(ctx, id(1));

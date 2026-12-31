@@ -7,11 +7,11 @@ import { APP_VERSION } from '../src/utils.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v14.4.0 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '14.24.0');
-  assert.equal(JSON.parse(read('public/version.json')).version, '14.24.0');
-  assert.equal(JSON.parse(read('package.json')).version, '14.24.0');
-  assert.match(read('index.html'), /name="app-version" content="14.24.0"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:"14\.24\.0"/);
+  assert.equal(APP_VERSION, '14.25.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '14.25.0');
+  assert.equal(JSON.parse(read('package.json')).version, '14.25.0');
+  assert.match(read('index.html'), /name="app-version" content="14.25.0"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:"14\.25\.0"/);
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
 });
 

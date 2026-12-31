@@ -282,7 +282,8 @@ export default function Reports({ user, modules }) {
         const rows = asList(await api('/trades?limit=all')).filter((t) => inRange(tradeEffectiveDate(t))).map((t) => ({
           instrument: t.instrument, direction: t.direction, entry_price: t.entry_price ?? '', exit_price: t.exit_price ?? '',
           stop_loss: t.stop_loss ?? '', take_profit: t.take_profit ?? '', lot_size: t.lot_size ?? '', risk_amount: t.risk_amount ?? '',
-          profit_loss: t.profit_loss ?? '', currency: t.currency || base, risk_reward: t.risk_reward ?? '',
+          profit_loss: t.profit_loss ?? '', commission: t.commission ?? '', swap: t.swap ?? '',
+          currency: t.currency || base, status: t.status, order_type: t.order_type, risk_reward: t.risk_reward ?? '',
           strategy: t.strategy || '', session: t.session || '', opened_at: t.opened_at || '', closed_at: t.closed_at || '',
           emotions: t.emotions || '', notes: t.notes || '',
         }));

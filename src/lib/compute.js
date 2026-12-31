@@ -40,7 +40,7 @@ import { getNumberLocale } from './i18n.js';
 import { forexMarketAt, openPart } from './marketHours.js';
 import { SESSION_DEFS, sessionsAt } from './sessions.js';
 
-export const APP_VERSION = '14.24.0';
+export const APP_VERSION = '14.25.0';
 export const SUPPORTED_CURRENCIES = ['EUR', 'USD', 'AFN', 'BTC', 'ETH', 'SOL', 'XRP'];
 
 /* ---------------- numbers ---------------- */
@@ -1807,6 +1807,13 @@ export function marketClock(timeZone, now = new Date()) {
 
 /* ---------------- trading accounts ---------------- */
 
+/** v14.25.0: is this account part of the user's own money? Unless they
+ *  chose themselves: yes, except demo and prop accounts. */
+export const automaticInTotal = (type) => !['demo', 'prop', 'pro']
+  .includes(String(type || '').trim().toLowerCase());
+export const countsInTotal = (account) => account?.in_total_balance
+  ?? automaticInTotal(account?.account_type);
+
 export function tradingAccountPayload(account, movements, trades) {
   const totals = { deposit: 0, withdrawal: 0, bonus: 0, fee: 0, adjustment: 0 };
   for (const movement of movements) {
@@ -1858,6 +1865,9 @@ export function tradingAccountPayload(account, movements, trades) {
     fees: r2(totals.fee),
     adjustments: r2(totals.adjustment),
     movements_count: movements.length,
+    transfers_count: new Set(movements.map((m) => m.transfer_id).filter(Boolean)).size,
+    in_total_balance: account.in_total_balance ?? null,
+    counts_in_total: countsInTotal(account),
     trades_count: accountTrades.length,
     counts: { ...counts },
     pending_trades: counts.pending,

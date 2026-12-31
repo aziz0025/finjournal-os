@@ -29,6 +29,7 @@ import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
 import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
+import { sideKey, tradingIdOf, tradingKey } from '../lib/trading-money.js';
 import StatementImport from '../components/StatementImport.jsx';
 import DeleteAllTransactions from '../components/DeleteAllTransactions.jsx';
 import FinanceAnalytics from './FinanceAnalytics.jsx';
@@ -187,6 +188,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setTxLimit(100); }, [filterQuery]);
 
+  const tradingAccounts = summary?.trading_accounts || [];
   const accountName = (id) => data.accounts.find((a) => String(a.id) === String(id))?.name || '—';
   const categoryName = (id) => data.categories.find((c) => String(c.id) === String(id))?.name || '—';
   const addBtn = (kind, label) => <button className="btn btn-gold btn-sm" onClick={() => setEditing({ kind, item: null })}><Icon name="plus" size={16} />{label}</button>;
@@ -522,13 +524,35 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                   hint={data.accounts.length
                     ? 'Clear the Account filter to see every account again.'
                     : 'Add a bank account, cash, or a crypto wallet to get started.'} /></div>}
+                {!filterActive && tradingAccounts.some((a) => a.counts_in_total || !a.archived) && (
+                  <>
+                    <h3 style={{ marginTop: 24 }}>Trading accounts</h3>
+                    <p className="muted small" style={{ marginBottom: 12 }}>
+                      Balance without open trades. Move money with a transfer; everything else is managed in Trading → Accounts.
+                    </p>
+                    <div className="grid grid-3">
+                      {tradingAccounts.filter((a) => a.counts_in_total || !a.archived).map((a) => (
+                        <div className="card" key={a.id}>
+                          <div className="row"><strong>{userText(a.name)}</strong><span className="badge">Trading</span><span className="badge">{a.currency}</span></div>
+                          <p className={`stat-value ${toneOf(a.balance)}`} style={{ marginTop: 12 }}>{fmtMoney(a.balance, a.currency)}</p>
+                          {a.currency !== base && (a.balance_base != null
+                            ? <p className="muted small">≈ {fmtMoney(a.balance_base, base)} at the latest rate</p>
+                            : <p><span className="badge badge-pending fx-warning">{`No ${a.currency} exchange rate for some entries — excluded from ${base} totals, add a rate in Settings`}</span></p>)}
+                          <p className="muted small">{a.counts_in_total ? 'In your total balance' : 'Not in your total balance'}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
                 {(summary?.total_balance_by_currency || totalBalanceBase !== null) && (
                   <div className="card" style={{ marginTop: 16 }}>
                     <h3>Total balance — {balanceScopeLabel.toLowerCase()}</h3>
                     <p className="muted small">
                       {filterActive
                         ? `Sum of the listed accounts' filtered net movements only. Opening and overall balances are not included while any filter is active.`
-                        : 'Overall balance of all accounts, opening balances included.'}
+                        : tradingAccounts.some((a) => a.counts_in_total)
+                          ? 'Overall balance of all accounts and trading accounts, opening balances included.'
+                          : 'Overall balance of all accounts, opening balances included.'}
                     </p>
                     {totalBalanceBase !== null && (
                       <div className="list-item"><span><strong>{balanceScopeLabel}, in {base}</strong></span>
@@ -1101,7 +1125,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
 
       {editing && (
         <FinanceForm kind={editing.kind} item={editing.item} presetDirection={editing.presetDirection}
-          data={data} month={calendarMonth} base={base} rates={rates}
+          data={data} tradingAccounts={tradingAccounts} month={calendarMonth} base={base} rates={rates}
           onClose={() => setEditing(null)} onSaved={(stayOpen, saved) => { if (!stayOpen) setEditing(null); setNotice(stayOpen ? 'Transaction saved. Add the next one.' : 'Saved.'); if (saved) setHighlightKey(rowKeyOf(saved.endpoint, saved.id)); load(true); }} />
       )}
       {debtAction && (
@@ -1557,13 +1581,13 @@ function DirectionToggle({ value, onChange }) {
   );
 }
 
-function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [], onClose, onSaved }) {
+function FinanceForm({ kind, item, presetDirection, data, tradingAccounts, month, base, rates = [], onClose, onSaved }) {
   const isEdit = Boolean(item?.id);
   const hierarchy = data.hierarchy || { types: [], subtypes: [], categories: data.categories };
   // All types incl. Transfer: choosing Transfer switches this same form to
   // the from/to transfer fields and saves a real internal transfer.
   const txTypes = hierarchy.types;
-  const editingTransfer = kind === 'transactions' && Boolean(item?.from_account_id);
+  const editingTransfer = kind === 'transactions' && Boolean(sideKey(item, 'from'));
 
   const [form, setForm] = useState(() => {
     const described = kind === 'transactions' && item ? describeTransaction(item, hierarchy) : null;
@@ -1590,9 +1614,9 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
       account_id: item?.account_id || item?.from_account_id || '', category_id: item?.category_id || '',
       amount: item?.amount ?? '', date: (item?.date || item?.start_date || today()).slice(0, 10),
       description: item?.description || '', notes: item?.notes || '',
-      from_account_id: item?.from_account_id
+      from_account_id: sideKey(item, 'from')
         || (typeKeyOf(defaultType) === 'transfer' ? (item?.account_id || '') : ''),
-      to_account_id: item?.to_account_id || '',
+      to_account_id: sideKey(item, 'to'),
       fee: item?.fee ?? 0, month: item?.month || month, planned_amount: item?.planned_amount ?? '',
       to_amount: item?.to_amount ?? '', exchange_rate: item?.exchange_rate ?? '',
       target_amount: item?.target_amount ?? '', current_amount: item?.current_amount ?? 0,
@@ -1632,8 +1656,11 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   // Cross-currency transfers: suggest the received amount from the dated
   // exchange rates in Settings (via base) or, for a transfer of the last
   // days, the live Market rate (v14.12.0), until the user types their own.
-  const fromAccount = data.accounts.find((a) => String(a.id) === String(form.from_account_id));
-  const toAccount = data.accounts.find((a) => String(a.id) === String(form.to_account_id));
+  const sideAccount = (key) => (tradingIdOf(key)
+    ? tradingAccounts.find((a) => String(a.id) === tradingIdOf(key))
+    : data.accounts.find((a) => String(a.id) === String(key)));
+  const fromAccount = sideAccount(form.from_account_id);
+  const toAccount = sideAccount(form.to_account_id);
   const fromCurrency = fromAccount?.currency || base;
   const toCurrency = toAccount?.currency || base;
   const crossCurrency = transferMode && fromCurrency !== toCurrency;
@@ -1678,7 +1705,7 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
     if (form.category_id && String(categoryId) !== String(form.category_id)) {
       setSavedCategories((prev) => ({ ...prev, [selectedTypeKey]: form.category_id }));
     }
-    const nextAccountId = form.account_id || form.from_account_id;
+    const nextAccountId = form.account_id || (tradingIdOf(form.from_account_id) ? '' : form.from_account_id);
     setForm({
       ...form, type_id: typeId, subtype_id: sub?.id ?? '', category_id: categoryId,
       direction: defaultDirection(type, sub),
@@ -1812,6 +1839,15 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   }
 
   const accountOptions = data.accounts.map((a) => <option key={a.id} value={a.id}>{userText(a.name)} ({a.currency})</option>);
+  // v14.25.0: a transfer can also go to or come from a trading account.
+  const shownTrading = tradingAccounts.filter((a) => !a.archived
+    || [form.from_account_id, form.to_account_id].includes(tradingKey(a.id)));
+  const sideOptions = shownTrading.length ? (<>
+    <optgroup label="Accounts">{accountOptions}</optgroup>
+    <optgroup label="Trading accounts">
+      {shownTrading.map((a) => <option key={a.id} value={tradingKey(a.id)}>{userText(a.name)} ({a.currency})</option>)}
+    </optgroup>
+  </>) : accountOptions;
   const categorySelect = (list, placeholder, required = false) => (
     <CategorySelect value={form.category_id} categories={list}
       types={hierarchy.types} subtypes={hierarchy.subtypes}
@@ -1824,8 +1860,8 @@ function FinanceForm({ kind, item, presetDirection, data, month, base, rates = [
   const expenseCategories = categoriesOf(hierarchy, typeByKey('expenses'), null);
 
   const transferFields = (<>
-            <Field label="From account"><select required value={form.from_account_id} onChange={set('from_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
-            <Field label="To account"><select required value={form.to_account_id} onChange={set('to_account_id')}><option value="">Choose account</option>{accountOptions}</select></Field>
+            <Field label="From account"><select required value={form.from_account_id} onChange={set('from_account_id')}><option value="">Choose account</option>{sideOptions}</select></Field>
+            <Field label="To account"><select required value={form.to_account_id} onChange={set('to_account_id')}><option value="">Choose account</option>{sideOptions}</select></Field>
             <Field label={`Amount sent (${fromCurrency})`}><NumericInput required min="0" value={form.amount} onChange={set('amount')} /></Field>
             {crossCurrency && <>
               <Field label={`Amount received (${toCurrency})`}>
