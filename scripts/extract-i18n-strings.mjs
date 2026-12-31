@@ -217,9 +217,7 @@ export function sourceFiles(root = ROOT) {
     && !f.endsWith('src/lib/i18n-de.js')
     && !f.endsWith('src/lib/i18n-fa.js')
     // The Persian PDF typeface: font data, no text.
-    && !f.endsWith('src/lib/pdf-font-fa.js')
-    // Generated verbatim from src/lib/smc.js + signals.js (already scanned).
-    && !f.endsWith('supabase/functions/_shared/market-smc.ts'));
+    && !f.endsWith('src/lib/pdf-font-fa.js'));
   return files.sort();
 }
 

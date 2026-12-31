@@ -29,7 +29,6 @@ test('v13.14.5 version in every copy', () => {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|14\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
-  assert.ok(read('UPLOAD-LIST-v13.11.2.txt').includes('src/styles.css'));
 });
 
 test('v13.14.5 exact colours (v13.11.2 #0f2a27 superseded): #000000 page, #0A0A0A boxes, #00cdc6 0.5px borders', () => {

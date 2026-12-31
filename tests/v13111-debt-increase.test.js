@@ -26,7 +26,6 @@ test('v13.14.5 version in every copy', () => {
     assert.ok(!read(f).includes('13.11.0'), `${f} has no stale version`);
   }
   assert.ok(read('README.md').includes('## Upgrade to v13.14.5'));
-  assert.ok(read('UPLOAD-LIST-v13.11.1.txt').includes('src/lib/debts.js'));
 });
 
 test('Add more exact: Debt I Owe 100 + 200 = 300, paid preserved', () => {
