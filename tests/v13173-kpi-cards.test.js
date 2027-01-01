@@ -14,7 +14,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/styles.css');
 
 test('current version is v13.18.1 in every copy', () => {
-  assert.equal(APP_VERSION, '15.0.1');
+  assert.equal(APP_VERSION, '15.0.2');
   for (const f of ['package.json', 'package-lock.json', 'src/utils.js',
     'src/lib/money.js', 'src/lib/compute.js', 'index.html',
     'public/sw.js', 'public/version.json', '.env.example',
@@ -25,7 +25,7 @@ test('current version is v13.18.1 in every copy', () => {
     'edge-functions/market-prices.ts']) {
     assert.ok(/13\.(?:18\.[1234]|19\.\d+|20\.\d+|21\.\d+)|1[45]\.\d+\.\d+/.test(read(f)), f); // frontend 13.18.2 / schema+Edge 13.18.1
   }
-  assert.match(read('index.html'), /name="app-version" content="15.0.1"/);
+  assert.match(read('index.html'), /name="app-version" content="15.0.2"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
 });
@@ -36,7 +36,7 @@ test('Stat still renders label/value/sub; ring stats preserved', () => {
   assert.match(ui, /className="stat-label"/);
   assert.match(ui, /className=\{`stat-value /);
   assert.match(ui, /className="muted small stat-sub"/);
-  // v15.0.1: both pages share the cards, one per kind of plan.
+  // v15.0.2: both pages share the cards, one per kind of plan.
   assert.match(read('src/components/PlanSummary.jsx'), /className="card stat kpi-card kpi-ring-card"/);
   for (const f of ['src/views/Budgets.jsx', 'src/views/Planning.jsx']) assert.match(read(f), /<PlanSummary /, f);
 });

@@ -1858,6 +1858,12 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v15.0.2 (standard text sizes on the phone)
+
+Text on the phone follows the iPhone scale: 22 page title, 17 section
+title and figure, 15 entry, 13 note, 12 label. Fields stay at 16, so
+an iPhone does not zoom. No SQL, no Edge Function.
+
 ## Upgrade to v15.0.1 (phone sizes)
 
 Only the phone layout changed: no SQL, no Edge Function.

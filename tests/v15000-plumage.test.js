@@ -58,3 +58,11 @@ test('phone: short rows open on touch, fields never zoom the page', () => {
   assert.match(css, /select,textarea\):not\(#_\)\{font-size:1rem!important\}/);
   assert.match(css, /env\(safe-area-inset-bottom\)/);
 });
+
+test('phone: text sizes follow the iPhone scale, fields stay at 16', () => {
+  const phone = css.slice(css.indexOf('@media(max-width:640px)'));
+  assert.match(phone, /--t-hero:2\.125rem; --t-2xl:1\.375rem;/);
+  assert.match(phone, /&:not\(#_\) body\{font-size:\.9375rem/);
+  const sizes = [...phone.matchAll(/font-size:([\d.]+)rem/g)].map((m) => Number(m[1]) * 16);
+  assert.ok(Math.min(...sizes) >= 11, 'nothing below 11');
+});
