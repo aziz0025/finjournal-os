@@ -86,11 +86,11 @@ p{margin:0}
 .brand h1{font-size:1rem;font-weight:600;color:var(--text)}
 .brand p{font-size:.75rem;color:var(--faint);margin-top:0px}
 .nav{display:flex;flex-direction:column;gap:4px}
-.nav button{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;
+.nav :is(button,a){display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;
   border:1px solid transparent;color:var(--muted);padding:8px 12px;border-radius:var(--radius-sm);
   cursor:pointer;font-weight:500;font-size:.9375rem;transition:color .15s var(--ease),background .15s var(--ease)}
-.nav button svg{flex:0 0 auto;opacity:.85}
-.nav button:hover{color:var(--text);background:var(--surface)}
+.nav :is(button,a) svg{flex:0 0 auto;opacity:.85}
+.nav :is(button,a):hover{color:var(--text);background:var(--surface)}
 .nav button.active{color:var(--text);background:var(--surface-2);border-color:var(--border)}
 .nav button.active svg{color:var(--text);opacity:1}
 .sidebar-foot{margin-top:auto;border-top:0.5px solid var(--border);padding-top:16px}
@@ -830,7 +830,7 @@ td .muted,td strong{overflow-wrap:anywhere}
   .sidebar{width:76px;flex-basis:76px;padding:20px 12px}
   .sidebar .brand h1,.sidebar .brand p,.sidebar .nav span,.sidebar .user-chip,.sidebar .app-version{display:none}
   .sidebar .brand{justify-content:center;padding-bottom:16px}
-  .nav button{justify-content:center;padding:12px 8px}
+  .nav :is(button,a){justify-content:center;padding:12px 8px}
   .type-tabs{grid-template-columns:1fr}
   .work-day{min-height:88px}
   .plan-figures{padding:12px;gap:8px}
@@ -1468,10 +1468,10 @@ strong{font-weight:600}
 .nav-group-label{font-size:.75rem;font-weight:600;letter-spacing:.01em;text-transform:none;
   color:var(--faint);padding:16px 12px 8px}
 .nav-group-label:first-of-type{padding-top:4px}
-.nav button{position:relative;padding:8px 12px;border-radius:8px;font-size:.9375rem;font-weight:500;
+.nav :is(button,a){position:relative;padding:8px 12px;border-radius:8px;font-size:.9375rem;font-weight:500;
   min-height:40px;transition:color .15s var(--ease),background .15s var(--ease),border-color .15s var(--ease)}
-.nav button svg{width:18px;height:18px;flex:0 0 18px}
-.nav button:hover{background:var(--surface);color:var(--text)}
+.nav :is(button,a) svg{width:18px;height:18px;flex:0 0 18px}
+.nav :is(button,a):hover{background:var(--surface);color:var(--text)}
 .nav button.active{background:var(--blue-soft);border-color:var(--blue-line);color:var(--text);font-weight:600}
 .nav button.active::before{content:"";position:absolute;left:-14px;top:8px;bottom:8px;width:3px;
   border-radius:0 2px 2px 0;background:var(--blue)}
@@ -1729,7 +1729,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:860px){
   .sidebar{width:78px;flex-basis:78px;padding:20px 12px 16px}
   .nav-group-label{display:none}
-  .nav button{justify-content:center;padding:12px 8px;min-height:44px}
+  .nav :is(button,a){justify-content:center;padding:12px 8px;min-height:44px}
   .nav button.active::before{left:-12px}
   .user-chip{justify-content:center;padding:4px 0 12px}
   .user-chip-text{display:none}
@@ -1860,9 +1860,9 @@ h1,h2,h3,h4{font-weight:600;letter-spacing:0}
 
 /* Quiet chrome: nav rows 36px, active = surface step + session tick */
 .sidebar{padding:20px 12px 16px}
-.nav button{min-height:36px;padding:8px 12px;gap:12px;font-weight:500;
+.nav :is(button,a){min-height:36px;padding:8px 12px;gap:12px;font-weight:500;
   transition:color .15s var(--ease),background .15s var(--ease)}
-.nav button svg{width:18px;height:18px;flex:0 0 18px;stroke-width:1.5}
+.nav :is(button,a) svg{width:18px;height:18px;flex:0 0 18px;stroke-width:1.5}
 .nav button.active{background:var(--surface-2);border-color:var(--border);font-weight:500}
 .nav button.active::before{left:-12px;top:8px;bottom:8px;width:2px;border-radius:0 2px 2px 0}
 .user-avatar{font-weight:600}
@@ -2000,8 +2000,8 @@ a{color:var(--blue)}
 /* Quiet chrome: sidebar 248, nav rows 36, tick is the signature */
 .sidebar{width:248px;flex-basis:248px;padding:20px 12px 16px;gap:4px}
 .nav{gap:4px}
-.nav button{min-height:36px;padding:8px 12px;gap:12px;font-weight:500;font-size:.9375rem}
-.nav button svg{width:18px;height:18px;flex:0 0 18px;stroke-width:1.5}
+.nav :is(button,a){min-height:36px;padding:8px 12px;gap:12px;font-weight:500;font-size:.9375rem}
+.nav :is(button,a) svg{width:18px;height:18px;flex:0 0 18px;stroke-width:1.5}
 .nav button.active{background:var(--surface-2);border-color:var(--border);font-weight:500;color:var(--text)}
 .nav button.active svg{color:var(--text)}
 .nav button.active::before{left:-12px;top:8px;bottom:8px;width:2px;border-radius:0 2px 2px 0;background:var(--blue)}
@@ -2153,7 +2153,7 @@ tbody tr:hover{background:var(--surface-2)}
     .brand p{line-height:1.25}
     .nav-group-label{padding:20px 12px 4px;line-height:1.25}
     .nav-group-label:first-of-type{padding-top:0}
-    .nav button{min-height:36px;padding:4px 12px;line-height:1.25}
+    .nav :is(button,a){min-height:36px;padding:4px 12px;line-height:1.25}
     .sidebar-foot{padding-top:12px}
     .user-chip{padding:0 8px 8px}
     .user-chip strong,.user-chip-text>span{line-height:1.25}
@@ -2676,7 +2676,7 @@ tbody tr:hover{background:var(--surface-2)}
     .sidebar .brand h1,.sidebar .brand p,.sidebar .nav span,
     .sidebar .app-version,.nav-group-label,.user-chip-text{display:none}
     .sidebar .brand{justify-content:center;padding:0 0 16px}
-    .nav button{justify-content:center;padding:12px 8px;min-height:44px}
+    .nav :is(button,a){justify-content:center;padding:12px 8px;min-height:44px}
     .nav button.active::before{left:-12px}
     .user-chip{justify-content:center;padding:4px 0 12px}
     .main{padding:28px 24px 56px}
@@ -2895,11 +2895,11 @@ tbody tr:hover{background:var(--surface-2)}
   .nav{gap:2px}
   .nav-group-label{font-size:.75rem;font-weight:600;color:var(--faint);
     letter-spacing:.01em;text-transform:none;padding:16px 12px 4px}
-  .nav button{min-height:40px;padding:9px 12px;border-radius:var(--radius-sm);
+  .nav :is(button,a){min-height:40px;padding:9px 12px;border-radius:var(--radius-sm);
     color:var(--muted);font-size:.9375rem;
     transition:color var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease),
       box-shadow var(--dur-fast) var(--ease)}
-  .nav button:hover{color:var(--text);background:var(--surface)}
+  .nav :is(button,a):hover{color:var(--text);background:var(--surface)}
   .nav button.active{color:var(--text);background:var(--blue-soft);
     border-color:transparent;box-shadow:inset 2px 0 0 var(--blue);font-weight:600}
   .nav button.active svg{color:var(--blue)}
@@ -3091,7 +3091,7 @@ tbody tr:hover{background:var(--surface-2)}
   /* Tablet icon rail (1032px): same nav, labels as tooltips */
   @media(max-width:1100px){
     .sidebar{width:80px;flex-basis:80px;padding:20px 12px 16px}
-    .nav button{justify-content:center;min-height:46px;padding:11px 8px}
+    .nav :is(button,a){justify-content:center;min-height:46px;padding:11px 8px}
     .nav button.active{box-shadow:inset 2px 0 0 var(--blue)}
     .main{padding:26px 24px 56px}
     .page-head h2{font-size:1.5rem}
@@ -3165,11 +3165,11 @@ tbody tr:hover{background:var(--surface-2)}
   .card-sub,.alert,.empty p{max-width:var(--measure)}
   /* Focus never obscured (WCAG 2.2) + strong focus appearance */
   :focus-visible{outline:2px solid var(--blue);outline-offset:var(--focus-offset)}
-  .nav button,.bottom-nav button,.tabs button,.segmented button,
+  .nav :is(button,a),.bottom-nav button,.tabs button,.segmented button,
   .section-nav-chip,.filter-btn{scroll-margin:16px}
   /* Press feedback: transform/opacity only, fast ease-out (motion discipline) */
   .btn,.quick-action,.icon-btn,.tabs button,.segmented button,
-  .bottom-nav button,.nav button,.filter-chip,.section-nav-chip{
+  .bottom-nav button,.nav :is(button,a),.filter-chip,.section-nav-chip{
     transition:background-color var(--dur-ui) var(--ease-out),
       border-color var(--dur-ui) var(--ease-out),color var(--dur-ui) var(--ease-out),
       transform var(--dur-press) var(--ease-out)}
@@ -3566,7 +3566,7 @@ tbody tr:hover{background:var(--surface-2)}
   .sidebar-foot{border-top:0.5px solid color-mix(in srgb,#00cdc6 40%,transparent)}
   .nav button.active,.bottom-nav button.active{background:#0A0A0A;
     border-color:color-mix(in srgb,#00cdc6 40%,transparent)}
-  .nav button:hover{background:#0A0A0A}
+  .nav :is(button,a):hover{background:#0A0A0A}
   /* Inside every box/card/panel: #0A0A0A, 0.5px #00cdc6 hairline. */
   .card,.hero,.stat,.mini-stat,.table-wrap,.auth-card,.modal,
   .picker-popover,.chart-tooltip,.sheet-action,.more-item,
@@ -3808,7 +3808,7 @@ tbody tr:hover{background:var(--surface-2)}
   html[lang="de"] .btn,html[lang="de"] .tabs button,
   html[lang="de"] .segmented button,html[lang="de"] .type-tab{
     white-space:normal;overflow-wrap:anywhere;hyphens:auto}
-  html[lang="de"] .nav button span,html[lang="de"] .more-item,
+  html[lang="de"] .nav :is(button,a) span,html[lang="de"] .more-item,
   html[lang="de"] .sheet-action,html[lang="de"] .stat-label,
   html[lang="de"] .stat-sub,html[lang="de"] th,html[lang="de"] td{
     overflow-wrap:anywhere;hyphens:auto}
@@ -3832,7 +3832,7 @@ tbody tr:hover{background:var(--surface-2)}
     border-left:0.5px solid color-mix(in srgb,#00cdc6 40%,transparent)}
   [dir="rtl"] .auth-side{border-right:none;
     border-left:0.5px solid color-mix(in srgb,#00cdc6 40%,transparent)}
-  [dir="rtl"] .nav button,[dir="rtl"] .type-tab,[dir="rtl"] th,
+  [dir="rtl"] .nav :is(button,a),[dir="rtl"] .type-tab,[dir="rtl"] th,
   [dir="rtl"] td,[dir="rtl"] .work-day,[dir="rtl"] .day-choice-row,
   [dir="rtl"] .sheet-action,[dir="rtl"] .more-item,
   [dir="rtl"] .page-section-toggle,[dir="rtl"] .guide-toc-item,
@@ -4729,7 +4729,7 @@ tbody tr:hover{background:var(--surface-2)}
     box-shadow:none!important;
     background:rgba(0,205,198,0.16)!important;
     border:0.5px solid rgba(0,205,198,0.4)!important;color:var(--text)}
-  .nav button{border:1px solid transparent}
+  .nav :is(button,a){border:1px solid transparent}
   .bottom-nav button{border:1px solid transparent}
   .tabs button,.segmented button,.section-nav-chip{
     border:0.5px solid rgba(0,205,198,0.4);
@@ -5006,7 +5006,7 @@ tbody tr:hover{background:var(--surface-2)}
   .archived-check-row{align-self:center}
   /* Touch targets toward 44px */
   .icon-btn{width:44px;height:44px}
-  .nav button{min-height:44px}
+  .nav :is(button,a){min-height:44px}
   .filter-chip{min-height:36px;padding:6px 12px}
   .swatch-row button,.color-swatch{min-width:36px;min-height:36px;border-width:1px!important}
   .icon-choice{min-width:40px;min-height:40px}
@@ -5119,7 +5119,7 @@ tbody tr:hover{background:var(--surface-2)}
    in charts.jsx; heatmap definition in FinanceAnalytics.
    Approved 1px box border and design identity unchanged.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   /* Equal columns for every side-by-side box row. */
   .chart-pair,.dash-main-grid{
@@ -5232,7 +5232,7 @@ tbody tr:hover{background:var(--surface-2)}
    untouched. Solid #001514 (= 10% over black) is used only
    where a sticky surface must mask scrolling content.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.10);
@@ -5298,7 +5298,7 @@ tbody tr:hover{background:var(--surface-2)}
   input[readonly]{background-color:transparent}
   .btn-primary,.debt-add-action{background:var(--blue-strong)}
   .nav button.active,.bottom-nav button.active,
-  .nav button:hover,.bottom-nav button:hover{
+  .nav :is(button,a):hover,.bottom-nav button:hover{
     background:rgba(0,205,198,0.10)}
   thead th{background:transparent}
   tbody tr:hover{background:rgba(0,205,198,0.06)!important}
@@ -5339,7 +5339,7 @@ tbody tr:hover{background:var(--surface-2)}
    rgba(0,205,198,0.05). No stacking. Hairline borders 40%,
    borderless mother candle 15%, print/PDF untouched.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   :root{
     --fj-box:rgba(0,205,198,0.05);
@@ -5385,7 +5385,7 @@ tbody tr:hover{background:var(--surface-2)}
   .debt-group .debt-card,.modal .table-wrap{
     background:transparent!important}
   .nav button.active,.bottom-nav button.active,
-  .nav button:hover,.bottom-nav button:hover{
+  .nav :is(button,a):hover,.bottom-nav button:hover{
     background:rgba(0,205,198,0.05)}
   tbody tr:hover{background:rgba(0,205,198,0.05)!important}
   /* Sticky/masking surfaces: solid pure black. */
@@ -5431,7 +5431,7 @@ tbody tr:hover{background:var(--surface-2)}
    renders rgba(0,205,198,0.05) over black exactly once.
    Big box/page stay #000000. Screen only; print untouched.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   :is(.card,.stat,.mini-stat,.table-wrap,.sheet-action,.more-item,
     .quick-action,.strip-item,.session-card,.acct-card,
@@ -5490,7 +5490,7 @@ tbody tr:hover{background:var(--surface-2)}
    any extra card height goes to the footer/list pinned to
    the bottom — never into the chart. Screen only.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   .grid>*,.report-charts>*,.report-breakdowns>*,
   .report-breakdown-charts>*,.chart-pair>*,
@@ -5574,7 +5574,7 @@ tbody tr:hover{background:var(--surface-2)}
    fixed chart heights. No data/calculation/feature change;
    print/PDF untouched (every rule below is screen-only).
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   :root{
     --fj-gap:16px;--fj-gap-sm:12px;--fj-pad:20px;--fj-pad-in:16px;
@@ -5595,7 +5595,7 @@ tbody tr:hover{background:var(--surface-2)}
   .brand h1{font-size:1rem;line-height:1.25}
   .brand p{line-height:1.4}
   .nav{gap:3px}
-  .nav button{min-height:42px;padding:9px 12px;border-radius:9px;
+  .nav :is(button,a){min-height:42px;padding:9px 12px;border-radius:9px;
     text-align:start;line-height:1.3;overflow-wrap:anywhere}
   .nav-group-label,.nav-section-label{padding:14px 12px 6px;
     font-size:.75rem;line-height:1.35}
@@ -5866,7 +5866,7 @@ tbody tr:hover{background:var(--surface-2)}
   .trade-card-grid{gap:10px 16px}
 
   /* RTL: logical alignment everywhere it matters */
-  [dir="rtl"] .nav button,[dir="rtl"] .sheet-action,
+  [dir="rtl"] .nav :is(button,a),[dir="rtl"] .sheet-action,
   [dir="rtl"] .more-item,[dir="rtl"] .guide-toc-item,
   [dir="rtl"] .page-section-toggle,[dir="rtl"] .work-day,
   [dir="rtl"] .cal-day,[dir="rtl"] .debt-add-action{
@@ -5991,7 +5991,7 @@ tbody tr:hover{background:var(--surface-2)}
    tab/segmented text never wraps or clips, and the Market
    Updated row uses a compact date that cannot overflow.
    ============================================================ */
-:root{--fj-css-version:"15.0.3"}
+:root{--fj-css-version:"15.1.0"}
 @media screen{
   /* ---- Visible leaf inner boxes (exactly one 5% layer) ---- */
   .market-quote,.session-card,.acct-card,.budget-card,

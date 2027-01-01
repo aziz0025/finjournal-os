@@ -47,10 +47,10 @@
   .sidebar .brand{padding:0 8px 12px}
   .sidebar .brand p{font-size:var(--t-xs);color:var(--ink-3)}
   .sidebar .nav{gap:2px}
-  .sidebar .nav button{min-height:36px;padding:6px 10px;border-radius:var(--r-ctl);
+  .sidebar .nav :is(button,a){min-height:36px;padding:6px 10px;border-radius:var(--r-ctl);
     font-size:.875rem;font-weight:500;color:var(--ink-2);border:0!important;
     transition:background-color .15s,color .15s}
-  .sidebar .nav button svg{opacity:.85}
+  .sidebar .nav :is(button,a) svg{opacity:.85}
   .sidebar .nav button.active{background:var(--fill-2)!important;color:#fff;font-weight:600;
     box-shadow:inset 3px 0 0 #00cdc6}
   [dir="rtl"] .sidebar .nav button.active{box-shadow:inset -3px 0 0 #00cdc6}
@@ -310,10 +310,10 @@
     .sidebar{width:92px;flex-basis:92px;padding:14px 8px 10px}
     .sidebar .brand{padding:0 0 10px!important}
     .sidebar .nav{gap:2px}
-    .sidebar .nav button{flex-direction:column;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;
+    .sidebar .nav :is(button,a){flex-direction:column;justify-content:center;gap:3px;min-height:52px;padding:6px 2px;
       font-size:var(--t-xs);line-height:1.25;text-align:center!important}
-    .sidebar .nav button .nav-short{display:block!important}
-    .sidebar .nav button .nav-full{display:none!important}
+    .sidebar .nav :is(button,a) .nav-short{display:block!important}
+    .sidebar .nav :is(button,a) .nav-full{display:none!important}
     .sidebar .nav button.active{box-shadow:none!important}
     .sidebar-foot{grid-template-columns:1fr;justify-items:center}
     .kpi-cards:not(.strip):has(>:nth-child(5):last-child),.kpi-cards:not(.strip):has(>:nth-child(10):last-child){
