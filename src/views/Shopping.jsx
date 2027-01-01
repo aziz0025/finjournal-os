@@ -3,7 +3,7 @@ import { api, asList, describeError } from '../api.js';
 import { countLabel, fmtDate, parseNumber, today } from '../utils.js';
 import {
   ConfirmDelete, DateInput, Empty, ErrorBox, Field, Icon, Loading,
-  Modal, NumericInput, Progress, Stat, useNotice, useQuickAdd,
+  Modal, NumericInput, Progress, RowMore, Stat, useNotice, useQuickAdd,
 } from '../components/ui.jsx';
 import {
   SHOPPING_UNITS, canDecreaseShoppingQuantity, classificationLabel,
@@ -984,6 +984,7 @@ export default function Shopping() {
                                   onStep={(direction) => changeItemQuantity(
                                     item, direction)}
                                 />
+                                <RowMore />
                                 <span className="shopping-item-actions">
                                   <button
                                     className="icon-btn" type="button" disabled={busy}

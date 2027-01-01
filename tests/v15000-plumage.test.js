@@ -48,3 +48,13 @@ test('feathers work from the keyboard and stand still on request', () => {
   assert.match(fan, /e\.key === 'Enter'/);
   assert.match(css, /prefers-reduced-motion:reduce\)\{:is\(#_,html\) \.feather\{animation:none\}/);
 });
+
+test('phone: short rows open on touch, fields never zoom the page', () => {
+  assert.match(read('src/components/ui.jsx'), /className="row-more" aria-label="Details" aria-expanded=\{open\}/);
+  for (const view of ['Finance', 'WorkHours', 'Shopping', 'Market']) {
+    assert.match(read(`src/views/${view}.jsx`), /<RowMore \/>/, view);
+  }
+  assert.match(css, /\.row-more,\.filters-more\{display:none\}/);
+  assert.match(css, /select,textarea\):not\(#_\)\{font-size:1rem!important\}/);
+  assert.match(css, /env\(safe-area-inset-bottom\)/);
+});

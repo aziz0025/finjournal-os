@@ -1858,6 +1858,16 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v15.0.1 (phone sizes)
+
+Only the phone layout changed: no SQL, no Edge Function.
+
+- Transactions, transfers, shifts, prices and shopping items are one
+  short line each. Touch a line to see its details and buttons.
+- Trade journal: the less used filters are behind "More filters".
+- Shopping opens with your list; statistics stand at the end.
+- Fields are large enough that an iPhone no longer zooms into them.
+
 ## Upgrade to v15.0.0 (new look)
 
 Only the look changed: no SQL, no Edge Function, no calculation.

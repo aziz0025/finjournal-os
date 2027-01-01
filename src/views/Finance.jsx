@@ -26,7 +26,7 @@ import { getNumberLocale } from '../lib/i18n.js';
 import { formatMarketDateTime } from '../lib/market.js';
 import { transferRate } from '../lib/marketRates.js';
 import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
-import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, RowMore, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
 import { sideKey, tradingIdOf, tradingKey } from '../lib/trading-money.js';
@@ -612,7 +612,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                             <td className="amount-cell" data-label="Amount" style={{ color: typeColor('transfer') }}><strong>{fmtMoney(t.amount, fromCur)}</strong>
                               {t.to_amount != null && <div className="small">→ {fmtMoney(t.to_amount, toCur)}</div>}
                               {Number(t.fee) > 0 && <div className="muted small">Fee {fmtMoney(t.fee, fromCur)}</div>}</td>
-                            <td className="actions-cell" data-label="">{rowActions('transactions', t)}</td>
+                            <td className="actions-cell" data-label=""><RowMore />{rowActions('transactions', t)}</td>
                           </tr>
                         );
                       }
@@ -649,7 +649,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                                 : <div><span className="badge badge-pending fx-warning">no rate for {t.currency} — excluded from {base} totals</span></div>;
                             })()}
                           </td>
-                          <td className="actions-cell" data-label="">{rowActions('transactions', t)}</td>
+                          <td className="actions-cell" data-label=""><RowMore />{rowActions('transactions', t)}</td>
                         </tr>
                       );
                     })}
@@ -683,7 +683,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                               {t.exchange_rate != null && <div>{`rate ${fmtRate(t.exchange_rate)}`}</div>}</div>
                           )}</td>
                         <td className="amount-cell" data-label="Fee">{fmtMoney(t.fee || 0, t.from_currency || t.currency || base)}</td><td data-label="Description">{userText(t.description) || '—'}</td>
-                        <td className="actions-cell" data-label="">{rowActions('transfers', t)}</td></tr>))}
+                        <td className="actions-cell" data-label=""><RowMore />{rowActions('transfers', t)}</td></tr>))}
                     </tbody></table></Scrollable>
                 ) : <div className="card"><Empty title={activeFilterCount ? "No transfers match these filters" : "No transfers yet"} hint={activeFilterCount ? "Transfers belong to Transfer → Internal Transfer — include them in the Type/Subtype filter, or check the period, category and account filters." : "Transfers between your accounts will appear here."} /></div>}
               </section>
@@ -775,7 +775,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                       : (g.target_amount > 0
                         ? (Number(displayAmount) / Number(g.target_amount)) * 100 : 0);
                     return (
-                    <div className="card" key={g.id}>
+                    <div className="card object-card" key={g.id}>
                       <div className="row"><strong>{userText(g.name)}</strong><span className="spacer" />{rowActions('goals', g)}</div>
                       <p className="stat-label" style={{ marginTop: 12 }}>
                         {filterActive ? `Filtered contribution · ${periodLabel}` : 'Saved so far — overall'}

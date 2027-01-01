@@ -185,6 +185,7 @@ export default function Trading({ user, sub, onSubChange }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useNotice();
   const [editing, setEditing] = useState(null);
+  const [moreFilters, setMoreFilters] = useState(false); // phone only
   const [importing, setImporting] = useState(false);
   useQuickAdd('trade', () => setEditing({ item: null }));
   const [deleting, setDeleting] = useState(null);
@@ -460,6 +461,10 @@ export default function Trading({ user, sub, onSubChange }) {
                 onChange={(e) => setFilter(e.target.value)} />
             </Field>
             <PeriodFields period={period} years={years} onChange={changePeriod} />
+            <button type="button" className="btn filters-more" aria-expanded={moreFilters}
+              onClick={() => setMoreFilters((v) => !v)}>
+              <Icon name={moreFilters ? 'chevronUp' : 'chevronDown'} size={16} />{moreFilters ? 'Fewer filters' : 'More filters'}
+            </button>
             <Field label="Account">
               <select value={journalFilters.account}
                 onChange={(e) => changeJournalFilters({ ...journalFilters, account: e.target.value })}>
