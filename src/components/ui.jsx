@@ -457,7 +457,16 @@ export function Stat({ label, value, sub, tone, accent, semantic, className = ''
   );
 }
 export function SectionHead({ title, sub, action }) {
-  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted section-head-sub intro-text">{sub}</p>}</div>{action}</div>;
+  return <div className="section-head"><div><h2>{title}</h2>{sub && <p className="muted section-head-sub intro-text" onClick={(e) => e.currentTarget.classList.toggle('is-open')}>{sub}</p>}</div>{action}</div>;
+}
+/** Phone only (v15.0.1): a row shows one short entry, this opens the
+ *  rest of it. The CSS reads aria-expanded (see plumage.css). */
+export function RowMore() {
+  const [open, setOpen] = useState(false);
+  return (
+    <button type="button" className="row-more" aria-label="Details" aria-expanded={open}
+      onClick={() => setOpen((v) => !v)}><Icon name="chevronDown" size={18} /></button>
+  );
 }
 export const toneOf = (n) => (Number(n) > 0 ? 'pos' : Number(n) < 0 ? 'neg' : '');
 export function Progress({ value, max, tone, label }) {
@@ -888,7 +897,9 @@ export function Scrollable({ className = '', innerClassName = '', children, labe
     const el = ref.current;
     if (!el) return;
     const max = el.scrollWidth - el.clientWidth;
-    setEdges({ left: el.scrollLeft > 4, right: max > 4 && el.scrollLeft < max - 4 });
+    // Right-to-left bars count from 0 down to -max.
+    const at = getComputedStyle(el).direction === 'rtl' ? max + el.scrollLeft : el.scrollLeft;
+    setEdges({ left: max > 4 && at > 4, right: max > 4 && at < max - 4 });
   }, []);
   useEffect(() => {
     update();
@@ -913,8 +924,9 @@ export function Scrollable({ className = '', innerClassName = '', children, labe
     lastActiveRef.current = { key, width: widthKey };
     if (el && active && el.scrollWidth > el.clientWidth) {
       const scroll = () => {
-        const left = active.offsetLeft - (el.clientWidth - active.offsetWidth) / 2;
-        el.scrollTo({ left: Math.max(0, left), behavior: 'auto' });
+        // Measured on screen, so it is right in both directions.
+        const bar = el.getBoundingClientRect(); const tab = active.getBoundingClientRect();
+        el.scrollBy({ left: tab.left + tab.width / 2 - (bar.left + bar.width / 2), behavior: 'auto' });
       };
       scroll();
       // Layout may still be settling (lazy chunk, fonts): once more.

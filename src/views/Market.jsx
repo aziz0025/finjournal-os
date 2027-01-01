@@ -2,7 +2,7 @@ import React, {
   useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import { describeError, fetchMarketPrices } from '../api.js';
-import { ErrorBox, Icon, Loading } from '../components/ui.jsx';
+import { ErrorBox, Icon, Loading, RowMore } from '../components/ui.jsx';
 import {
   MARKET_LIVE_POLL_MS, MARKET_SECRET_NAMES, MARKET_SYMBOLS,
   changeDirection, formatChange,
@@ -104,6 +104,7 @@ function QuoteCard({ def, quote, tick, stale, timeZone }) {
           {late ? 'Delayed' : status}
         </span>
       </div>
+      <RowMore />
       <div className="market-quote-name">{def.name}</div>
       <div
         key={`${def.symbol}-${tick?.seq || 0}`}

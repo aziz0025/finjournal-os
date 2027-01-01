@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, apiBlob, asList, describeError, saveBlob } from '../api.js';
 import { currentMonth, fmtDate, fmtMoney, monthLabel, parseNumber, today } from '../utils.js';
 import {
-  ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+  ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, TimeInput, Progress, RowMore, SectionHead, Stat, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { ProgressRing, WorkHoursChart } from '../components/charts.jsx';
 import { getLanguage, getNumberLocale } from '../lib/i18n.js';
 import { userText } from '../lib/userText.js';
@@ -352,7 +352,7 @@ export default function WorkHours({ user }) {
                       <td className="amount-cell" data-label="Overtime">{Number(e.overtime_minutes || 0) > 0
                         ? <span className="overtime-text">+{fmtHours(Number(e.overtime_minutes) / 60)}</span> : '—'}</td>
                       <td data-label="Paid">{e.entry_type !== 'absence_unpaid' && e.paid ? <span className="badge badge-income">Paid</span> : <span className="badge">Unpaid</span>}</td>
-                      <td className="actions-cell" data-label="">
+                      <td className="actions-cell" data-label=""><RowMore />
                         <span className="row row-actions">
                           <button className="btn btn-ghost btn-sm" onClick={() => setEditing({ date: String(e.date).slice(0, 10), item: e })}>Edit</button>
                           <button className="btn btn-ghost btn-sm danger-text" onClick={() => setDeleting(e)}>Delete</button>
