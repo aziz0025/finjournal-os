@@ -513,6 +513,52 @@
       .modal .form-grid:not(#_)>.field:has(>input[inputmode]):has(+.field>input[inputmode]),
       .modal .form-grid:not(#_)>.field:has(>input[inputmode])+.field:has(>input[inputmode]){grid-column:auto}
 
+      /* Text sizes of an iPhone: 34 balance, 22 page, 17 section and
+         figure, 15 entry, 13 note, 12 label. Only fields stay at 16. */
+      --t-hero:2.125rem; --t-2xl:1.375rem;
+      &:not(#_) body{font-size:.9375rem;line-height:1.5}
+      &[lang="fa"]:not(#_) body{line-height:1.65}
+      &[lang="fa"]:not(#_) .hero-balance{font-size:2rem!important}
+      .hero-label{font-size:.8125rem!important}
+      .fan-read strong:not(#_){font-size:1.0625rem}
+      .fan-read span{font-size:.75rem}
+      :is(.section-head h2,.page-section-title,.modal h2,.modal h3):not(#_){font-size:1.0625rem!important}
+      :is(.card h3,.chart-card-titles h3,.tool-card h3):not(#_){font-size:.9375rem!important}
+      :is(.stat-value,.mini-stat-value,.kpi-cards>.stat .stat-value,.app-card-figure,.tool-score):not(#_):not(#_){font-size:1.0625rem!important}
+      :is(.stat-label,.tool-result-label):not(#_){font-size:.75rem!important}
+      .stat .stat-sub:not(#_){font-size:.75rem!important}
+      :is(.section-head-sub,.intro-text,.card-sub,.filter-summary,.alert):not(#_){font-size:.8125rem!important}
+      :is(.list-item,.list-item strong,.plan-rows-head,.acct-recon-row,.acct-recon-row strong,.strip-item strong,.tool-result-value):not(#_){font-size:.875rem!important}
+      .list-item .small{font-size:.75rem}
+      .tabs button:not(#_){font-size:.9375rem;padding-block:6px 10px}
+      :is(.btn,.segmented button,.tool-chip,.quick-action,.filter-btn,.month-picker-btn,.section-nav-chip,.check-row):not(#_){font-size:.875rem!important}
+      .btn-sm:not(#_){font-size:.8125rem!important}
+      .field>span:first-child:not(#_){font-size:.8125rem}
+      :is(.tx-table,.transfer-table) td.amount-cell:not(#_):not(#_):not(#_),
+      :is(.tx-table,.transfer-table) td:nth-child(2):not(#_):not(#_):not(#_),
+      .work-table td:is(:nth-child(1),:nth-child(6)):not(#_):not(#_):not(#_){font-size:.9375rem}
+      :is(.tx-table,.transfer-table,.work-table) td:is(:nth-child(2),:nth-child(5),.amount-cell)>strong{font-size:inherit}
+      .card-table:not(#_) td{font-size:.875rem}
+      .card-table:not(#_) td:first-child{font-size:.9375rem}
+      .trade-symbol{font-size:.9375rem!important}
+      .trade-card-pnl strong:not(#_){font-size:.9375rem!important}
+      .trade-card-summary{font-size:.75rem}
+      .market-quote-top strong{font-size:.9375rem!important}
+      .market-quote-price:not(#_){font-size:1rem!important}
+      :is(.market-quote-name,.market-quote-change):not(#_){font-size:.75rem!important}
+      .shopping-item-name{font-size:.9375rem}
+      .shopping-item .muted.small{font-size:.75rem}
+      :is(.session-time,.system-big):not(#_){font-size:1.25rem!important}
+      .market-week-next strong{font-size:1.0625rem}
+      :is(.acct-balance,.acct-card .acct-hero strong):not(#_){font-size:1.375rem!important}
+      .main .check-row :is(span,strong):not(#_){font-size:.8125rem}
+      .kpi-ring-card.kpi-ring-card:not(#_){align-items:flex-start!important;align-content:flex-start}
+      .dash-widgets .btn-sm:not(#_){min-width:44px;justify-content:flex-end}
+      :is(.guide-steps,.guide-rules) li{font-size:.875rem}
+      :is(.badge,.status-chip,.kind-badge):not(#_){font-size:.6875rem;min-height:20px}
+      .bottom-nav button span:not(#_){font-size:.6875rem!important}
+      .list-item:not(#_):not(#_){min-height:40px!important;padding-block:4px!important}
+
       .guide-toc-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
       .guide-toc-item{min-height:48px;padding:8px 10px!important;font-size:.875rem!important;gap:6px!important;line-height:1.35}
       .tools-hero .badge{width:fit-content!important;justify-self:start;flex:none!important}
@@ -532,7 +578,6 @@
       .bottom-nav .nav-add .nav-add-circle *{color:var(--on-area)!important}
 
       .bottom-nav button>span:last-child{white-space:nowrap!important;overflow:visible!important;word-break:normal;hyphens:none}
-      &[lang="de"] .bottom-nav button>span:last-child{font-size:.6875rem!important}
       .auth-shell.auth-section-box{background:transparent!important}
       .depths svg{opacity:.34}
     }

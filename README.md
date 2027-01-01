@@ -1866,6 +1866,8 @@ Only the phone layout changed: no SQL, no Edge Function.
   short line each. Touch a line to see its details and buttons.
 - Trade journal: the less used filters are behind "More filters".
 - Shopping opens with your list; statistics stand at the end.
+- Text sizes follow the iPhone scale: 15 for entries, 13 for notes,
+  17 for section titles and figures.
 - Fields are large enough that an iPhone no longer zooms into them.
 
 ## Upgrade to v15.0.0 (new look)
