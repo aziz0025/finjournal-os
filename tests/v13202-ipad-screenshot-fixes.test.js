@@ -12,15 +12,15 @@ const css = read('src/styles.css');
 const layer = css.slice(css.indexOf('iPad screenshot fixes'));
 
 test('v14.4.0 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '15.0.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '15.0.2');
-  assert.equal(JSON.parse(read('package.json')).version, '15.0.2');
-  assert.match(read('index.html'), /name="app-version" content="15\.0\.2"/);
+  assert.equal(APP_VERSION, '15.0.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '15.0.3');
+  assert.equal(JSON.parse(read('package.json')).version, '15.0.3');
+  assert.match(read('index.html'), /name="app-version" content="15\.0\.3"/);
   const stamps = [...css.matchAll(/--fj-css-version:"?([0-9.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '15.0.2');
+  assert.equal(stamps[stamps.length - 1], '15.0.3');
   assert.match(read('edge-functions/market-prices.ts'), /v13\.19\.2/);
-  assert.ok(read('UPLOAD-LIST-v15.0.2.txt').includes('15.0.2'));
-  assert.ok(read('README.md').includes('## Upgrade to v15.0.2'));
+  assert.ok(read('UPLOAD-LIST-v15.0.3.txt').includes('15.0.3'));
+  assert.ok(read('README.md').includes('## Upgrade to v15.0.3'));
   assert.doesNotMatch(layer, /@media print/);
 });
 

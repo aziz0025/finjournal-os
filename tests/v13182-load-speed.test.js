@@ -14,14 +14,14 @@ import { PREFETCH_INITIAL_DELAY_MS } from '../src/lib/prefetch.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('v13.18.2 frontend stamps; schema/Edge stay v13.18.1', () => {
-  assert.equal(APP_VERSION, '15.0.2');
-  assert.equal(JSON.parse(read('package.json')).version, '15.0.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '15.0.2');
-  assert.match(read('public/sw.js'), /SW_VERSION = '15\.0\.2'/);
-  assert.match(read('index.html'), /name="app-version" content="15\.0\.2"/);
+  assert.equal(APP_VERSION, '15.0.3');
+  assert.equal(JSON.parse(read('package.json')).version, '15.0.3');
+  assert.equal(JSON.parse(read('public/version.json')).version, '15.0.3');
+  assert.match(read('public/sw.js'), /SW_VERSION = '15\.0\.3'/);
+  assert.match(read('index.html'), /name="app-version" content="15\.0\.3"/);
   const stamps = [...read('src/styles.css')
     .matchAll(/--fj-css-version:"?([\d.]+)/g)].map((m) => m[1]);
-  assert.equal(stamps[stamps.length - 1], '15.0.2');
+  assert.equal(stamps[stamps.length - 1], '15.0.3');
   assert.ok(read('setup.sql').includes("'schema_version','13.18.1'"));
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices'));
@@ -33,7 +33,7 @@ test('Home charts lazy: Dashboard never imports Recharts eagerly', () => {
   const dash = read('src/views/Dashboard.jsx');
   assert.ok(!dash.includes("from '../components/charts.jsx'"));
   assert.ok(dash.includes("from '../components/lazyCharts.jsx'"));
-  // The rings live in the plan cards since v15.0.2, still without Recharts.
+  // The rings live in the plan cards since v15.0.3, still without Recharts.
   const cards = read('src/components/PlanSummary.jsx');
   assert.ok(cards.includes("from './progressRing.jsx'") && !cards.includes('charts.jsx'));
   const lazy = read('src/components/lazyCharts.jsx');
