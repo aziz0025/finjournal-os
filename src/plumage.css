@@ -16,6 +16,10 @@
   :is(#_,html){
     --area:#00cdc6; --on-area:#00201e;
     --panel:#12131d; --raised:#1c1e2c; --raised-2:#282b3d;
+    /* Boxes on the page are half transparent: change this one number.
+       Dialogs, menus and fields stay solid, they lie over other text. */
+    --box-opacity:.5;
+    --box:rgb(18 19 29 / var(--box-opacity)); --card:rgb(28 30 44 / var(--box-opacity));
     --rule:rgba(196,202,236,.13); --edge:rgba(196,202,236,.24);
     --ink:#f4f4fa; --ink-2:#c6c9da; --ink-3:#9ea2b8;
     --text:var(--ink); --muted:var(--ink-2); --faint:var(--ink-3);
@@ -77,14 +81,14 @@
     .sidebar-foot{border-top-color:var(--rule)!important}
 
     /* ---------- One panel per section, flat inside ---------- */
-    .section-box{background:var(--panel)!important;border:0!important;padding:28px!important;margin-top:20px!important;animation:none!important}
+    .section-box{background:var(--box)!important;border:0!important;padding:28px!important;margin-top:20px!important;animation:none!important}
     .section-box :is(.section-box,.card,.chart-card,.stat,.mini-stat){box-shadow:none!important}
     .main :is(.card,.chart-card){background:transparent!important;border:0!important}
-    .main>div>.card,.main>.card,.main .kpi-cards:not(.strip):not(.section-box .kpi-cards){background:var(--panel)!important;border-radius:var(--r-box)!important;padding:24px!important}
+    .main>div>.card,.main>.card,.main .kpi-cards:not(.strip):not(.section-box .kpi-cards){background:var(--box)!important;border-radius:var(--r-box)!important;padding:24px!important}
     .section-box .chart-card.chart-card,.section-box>.card:not(.filter-bar){padding:0!important}
     .section-head{margin-bottom:20px!important}
     .section-box .card.card:not(.stat):not(.mini-stat){padding:0!important}
-    .section-box .section-box{padding:0!important;margin-top:0!important}
+    .section-box .section-box{background:transparent!important;padding:0!important;margin-top:0!important}
     .market-head h2{font-size:var(--t-2xl)!important;font-stretch:118%;font-weight:640;letter-spacing:-.022em}
     .market-head .btn{width:auto}
     .work-today-tag{background:var(--area)!important;color:var(--on-area)!important;border:0!important}
@@ -106,7 +110,7 @@
     /* Things you can act on: raised */
     :is(.acct-card,.budget-card,.plan-card,.debt-card,.shopping-list-card,.tool-card,.system-card,
       .session-card,.market-quote,.trade-card,.quick-action,.debt-add-action,.shopping-item,.market-week,.object-card.card):not(.app-card):not(#_){
-      background:var(--raised)!important;border:0!important;border-radius:var(--r-card)!important}
+      background:var(--card)!important;border:0!important;border-radius:var(--r-card)!important}
     :is(.acct-card,.budget-card,.plan-card,.debt-card,.tool-card,.system-card,.session-card,.market-quote,.market-week.card,.object-card.card):not(.app-card):not(#_){padding:20px!important}
     :is(.acct-card,.plan-card,.budget-card,.debt-card,.tool-card,.session-card,.market-quote,.system-card) :is(.card,.acct-hero,.acct-figures,.kpi-cards){background:transparent!important;border-radius:0!important}
     .list-item{border-bottom-color:var(--rule)!important}
@@ -154,9 +158,9 @@
     :is(.chart-unit){border:0;background:var(--raised);color:var(--ink-3)}
     .progress,.storage-bar{background:rgba(196,202,236,.16)!important}
     .progress-fill:not(.warn):not(.over):not(.danger):not(.complete){background:var(--area)!important}
-    .main .filter-bar.filter-bar{background:var(--panel)!important;border:0!important;border-radius:var(--r-box)!important;padding:20px!important}
+    .main .filter-bar.filter-bar{background:var(--box)!important;border:0!important;border-radius:var(--r-box)!important;padding:20px!important}
     .journal-filters.journal-filters{background:transparent!important;border-radius:0!important;padding:0 0 24px!important;margin-bottom:8px}
-    .alert{border:0!important;background:var(--raised)!important;border-radius:var(--r-card)!important}
+    .alert{border:0!important;background:var(--card)!important;border-radius:var(--r-card)!important}
     .alert-error{box-shadow:inset 4px 0 0 #f26d85}
 
     /* Jump marks of Settings and Admin, contents of the Guide */
@@ -179,7 +183,7 @@
     :is(.shopping-hierarchy-type,.shopping-hierarchy-row){background:transparent!important;border-color:var(--rule)!important;border-radius:0!important}
 
     /* ---------- Calendars ---------- */
-    :is(.cal-grid>.cal-day,.cal-grid>.work-day):not(.blank){background:var(--raised)!important;border:1px solid transparent!important;border-radius:10px!important}
+    :is(.cal-grid>.cal-day,.cal-grid>.work-day):not(.blank){background:var(--card)!important;border:1px solid transparent!important;border-radius:10px!important}
     :is(.cal-day,.work-day).blank{background:transparent!important;border-color:transparent!important}
     :is(.cal-day,.work-day):is(.today,.is-today){border-color:var(--area)!important}
     :is(.cal-day,.work-day):not(.blank):hover{background:var(--raised-2)!important}
@@ -212,7 +216,7 @@
     .fan-read span{font-size:.8125rem;color:var(--ink-2)}
 
     /* Market hours: one line */
-    .strip.strip{background:var(--panel)!important;border-radius:var(--r-box)!important;padding:16px 28px!important;gap:20px!important}
+    .strip.strip{background:var(--box)!important;border-radius:var(--r-box)!important;padding:16px 28px!important;gap:20px!important}
     .strip .strip-item{background:transparent!important;border:0!important;padding:0!important;border-radius:0!important}
     .strip-item .dot-open{background:#34c795!important;box-shadow:0 0 0 4px rgba(52,199,149,.2)}
     .strip-item .dot-closed{background:#5b5f78!important}
@@ -584,5 +588,5 @@
   }
 
   @media(prefers-reduced-motion:reduce){:is(#_,html) .feather{animation:none}}
-  @media(prefers-contrast:more){:is(#_,html){--rule:rgba(255,255,255,.5);--edge:rgba(255,255,255,.75)}}
+  @media(prefers-contrast:more){:is(#_,html){--box-opacity:1;--rule:rgba(255,255,255,.5);--edge:rgba(255,255,255,.75)}}
 }
