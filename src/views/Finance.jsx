@@ -382,10 +382,11 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
   return (
-    <div>
+    <div className="finance-page">
       <div className="page-head row">
         <div><h2>Finance</h2><p>Accounts, cash flow, budgets, goals and debts — totals converted to {base}, accounts keep their own currency.</p></div>
       </div>
+      <div className="finance-rail">
       <FinanceFilterBar
         month={month} setMonth={setMonth}
         hierarchy={data.hierarchy} accounts={data.accounts}
@@ -455,6 +456,8 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
         </div>
       )}
 
+      </div>
+
       <Scrollable innerClassName="tabs" role="tablist" label="Finance sections">
         {TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} className={`tab-btn${tab === id ? ' active' : ''}`} onClick={() => setTab(id)}>{label}</button>)}
       </Scrollable>
@@ -491,7 +494,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                       const fxExcluded = (display?.fx_excluded_count || 0) > 0
                         || (a.currency !== base && mainBase == null);
                       return (
-                        <div className="card" key={a.id}>
+                        <div className="card object-card" key={a.id}>
                           <div className="row"><strong>{userText(a.name)}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
                           <p className="stat-label" style={{ marginTop: 12 }}>
                             {filterActive
@@ -532,7 +535,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     </p>
                     <div className="grid grid-3">
                       {tradingAccounts.filter((a) => a.counts_in_total || !a.archived).map((a) => (
-                        <div className="card" key={a.id}>
+                        <div className="card object-card" key={a.id}>
                           <div className="row"><strong>{userText(a.name)}</strong><span className="badge">Trading</span><span className="badge">{a.currency}</span></div>
                           <p className={`stat-value ${toneOf(a.balance)}`} style={{ marginTop: 12 }}>{fmtMoney(a.balance, a.currency)}</p>
                           {a.currency !== base && (a.balance_base != null

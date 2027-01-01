@@ -2,11 +2,12 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
-import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/archivo/wdth.css';
 import '@fontsource-variable/vazirmatn/wght.css';
 import './styles.css';
 import './design.css';
 import './depths.css';
+import './plumage.css';
 import {
   checkForAppUpdate, recoverFromStaleBuild, registerServiceWorker,
 } from './lib/serviceWorker.js';

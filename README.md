@@ -1858,6 +1858,19 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v15.0.0 (new look)
+
+Only the look changed: no SQL, no Edge Function, no calculation.
+
+- Every part of the app has its own colour, taken from the bird:
+  money turquoise, trading violet, insights orange, system blue.
+- Home shows the last twelve months as feathers. Touch a feather to
+  open its month.
+- Phone, iPad and large screens (from 1800 pixels) each have their own
+  layout. On a 32-inch screen Home and Finance use the full width.
+- The look lives in `src/plumage.css`, the feathers in
+  `src/lib/plumage.js`.
+
 ## Upgrade to v14.26.0 (commission and swap count everywhere)
 
 - FIRST run `supabase/migrations/0043_v14_26_0_trade_sessions.sql` once in the SQL editor, then upload the files. No Edge Function change.

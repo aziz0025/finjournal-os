@@ -10,7 +10,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 test('design layer loads last, on screens only, with self-hosted fonts', () => {
   const main = read('src/main.jsx');
   assert.ok(main.indexOf("'./design.css'") > main.indexOf("'./styles.css'"));
-  assert.match(main, /@fontsource-variable\/inter/);
+  assert.match(main, /@fontsource-variable\/archivo/);
   assert.match(main, /@fontsource-variable\/vazirmatn/);
   const css = read('src/design.css');
   assert.match(css, /@media screen/);

@@ -37,10 +37,11 @@ export const GUIDE_SECTIONS = [
     summary: 'Your money and trading at a glance: balances, this month’s cash flow, selected Finance and Trading analytics, budgets, planning, work and shopping.',
     steps: [
       'Use the month picker at the top to change the month for balances, cash flow and the mini-widgets.',
-      'Read Total balance first: it converts every account into your base currency. Each currency also keeps its own card.',
+      'Read Total balance first: it converts every account into your base currency. With more than one currency, each keeps its own figure below.',
       'Finance analytics (12 months) shows income, expenses, net, saving and debt movement, your top spending categories and the balance trend — the same calculation as Finance → Analytics, unfiltered.',
       'Trading analytics shows net PnL, win rate, profit factor, maximum drawdown, average risk-to-reward, expectancy, average win/loss, best and worst trade, streaks, and your strongest strategy, instrument and session — the same calculation as Trading → Analytics.',
-      'Use the quick actions and the Open buttons to jump into Finance, Trading, Budgets, Work hours or Shopping.',
+      'Each feather beside the total is one month: the longer it is, the more money was left. A hollow feather is a month with a loss. Touch a feather to open that month.',
+      'Use the Open buttons to jump into Finance, Trading, Budgets, Work hours or Shopping. On the phone the quick actions under the total do the same.',
     ],
     rules: [
       'Home is never Finance-filtered: it always shows overall balances, opening balances included.',
