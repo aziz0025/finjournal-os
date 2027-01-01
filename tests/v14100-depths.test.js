@@ -1,4 +1,5 @@
-/* v14.1.0 — light out of the dark: decorative, calm, screen only. */
+/* v14.1.0, redrawn in v15.0.0 — the open tail behind the start pages:
+   decorative, calm, screen only. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,18 +7,15 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const css = read('src/depths.css');
 
-test('the layer is loaded last and shows on screen only', () => {
+test('the layer shows on screen only', () => {
   const main = read('src/main.jsx');
   assert.ok(main.indexOf("./depths.css") > main.indexOf("./design.css"));
   assert.match(css, /\.depths\{display:none\}\n@media screen\{/);
 });
 
-test('reduced motion stops every animation of the layer', () => {
+test('reduced motion stops the feathers', () => {
   const calm = css.slice(css.indexOf('prefers-reduced-motion'));
-  for (const name of ['.depths-light', '.depths-sky', '.auth-shell', '.section-box', '.hero-balance']) {
-    assert.ok(calm.includes(name), name);
-  }
-  assert.match(read('src/components/Depths.jsx'), /prefers-reduced-motion: reduce/);
+  assert.match(calm, /\.depths \.feather\{animation:none\}/);
 });
 
 test('the scene is hidden from screen readers and never takes a click', () => {

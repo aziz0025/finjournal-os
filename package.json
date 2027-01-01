@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource-variable/archivo": "^6.0.2",
     "@fontsource-variable/vazirmatn": "^6.0.0",
     "@supabase/supabase-js": "^2.45.0",
     "pdfjs-dist": "4.10.38",
@@ -8,7 +8,7 @@
     "react-dom": "^18.3.1",
     "recharts": "^2.12.7"
   },
-  "description": "FinJournal OS \u2014 Supabase Edition: personal finance and manual Forex trading journal",
+  "description": "FinJournal OS — Supabase Edition: personal finance and manual Forex trading journal",
   "devDependencies": {
     "@babel/parser": "^7.29.19",
     "@vitejs/plugin-react": "^4.3.1",
@@ -23,5 +23,5 @@
     "test": "node --test \"tests/*.test.js\""
   },
   "type": "module",
-  "version": "14.26.0"
+  "version": "15.0.0"
 }

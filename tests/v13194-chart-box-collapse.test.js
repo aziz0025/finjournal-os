@@ -41,7 +41,7 @@ test('default-size chart components still use plain ChartCard', () => {
   for (const name of ['NetAreaChart', 'TrendArea', 'MonthlyBars', 'PlannedActualChart', 'WorkHoursChart']) {
     assert.match(charts, new RegExp(`export function ${name}\\(`), name);
   }
-  assert.match(css, /--fj-css-version:"14\.26\.0"/);
+  assert.match(css, /--fj-css-version:"15\.0\.0"/);
 });
 
 test('mother candles are wider (user request)', () => {

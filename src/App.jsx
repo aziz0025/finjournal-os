@@ -90,6 +90,9 @@ const NAV = [
   { id: 'admin', label: 'Admin', short: 'Admin', icon: 'admin', adminOnly: true , group: 'System' },
 ];
 
+const AREAS = { Trading: 'trading', Insights: 'insights', System: 'system' };
+const areaOf = (group) => AREAS[group] || 'money';
+
 /** Per-section error boundary (v10.3, auto-recovery v13.16.0): a
  *  render crash in one section (or a failed lazy chunk after an
  *  update) must never take down the whole app — navigation stays
@@ -201,6 +204,14 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // v15.0.0: every part of the app wears one feather of the bird. On
+  // the root element, so dialogs (drawn outside the shell) follow too.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.area = areaOf(NAV.find((n) => n.id === view)?.group);
+    root.dataset.view = view;
+  }, [view]);
 
   const logout = useCallback(() => {
     setToken(null); setUser(null); setLocked(''); // also clears the shared page cache
@@ -479,7 +490,7 @@ export default function App() {
               {n.group && n.group !== nav[i - 1]?.group && (
                 <p className="nav-group-label" aria-hidden="true">{n.group}</p>
               )}
-              <button type="button" className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+              <button type="button" data-area={areaOf(n.group)} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
                 {...navIntent(n.id)}
                 aria-current={view === n.id ? 'page' : undefined} title={n.label}>
                 <Icon name={n.icon} /><span className="nav-full">{n.label}</span><span className="nav-short" aria-hidden="true">{n.short || n.label}</span>
@@ -526,7 +537,7 @@ export default function App() {
           <span key={key} className="bottom-nav-slot" aria-hidden="true" />
         ));
         const tab = (n) => (
-          <button key={n.id} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
+          <button key={n.id} data-area={areaOf(n.group)} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
             {...navIntent(n.id)}
             aria-current={view === n.id ? 'page' : undefined}>
             <Icon name={n.icon} size={18} /><span>{n.short || n.label}</span>
@@ -583,7 +594,7 @@ export default function App() {
               <Modal title="More" onClose={() => setSheet(null)}>
                 <div className="more-list">
                   {rest.map((n) => (
-                    <button key={n.id} className={`more-item ${view === n.id ? 'active' : ''}`}
+                    <button key={n.id} data-area={areaOf(n.group)} className={`more-item ${view === n.id ? 'active' : ''}`}
                       {...navIntent(n.id)}
                       onClick={() => { setSheet(null); go(n.id); }} aria-current={view === n.id ? 'page' : undefined}>
                       <span className="qa-icon"><Icon name={n.icon} size={18} /></span>{n.label}

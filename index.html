@@ -11,7 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <meta name="app-version" content="14.26.0" />
+    <meta name="app-version" content="15.0.0" />
     <meta name="description" content="FinJournal OS — personal finance and manual Forex trading journal (Supabase Edition)" />
     <title>FinJournal OS</title>
     <style>
@@ -27,8 +27,6 @@
       .boot-shell-sub { font-size: .875rem; color: #93a5bb; }
       .boot-shell { position: relative; overflow: hidden; }
       .boot-shell > * { position: relative; }
-      /* v14.1.0: the light rises from below the horizon; the same
-         dawn goes on in the app (src/depths.css, .depths-page). */
       .boot-shell-brand { animation: boot-emerge 1.4s ease-out backwards; }
       /* The name stands where the start screen puts it (under the
          bird), so nothing jumps when the app takes over; "Loading…"
@@ -36,23 +34,9 @@
       .boot-shell { gap: 16px; }
       .boot-shell::after { content: ""; height: 2px; }
       .boot-shell .boot-shell-sub { position: absolute; top: calc(50% + 150px); animation: boot-emerge .8s ease-out 2.5s backwards; }
-      .boot-shell-bar {
-        position: absolute; inset: 0;
-        -webkit-mask-image: linear-gradient(90deg, transparent, #000 38%, #000 62%, transparent);
-        mask-image: linear-gradient(90deg, transparent, #000 38%, #000 62%, transparent);
-        background: radial-gradient(62% 58% at 50% 100%, rgba(0,205,198,.25), transparent 100%);
-        animation: boot-dawn 3s cubic-bezier(.16,.8,.24,1) both;
-      }
-      .boot-shell-bar::after {
-        content: ""; position: absolute; left: 50%; top: calc(100% - 62px);
-        width: max(190vw, 1500px); aspect-ratio: 1; border-radius: 50%;
-        background: #000; transform: translateX(-50%);
-        box-shadow: 0 -1px 1px rgba(214,255,252,.95), 0 -3px 14px rgba(0,205,198,.75), 0 -16px 70px rgba(0,205,198,.38);
-      }
-      @keyframes boot-dawn { from { opacity: 0; transform: translateY(34%); } 25% { opacity: .25; } to { opacity: 1; transform: none; } }
       @keyframes boot-emerge { from { opacity: 0; } to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .boot-shell-bar, .boot-shell-brand, .boot-shell-sub { animation: none; }
+        .boot-shell-brand, .boot-shell-sub { animation: none; }
       }
       /* v14.4.0: the bird of the logo. It is in the middle from the
          first moment and flies there: left and right, a little up and
@@ -120,7 +104,7 @@
     </script>
   </head>
   <body>
-    <div id="root"><div class="boot-shell" role="status" aria-label="Loading FinJournal OS"><div class="boot-shell-bar" aria-hidden="true"></div><div class="bird" aria-hidden="true"><div class="bird-x"><div class="bird-y"><div class="bird-cell"><img src="./src/assets/bird-flight.webp" alt="" fetchpriority="high" /></div></div></div></div><div class="boot-shell-brand">FinJournal OS</div><div class="boot-shell-sub">Loading…</div></div></div>
+    <div id="root"><div class="boot-shell" role="status" aria-label="Loading FinJournal OS"><div class="bird" aria-hidden="true"><div class="bird-x"><div class="bird-y"><div class="bird-cell"><img src="./src/assets/bird-flight.webp" alt="" fetchpriority="high" /></div></div></div></div><div class="boot-shell-brand">FinJournal OS</div><div class="boot-shell-sub">Loading…</div></div></div>
     <script type="module" src="./src/main.jsx"></script>
     <noscript>FinJournal OS needs JavaScript enabled.</noscript>
   </body>

@@ -1,6 +1,6 @@
 /* FinJournal OS v13.18.2 — staged Home load, lazy charts. */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Depths from '../components/Depths.jsx';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import FeatherFan from '../components/FeatherFan.jsx';
 import {
   CashFlowChart, DonutChart, NetAreaChart, SavingsRateChart, TrendArea,
 } from '../components/lazyCharts.jsx';
@@ -121,6 +121,21 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
   const fxMissing = Array.isArray(summary?.dashboard_fx_missing_currencies)
     ? summary.dashboard_fx_missing_currencies.filter(Boolean)
     : fxMissingOf(summary);
+  // The fan stays put while one of its twelve months is chosen.
+  const [fanBase, setFanBase] = useState(null);
+  const fanSource = asRows(summary?.cashflow);
+  useEffect(() => {
+    const rows = asRows(summary?.cashflow);
+    if (!rows.length) return;
+    setFanBase((kept) => {
+      const last = rows[rows.length - 1].month;
+      const at = kept ? kept.findIndex((r) => r.month === last) : -1;
+      return at >= 0 && at < kept.length - 1 ? kept : rows;
+    });
+  }, [summary]);
+  const fanRows = useMemo(() => normalizeDebtRows(fanBase || fanSource).map((r) => ({
+    month: r.month, value: Number(r.net ?? ((r.income || 0) - (r.expense || 0))) || 0,
+  })), [fanBase, summary]); // eslint-disable-line react-hooks/exhaustive-deps
   const debtTotal = summary ? debtMagnitude(summary) : undefined;
   const equity = equityChartRows(analytics?.equity_curve || []);
   // Composition shares only make sense in one currency: convert to base first,
@@ -162,7 +177,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       : v < 0 ? `${Math.abs(v)} loss${v === -1 ? '' : 'es'} in a row` : '—');
 
   return (
-    <div>
+    <div className="home-board">
       <div className="page-head row">
         <BrandLogo className="home-logo" />
         <div><h2>Dashboard</h2><p className="page-intro intro-text">{`Your money and trading at a glance — totals in ${base}.`}</p></div>
@@ -193,7 +208,6 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
         <>
           <section className="section-box home-section-box home-hero-box" aria-label="Total balance and quick actions">
           <div className="hero">
-            <Depths variant="hero" />
             <div className="hero-grid">
               <div>
                 <p className="hero-label">Total balance · {base}</p>
@@ -201,31 +215,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 <p className="hero-sub">{monthLabel(month)} · net {fmtMoney(summary.net, base)}
                   {fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ' · all accounts converted to base currency'}</p>
               </div>
-              {(() => {
-                const rows = normalizeDebtRows(summary.cashflow || []);
-                const vals = rows.map((r) => Number(r.net ?? ((r.income || 0) - (r.expense || 0))));
-                if (vals.length < 2) return null;
-                const min = Math.min(...vals, 0); const max = Math.max(...vals, 0);
-                const span = (max - min) || 1;
-                const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 150},${50 - ((v - min) / span) * 44}`).join(' ');
-                const zeroY = 50 - ((0 - min) / span) * 44;
-                return (
-                  <svg className="hero-spark" viewBox="0 0 150 56" preserveAspectRatio="none" role="img" aria-label="Monthly net cash-flow trend">
-                    <polygon points={`0,${zeroY} ${pts} 150,${zeroY}`} fill="rgba(0,205,198,.14)" />
-                    <line x1="0" x2="150" y1={zeroY} y2={zeroY} stroke="rgba(127,146,171,.4)" strokeDasharray="3 4" />
-                    <polyline points={pts} fill="none" stroke="#00cdc6" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-                    <circle cx="150" cy={50 - ((vals[vals.length - 1] - min) / span) * 44} r="3" fill="#00cdc6" />
-                  </svg>
-                );
-              })()}
-            </div>
-            <div className="hero-chips">
-              <span className="hero-chip income"><i />Income {fmtMoney(summary.income, base)}</span>
-              <span className="hero-chip expense"><i />Expenses {fmtMoney(summary.expense, base)}</span>
-              <span className="hero-chip net"><i />Net {fmtMoney(summary.net, base)}</span>
-              {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
-                <span className="hero-chip saving"><i />Saving {fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}</span>
-              )}
+              <FeatherFan rows={fanRows} base={base} month={month} onSelect={setMonth} />
             </div>
           </div>
           <div className="quick-actions">
@@ -251,16 +241,14 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               <span className="qa-icon"><Icon name="guide" size={18} /></span>Guide</button>
           </div>
           </section>
-          <section className="section-box home-section-box" aria-label="Balances">
+          {/* One currency: the total above already says it all. */}
+          {(balances.length !== 1 || balances[0][0] !== base) && (
+          <section className="section-box home-section-box home-balances" aria-label="Balances">
           <SectionHead title={`Balances — total in ${base}`} sub="Each account keeps its own currency; the total converts everything into your base currency."
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance')}>Open Finance</button>} />
           {balances.length || totalBase !== null ? (
             <>
               <div className="kpi-grid kpi-cards">
-                {totalBase !== null && (
-                  <Stat accent="saving" label={`Total balance · ${base}`} value={fmtMoney(totalBase, base)} tone={toneOf(totalBase)}
-                    sub={fxMissing.length ? `Excludes unconverted ${fxMissing.join(', ')}` : 'All accounts converted to base currency'} />
-                )}
                 {balances.map(([cur, amt]) => {
                   const converted = cur === base ? null : convertToBase(amt, cur, base, rates, today());
                   const excluded = cur !== base && (fxMissing.includes(cur) || converted === null);
@@ -284,8 +272,9 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
             </>
           ) : <div className="card"><Empty icon="wallet" title="No accounts yet" hint="Add your first account, wallet or cash balance in Finance to see balances here." /></div>}
           </section>
+          )}
 
-          <section className="section-box home-section-box" aria-label="Cash flow">
+          <section className="section-box home-section-box home-cash" aria-label="Cash flow">
           <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
           <div className="kpi-grid kpi-cards">
             <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
@@ -323,7 +312,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           </section>
 
           {homeFinance && (
-            <section className="section-box home-section-box" aria-label="Finance analytics">
+            <section className="section-box home-section-box home-finance" aria-label="Finance analytics">
               <SectionHead title="Finance analytics — last 12 months"
                 sub={`All amounts in ${homeFinance.baseCurrency || base}.${homeFinance.fxMissing.length ? ` Excludes unconverted ${homeFinance.fxMissing.join(', ')} (no dated exchange rate).` : ''}`}
                 action={<button className="btn btn-ghost btn-sm" onClick={() => go('finance', 'analytics')}>Open Analytics</button>} />
@@ -392,7 +381,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       )}
 
       {hasWidgets && (
-        <section className="section-box home-section-box" aria-label="Budgets, planning, work and shopping">
+        <section className="section-box home-section-box home-plans" aria-label="Budgets, planning, work and shopping">
           <SectionHead title="Budgets, planning, work & shopping" sub="This period at a glance." />
           <div className="dash-widgets dash-widgets-balanced">
             {modules.budget && budgetOverview && (
@@ -473,7 +462,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
         const trendRows = planOverview?.monthly || planOverview?.trend
           || budgetOverview?.monthly || budgetOverview?.trend || [];
         return trendRows.length > 1 ? (
-          <section className="section-box home-section-box trend-section-box" aria-label="Planned vs actual trend">
+          <section className="section-box home-section-box trend-section-box home-trend" aria-label="Planned vs actual trend">
             <TrendArea rows={trendRows} base={base}
               title="Planned vs actual trend" sub="Your plan against reality, month by month." />
           </section>
@@ -481,7 +470,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
       })()}
 
       {modules.trading && analytics && (
-        <section className="section-box home-section-box" aria-label="Trading Journal analytics">
+        <section className="section-box home-section-box home-trading" aria-label="Trading Journal analytics">
           <SectionHead title="Trading Journal analytics"
             sub={`Closed trades only, PnL in ${analytics.base_currency || base}.`}
             action={<button className="btn btn-ghost btn-sm" onClick={() => go('trading', 'analytics')}>Open Analytics</button>} />
