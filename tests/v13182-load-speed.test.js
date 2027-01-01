@@ -33,7 +33,7 @@ test('Home charts lazy: Dashboard never imports Recharts eagerly', () => {
   const dash = read('src/views/Dashboard.jsx');
   assert.ok(!dash.includes("from '../components/charts.jsx'"));
   assert.ok(dash.includes("from '../components/lazyCharts.jsx'"));
-  // The rings live in the plan cards since v15.0.2, still without Recharts.
+  // The rings live in the plan cards since v15.0.3, still without Recharts.
   const cards = read('src/components/PlanSummary.jsx');
   assert.ok(cards.includes("from './progressRing.jsx'") && !cards.includes('charts.jsx'));
   const lazy = read('src/components/lazyCharts.jsx');

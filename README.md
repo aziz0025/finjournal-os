@@ -1866,6 +1866,11 @@ the old mark, remove and re-add it to the home screen once.
 - The database decides: the address is in a table no app user can read, and only the Owner and the people switched on get it from `files_link()`. It is not kept on the device, in the backup or in the audit log.
 - No password is stored or sent; an address with a user name or password is refused.
 
+## Upgrade to v15.0.3 (half transparent boxes)
+
+The boxes on every page are 50% transparent. One number sets it:
+`--box-opacity` in `src/plumage.css`. No SQL, no Edge Function.
+
 ## Upgrade to v15.0.2 (standard text sizes on the phone)
 
 Text on the phone follows the iPhone scale: 22 page title, 17 section

@@ -36,7 +36,7 @@ test('Stat still renders label/value/sub; ring stats preserved', () => {
   assert.match(ui, /className="stat-label"/);
   assert.match(ui, /className=\{`stat-value /);
   assert.match(ui, /className="muted small stat-sub"/);
-  // v15.0.2: both pages share the cards, one per kind of plan.
+  // v15.0.3: both pages share the cards, one per kind of plan.
   assert.match(read('src/components/PlanSummary.jsx'), /className="card stat kpi-card kpi-ring-card"/);
   for (const f of ['src/views/Budgets.jsx', 'src/views/Planning.jsx']) assert.match(read(f), /<PlanSummary /, f);
 });

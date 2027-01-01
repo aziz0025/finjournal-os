@@ -66,3 +66,9 @@ test('phone: text sizes follow the iPhone scale, fields stay at 16', () => {
   const sizes = [...phone.matchAll(/font-size:([\d.]+)rem/g)].map((m) => Number(m[1]) * 16);
   assert.ok(Math.min(...sizes) >= 11, 'nothing below 11');
 });
+
+test('boxes are half transparent, dialogs and fields are solid', () => {
+  assert.match(css, /--box-opacity:\.5;/);
+  assert.match(css, /\n    \.section-box\{background:var\(--box\)/);
+  assert.match(css, /:is\(\.modal,\.sheet,\.picker-popover\)\{background:var\(--panel\)/);
+});
