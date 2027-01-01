@@ -314,6 +314,32 @@ export default function App() {
   const nav = NAV.filter((n) =>
     (!n.module || effectiveModules[n.module]) && (!n.adminOnly || isStaff(user?.role)));
 
+  // v15.1.0: the address of the file server, for those the database
+  // gives it to. Kept in memory only; asked again when the app returns,
+  // so a changed permission shows without a new sign-in.
+  const [files, setFiles] = useState({ userId: null, url: '' });
+  useEffect(() => {
+    if (!user?.id) { setFiles({ userId: null, url: '' }); return undefined; }
+    let live = true;
+    const ask = () => {
+      if (document.hidden) return;
+      api('/files/link').then((res) => { if (live) setFiles({ userId: user.id, url: res?.url || '' }); })
+        .catch(() => { /* no connection or no schema yet: as it was */ });
+    };
+    ask();
+    window.addEventListener('fj:files-changed', ask);
+    document.addEventListener('visibilitychange', ask);
+    return () => {
+      live = false;
+      window.removeEventListener('fj:files-changed', ask);
+      document.removeEventListener('visibilitychange', ask);
+    };
+  }, [user?.id]);
+  const filesUrl = user && files.userId === user.id ? files.url : '';
+  const filesLink = (props, children) => (
+    <a key="files" href={filesUrl} target="_blank" rel="noopener noreferrer" data-area="system" {...props}>{children}</a>
+  );
+
   // v13.16.0: bind the shared page cache to this user (a different
   // user clears it), then — Home already painted — preload the other
   // main pages + their data (Guide included) when the browser is
@@ -490,6 +516,9 @@ export default function App() {
               {n.group && n.group !== nav[i - 1]?.group && (
                 <p className="nav-group-label" aria-hidden="true">{n.group}</p>
               )}
+              {n.id === 'guide' && filesUrl && filesLink({ title: 'Files' }, <>
+                <Icon name="file" /><span className="nav-full">Files</span><span className="nav-short" aria-hidden="true">Files</span>
+              </>)}
               <button type="button" data-area={areaOf(n.group)} className={view === n.id ? 'active' : ''} onClick={() => go(n.id)}
                 {...navIntent(n.id)}
                 aria-current={view === n.id ? 'page' : undefined} title={n.label}>
@@ -594,11 +623,16 @@ export default function App() {
               <Modal title="More" onClose={() => setSheet(null)}>
                 <div className="more-list">
                   {rest.map((n) => (
-                    <button key={n.id} data-area={areaOf(n.group)} className={`more-item ${view === n.id ? 'active' : ''}`}
+                    <React.Fragment key={n.id}>
+                  {n.id === 'guide' && filesUrl && filesLink({ className: 'more-item', onClick: () => setSheet(null) }, <>
+                    <span className="qa-icon"><Icon name="file" size={18} /></span>Files
+                  </>)}
+                    <button data-area={areaOf(n.group)} className={`more-item ${view === n.id ? 'active' : ''}`}
                       {...navIntent(n.id)}
                       onClick={() => { setSheet(null); go(n.id); }} aria-current={view === n.id ? 'page' : undefined}>
                       <span className="qa-icon"><Icon name={n.icon} size={18} /></span>{n.label}
                     </button>
+                    </React.Fragment>
                   ))}
                   <button className="more-item more-item-wide" onClick={() => { setSheet(null); logout(); }}>
                     <span className="qa-icon"><Icon name="logout" size={18} /></span>Sign out

@@ -3,6 +3,7 @@ import { api, asList, describeError } from '../api.js';
 import { fmtDate, humanLabel } from '../utils.js';
 import { CollapsibleSection, Empty, ErrorBox, Field, Icon, Loading, Modal, SectionNav, Stat, useSections, useNotice } from '../components/ui.jsx';
 import SystemPanel from '../components/SystemPanel.jsx';
+import FilesAccess from '../components/FilesAccess.jsx';
 import AiUsagePanel from '../components/AiUsagePanel.jsx';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, ROLES, assignableRoles, canDeleteTarget, canManageTarget, canSetModules, canSetRole, canViewAudit, isAdminLevel } from '../roles.js';
 import { AuditLogCard, BackupsCard, EmailSettingsCard } from '../components/AdminTools.jsx';
@@ -92,6 +93,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   const allSections = [
     { id: 'overview', label: 'Overview', keywords: 'project system supabase database storage online users status health' },
     { id: 'ai-usage', label: 'AI usage', keywords: 'ai assistant claude tokens credit cost usage' },
+    { id: 'files', label: 'Files', keywords: 'files cubby server address link access' },
     { id: 'email', label: 'Email settings', keywords: 'email verification recovery test delivery resend sender' },
     { id: 'backups', label: 'Project backups', keywords: 'backup supabase platform database restore personal my backup' },
     { id: 'audit', label: 'Audit log', keywords: 'audit history events who did what login backup restore approval' },
@@ -99,7 +101,7 @@ export default function Admin({ currentUser, sub, onSubChange }) {
   ];
   const sections = allSections.filter((secDef) => (
     (secDef.id !== 'email' && secDef.id !== 'backups' || isAdminLevel(actorRole))
-    && (secDef.id !== 'ai-usage' || actorRole === 'owner')
+    && (!['ai-usage', 'files'].includes(secDef.id) || actorRole === 'owner')
     && (secDef.id !== 'audit' || canViewAudit(actorRole))));
   // Search matches the current language too (رمز عبور / Passwort /
   // پشتیبان), not only the English keywords above.
@@ -145,6 +147,11 @@ export default function Admin({ currentUser, sub, onSubChange }) {
           {actorRole === 'owner' && (<CollapsibleSection {...sectionProps('ai-usage')} title="AI usage"
             sub="Tokens and credit of the AI assistant, for the whole project and per user. Only you, the Owner, can see this.">
             <AiUsagePanel />
+          </CollapsibleSection>)}
+
+          {actorRole === 'owner' && (<CollapsibleSection {...sectionProps('files')} title="Files"
+            sub="A link to your own file server in the menu. Only you, the Owner, can change it and choose who sees it.">
+            <FilesAccess users={users} />
           </CollapsibleSection>)}
 
           {isAdminLevel(actorRole) && (<CollapsibleSection {...sectionProps('email')} title="Email settings"

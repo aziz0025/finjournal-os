@@ -7604,6 +7604,35 @@ async function adminSystem(ctx) {
   };
 }
 
+/* Files (v15.1.0): a link to the Owner's own file server. The database
+ * decides who gets the address; here it is only passed on. */
+async function filesRpc(name, args) {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error?.code === 'PGRST202') {
+    fail(503, 'Files needs the latest database upgrade. Run 0044_v15_1_0_files_link.sql '
+      + 'in the Supabase SQL Editor, then reload the app.', 'schema_upgrade_required');
+  }
+  if (error?.message === 'invalid_url') {
+    validationError('Please enter an address that starts with https:// or http://, without a user name or password.');
+  }
+  if (error?.message === 'user_not_approved') validationError('Only approved users can be switched on.');
+  if (error) throw mapDbError(error);
+  return data;
+}
+async function filesLink() {
+  const url = await filesRpc('files_link');
+  return { url: /^https?:\/\//i.test(url || '') ? url : '' };
+}
+function adminFiles(ctx) {
+  if (!ctx.isOwner) fail(403, 'Only the Owner can manage Files.', 'owner_required');
+  return filesRpc('files_settings');
+}
+async function adminFilesSave(ctx, body) {
+  if (!ctx.isOwner) fail(403, 'Only the Owner can manage Files.', 'owner_required');
+  if (has(body, 'url')) return filesRpc('set_cubby_url', { p_url: String(body.url ?? '') });
+  return filesRpc('set_files_access', { p_user: cleanId(body?.user_id), p_on: truthy(body?.enabled) });
+}
+
 /* AI usage (v13.21.0): Owner only, enforced again in the database. */
 function requireOwner(ctx) {
   if (!ctx.isOwner) fail(403, 'Only the Owner can see AI usage.', 'owner_required');
@@ -8671,6 +8700,8 @@ async function route(method, pathname, query, body, formData, onProgress) {
   if (is('auth', 'me', 'password') && method === 'POST') return authChangePassword(body);
   if (is('auth', 'heartbeat') && method === 'POST') return authHeartbeat(body);
 
+  if (is('files', 'link') && method === 'GET') return filesLink(await requireContext());
+
   // Admin (v12.4.0 roles): users + system are staff (owner/admin/
   // manager/support), audit is owner/admin/manager, email settings/
   // test + backups status are owner/admin. PATCH/DELETE enter at
@@ -8691,6 +8722,12 @@ async function route(method, pathname, query, body, formData, onProgress) {
     }
     if (is('admin', 'system') && method === 'GET') {
       return adminSystem(await requireContext({ staff: true }));
+    }
+    if (is('admin', 'files') && method === 'GET') {
+      return adminFiles(await requireContext({ admin: true }));
+    }
+    if (is('admin', 'files') && method === 'PATCH') {
+      return adminFilesSave(await requireContext({ admin: true }), body);
     }
     if (is('admin', 'ai-usage') && method === 'GET') {
       return adminAiUsage(await requireContext({ admin: true }));

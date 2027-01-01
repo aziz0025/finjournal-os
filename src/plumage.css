@@ -66,9 +66,9 @@
 
     /* ---------- Navigation ---------- */
     .sidebar{background:#000!important;border-inline-end:1px solid var(--rule)!important}
-    .sidebar .nav button{background-image:none!important;box-shadow:none!important;color:var(--ink-2);min-height:40px;border-radius:12px}
-    .sidebar .nav button svg{color:var(--area);opacity:1}
-    .sidebar .nav button:hover{background:var(--panel)!important;color:#fff}
+    .sidebar .nav :is(button,a){background-image:none!important;box-shadow:none!important;color:var(--ink-2);min-height:40px;border-radius:12px}
+    .sidebar .nav :is(button,a) svg{color:var(--area);opacity:1}
+    .sidebar .nav :is(button,a):hover{background:var(--panel)!important;color:#fff}
     .sidebar .nav button.active{background:var(--area)!important;color:var(--on-area)!important;font-weight:650}
     .sidebar .nav button.active :is(svg,span){color:var(--on-area)!important}
     .sidebar .sidebar-signout svg{color:var(--ink-3)}
@@ -283,7 +283,7 @@
   @media(min-width:641px) and (max-width:1100px){
     :is(#_,html){
       --t-hero:2.875rem;--t-2xl:1.75rem;
-      .sidebar .nav button{min-height:54px;border-radius:14px}
+      .sidebar .nav :is(button,a){min-height:54px;border-radius:14px}
       .section-box{padding:22px!important}
       .hero-grid{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px}
       .stat .stat-value,.stat-value,.mini-stat-value,.kpi-cards>.stat .stat-value{font-size:1.1875rem!important}
@@ -586,3 +586,7 @@
   @media(prefers-reduced-motion:reduce){:is(#_,html) .feather{animation:none}}
   @media(prefers-contrast:more){:is(#_,html){--rule:rgba(255,255,255,.5);--edge:rgba(255,255,255,.75)}}
 }
+
+/* v15.1.0: "Files" is a real link (new tab) among the menu buttons. */
+.nav a,.more-list a.more-item{text-decoration:none;color:inherit;box-sizing:border-box}
+.sidebar .nav a{color:var(--ink-2)}

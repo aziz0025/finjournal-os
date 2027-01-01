@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v15.1.0 (Files: a link to your own file server)
+
+- FIRST run `supabase/migrations/0044_v15_1_0_files_link.sql` once in the SQL editor, then upload the files. No Edge Function change.
+- The Owner enters the address (setting `CUBBY_URL`) in Admin > Files. "Files" then is in the menu and opens it in a new tab. Without an address nobody sees it.
+- Nobody else sees it until the Owner switches it on for that person in Admin > Files. Admins do not see it by themselves and cannot switch it on.
+- The database decides: the address is in a table no app user can read, and only the Owner and the people switched on get it from `files_link()`. It is not kept on the device, in the backup or in the audit log.
+- No password is stored or sent; an address with a user name or password is refused.
+
 ## Upgrade to v15.0.2 (standard text sizes on the phone)
 
 Text on the phone follows the iPhone scale: 22 page title, 17 section

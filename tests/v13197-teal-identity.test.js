@@ -17,11 +17,11 @@ const frontend = [...walk('src').filter((p) => /\.(css|js|jsx)$/.test(p)),
   'index.html'];
 
 test('v13.19.9 stamps; Edge bundle untouched at v13.19.2', () => {
-  assert.equal(APP_VERSION, '15.0.2');
-  assert.equal(JSON.parse(read('public/version.json')).version, '15.0.2');
-  assert.equal(JSON.parse(read('package.json')).version, '15.0.2');
-  assert.match(read('index.html'), /name="app-version" content="15.0.2"/);
-  assert.match(read('src/styles.css'), /--fj-css-version:"15\.0\.2"/);
+  assert.equal(APP_VERSION, '15.1.0');
+  assert.equal(JSON.parse(read('public/version.json')).version, '15.1.0');
+  assert.equal(JSON.parse(read('package.json')).version, '15.1.0');
+  assert.match(read('index.html'), /name="app-version" content="15.1.0"/);
+  assert.match(read('src/styles.css'), /--fj-css-version:"15\.1\.0"/);
   assert.ok(read('edge-functions/market-prices.ts').startsWith(
     '// FinJournal OS v14.3.0 — market-prices (single-file paste bundle)'));
   assert.ok(read('UPLOAD-LIST-v13.19.8.txt').includes('13.19.8'));
