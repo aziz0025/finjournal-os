@@ -446,13 +446,15 @@ export function ErrorBox({ message, onRetry }) {
     </div>
   );
 }
-export function Stat({ label, value, sub, tone, accent, semantic, className = '' }) {
+/** `share` (0 to 1, v15.2.0): phone only, a bar under the figure. */
+export function Stat({ label, value, sub, tone, accent, semantic, share, className = '' }) {
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : undefined);
   return (
     <div className={`card stat kpi-card ${accent ? `stat-accent-${accent}` : ''}${semantic ? ` stat-semantic-${semantic}` : ''} ${className}`}>
       <p className="stat-label" title={text(label)}>{label}</p>
       <p className={`stat-value kpi-value-wrap ${tone || ''}`} title={text(value)}>{typeof value === 'number' ? value.toLocaleString(getNumberLocale()) : value}</p>
       <p className="muted small stat-sub" title={text(sub)} aria-hidden={sub ? undefined : true}>{sub || '\u00a0'}</p>
+      {share != null && <span className="stat-share" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>}
     </div>
   );
 }
@@ -466,6 +468,19 @@ export function RowMore() {
   return (
     <button type="button" className="row-more" aria-label="Details" aria-expanded={open}
       onClick={() => setOpen((v) => !v)}><Icon name="chevronDown" size={18} /></button>
+  );
+}
+/** What is left of the income, as a part of it: 0 to 1, null without income. */
+export const leftOf = (income, expense) => (Number(income) > 0
+  ? Math.min(1, Math.max(0, 1 - Math.abs(Number(expense) || 0) / Number(income))) : null);
+/** Phone only (v15.2.0): a section shows its main figures, this opens the
+ *  rest. Everything marked fold-extra beside it is hidden while closed. */
+export function ShowMore() {
+  const [open, setOpen] = useState(false);
+  return (
+    <button type="button" className="fold-btn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      {open ? 'Show less' : 'Show more'}<Icon name="chevronDown" size={18} />
+    </button>
   );
 }
 export const toneOf = (n) => (Number(n) > 0 ? 'pos' : Number(n) < 0 ? 'neg' : '');

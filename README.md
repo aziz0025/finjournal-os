@@ -1858,6 +1858,14 @@ the app: it updates itself, starts on Home, shows 13.17.2 and
 the new logo. If the installed app icon on a phone still shows
 the old mark, remove and re-add it to the home screen once.
 
+## Upgrade to v15.2.0 (calm phone, black page)
+
+- The page, the menu and the bottom bar are pure black. A box catches a little light at its top edge in the colour of its area. Set by `--box`, `--card` and `--rim` in `src/plumage.css`; this replaces `--box-opacity`.
+- Phone, Dashboard: cash flow comes first, each section shows its main figures and "Show more" opens the rest.
+- Phone, Finance: total balance, income, expenses and net on top. Accounts are one list; a touch shows the details, Edit and Delete.
+- Phone sizes: 34 balance, 22 page title, 17 section and figure, 15 entry and button, 13 note and label. Every button and field is at least 44 high.
+- iPad and desk keep their layout. No SQL, no Edge Function.
+
 ## Upgrade to v15.1.0 (Files: a link to your own file server)
 
 - FIRST run `supabase/migrations/0044_v15_1_0_files_link.sql` once in the SQL editor, then upload the files. No Edge Function change.

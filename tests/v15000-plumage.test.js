@@ -67,8 +67,9 @@ test('phone: text sizes follow the iPhone scale, fields stay at 16', () => {
   assert.ok(Math.min(...sizes) >= 11, 'nothing below 11');
 });
 
-test('boxes are half transparent, dialogs and fields are solid', () => {
-  assert.match(css, /--box-opacity:\.5;/);
+test('boxes catch light on a black page, dialogs and fields are solid', () => {
+  assert.match(css, /--box:linear-gradient\(/);
+  assert.match(css, /body\{background:#000!important/);
   assert.match(css, /\n    \.section-box\{background:var\(--box\)/);
   assert.match(css, /:is\(\.modal,\.sheet,\.picker-popover\)\{background:var\(--panel\)/);
 });

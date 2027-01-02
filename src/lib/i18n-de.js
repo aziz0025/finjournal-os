@@ -5132,4 +5132,6 @@ export const I18N_ENTRIES_DE = [
   ["Please enter an address that starts with https:// or http://, without a user name or password.", "Bitte geben Sie eine Adresse ein, die mit https:// oder http:// beginnt, ohne Benutzername oder Passwort."],
   ["Only approved users can be switched on.", "Nur freigegebene Benutzer können eingeschaltet werden."],
   ["Only the Owner can manage Files.", "Nur der Eigentümer kann „Dateien“ verwalten."],
+  ["Show more", "Mehr anzeigen"],
+  ["Show less", "Weniger anzeigen"],
 ];

@@ -26,7 +26,7 @@ import { getNumberLocale } from '../lib/i18n.js';
 import { formatMarketDateTime } from '../lib/market.js';
 import { transferRate } from '../lib/marketRates.js';
 import { useMarketSnapshot } from '../lib/useMarketSnapshot.js';
-import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, RowMore, Scrollable, SectionHead, Stat, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
+import { CategorySelect, ConfirmDelete, CurrencySelect, Empty, ErrorBox, Field, Icon, Loading, Modal, MonthPicker, DateInput, Progress, RowMore, Scrollable, SectionHead, ShowMore, Stat, leftOf, toneOf, useQuickAdd, NumericInput, useNotice } from '../components/ui.jsx';
 import { CashFlowChart } from '../components/charts.jsx';
 import TypesManager from '../components/TypesManager.jsx';
 import { sideKey, tradingIdOf, tradingKey } from '../lib/trading-money.js';
@@ -382,7 +382,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
   const paidTotal = summary ? firstDefined(summary.paid, summary.by_direction?.payment, summary.direction?.payment) : undefined;
 
   return (
-    <div className="finance-page">
+    <div className="finance-page" data-quiet={filterActive ? undefined : true}>
       <div className="page-head row">
         <div><h2>Finance</h2><p>Accounts, cash flow, budgets, goals and debts — totals converted to {base}, accounts keep their own currency.</p></div>
       </div>
@@ -421,13 +421,13 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
       )}
 
       {summary && (
-        <div className="kpi-grid kpi-cards finance-totals" style={{ marginBottom: 16 }}>
+        <div className="kpi-grid kpi-cards finance-totals flow-tiles" style={{ marginBottom: 16 }}>
           <Stat accent="income" label={`Income · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.income, base)} tone="pos"
             sub={filterActive ? 'Filtered transactions only — transfers are never income' : 'All transactions — transfers are never income'} />
           <Stat accent="expense" label={`Expenses · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.expense, base)} tone="neg"
             sub={filterActive ? 'Filtered transactions only — transfers are never expenses' : 'All transactions — transfers are never expenses'} />
           <Stat accent="trading" label={`Net · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)}
-            sub="Income minus expenses" />
+            sub="Income minus expenses" share={leftOf(summary.income, summary.expense)} />
           {savingTotal !== undefined && (
             <Stat label={`Saving movement · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={fmtMoney(savingTotal, base)}
               sub="Set aside — not an expense" />
@@ -437,7 +437,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
               sub={debtSplitLabel(summary, base) || 'Received + paid movement, shown positive — separate from income'} />
           )}
           {totalBalanceBase !== null && (
-            <Stat accent="saving" label={`Total balance · ${balanceScopeLabel}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
+            <Stat accent="saving" className="is-total" label={`Total balance · ${balanceScopeLabel}`} value={fmtMoney(totalBalanceBase, base)} tone={toneOf(totalBalanceBase)}
               sub={filterActive
                 ? `Sum of the listed accounts' filtered net movements — opening and overall balances excluded${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`
                 : `Overall balance of all accounts — opening balances included${fxMissing.length ? ` · excludes unconverted ${fxMissing.join(', ')}` : ''}`} />
@@ -453,6 +453,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
             <Stat label={`Transfers · ${periodLabel}${filterActive ? ' · Filtered' : ''}`} value={countLabel(summary.transfers_count, 'transfer')}
               sub={`Received ${fmtMoney(summary.transfer_receive || 0, base)} · Paid ${fmtMoney(summary.transfer_payment || 0, base)} · Net ${fmtMoney(summary.transfer_net || 0, base)} — never income or expenses`} />
           )}
+          <ShowMore />
         </div>
       )}
 
@@ -482,7 +483,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     : `No filters: each main amount is the overall balance, with the opening balance included as an entry. Foreign-currency balances also show their ${base} value.`}
                   action={addBtn('accounts', 'Add account')} />
                 {visibleAccounts.length ? (
-                  <div className="grid grid-3">
+                  <div className="grid grid-3 acct-list">
                     {visibleAccounts.map((a) => {
                       const display = summaryAccountById.get(String(a.id));
                       const movement = display?.filtered_movement;
@@ -495,7 +496,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                         || (a.currency !== base && mainBase == null);
                       return (
                         <div className="card object-card" key={a.id}>
-                          <div className="row"><strong>{userText(a.name)}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div>
+                          <div className="row"><strong>{userText(a.name)}</strong><span className="badge">{a.type ? a.type.charAt(0).toUpperCase() + a.type.slice(1) : 'Account'}</span><span className="badge">{a.currency}</span><span className="spacer" />{rowActions('accounts', a)}</div><RowMore />
                           <p className="stat-label" style={{ marginTop: 12 }}>
                             {filterActive
                               ? `Filtered net movement · ${periodLabel}`
@@ -503,7 +504,7 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                           </p>
                           <p className={`stat-value ${toneOf(mainAmount)}`}>{fmtMoney(mainAmount, a.currency)}</p>
                           {a.currency !== base && (mainBase != null && !fxExcluded
-                            ? <p className="muted small">≈ {fmtMoney(mainBase, base)}{filterActive ? ' from the filtered entries' : ' at the latest rate'}</p>
+                            ? <p className="muted small acct-approx">≈ {fmtMoney(mainBase, base)}{filterActive ? ' from the filtered entries' : ' at the latest rate'}</p>
                             : <p><span className="badge badge-pending fx-warning">{`No ${a.currency} exchange rate for some entries — excluded from ${base} totals, add a rate in Settings`}</span></p>)}
                           {movement && (
                             <p className="muted small">
@@ -533,15 +534,15 @@ export default function Finance({ user, modules, go, sub, onSubChange }) {
                     <p className="muted small" style={{ marginBottom: 12 }}>
                       Balance without open trades. Move money with a transfer; everything else is managed in Trading → Accounts.
                     </p>
-                    <div className="grid grid-3">
+                    <div className="grid grid-3 acct-list">
                       {tradingAccounts.filter((a) => a.counts_in_total || !a.archived).map((a) => (
                         <div className="card object-card" key={a.id}>
                           <div className="row"><strong>{userText(a.name)}</strong><span className="badge">Trading</span><span className="badge">{a.currency}</span></div>
                           <p className={`stat-value ${toneOf(a.balance)}`} style={{ marginTop: 12 }}>{fmtMoney(a.balance, a.currency)}</p>
                           {a.currency !== base && (a.balance_base != null
-                            ? <p className="muted small">≈ {fmtMoney(a.balance_base, base)} at the latest rate</p>
+                            ? <p className="muted small acct-approx">≈ {fmtMoney(a.balance_base, base)} at the latest rate</p>
                             : <p><span className="badge badge-pending fx-warning">{`No ${a.currency} exchange rate for some entries — excluded from ${base} totals, add a rate in Settings`}</span></p>)}
-                          <p className="muted small">{a.counts_in_total ? 'In your total balance' : 'Not in your total balance'}</p>
+                          <p className="muted small acct-note">{a.counts_in_total ? 'In your total balance' : 'Not in your total balance'}</p>
                         </div>
                       ))}
                     </div>
@@ -1253,7 +1254,7 @@ function FinanceFilterBar({
         )}
       </div>
       {activeFilterCount === 0 ? (
-        <p className="filter-summary">No filters: overall amounts, opening balances included.</p>
+        <p className="filter-summary is-idle">No filters: overall amounts, opening balances included.</p>
       ) : (
         <div className="filter-chips" aria-label="Active filters">
           <span className="filter-summary">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} active — all Finance amounts are filtered-only (opening/overall excluded):</span>
