@@ -1,0 +1,131 @@
+/* ================================================================
+   FinJournal OS — calm (v15.2.0), loaded after plumage.css.
+   Boxes on a pure black page, and the phone: one purpose per screen,
+   the main figures first, the rest on request.
+   Phone sizes, and no others: 34 balance · 22 page title and main
+   figure · 17 section · 15 entry, button and tab · 13 note and label ·
+   11 bottom bar. 44 for the finger. 16 at the edge, 12 between boxes.
+   The `:not(#_)` only adds weight over the older layers.
+   ================================================================ */
+.stat-share,.fold-btn,.acct-list .row-more{display:none}
+
+@media screen{
+  :is(#_,html):not(#_):not(#_):not(#_){
+    .strip.strip,.main>div>.card,.main>.card{box-shadow:var(--rim)!important}
+    @media(min-width:641px){.section-box:not(.home-hero-box):not(.section-box .section-box),.main .filter-bar.filter-bar{box-shadow:var(--rim)!important}}
+    :is(.acct-card,.budget-card,.plan-card,.debt-card,.tool-card,.system-card,.session-card,.market-quote,.trade-card,.object-card.card):not(.app-card){box-shadow:var(--rim)!important}
+    .home-hero-box{background:transparent!important}
+    /* Numbers of a trading account keep a distance from their box */
+    .acct-recon{background:transparent!important;border:0!important;border-top:1px solid var(--rule)!important;border-radius:0!important;padding-inline:0!important}
+  }
+
+  @media(max-width:640px){
+    :is(#_,html):not(#_):not(#_):not(#_){
+      --r-box:20px; --r-card:20px; --r-ctl:12px; --card:var(--box);
+
+      /* ---------- Sizes ---------- */
+      :is(.btn,.btn-sm,.segmented button,.tool-chip,.quick-action,.filter-btn,.month-picker-btn,.section-nav-chip,.section-nav button,.check-row){font-size:.9375rem!important}
+      :is(.btn,.btn-sm,.filter-btn,.month-picker-btn,.section-nav button,.section-nav-chip,.segmented button){min-height:44px!important}
+      :is(.list-item,.list-item strong,.plan-rows-head,.acct-recon-row,.acct-recon-row span,.acct-recon-row strong,.strip-item strong,.tool-result-value){font-size:.9375rem!important}
+      :is(.stat-label,.tool-result-label,.stat .stat-sub,.list-item .small,.trade-card-summary,.market-quote-name,.market-quote-change,.shopping-item .muted.small,.fan-read span,.card-table td::before){font-size:.8125rem!important}
+      .card-table td:not(:first-child){font-size:.9375rem}
+      :is(.tx-table,.transfer-table,.work-table) td:is(:nth-child(3),:nth-child(4),.date-cell){font-size:.8125rem}
+      :is(.badge,.status-chip,.kind-badge){font-size:.8125rem;min-height:22px}
+      .list-item{min-height:44px!important}
+      :is(.chart-foot-stats,.chart-foot-stats *,.chart-unit,.page-section-sub,.field>.muted.small,.acct-balance span){font-size:.8125rem!important}
+      :is(.empty-title,.section-box>h3){font-size:1.0625rem!important}
+      :is(.acct-balance strong,.acct-card .acct-hero strong){font-size:1.375rem!important}
+      .icon-btn{min-width:44px;min-height:44px}
+      .acct-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}
+      .acct-actions .btn-gold{grid-column:1/-1}
+      .acct-actions .btn-ghost{border-color:var(--edge)!important;color:var(--ink)}
+      .home-trading .dash-widgets{grid-template-columns:minmax(0,1fr)!important;gap:16px!important}
+      .acct-card .acct-balance{background:transparent!important;border:0!important;box-shadow:none!important;padding-inline:0!important}
+
+      .bottom-nav{background:#000!important}
+      .home-hero-box .fan{margin-top:-14px}
+
+      /* ---------- Boxes: every section of Home ---------- */
+      .home-section-box:not(.home-hero-box){box-shadow:var(--rim)!important;background:var(--box)!important;border-radius:var(--r-box)!important;padding:18px 16px!important;margin-top:12px!important}
+      .home-board>.strip.strip{border-radius:var(--r-box)!important;margin-top:12px!important;padding:4px 16px!important;order:0}
+      .home-board .strip-item{min-height:44px!important}
+      .home-section-box .section-head{margin-bottom:14px!important}
+      .home-section-box .section-head-sub{display:none!important}
+      .home-section-box .section-head .btn{border:0!important;color:var(--area)!important;background:transparent!important;padding-inline:0!important;margin-block:-10px;font-weight:600}
+      .home-section-box :is(.kpi-cards,.dash-trading-stats){gap:18px 16px!important}
+      .home-section-box :is(.kpi-cards:not(.flow-tiles),.dash-trading-stats)>.stat{border:0!important;padding:0!important}
+      .home-section-box .stat-label{margin-bottom:2px!important}
+      .home-section-box>*+:is(.dash-main-grid,.card,.dash-widgets,.kpi-cards),.home-section-box>*+div:has(>.chart-card:only-child){margin-top:20px!important}
+
+      /* ---------- Money in, money out, what stays ---------- */
+      .home-board>.home-cash{order:-1;margin-top:20px!important}
+      .flow-tiles:not(#_){display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;overflow:visible!important;
+        margin-inline:0!important;padding:0!important}
+      .flow-tiles>.stat{width:auto!important;max-width:none!important;min-width:0!important;grid-column:auto!important;min-height:0!important}
+      .flow-tiles>:is(.stat-accent-income,.stat-accent-expense,.stat-accent-trading){border-radius:16px!important;padding:14px!important;position:relative;overflow:hidden}
+      .flow-tiles>.stat-accent-income{--tone:52,199,149}
+      .flow-tiles>.stat-accent-expense{--tone:242,109,133}
+      /* The fine lines are the barbs of a feather, in the far corner */
+      .flow-tiles>:is(.stat-accent-income,.stat-accent-expense){background:
+        repeating-linear-gradient(118deg,transparent 0 6px,rgba(var(--tone),.13) 6px 7px) 100% 0/46% 100% no-repeat,
+        linear-gradient(160deg,rgba(var(--tone),.20),rgba(var(--tone),.09)),#000!important;box-shadow:inset 0 0 0 1px rgba(var(--tone),.34)!important}
+      .flow-tiles>.stat-accent-trading{grid-column:1/-1!important;background:rgba(214,220,255,.05)!important;box-shadow:var(--rim)!important;
+        display:grid!important;grid-template-columns:auto 1fr;align-items:center;gap:0 12px}
+      .flow-tiles>.stat-accent-trading .stat-value{text-align:end}
+      .flow-tiles>.stat-accent-trading .stat-label{margin:0!important}
+      .flow-tiles .stat-label{white-space:normal!important;color:var(--ink-2)!important}
+      .flow-tiles>:is(.stat-accent-income,.stat-accent-expense) .stat-value{position:relative}
+      .flow-tiles>:is(.stat-accent-income,.stat-accent-expense,.stat-accent-trading) .stat-sub{display:none!important}
+      .stat-share{display:block;grid-column:1/-1;height:6px;margin-top:12px;border-radius:3px;background:rgba(242,109,133,.55);overflow:hidden}
+      .stat-share i{display:block;height:100%;background:#34c795;border-inline-end:2px solid #000}
+
+      /* ---------- The rest on request ---------- */
+      .fold-btn{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;margin-top:12px;border:0;border-top:1px solid var(--rule);
+        padding:8px 0 0;background:transparent;color:var(--ink-2);font:inherit;font-size:.9375rem;font-weight:550;cursor:pointer}
+      .home-section-box>.fold-btn{margin-bottom:-10px}
+      .fold-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
+      :has(>.fold-btn[aria-expanded="false"]) .fold-extra,
+      .home-section-box:has(>.fold-btn[aria-expanded="false"]) .kpi-cards:not(.flow-tiles)>.stat:nth-child(n+5),
+      .flow-tiles:has(>.fold-btn[aria-expanded="false"])>.stat:nth-child(n+4):not(.is-total),
+      .home-section-box:has(>.fold-btn[aria-expanded="false"]) .flow-tiles>.stat:nth-child(n+4){display:none!important}
+
+      /* ---------- Finance ---------- */
+      .finance-rail{display:flex;flex-direction:column;gap:14px}
+      .finance-rail .finance-totals{order:-1;margin-bottom:0!important}
+      .finance-totals>.stat:not(.stat-accent-income):not(.stat-accent-expense):not(.stat-accent-trading){border:0!important;padding:8px 2px!important;grid-column:1/-1!important}
+      .finance-totals>.stat .stat-sub{width:auto!important;min-width:0!important;-webkit-line-clamp:3}
+      .finance-totals>.stat.is-total{order:-1;padding:0 0 6px!important}
+      .finance-totals>.is-total .stat-value{font-size:2.125rem!important;letter-spacing:-.035em;color:var(--ink)}
+      .finance-totals>.is-total .stat-value.neg{color:#ff8fa3}
+      .finance-totals:has(>.fold-btn[aria-expanded="false"])>.is-total .stat-sub{display:none!important}
+      .finance-totals>.fold-btn{grid-column:1/-1;margin-top:0;border:0;padding:0}
+      .filter-summary.is-idle,.finance-page[data-quiet] .section-box:has(>.acct-list) .section-head-sub{display:none!important}
+      .filter-bar-row{scroll-padding-inline:16px}
+
+      /* Accounts: one list, a touch opens the details */
+      .acct-list{display:block!important;background:var(--box)!important;border-radius:var(--r-box)!important;box-shadow:var(--rim)!important;padding:4px 16px!important}
+      .acct-list>.object-card.card{display:grid!important;grid-template-columns:minmax(0,1fr) auto 28px;gap:0 10px;align-items:center;position:relative;
+        background:transparent!important;box-shadow:none!important;border-radius:0!important;padding:12px 0!important;min-height:64px}
+      .acct-list>.object-card+.object-card{border-top:1px solid var(--rule)!important}
+      .acct-list .object-card>.row:first-child{display:contents}
+      .acct-list .object-card>*{grid-column:1/-1;margin:0!important}
+      .acct-list .row>strong{grid-area:1/1;font-size:.9375rem;font-weight:600}
+      .acct-list .row>.badge:first-of-type{grid-area:2/1;background:transparent;padding:0;min-height:0;justify-self:start;color:var(--ink-3);font-weight:400}
+      .acct-list .row>:is(.badge~.badge,.spacer){display:none!important}
+      .acct-list .stat-value{grid-area:1/2;text-align:end;font-size:1.0625rem!important;color:var(--ink)}
+      .acct-list .stat-value.neg{color:#ff8fa3}
+      .acct-list .object-card:not(:has(.acct-approx)) .stat-value{grid-row:1/span 2}
+      .acct-list .acct-approx{grid-area:2/2;text-align:end;font-size:.8125rem}
+      .acct-list .row-more{display:grid;grid-area:1/3/3/4;width:28px;height:44px}
+      .acct-list .object-card:not(:has(.row-more)){grid-template-columns:minmax(0,1fr) auto}
+      .acct-list .acct-note{grid-area:2/1;font-size:.8125rem}
+      .acct-list .object-card:has(.acct-note) .badge{display:none!important}
+      .acct-list .object-card:has(>.row-more) :is(.stat-label,.muted:not(.acct-approx)){font-size:.8125rem;padding-top:6px}
+      .acct-list .object-card:has(>.row-more[aria-expanded="false"]) :is(.stat-label,.muted:not(.acct-approx),.row-actions){display:none!important}
+      .acct-list .stat-label{grid-row:3}
+      .acct-list .row-actions{grid-column:1/-1;grid-row:9;display:flex;gap:8px!important;padding-top:12px;position:relative;z-index:2}
+      .acct-list .row-actions .btn{flex:1 1 0;border-color:var(--edge)!important;color:var(--ink)}
+      .section-box:has(>.acct-list)>.card{background:var(--box)!important;border-radius:var(--r-box)!important;box-shadow:var(--rim)!important;padding:16px!important;margin-top:12px!important}
+    }
+  }
+}

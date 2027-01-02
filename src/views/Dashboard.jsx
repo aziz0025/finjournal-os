@@ -16,7 +16,7 @@ import {
   monthLabel, normalizeBreakdown, normalizeDebtRows,
   payloadNetPnlBase, statusChipClass, today,
 } from '../utils.js';
-import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, Stat, toneOf } from '../components/ui.jsx';
+import { Empty, ErrorBox, Icon, Loading, MonthPicker, Progress, SectionHead, ShowMore, Stat, leftOf, toneOf } from '../components/ui.jsx';
 import { SessionStrip } from './MarketClock.jsx';
 import { PlanRows } from '../components/PlanSummary.jsx';
 import { planGroups } from '../lib/planSummary.js';
@@ -276,10 +276,11 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
 
           <section className="section-box home-section-box home-cash" aria-label="Cash flow">
           <SectionHead title={`Cash flow — ${monthLabel(month)}`} sub={`All amounts in ${base}.`} />
-          <div className="kpi-grid kpi-cards">
+          <div className="kpi-grid kpi-cards flow-tiles">
             <Stat accent="income" label="Income" value={fmtMoney(summary.income, base)} tone="pos" />
             <Stat accent="expense" label="Expenses" value={fmtMoney(summary.expense, base)} tone="neg" />
-            <Stat accent="trading" label="Net" value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)} />
+            <Stat accent="trading" label="Net" value={fmtMoney(summary.net, base)} tone={toneOf(summary.net)}
+              share={leftOf(summary.income, summary.expense)} />
             {(summary.saving ?? summary.savings ?? summary.saving_net) != null && (
               <Stat accent="saving" label="Saving movement" value={fmtMoney(summary.saving ?? summary.savings ?? summary.saving_net, base)}
                 sub="Set aside — not an expense" />
@@ -291,10 +292,10 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           </div>
           <div className="dash-main-grid" style={{ marginTop: 16 }}>
             <CashFlowChart rows={normalizeDebtRows(summary.cashflow || [])} base={base} title="Income vs expenses" />
-            <SavingsRateChart rows={summary.cashflow || []} base={base} />
+            <div className="fold-extra"><SavingsRateChart rows={summary.cashflow || []} base={base} /></div>
           </div>
           {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).length > 0 && (
-            <div className="card" style={{ marginTop: 16 }}>
+            <div className="card fold-extra" style={{ marginTop: 16 }}>
               <h3>Spending by category — {monthLabel(month)}</h3>
               {normalizeBreakdown(summary.spending_by_category || summary.category_spending || []).slice(0, 8).map((c) => {
                 const path = [presetText(c.raw?.type_name || c.type), presetText(c.raw?.subtype_name),
@@ -308,7 +309,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               })}
             </div>
           )}
-
+          <ShowMore />
           </section>
 
           {homeFinance && (
@@ -350,7 +351,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                 )}
               </div>
               {(homeFinance.spending.length > 0 || homeFinance.balanceTrend.length > 1) && (
-                <div className="dash-main-grid" style={{ marginTop: 16 }}>
+                <div className="dash-main-grid fold-extra" style={{ marginTop: 16 }}>
                   {homeFinance.spending.length > 0 && (
                     <div className="card">
                       <h3>Top spending categories — 12 months</h3>
@@ -375,6 +376,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
                   )}
                 </div>
               )}
+              <ShowMore />
             </section>
           )}
         </>
@@ -502,7 +504,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
           )}
           {homeTrading && (
             <>
-              <div className="kpi-grid kpi-cards" style={{ marginTop: 16 }}>
+              <div className="kpi-grid kpi-cards fold-extra" style={{ marginTop: 16 }}>
                 <Stat accent="trading" label="Average risk-to-reward"
                   value={homeTrading.averageRiskReward === null ? '—'
                     : `${homeTrading.averageRiskReward.toFixed(2)}R`}
@@ -548,7 +550,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               </div>
               {(homeTrading.byStrategy.length > 0 || homeTrading.byInstrument.length > 0
                 || homeTrading.bySession.length > 0) && (
-                <div className="dash-widgets" style={{ marginTop: 16 }}>
+                <div className="dash-widgets fold-extra" style={{ marginTop: 16 }}>
                   {[['By strategy', homeTrading.byStrategy],
                     ['By instrument', homeTrading.byInstrument],
                     ['By session', homeTrading.bySession]]
@@ -583,6 +585,7 @@ export default function Dashboard({ user, modules: modulesProp, go }) {
               emptyHint="Close a trade and your cumulative PnL curve will draw itself here."
               minPoints={1} valueName="Cumulative PnL" />
           </div>
+          <ShowMore />
         </section>
       )}
     </div>

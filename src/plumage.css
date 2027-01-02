@@ -16,10 +16,11 @@
   :is(#_,html){
     --area:#00cdc6; --on-area:#00201e;
     --panel:#12131d; --raised:#1c1e2c; --raised-2:#282b3d;
-    /* Boxes on the page are half transparent: change this one number.
-       Dialogs, menus and fields stay solid, they lie over other text. */
-    --box-opacity:.5;
-    --box:rgb(18 19 29 / var(--box-opacity)); --card:rgb(28 30 44 / var(--box-opacity));
+    /* v15.2.0: the page is pure black; a box catches a little light at
+       its top edge, in the colour of its area, and has a fine rim. */
+    --box:linear-gradient(180deg,color-mix(in srgb,var(--area) 5%,#171923) 0,#11121a 132px);
+    --card:linear-gradient(180deg,#20222f,#1a1c27);
+    --rim:inset 0 0 0 1px rgba(214,220,255,.07);
     --rule:rgba(196,202,236,.13); --edge:rgba(196,202,236,.24);
     --ink:#f4f4fa; --ink-2:#c6c9da; --ink-3:#9ea2b8;
     --text:var(--ink); --muted:var(--ink-2); --faint:var(--ink-3);
@@ -588,7 +589,7 @@
   }
 
   @media(prefers-reduced-motion:reduce){:is(#_,html) .feather{animation:none}}
-  @media(prefers-contrast:more){:is(#_,html){--box-opacity:1;--rule:rgba(255,255,255,.5);--edge:rgba(255,255,255,.75)}}
+  @media(prefers-contrast:more){:is(#_,html){--rim:inset 0 0 0 1px rgba(255,255,255,.6);--rule:rgba(255,255,255,.5);--edge:rgba(255,255,255,.75)}}
 }
 
 /* v15.1.0: "Files" is a real link (new tab) among the menu buttons. */

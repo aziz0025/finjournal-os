@@ -5132,4 +5132,6 @@ export const I18N_ENTRIES_FA = [
   ["Please enter an address that starts with https:// or http://, without a user name or password.", "لطفاً آدرسی وارد کنید که با https:// یا http:// شروع شود و نام کاربری یا رمز عبور نداشته باشد."],
   ["Only approved users can be switched on.", "تنها کاربران تأییدشده را می‌توان روشن کرد."],
   ["Only the Owner can manage Files.", "تنها مالک می‌تواند «فایل‌ها» را مدیریت کند."],
+  ["Show more", "نمایش بیشتر"],
+  ["Show less", "نمایش کمتر"],
 ];

@@ -8,6 +8,7 @@ import './styles.css';
 import './design.css';
 import './depths.css';
 import './plumage.css';
+import './calm.css';
 import {
   checkForAppUpdate, recoverFromStaleBuild, registerServiceWorker,
 } from './lib/serviceWorker.js';
